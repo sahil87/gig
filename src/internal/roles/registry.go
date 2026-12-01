@@ -302,17 +302,24 @@ func Path(root, tool string) string {
 }
 
 // readForUpdate reads tool's file as the base of a rewrite. A missing file is
-// empty; one that cannot be parsed is an error, so a rewrite never discards
-// what it could not read.
+// empty. A file that cannot be parsed, or that the reader had to skip parts of
+// (shipped or invalid names, unknown keys, a `roles` that is not a mapping), is
+// an error, so a rewrite never discards what the reader did not keep.
 func readForUpdate(path string) (registration, error) {
-	reg, _, err := readRegistration(path)
+	reg, warnings, err := readRegistration(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		return registration{}, nil
 	case err != nil:
-		return nil, fmt.Errorf("cannot update %s: %v", path, err)
+		return nil, refuseUpdate(path, err.Error())
+	case len(warnings) > 0:
+		return nil, refuseUpdate(path, warnings[0])
 	}
 	return reg, nil
+}
+
+func refuseUpdate(path, why string) error {
+	return fmt.Errorf("cannot update %s: %s; fix or remove the file first", path, why)
 }
 
 // roleYAML and registrationYAML give the file its stable shape: roles sorted
