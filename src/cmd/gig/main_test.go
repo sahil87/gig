@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // gigBinary is the compiled binary under test, built once by TestMain.
@@ -42,15 +44,29 @@ type result struct {
 // gives a fresh empty HOME, a clean minimal environment and a temp working
 // directory; no test ever sees the caller's real HOME or ~/.config/gig/.
 type opts struct {
-	home   string   // HOME for the process; default: a fresh t.TempDir()
-	noHome bool     // leave HOME unset entirely
-	env    []string // extra KEY=VALUE entries
-	dir    string   // working directory; default: a fresh t.TempDir()
-	stdin  string
+	home      string   // HOME for the process; default: a fresh t.TempDir()
+	noHome    bool     // leave HOME unset entirely
+	env       []string // extra KEY=VALUE entries
+	dir       string   // working directory; default: a fresh t.TempDir()
+	stdin     string
+	stdinFile *os.File // stdin from this file (e.g. a pipe) instead of the string
+	path      string   // directories searched first on PATH (the real PATH follows)
 }
 
-// runEnv runs the built binary under o and captures stdout, stderr and exit.
-func runEnv(t *testing.T, o opts, args ...string) result {
+// commandTimeout bounds every invocation, so a gig that wrongly waits on
+// stdin or a child fails the test instead of hanging it.
+const commandTimeout = 30 * time.Second
+
+// proc is one running gig process.
+type proc struct {
+	t         *testing.T
+	args      []string
+	cmd       *exec.Cmd
+	out, errb *bytes.Buffer
+}
+
+// startEnv starts the built binary under o without waiting for it.
+func startEnv(t *testing.T, o opts, args ...string) *proc {
 	t.Helper()
 	if o.home == "" && !o.noHome {
 		o.home = t.TempDir()
@@ -58,25 +74,54 @@ func runEnv(t *testing.T, o opts, args ...string) result {
 	if o.dir == "" {
 		o.dir = t.TempDir()
 	}
-	cmd := exec.Command(gigBinary, args...)
+	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+	t.Cleanup(cancel)
+	cmd := exec.CommandContext(ctx, gigBinary, args...)
+	cmd.WaitDelay = time.Second
 	cmd.Dir = o.dir
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "NO_COLOR=1"}
+	pathEnv := os.Getenv("PATH")
+	if o.path != "" {
+		pathEnv = o.path + string(os.PathListSeparator) + pathEnv
+	}
+	cmd.Env = []string{"PATH=" + pathEnv, "NO_COLOR=1"}
 	if !o.noHome {
 		cmd.Env = append(cmd.Env, "HOME="+o.home)
 	}
 	cmd.Env = append(cmd.Env, o.env...)
-	cmd.Stdin = strings.NewReader(o.stdin)
-	var out, errb bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errb
+	if o.stdinFile != nil {
+		cmd.Stdin = o.stdinFile
+	} else {
+		cmd.Stdin = strings.NewReader(o.stdin)
+	}
+	p := &proc{t: t, args: args, cmd: cmd, out: &bytes.Buffer{}, errb: &bytes.Buffer{}}
+	cmd.Stdout, cmd.Stderr = p.out, p.errb
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("starting gig %v: %v", args, err)
+	}
+	return p
+}
+
+// pid is the process id gig was started with.
+func (p *proc) pid() int { return p.cmd.Process.Pid }
+
+// wait waits for the process and captures stdout, stderr and the exit code.
+func (p *proc) wait() result {
+	p.t.Helper()
 	exit := 0
-	if err := cmd.Run(); err != nil {
+	if err := p.cmd.Wait(); err != nil {
 		ee, ok := err.(*exec.ExitError)
 		if !ok {
-			t.Fatalf("running gig %v: %v", args, err)
+			p.t.Fatalf("running gig %v: %v", p.args, err)
 		}
 		exit = ee.ExitCode()
 	}
-	return result{out.String(), errb.String(), exit}
+	return result{p.out.String(), p.errb.String(), exit}
+}
+
+// runEnv runs the built binary under o and captures stdout, stderr and exit.
+func runEnv(t *testing.T, o opts, args ...string) result {
+	t.Helper()
+	return startEnv(t, o, args...).wait()
 }
 
 // run runs gig with an empty temp HOME.
@@ -207,7 +252,7 @@ func TestHelpDump_Envelope(t *testing.T) {
 	for _, c := range doc.Root.Commands {
 		names[c.Name] = true
 	}
-	for _, want := range []string{"skill", "update", "who", "clis", "preset"} {
+	for _, want := range []string{"skill", "update", "who", "clis", "preset", "start", "run"} {
 		if !names[want] {
 			t.Errorf("tree missing %q: %v", want, names)
 		}
@@ -258,5 +303,43 @@ func TestUpdate_Contract(t *testing.T) {
 	}
 	if !strings.Contains(r.stdout, "not installed via Homebrew") {
 		t.Errorf("stdout = %q", r.stdout)
+	}
+}
+
+// The root help lists start and run and no longer calls starting agents
+// unimplemented.
+func TestRootHelp_ListsStartAndRun(t *testing.T) {
+	r := run(t, "--help")
+	if r.exit != 0 {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	for _, want := range []string{"start", "run"} {
+		if !regexp.MustCompile(`(?m)^\s+` + want + `\s`).MatchString(r.stdout) {
+			t.Errorf("root help does not list %q:\n%s", want, r.stdout)
+		}
+	}
+	if strings.Contains(r.stdout, "implemented yet") {
+		t.Errorf("root help still says starting agents is not implemented:\n%s", r.stdout)
+	}
+}
+
+// The skill page describes start and run and no longer says there is no start
+// command; it stays within the 150-line budget.
+func TestSkillPage_DescribesStartAndRun(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "site", "skill.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(data)
+	for _, want := range []string{"gig start", "gig run"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("skill page does not describe %q", want)
+		}
+	}
+	if strings.Contains(page, "until this page lists a start command") {
+		t.Error("skill page still says there is no start command")
+	}
+	if n := strings.Count(page, "\n"); n > 150 {
+		t.Errorf("skill page is %d lines, limit 150", n)
 	}
 }
