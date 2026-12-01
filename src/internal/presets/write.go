@@ -20,6 +20,32 @@ type Editor struct {
 	Root    string
 	Presets *Set
 	CLIs    *clis.Set
+	Roles   RoleRegistry // nil: only the shipped roles are known
+}
+
+// RoleRegistry says which roles a preset may assign: the shipped roles and
+// those tools registered.
+type RoleRegistry interface {
+	Known(name string) bool
+	RegisteredNames() []string // sorted
+}
+
+// knownRole reports whether a preset may assign role.
+func (ed *Editor) knownRole(role string) bool {
+	if ed.Roles != nil {
+		return ed.Roles.Known(role)
+	}
+	return roles.IsShipped(role)
+}
+
+// knownRoles lists the roles a preset may assign: shipped first, then the
+// registered ones.
+func (ed *Editor) knownRoles() []string {
+	known := append([]string{}, roles.Shipped...)
+	if ed.Roles != nil {
+		known = append(known, ed.Roles.RegisteredNames()...)
+	}
+	return known
 }
 
 // Written is the outcome of an operation that stores a preset.

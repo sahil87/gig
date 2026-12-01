@@ -233,6 +233,20 @@ func (s *Set) List() []Entry {
 // IsDefault reports whether name is the machine default.
 func (s *Set) IsDefault(name string) bool { return s.Machine.Preset == name }
 
+// UserPresetsAssigning lists, sorted, the user presets whose own `roles`
+// assign role. Shipped and repo presets are not the user's to change, so they
+// are not counted.
+func (s *Set) UserPresetsAssigning(role string) []string {
+	var out []string
+	for _, name := range sortedNames(s.entries) {
+		e := s.entries[name]
+		if _, ok := e.preset.Roles[role]; ok && e.source == SourceUser {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
 // Listing is the `gig preset ls` view of one preset.
 type Listing struct {
 	Name        string `json:"name"`
