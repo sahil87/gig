@@ -62,6 +62,9 @@ Options, precedents and reasons are in `docs/wiki/gig-design-options.html`.
 | Context hook | A registered command gig runs at resolve time; it prints a small JSON answer. Short timeout; on failure gig carries on without it |
 | Agent CLI definitions | Data files, one per CLI. The shipped set lives in this repo and is embedded in the binary; files under `~/.config/gig/` override or add to it |
 | One model through several CLIs | A CLI entry can extend another and add environment variables, named by reference so no key is stored |
+| Default roles | Four: `session` (who you talk to; the default), `worker` (who does the work), and two kinds of worker, `review` and `quick`. Session and worker are kinds of agent, not launch modes: `gig start worker` is a worker you can talk to. Each agent CLI defines one model and effort per role; there is no strength scale. Study: `docs/wiki/gig-default-roles.html` |
+| Role mapping | fab: `default` → `session`, `doing` and `hydrate` → `worker`, `review` → `review`, `fast` → `quick`. hexokit: the operator's unattended runs → `quick`, the operator chat → `session` |
+| Presets | The only persistent configuration: a scope stores a preset name, and one preset is active (nearest scope wins; presets never merge). A preset may `extends` another. No per-role settings are saved outside a preset |
 | Override flags | `--preset`, `--cli`, `--model`, `--effort`, with matching `GIG_*` variables; extra arguments pass through after `--` |
 
 ## Properties the tool must have
@@ -119,7 +122,6 @@ They are also per-CLI knowledge and may move later.
 
 | Area | Question |
 |---|---|
-| Default roles | Which roles gig ships, their names and default strength (separate study in progress) |
 | Config | The shape of `~/.config/gig/config.yaml` and of `gig.yaml`, and the write commands |
 | Role registration | The command and file a consumer uses to register a role |
 | Context hook | The exact JSON contract, the timeout, and whether answers are cached |

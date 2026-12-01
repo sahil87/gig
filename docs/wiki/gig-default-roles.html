@@ -73,64 +73,90 @@ a { color: var(--accent); overflow-wrap: anywhere; }
 <main>
   <header>
     <h1>gig default roles</h1>
-    <p class="lede">Which roles gig should ship, chosen from what twenty coding tools and orchestrators already call their roles, slots and modes. fab and hexokit would derive their roles from this set.</p>
+    <p class="lede">Which roles gig ships, decided on 1 December 2026 after a survey of what twenty coding tools and orchestrators call their roles, slots and modes. fab and hexokit derive their roles from this set.</p>
   </header>
 
   <section class="block">
     <div class="pad">
-      <h2>What roles other tools ship</h2>
-      <p class="why">Each bar counts the tools, out of 20 surveyed, that ship a named role, slot or mode for that job. Dark bars are jobs I propose gig ships a role for.</p>
-      <div class="chart" id="chart" role="img" aria-label="Bar chart of how many of 20 tools ship each kind of role"></div>
-      <div class="key"><span><i style="background:var(--bar-in)"></i>proposed as a gig default role</span><span><i style="background:var(--bar)"></i>left for consumers to register</span></div>
-      <p class="why">Three jobs are near-universal: the main agent, a planner, and a read-only explorer. A built-in reviewer is rare as a model slot, but it is the split fab already relies on and the most common reason to use a second vendor.</p>
-    </div>
-  </section>
-
-  <section class="block">
-    <div class="pad">
-      <h2>Proposed default set: seven roles</h2>
-      <p class="why">Each role names a strength, not a model. The agent CLI's definition says which model and effort "strong", "standard" and "fast" mean for that CLI.</p>
+      <h2>The four roles</h2>
+      <p class="why">Each agent CLI's definition gives one model and effort for each of these four. There is no separate strength scale.</p>
     </div>
     <div class="tw"><table>
-      <thead><tr><th>Role</th><th>What it is for</th><th>Strength</th><th>Others call it</th></tr></thead>
+      <thead><tr><th>Role</th><th>In one line</th><th>Kind of</th><th>Others call it</th></tr></thead>
       <tbody>
-        <tr><td class="r">main</td><td>The agent you talk to. Used when no role is given.</td><td><span class="tier s">strong</span></td><td>default, build, Agent, chat, Code</td></tr>
-        <tr><td class="r">plan</td><td>Think before building: design, break down, decide.</td><td><span class="tier s">strong</span></td><td>Plan, architect, planner</td></tr>
-        <tr><td class="r">build</td><td>Write the change from a settled plan.</td><td><span class="tier">standard</span></td><td>worker, editor, Act, dev, task</td></tr>
-        <tr><td class="r">review</td><td>Read a change cold and find what is wrong.</td><td><span class="tier s">strong</span></td><td>reviewer, code-review, qa, oracle</td></tr>
-        <tr><td class="r">explore</td><td>Read-only search and questions about a codebase.</td><td><span class="tier">fast</span></td><td>Explore, explorer, Ask, finder</td></tr>
-        <tr><td class="r">quick</td><td>Near-mechanical work: commit and PR text, summaries, names.</td><td><span class="tier">fast</span></td><td>weak, small_model, commit_message_model</td></tr>
-        <tr><td class="r">lead</td><td>Watch and coordinate other agents.</td><td><span class="tier">standard</span></td><td>orchestrator, manager, team lead</td></tr>
+        <tr><td class="r">session</td><td>Who you talk to. Used when no role is given.</td><td>—</td><td>main, default, build, Agent, chat</td></tr>
+        <tr><td class="r">worker</td><td>Who does the work.</td><td>—</td><td>worker, editor, Act, dev, task</td></tr>
+        <tr><td class="r">review</td><td>Who checks the work.</td><td class="r">worker</td><td>reviewer, code-review, qa, oracle</td></tr>
+        <tr><td class="r">quick</td><td>Who does the small stuff: commit and PR text, summaries, names, unattended checks.</td><td class="r">worker</td><td>weak, small_model, commit_message_model</td></tr>
       </tbody>
     </table></div>
-  </section>
-
-  <div id="blocks"></div>
-
-  <section class="sum" aria-live="polite">
-    <h2>Your picks</h2>
-    <ol id="picks"></ol>
-    <button type="button" id="copy">Copy picks</button>
-    <textarea id="copyout" hidden aria-label="Picks as text" rows="6" style="width:100%;font:12.5px var(--mono)"></textarea>
+    <div class="pad">
+      <ul>
+        <li><b>Session and worker are the two kinds of agent.</b> They are not "interactive" and "headless": the verb decides that. <code>gig start worker</code> gives a worker you can talk to; <code>gig run worker</code> runs the same worker headless.</li>
+        <li><b>review and quick are kinds of worker.</b> A preset that only says <code>worker: codex</code> moves all three, and either can be set on its own.</li>
+        <li><b>Consumers can register finer roles</b> under one of these, for example fab registering <code>hydrate</code> under <code>worker</code>. An unregistered name uses <code>session</code>, with a warning.</li>
+      </ul>
+    </div>
   </section>
 
   <section class="block">
     <div class="pad">
-      <h2>How fab and hexokit would derive from it</h2>
-      <p class="why">A consumer either uses a gig role directly or registers its own name as "like" a gig role, so it can be tuned separately later.</p>
+      <h2>How fab and hexokit map onto it</h2>
     </div>
     <div class="tw"><table>
       <thead><tr><th>Today</th><th>Where</th><th>Becomes</th><th>Note</th></tr></thead>
       <tbody>
-        <tr><td class="r">default</td><td>fab</td><td class="r">main</td><td>Sessions you start, and intake</td></tr>
-        <tr><td class="r">doing</td><td>fab</td><td class="r">build</td><td>Apply and fixing review comments</td></tr>
+        <tr><td class="r">default</td><td>fab</td><td class="r">session</td><td>Sessions you start, and intake</td></tr>
+        <tr><td class="r">doing</td><td>fab</td><td class="r">worker</td><td>Apply and fixing review comments</td></tr>
+        <tr><td class="r">hydrate</td><td>fab</td><td class="r">worker</td><td>fab can register it under worker if it needs tuning separately</td></tr>
         <tr><td class="r">review</td><td>fab</td><td class="r">review</td><td>Same name</td></tr>
-        <tr><td class="r">hydrate</td><td>fab</td><td class="r">hydrate, like build</td><td>Registered by fab so it stays tunable on its own</td></tr>
         <tr><td class="r">fast</td><td>fab</td><td class="r">quick</td><td>Ship mechanics</td></tr>
-        <tr><td class="r">operator</td><td>hexokit</td><td class="r">lead</td><td>The operator's runs</td></tr>
+        <tr><td class="r">operator</td><td>hexokit</td><td class="r">quick and session</td><td>The unattended runs use quick; the operator chat you talk to uses session</td></tr>
         <tr><td>tab auto-naming</td><td>hexokit</td><td class="r">quick</td><td>Has no role today</td></tr>
       </tbody>
     </table></div>
+    <div class="pad"><p class="why">Why four is enough: fab's six roles have only three distinct settings today. <code>default</code> and <code>review</code> are both the strongest model at high effort, <code>doing</code> and <code>hydrate</code> share the next, and <code>operator</code> and <code>fast</code> share the cheapest. review keeps its own role because it is the one most often moved to another vendor.</p></div>
+  </section>
+
+  <section class="block">
+    <div class="pad">
+      <h2>Presets and how they are overridden</h2>
+      <p class="why">Presets are the main way to configure gig, and the only persistent one.</p>
+      <ul>
+        <li><b>Pick a different preset at a narrower scope.</b> One preset is active and the nearest wins: one tab, then group, then workspace (through the context hook), then your machine default, then the repo's <code>gig.yaml</code>. Presets never merge.</li>
+        <li><b>Vary a preset with <code>extends</code>.</b> A preset can build on another and change a few fields.</li>
+        <li><b>Override one launch</b> with <code>--cli</code>, <code>--model</code>, <code>--effort</code> or the matching <code>GIG_*</code> variables. Never saved.</li>
+        <li><b>No loose per-role settings</b> saved outside a preset. To change something for good, edit or duplicate a preset.</li>
+      </ul>
+      <div class="ex" style="grid-column:auto">codex-review:
+  review: { cli: codex }
+
+night-shift:
+  extends: codex-workers
+  review: { cli: claude }</div>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="pad">
+      <h2>What other tools ship</h2>
+      <p class="why">Each bar counts the tools, out of 20 surveyed, that ship a named role, slot or mode for that job. Dark bars are the jobs gig's four roles cover.</p>
+      <div class="chart" id="chart" role="img" aria-label="Bar chart of how many of 20 tools ship each kind of role"></div>
+      <div class="key"><span><i style="background:var(--bar-in)"></i>covered by a gig role</span><span><i style="background:var(--bar)"></i>not shipped; a consumer can register it</span></div>
+      <p class="why">Planner and explorer are the most common roles elsewhere and are left out on purpose: planning happens in the session, exploring is something an agent does internally, and nothing in fab or hexokit starts an agent for either.</p>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="pad">
+      <h2>Considered and set aside</h2>
+      <ul>
+        <li><b>Seven roles</b> (main, plan, build, review, explore, quick, lead): too many to reason about.</li>
+        <li><b>A strength scale</b> (strong, standard, fast) that roles point at: a second vocabulary to learn on top of the roles. With four roles, the roles are the levels.</li>
+        <li><b>Only session and worker</b>, with everything else registered by consumers: review and quick are useful to anyone, with or without fab.</li>
+        <li><b>A separate lead role for the operator:</b> its unattended runs fit quick and its chat fits session.</li>
+      </ul>
+    </div>
   </section>
 
   <section class="block">
@@ -138,9 +164,8 @@ a { color: var(--accent); overflow-wrap: anywhere; }
       <h2>Cautions about the survey</h2>
       <ul>
         <li>An Opus subagent collected it on 1 December 2026 from each tool's docs. I have not re-read the pages.</li>
-        <li>Counts are approximate. Tools name things differently and some entries are judgment calls about which job a name belongs to.</li>
-        <li>Some products changed recently: Amp replaced its dial with a model selector, Goose removed lead/worker, and BMAD's list depends on the version. MetaGPT and the Copilot CLI list came from secondary sources.</li>
-        <li>Most tools' roles are slots inside one agent (subagents, background models). gig's roles are for whole agent sessions that a person or an orchestrator starts, so "inline autocomplete" or "embeddings" have no place here.</li>
+        <li>Counts are approximate; some entries are judgment calls about which job a name belongs to.</li>
+        <li>Some products changed recently: Amp replaced its dial with a model selector, Goose removed lead/worker, and BMAD's list depends on the version.</li>
       </ul>
     </div>
   </section>
@@ -160,62 +185,13 @@ a { color: var(--accent); overflow-wrap: anywhere; }
 
 <script>
 const G = [
-  ["Planner / architect", 12, 1], ["Main interactive", 11, 1], ["Explorer / read-only", 10, 1],
-  ["Implementer / worker", 8, 1], ["Cheap utility", 6, 1], ["Orchestrator", 6, 1],
+  ["Planner / architect", 12, 0], ["Main interactive", 11, 1], ["Explorer / read-only", 10, 0],
+  ["Implementer / worker", 8, 1], ["Cheap utility", 6, 1], ["Orchestrator", 6, 0],
   ["Research / web", 6, 0], ["General subagent", 5, 0], ["Reviewer / critic", 4, 1],
   ["Debug", 3, 0], ["Docs helper", 3, 0], ["Second opinion", 2, 0], ["Fallback", 1, 0]
 ];
 document.getElementById("chart").innerHTML = G.map(([n, c, inn]) =>
   `<span>${n}</span><span class="bar${inn ? " in" : ""}" style="width:${(c / 12 * 100).toFixed(0)}%" title="${c} of 20 tools"></span><span class="n">${c}</span>`).join("");
-
-const D = [
-  { id: "size", q: "How many roles does gig ship?",
-    why: "Fewer roles are easier to set up; more roles mean fewer things consumers have to register themselves.",
-    opts: [
-      { k: "Seven: main, plan, build, review, explore, quick, lead", rec: 1, d: "Covers every job that is common in the survey plus review. fab and hexokit map onto it with one extra registration (hydrate).", ex: "main · plan · build · review · explore · quick · lead" },
-      { k: "Three: main, build, quick", d: "One per strength. Everything else is registered by consumers. Smallest surface, but review and plan, the two most useful splits, are not there out of the box.", ex: "main · build · quick" },
-      { k: "Ten: add research, debug and second opinion", d: "Matches the widest tools. Three more rows to configure that fab and hexokit do not use today.", ex: "… · research · debug · consult" } ] },
-  { id: "names", q: "Verbs or nouns?",
-    why: "The name is typed on every call: gig start review, or gig start reviewer.",
-    opts: [
-      { k: "Verbs: plan, build, review, explore", rec: 1, d: "Shorter, and reads as an instruction. Matches Claude Code, OpenCode and Cline.", ex: "gig start review\ngig run build < prompt" },
-      { k: "Nouns: planner, builder, reviewer, scout", d: "Reads as hiring someone, which suits the name gig. Matches Codex and Agent Orchestrator.", ex: "gig start reviewer\ngig run builder < prompt" } ] },
-  { id: "tiers", q: "Do roles point at a strength, or directly at models?",
-    why: "fab today keeps a model and effort for every role on every CLI: six roles times four CLIs.",
-    opts: [
-      { k: "Roles point at a strength; each CLI defines three strengths", rec: 1, d: "A CLI's definition says what strong, standard and fast mean for it. Adding a CLI is three entries; adding a role is one word. You can still pin a model on any role.", ex: "codex:   strong   = gpt-…-sol, xhigh\n         standard = gpt-…-astra, high\n         fast     = gpt-…-luna, low\nreview:  strong" },
-      { k: "Every CLI lists a model per role", d: "What fab does today. Most precise, and every new role or CLI adds a row or column to fill.", ex: "codex.review = gpt-…-sol, xhigh\ncodex.build  = gpt-…-astra, high" } ] },
-  { id: "default", q: "What is the role used when none is given called?",
-    why: "This is what a bare gig start means.",
-    opts: [
-      { k: "main", rec: 1, d: "Says what it is. Used by Aider and Task Master.", ex: "gig start   ≡   gig start main" },
-      { k: "default", d: "What fab calls it today, so nothing to rename there. Reads oddly next to \"the default preset\".", ex: "gig start   ≡   gig start default" } ] }
-];
-const picks = {}, $ = (id) => document.getElementById(id);
-const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-$("blocks").innerHTML = D.map((d, i) => `
-  <section class="block" style="margin-bottom:22px" aria-labelledby="h-${d.id}">
-    <div class="pad"><span class="num">Decision ${i + 1} of ${D.length}</span><h2 id="h-${d.id}">${d.q}</h2><p class="why">${d.why}</p></div>
-    <div class="opts" role="radiogroup" aria-labelledby="h-${d.id}">
-      ${d.opts.map((o, j) => `<label class="opt"><input type="radio" name="${d.id}" id="${d.id}-${j}" value="${j}"${o.rec ? " checked" : ""}>
-        <span class="ot">${esc(o.k)}${o.rec ? '<span class="rec">my pick</span>' : ""}</span>
-        <span class="od">${o.d}</span><span class="ex">${esc(o.ex)}</span></label>`).join("")}
-    </div>
-  </section>`).join("");
-const text = () => D.map((d, i) => `${i + 1}. ${d.q} ${D[i].opts[picks[d.id]].k}`).join("\n");
-function refresh() {
-  D.forEach((d) => { picks[d.id] = +document.querySelector(`input[name="${d.id}"]:checked`).value; });
-  $("picks").innerHTML = D.map((d) => `<li>${d.q} <b>${esc(d.opts[picks[d.id]].k)}</b>${d.opts[picks[d.id]].rec ? "" : " (differs from my pick)"}</li>`).join("");
-  $("copyout").value = text();
-}
-document.addEventListener("change", refresh);
-$("copy").onclick = async () => {
-  const b = $("copy");
-  try { await navigator.clipboard.writeText(text()); b.textContent = "Copied"; }
-  catch (e) { const o = $("copyout"); o.hidden = false; o.focus(); o.select(); b.textContent = "Select and copy below"; }
-  setTimeout(() => { b.textContent = "Copy picks"; }, 1800);
-};
-refresh();
 </script>
 </body>
 </html>
