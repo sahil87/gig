@@ -69,7 +69,7 @@ func (s *Set) Run(role, cwd string, usable func(preset string) bool) Outcome {
 	}
 	stdin = append(stdin, '\n')
 	for _, h := range s.Hooks {
-		answer, warning := h.ask(stdin, usable)
+		answer, warning := h.ask(stdin)
 		if warning != "" {
 			out.Warnings = append(out.Warnings, warning)
 		}
@@ -91,7 +91,7 @@ func (s *Set) Run(role, cwd string, usable func(preset string) bool) Outcome {
 // ask runs the hook and classifies what came back: an answer naming a preset
 // (which may turn out not to be usable), or nothing, with a warning when the
 // hook misbehaved.
-func (h Hook) ask(stdin []byte, usable func(string) bool) (*Answer, string) {
+func (h Hook) ask(stdin []byte) (*Answer, string) {
 	res := h.exec(stdin)
 	switch {
 	case res.startErr != nil:
@@ -135,8 +135,12 @@ func parseAnswer(hook string, stdout []byte, overflow bool) (*Answer, string) {
 	if !ok {
 		return nil, ""
 	}
-	var preset string
-	if err := json.Unmarshal(raw, &preset); err != nil || (preset != "" && !roles.ValidName(preset)) {
+	var value any // decoding null into a string would be a silent no-op
+	preset, isString := "", false
+	if err := json.Unmarshal(raw, &value); err == nil {
+		preset, isString = value.(string)
+	}
+	if !isString || (preset != "" && !roles.ValidName(preset)) {
 		return nil, verdictInvalidPreset
 	}
 	if preset == "" {
