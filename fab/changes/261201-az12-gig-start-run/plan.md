@@ -192,11 +192,11 @@ implemented yet" wording; the skill page stays within 150 lines. The help-dump t
 
 ### Phase 3: Integration & edge cases
 
-- [ ] T009 Run `just test` (all of `src/`), fix until green, including the R10 signal test and the `--json` envelope paths; check `gig start --help` / `gig run --help` text against the toolkit help standard (`shll standards` if available) <!-- R10 -->
+- [x] T009 Run `just test` (all of `src/`), fix until green, including the R10 signal test and the `--json` envelope paths; check `gig start --help` / `gig run --help` text against the toolkit help standard (`shll standards` if available) <!-- R10 -->
 
 ### Phase 4: Docs
 
-- [ ] T010 Update `docs/site/skill.md` (describe `start`/`run`, drop "not implemented"/"until this page lists a start command" wording, keep ≤150 lines), run `just sync-skill`, and update `README.md` (move `gig start`/`gig run` out of "Still to come", describe them and the no-shell note) <!-- R11 -->
+- [x] T010 Update `docs/site/skill.md` (describe `start`/`run`, drop "not implemented"/"until this page lists a start command" wording, keep ≤150 lines), run `just sync-skill`, and update `README.md` (move `gig start`/`gig run` out of "Still to come", describe them and the no-shell note) <!-- R11 -->
 
 ## Execution Order
 
