@@ -248,6 +248,17 @@ command's `Long` text and the help-dump test's expected command names SHALL be u
 
 - [x] T013 Rewrite `docs/site/skill.md` per R15 (follow `shll standards skill`), run `just sync-skill`; update `README.md` per R15 (check `shll standards readme-extraction`). Run `go test ./...` green; commit (`docs: …`). <!-- R15 -->
 
+### Phase 5: Rework (review cycle 1)
+
+- [x] T014 Tests first, then fix: add binary tests in `src/cmd/gig/main_test.go` (or `who_test.go`) asserting `gig bogus` exits 2 with empty stdout and `gig bogus --json` prints the error envelope with code `usage` (exit 2); `gig who --json=1 --bogus` prints the usage envelope; `gig who --cli --json` (where `--json` is consumed as the `--cli` value) does NOT print an envelope; and a `clis` test that a child definition with `run: []` over a parent that has `run` reports `can.run: false` and no `command.run`. Confirm they fail; commit ONLY tests with a `test:` message. Then implement: classify cobra's unknown-command error as usage (exit 2); make `jsonRequested` in `src/cmd/gig/main.go` use `strconv.ParseBool` for `--json=<v>` and ignore a `--json` token that is the value of a preceding value-taking flag (`--cli`, `--model`, `--effort` without `=`); in `src/internal/clis/flatten.go` use one list rule for `start`, `run` and `can.effort`: absent (nil) inherits, present (including empty) replaces — `start` must still be non-empty after flattening. Commit (`fix: …`). <!-- rework: review cycle 1 should-fix (unknown command is usage) + nice-to-have (jsonRequested, list semantics) --> <!-- R11 -->
+- [x] T015 Cleanups: build `flagPromptRE` in `src/internal/clis/raw.go` from `PromptFlagPref` (`regexp.QuoteMeta`) so the constant has a call site; replace the literal `"claude"` in the built-in assignment in `src/internal/resolve/resolve.go` with `defaultCLI`; delete the test-only `Set.Get` in `src/internal/clis/load.go` and switch `load_test.go` to `Lookup`. `go test ./...`, `gofmt -l .`, `go vet ./...` clean; commit (`refactor: …`). <!-- rework: review cycle 1 must-fix (PromptFlagPref has no call site) + nice-to-haves --> <!-- R2 -->
+
+
+### Phase 6: Rework (review cycle 2)
+
+- [x] T016 Tests first, then fix: add a binary test in `src/cmd/gig/clis_test.go` — HOME with user `clis/claude.yaml` = `extends: claude` (self-cycle, invalid) plus `clis/claude-moonshot.yaml` = the R6 scenario; assert `gig clis` warns about `claude.yaml` only, shipped `claude` stays `source: shipped`, and `gig who worker --cli claude-moonshot --json` exits 0 resolving the R6 result. Add a second case where the shadowing user file fails with `extends` naming an unknown CLI. Confirm failing; commit ONLY tests (`test:`). Then fix `src/internal/clis/load.go`: when a user entry fails at flatten time, replace it in the merged set with the shipped definition of that name (or remove it when none) and re-flatten until no entry changes, so dependents resolve against the definitions actually in effect. Commit (`fix: …`). <!-- rework: review cycle 2 must-fix (flatten-time invalid user file poisons dependents) --> <!-- R5 -->
+- [x] T017 Tests first, then fix: restore the stricter assertion in `TestUnknownCommandIsUsageError` (`src/cmd/gig/who_test.go`, message contains `bogus`) and add `gig bogus --cli x` (exit 2, stderr names the unknown command); commit (`test:`). Then make the root accept `--json` (hidden persistent or root-local flag) or otherwise report `unknown command "bogus"` ahead of flag errors, in `src/cmd/gig/main.go`. Replace the literal `"model"`/`"effort"`/`"cli"` field keys in `src/internal/resolve/resolve.go` with named constants. Update `docs/site/skill.md` exit codes (unknown command is usage) and the `--json` wording (`--json[=true]`; a `--json` consumed as another flag's value does not count), run `just sync-skill`. Commit (`fix: …`/`docs: …`). <!-- rework: review cycle 2 should-fix (unknown-command message under --json) + nice-to-haves --> <!-- R11 -->
+
 ## Execution Order
 
 - T004's `test:` commit MUST land before any of T005–T012 is committed.
@@ -257,48 +268,57 @@ command's `Long` text and the help-dump test's expected command names SHALL be u
 
 ### Functional Completeness
 
-- [ ] A-001 R1: Config root is `$HOME/.config/gig`; `$XDG_CONFIG_HOME` is never read; unset `$HOME` exits 1 with an actionable message
-- [ ] A-002 R2: Definition YAML is parsed with the documented keys; bad names, unknown keys and bad `prompt` modes are validation errors
-- [ ] A-003 R3: Unknown placeholders and literal `env` values fail validation; literal values are not echoed
-- [ ] A-004 R4: The four shipped definitions match intake.md exactly, with provenance in `description`; kimi ships no model
-- [ ] A-005 R5: User files override wholesale or add; invalid user files are skipped with a warning naming the file
-- [ ] A-006 R6: `extends` flattening follows the stated merge rules; chain > 5 and cycles are refused; `env` is reported as references
-- [ ] A-007 R7: `{dir}`/`{role}` substitute; empty placeholders drop their argument and the bare flag before it; absent `run` → `can.run:false`
-- [ ] A-008 R8: Four shipped roles; default role `session`; unknown role warns, resolves as worker, `registered:false`; bad role name exit 2
-- [ ] A-009 R9: Resolution table for claude and `--cli codex` matches; flags override; `--effort` on an effort-less CLI warns and resolves empty
-- [ ] A-010 R10: `who --json` envelope has `schema:1`, the documented `result` fields, `sources` ordered flag/preset/cli, and `warnings` array
-- [ ] A-011 R11: Error envelope on stdout plus message on stderr under `--json`, for flag-parse, arg-count and operational errors, with exit 2/1
-- [ ] A-012 R12: Human `who` output is aligned field/value/source columns with shell-quoted `start`/`run`
-- [ ] A-013 R13: `gig clis` and `gig clis show` list/show with source and path; exit codes as stated
-- [ ] A-014 R14: A `test:`-prefixed commit containing only test files precedes all implementation commits; tests run the built binary with a temp `$HOME`
-- [ ] A-015 R15: skill.md, its embedded copy, README.md, root `Long` text and help-dump test reflect the new commands and nothing that does not exist
+- [x] A-001 R1: Config root is `$HOME/.config/gig`; `$XDG_CONFIG_HOME` is never read; unset `$HOME` exits 1 with an actionable message
+- [x] A-002 R2: Definition YAML is parsed with the documented keys; bad names, unknown keys and bad `prompt` modes are validation errors
+- [x] A-003 R3: Unknown placeholders and literal `env` values fail validation; literal values are not echoed
+- [x] A-004 R4: The four shipped definitions match intake.md exactly, with provenance in `description`; kimi ships no model
+- [x] A-005 R5: User files override wholesale or add; invalid user files are skipped with a warning naming the file (cycle-2 fix: a flatten-time failure falls back to the shipped definition, `src/internal/clis/load.go:47-79`)
+- [x] A-006 R6: `extends` flattening follows the stated merge rules; chain > 5 and cycles are refused; `env` is reported as references
+- [x] A-007 R7: `{dir}`/`{role}` substitute; empty placeholders drop their argument and the bare flag before it; absent `run` → `can.run:false`
+- [x] A-008 R8: Four shipped roles; default role `session`; unknown role warns, resolves as worker, `registered:false`; bad role name exit 2
+- [x] A-009 R9: Resolution table for claude and `--cli codex` matches; flags override; `--effort` on an effort-less CLI warns and resolves empty
+- [x] A-010 R10: `who --json` envelope has `schema:1`, the documented `result` fields, `sources` ordered flag/preset/cli, and `warnings` array
+- [x] A-011 R11: Error envelope on stdout plus message on stderr under `--json`, for flag-parse, arg-count and operational errors, with exit 2/1
+- [x] A-012 R12: Human `who` output is aligned field/value/source columns with shell-quoted `start`/`run`
+- [x] A-013 R13: `gig clis` and `gig clis show` list/show with source and path; exit codes as stated
+- [x] A-014 R14: A `test:`-prefixed commit containing only test files precedes all implementation commits; tests run the built binary with a temp `$HOME`
+- [x] A-015 R15: skill.md, its embedded copy, README.md, root `Long` text and help-dump test reflect the new commands and nothing that does not exist
 
 ### Scenario Coverage
 
-- [ ] A-016 R9: Each Brief "Behavior to test" bullet has at least one binary test that asserts it
-- [ ] A-017 R6: The `extends` + `env` scenario (claude-moonshot) is tested end to end
+- [x] A-016 R9: Each Brief "Behavior to test" bullet has at least one binary test that asserts it
+- [x] A-017 R6: The `extends` + `env` scenario (claude-moonshot) is tested end to end
 
 ### Edge Cases & Error Handling
 
-- [ ] A-018 R11: `gig who --preset x` exits 2 in G1; `gig clis show` with no argument exits 2
-- [ ] A-019 R5: A user file shadowing a shipped name but invalid leaves the shipped definition in effect, with a warning
+- [x] A-018 R11: `gig who --preset x` exits 2 in G1; `gig clis show` with no argument exits 2
+- [x] A-019 R5: A user file shadowing a shipped name but invalid leaves the shipped definition in effect, with a warning
+- [x] A-025 R11: An unknown subcommand is a usage error (exit 2; `code: "usage"` under `--json`), and `--json` detection honours `--json=<bool>` and ignores `--json` consumed as another flag's value
+- [x] A-026 R6: `start`, `run` and `can.effort` share one `extends` list rule (absent inherits, present replaces); `run: []` in a child removes the headless form
+- [x] A-027: Every exported identifier in the new packages has a production call site (no test-only or unused exports)
+- [x] A-028 R5: A user definition that is invalid only at `extends`/flatten time is skipped as a whole; definitions extending its name resolve against the shipped definition (or fail as unknown parent when there is none)
+- [x] A-029 R11: `gig bogus` and `gig bogus --json` report the unknown command `bogus` (exit 2, `code: "usage"`), and the test asserts the name
 
 ### Code Quality
 
-- [ ] A-020 Pattern consistency: Commands are thin `xxxCmd()` constructors in `src/cmd/gig/`; logic lives in `src/internal/` (Constitution VIII)
-- [ ] A-021 No unnecessary duplication: The name regex and exit-code constants are defined once and reused
-- [ ] A-022 Readability: No god functions (>50 lines without reason); no magic strings for layer names, roles or exit codes
-- [ ] A-023 gofmt-clean and `go vet` clean; `go test ./...` passes
+- [x] A-020 Pattern consistency: Commands are thin `xxxCmd()` constructors in `src/cmd/gig/`; logic lives in `src/internal/` (Constitution VIII)
+- [x] A-021 No unnecessary duplication: The name regex and exit-code constants are defined once and reused
+- [x] A-022 Readability: No god functions (>50 lines without reason); no magic strings for layer names, roles or exit codes
+- [x] A-023 gofmt-clean and `go vet` clean; `go test ./...` passes
 
 ### Security
 
-- [ ] A-024 R6: No command prints the value of an environment variable named in `env`; literal secrets in definition files are refused (Constitution VII)
+- [x] A-024 R6: No command prints the value of an environment variable named in `env`; literal secrets in definition files are refused (Constitution VII)
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant (the old inline `toolkit.ExitGeneralError` exit in `main.go` was replaced in place by `report`/`envelope.Classify`, not left behind).
 
 ## Assumptions
 

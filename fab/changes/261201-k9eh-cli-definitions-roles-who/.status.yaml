@@ -2,20 +2,20 @@ id: k9eh
 name: 261201-k9eh-cli-definitions-roles-who
 created: 2026-12-01T18:44:19Z
 created_by: sahil-noon
-change_type: docs
+change_type: feat
 issues: []
 progress:
     intake: done
     apply: done
-    review: active
-    hydrate: pending
+    review: done
+    hydrate: active
     ship: pending
     review-pr: pending
 plan:
     generated: true
-    task_count: 13
-    acceptance_count: 24
-    acceptance_completed: 0
+    task_count: 17
+    acceptance_count: 29
+    acceptance_completed: 29
 confidence:
     certain: 11
     confident: 9
@@ -30,24 +30,26 @@ confidence:
         disambiguation: 76.3
 stage_metrics:
     intake: {started_at: "2026-12-01T18:44:19Z", driver: fab-new, iterations: 1, completed_at: "2026-12-01T18:51:22Z"}
-    apply: {started_at: "2026-12-01T18:51:22Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-01T19:03:46Z"}
-    review: {started_at: "2026-12-01T19:03:46Z", driver: fab-fff, iterations: 1}
+    apply: {started_at: "2026-12-01T19:15:40Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-01T19:17:52Z"}
+    review: {started_at: "2026-12-01T19:17:52Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-01T19:22:07Z"}
+    hydrate: {started_at: "2026-12-01T19:22:07Z", driver: fab-fff, iterations: 1}
 prs: []
 base_branch: main
 true_impact:
-    added: 3220
+    added: 4205
     deleted: 49
-    net: 3171
+    net: 4156
     excluding:
-        added: 3105
+        added: 3339
         deleted: 35
-        net: 3070
+        net: 3304
     tests:
-        added: 1593
+        added: 1717
         deleted: 3
-        net: 1590
-    computed_at: "2026-12-01T19:03:46Z"
+        net: 1714
+    computed_at: "2026-12-01T19:17:52Z"
     computed_at_stage: apply
+change_type_source: explicit
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-01T19:03:46Z
+last_updated: 2026-12-01T19:22:07Z
