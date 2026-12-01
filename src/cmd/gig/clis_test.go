@@ -276,16 +276,17 @@ func TestWho_DirAndRoleSubstitute(t *testing.T) {
 func TestWho_EmptyPlaceholderDropsArgAndItsBareFlag(t *testing.T) {
 	home := t.TempDir()
 	writeCLI(t, home, "dropper", `description: drop rules
-start: [d, --model, "{model}", --effort, "{effort}", --verbose, "--tag={effort}", "-c", "x={effort}", -n, "{dir}"]
+start: [d, --verbose, --model, "{model}", --effort, "{effort}", "--tag={effort}", "-c", "x={effort}", -n, "{dir}"]
 roles:
   worker: { model: m }
 `)
 	proj := filepath.Join(t.TempDir(), "proj")
 	mkdir(t, proj)
 	env, _ := whoJSON(t, opts{home: home, dir: proj}, "worker", "--cli", "dropper")
-	// --effort/{effort} both go, --tag={effort} goes alone, -c and x={effort} both go;
-	// --verbose has no placeholder and is not directly before an empty one.
-	want := []string{"d", "--model", "m", "--verbose", "-n", "proj"}
+	// --effort/{effort} both go, --tag={effort} goes alone (the argument before it
+	// is not a bare flag), -c and x={effort} both go; --verbose is not directly
+	// before an empty-placeholder argument, so it stays.
+	want := []string{"d", "--verbose", "--model", "m", "-n", "proj"}
 	if !reflect.DeepEqual(env.Result.Command.Start, want) {
 		t.Errorf("start = %v\nwant    %v", env.Result.Command.Start, want)
 	}

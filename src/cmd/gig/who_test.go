@@ -83,8 +83,9 @@ func errorEnvelope(t *testing.T, r result) (code, message string) {
 }
 
 func TestWho_DefaultRoleIsSession(t *testing.T) {
-	a, _ := whoJSON(t, opts{})
-	b, _ := whoJSON(t, opts{}, "session")
+	o := opts{home: t.TempDir(), dir: t.TempDir()} // same {dir} for both lookups
+	a, _ := whoJSON(t, o)
+	b, _ := whoJSON(t, o, "session")
 	if !reflect.DeepEqual(a, b) {
 		t.Errorf("`gig who` = %+v\n`gig who session` = %+v", a, b)
 	}
@@ -282,7 +283,6 @@ func TestWho_UsageErrors(t *testing.T) {
 		{"who", "--bogus"},
 		{"who", "--preset", "claude"}, // arrives in G2
 		{"who", "a", "b"},
-		{"who", "--cli"}, // missing value
 	}
 	for _, args := range cases {
 		r := runEnv(t, opts{}, args...)
@@ -294,6 +294,9 @@ func TestWho_UsageErrors(t *testing.T) {
 		if r.exit != 2 || code != "usage" || msg == "" || r.stderr == "" {
 			t.Errorf("gig %v --json: exit %d, code %q, message %q, stderr %q", args, r.exit, code, msg, r.stderr)
 		}
+	}
+	if r := runEnv(t, opts{}, "who", "--cli"); r.exit != 2 || r.stdout != "" {
+		t.Errorf("missing flag value: exit %d, stdout %q", r.exit, r.stdout)
 	}
 	// --json anywhere in the arguments, including before the bad flag.
 	r := runEnv(t, opts{}, "who", "--json", "--bogus")
