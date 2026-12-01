@@ -207,52 +207,56 @@ implemented yet" wording; the skill page stays within 150 lines. The help-dump t
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `start` and `run` accept `[role]`, `--preset`, `--cli`, `--model`, `--effort`, `--json`, resolve exactly as `who`, and the parsing code is shared with `who`
-- [ ] A-002 R2: Arguments after `--` reach the agent verbatim, after the resolved argv
-- [ ] A-003 R5: `gig start` replaces the gig process (same PID) in the caller's directory with no shell
-- [ ] A-004 R6: `gig start` with no role launches `session`; overrides change the argv as in `who`
-- [ ] A-005 R7: `gig run` delivers the prompt in all three modes and passes stdout, stderr and exit code through
-- [ ] A-006 R9: Definition `env` references are resolved from the caller's environment and passed to the agent
-- [ ] A-007 R11: Root help, `start`/`run` help, `docs/site/skill.md` (synced), `README.md` and the help-dump test cover `start` and `run`
+- [x] A-001 R1: `start` and `run` accept `[role]`, `--preset`, `--cli`, `--model`, `--effort`, `--json`, resolve exactly as `who`, and the parsing code is shared with `who`
+- [x] A-002 R2: Arguments after `--` reach the agent verbatim, after the resolved argv
+- [x] A-003 R5: `gig start` replaces the gig process (same PID) in the caller's directory with no shell
+- [x] A-004 R6: `gig start` with no role launches `session`; overrides change the argv as in `who`
+- [x] A-005 R7: `gig run` delivers the prompt in all three modes and passes stdout, stderr and exit code through
+- [x] A-006 R9: Definition `env` references are resolved from the caller's environment and passed to the agent
+- [x] A-007 R11: Root help, `start`/`run` help, `docs/site/skill.md` (synced), `README.md` and the help-dump test cover `start` and `run`
 
 ### Behavioral Correctness
 
-- [ ] A-008 R3: No byte from gig reaches stdout on a launch path; warnings are on stderr
-- [ ] A-009 R4: `--json` before `--` prints the error envelope only for gig's own pre-launch failures; agent failures print no envelope and no `gig:` line
+- [x] A-008 R3: No byte from gig reaches stdout on a launch path; warnings are on stderr
+- [x] A-009 R4: `--json` before `--` prints the error envelope only for gig's own pre-launch failures; agent failures print no envelope and no `gig:` line
 
 ### Scenario Coverage
 
-- [ ] A-010 R2: A test runs `gig start worker --preset claude-codex -- --foo` against a fake `codex` and asserts the exact argv and cwd
-- [ ] A-011 R7: Tests cover the stdin, argument and flag modes with extra args and a non-zero agent exit
-- [ ] A-012 R5: A test asserts the fake's `$$` equals the spawned gig PID
-- [ ] A-013 R10: A test sends SIGTERM to `gig run` and observes it at the fake
+- [x] A-010 R2: A test runs `gig start worker --preset claude-codex -- --foo` against a fake `codex` and asserts the exact argv and cwd
+- [x] A-011 R7: Tests cover the stdin, argument and flag modes with extra args and a non-zero agent exit
+- [x] A-012 R5: A test asserts the fake's `$$` equals the spawned gig PID
+- [x] A-013 R10: A test sends SIGTERM to `gig run` and observes it at the fake
 
 ### Edge Cases & Error Handling
 
-- [ ] A-014 R8: `gig run` on a definition without `run` exits 1 naming the CLI, before stdin is read
-- [ ] A-015 R8: A binary missing from `PATH` exits 1 naming the CLI and binary, for both `start` and `run`
-- [ ] A-016 R9: An unset or empty `env` reference exits 1 naming both variables, never a value, and the agent never runs
-- [ ] A-017 R1: Two positionals, an invalid role and an unknown flag exit 2
-- [ ] A-018 R7: A signal-killed agent makes gig exit 128+N; trailing newlines are stripped in argument/flag modes only
+- [x] A-014 R8: `gig run` on a definition without `run` exits 1 naming the CLI, before stdin is read
+- [x] A-015 R8: A binary missing from `PATH` exits 1 naming the CLI and binary, for both `start` and `run`
+- [x] A-016 R9: An unset or empty `env` reference exits 1 naming both variables, never a value, and the agent never runs
+- [x] A-017 R1: Two positionals, an invalid role and an unknown flag exit 2
+- [x] A-018 R7: A signal-killed agent makes gig exit 128+N; trailing newlines are stripped in argument/flag modes only
 
 ### Code Quality
 
-- [ ] A-019 Pattern consistency: New commands follow the `xxxCmd() *cobra.Command` constructor pattern with logic in `src/internal/launch` (Constitution VIII)
-- [ ] A-020 No unnecessary duplication: `loadContext`, `resolve.Resolve`, `printWarnings`, `usageArgs`, `envelope` and `report()` are reused; role/flag parsing is not copied
-- [ ] A-021 Readability over cleverness: launch steps (resolve, env, find, exec/run) read in order, each a small named function
-- [ ] A-022 No god functions: no new function exceeds ~50 lines without reason
-- [ ] A-023 No magic strings: prompt modes, signal list and exit offsets are named constants or reuse `clis.Prompt*`
-- [ ] A-024 Tests first: a `test:` commit containing T001–T003 precedes every implementation commit, and every Brief behavior has a test (plan Rule 5, Constitution IX)
+- [x] A-019 Pattern consistency: New commands follow the `xxxCmd() *cobra.Command` constructor pattern with logic in `src/internal/launch` (Constitution VIII)
+- [x] A-020 No unnecessary duplication: `loadContext`, `resolve.Resolve`, `printWarnings`, `usageArgs`, `envelope` and `report()` are reused; role/flag parsing is not copied
+- [x] A-021 Readability over cleverness: launch steps (resolve, env, find, exec/run) read in order, each a small named function
+- [x] A-022 No god functions: no new function exceeds ~50 lines without reason
+- [x] A-023 No magic strings: prompt modes, signal list and exit offsets are named constants or reuse `clis.Prompt*`
+- [x] A-024 Tests first: a `test:` commit containing T001–T003 precedes every implementation commit, and every Brief behavior has a test (plan Rule 5, Constitution IX)
 
 ### Security
 
-- [ ] A-025 R9: No env value is printed in any message, warning or envelope; gig adds no variable beyond the definition's `env`
+- [x] A-025 R9: No env value is printed in any message, warning or envelope; gig adds no variable beyond the definition's `env`
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant (the role/flag parsing `who` held inline was already moved into `src/cmd/gig/lookup.go` and removed from `who.go` in this change; the "not implemented" sentence in `docs/memory/cli/commands.md:11` is memory, which hydrate updates)
 
 ## Assumptions
 
