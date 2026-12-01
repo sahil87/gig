@@ -610,3 +610,56 @@ func TestClis_EmptyRunListRemovesHeadlessForm(t *testing.T) {
 		t.Errorf("start = %v, want claude's inherited", env.Result.Command.Start)
 	}
 }
+
+// A user file that shadows a shipped name and fails only at flatten time is
+// skipped as a whole; definitions extending that name resolve against the
+// definition actually in effect (the shipped one, or an unknown parent).
+func TestClis_FlattenTimeFailureDoesNotPoisonDependents(t *testing.T) {
+	cases := []struct{ name, body string }{
+		{"self-cycle", "description: shadow\nextends: claude\n"},
+		{"unknown-parent", "description: shadow\nextends: nonesuch\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			home := t.TempDir()
+			shadow := writeCLI(t, home, "claude", c.body)
+			writeCLI(t, home, "claude-moonshot", moonshotDef)
+
+			env, r := clisJSON(t, opts{home: home})
+			if cl := find(env.Result, "claude"); cl == nil || cl.Source != "shipped" {
+				t.Errorf("claude = %+v, want the shipped definition in effect", cl)
+			}
+			if m := find(env.Result, "claude-moonshot"); m == nil || m.Source != "user" {
+				t.Errorf("claude-moonshot = %+v, want it listed", m)
+			}
+			if len(env.Warnings) != 1 || !strings.Contains(env.Warnings[0], shadow) {
+				t.Errorf("warnings = %v, want exactly one, naming %s", env.Warnings, shadow)
+			}
+			if strings.Contains(r.stderr, "claude-moonshot.yaml") {
+				t.Errorf("stderr = %q, the dependent must not be skipped", r.stderr)
+			}
+
+			who, _ := whoJSON(t, opts{home: home}, "worker", "--cli", "claude-moonshot")
+			got := who.Result
+			if got.CLI != "claude-moonshot" || got.Model != "kimi-k3" || got.Effort != "high" ||
+				!reflect.DeepEqual(got.Env, map[string]string{"ANTHROPIC_API_KEY": "$MOONSHOT_API_KEY"}) {
+				t.Errorf("who = %+v", got)
+			}
+		})
+	}
+}
+
+// With no shipped definition to fall back on, a failing user file is removed
+// and its dependents fail as unknown-parent on their own.
+func TestClis_FailingUserFileWithoutShippedFallbackRemovesItAndDependents(t *testing.T) {
+	home := t.TempDir()
+	writeCLI(t, home, "base", "description: b\nextends: nonesuch\n")
+	writeCLI(t, home, "kid", "description: k\nextends: base\n")
+	env, r := clisJSON(t, opts{home: home})
+	if find(env.Result, "base") != nil || find(env.Result, "kid") != nil {
+		t.Errorf("names = %v, want both gone", names(env.Result))
+	}
+	if !strings.Contains(r.stderr, "base.yaml") || !strings.Contains(r.stderr, "kid.yaml") {
+		t.Errorf("stderr = %q, want warnings naming both files", r.stderr)
+	}
+}

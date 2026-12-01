@@ -528,8 +528,13 @@ func TestUnknownCommandIsUsageError(t *testing.T) {
 	}
 	r = runEnv(t, opts{}, "bogus", "--json")
 	code, msg := errorEnvelope(t, r)
-	if r.exit != 2 || code != "usage" || msg == "" {
+	if r.exit != 2 || code != "usage" || !strings.Contains(msg, "bogus") {
 		t.Errorf("gig bogus --json: exit %d, code %q, message %q", r.exit, code, msg)
+	}
+	// A flag ahead of the unknown command does not hide it.
+	r = runEnv(t, opts{}, "bogus", "--cli", "x")
+	if r.exit != 2 || r.stdout != "" || !strings.Contains(r.stderr, `unknown command "bogus"`) {
+		t.Errorf("gig bogus --cli x: exit %d, stdout %q, stderr %q", r.exit, r.stdout, r.stderr)
 	}
 	// A bare `gig` still prints help and succeeds.
 	if r := runEnv(t, opts{}); r.exit != 0 || !strings.Contains(r.stdout, "Available Commands") {
