@@ -28,9 +28,10 @@ func newRootCmd(rawArgs []string) *cobra.Command {
 
 gig is the one place that answers "which agent CLI, model and effort for this
 role, here?" so that orchestrators (fab, hexokit) and people ask the same
-question the same way. This build can answer the question (who) and list the
-agent CLIs it knows (clis); presets, starting agents, context hooks and model
-discovery are not implemented yet.`,
+question the same way. This build can answer the question (who), list the
+agent CLIs it knows (clis), and keep the presets that assign them to roles
+(preset); starting agents, context hooks and model discovery are not
+implemented yet.`,
 		Args:          cobra.ArbitraryArgs,
 		RunE:          runRoot,
 		Version:       version,
@@ -53,6 +54,7 @@ discovery are not implemented yet.`,
 	root.AddCommand(
 		whoCmd(),
 		clisCmd(),
+		presetCmd(),
 		updateCmd(),
 		skillCmd(),
 		helpDumpCmd(),
@@ -121,7 +123,7 @@ func unknownCommand(root *cobra.Command, rawArgs []string) string {
 
 // valueFlags are the flags that take a separate value argument, so the token
 // after one is that value even when it looks like --json.
-var valueFlags = map[string]bool{"--cli": true, "--model": true, "--effort": true}
+var valueFlags = map[string]bool{"--cli": true, "--model": true, "--effort": true, "--preset": true}
 
 // jsonRequested reports whether --json is on in the raw arguments: bare
 // `--json`, or `--json=<bool>` with a true value, before any "--" terminator

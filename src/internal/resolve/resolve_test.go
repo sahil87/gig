@@ -5,11 +5,22 @@ import (
 	"testing"
 
 	"github.com/sahil87/gig/internal/clis"
+	"github.com/sahil87/gig/internal/presets"
 )
 
 func defs(t *testing.T) *clis.Set {
 	t.Helper()
 	s, err := clis.Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// noPresets loads the shipped presets only: an empty config root and cwd.
+func noPresets(t *testing.T) *presets.Set {
+	t.Helper()
+	s, err := presets.Load(t.TempDir(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +43,7 @@ func TestResolve_BuiltinAssignment(t *testing.T) {
 		{"review", "codex", "m", "xhigh", Flags{CLI: "codex", Model: "m"}},
 	}
 	for _, c := range cases {
-		out, err := Resolve(c.role, c.flags, d, "/x/proj")
+		out, err := Resolve(c.role, c.flags, d, noPresets(t), "/x/proj")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -44,7 +55,7 @@ func TestResolve_BuiltinAssignment(t *testing.T) {
 }
 
 func TestResolve_OriginsAndWarnings(t *testing.T) {
-	out, err := Resolve("foo", Flags{Effort: "low"}, defs(t), "/x/proj")
+	out, err := Resolve("foo", Flags{Effort: "low"}, defs(t), noPresets(t), "/x/proj")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +72,7 @@ func TestResolve_OriginsAndWarnings(t *testing.T) {
 }
 
 func TestResolve_EffortOnEffortlessCLI(t *testing.T) {
-	out, err := Resolve("worker", Flags{CLI: "kimi", Effort: "high"}, defs(t), "/x")
+	out, err := Resolve("worker", Flags{CLI: "kimi", Effort: "high"}, defs(t), noPresets(t), "/x")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +82,7 @@ func TestResolve_EffortOnEffortlessCLI(t *testing.T) {
 }
 
 func TestResolve_UnknownCLI(t *testing.T) {
-	if _, err := Resolve("worker", Flags{CLI: "nope"}, defs(t), "/x"); err == nil || !strings.Contains(err.Error(), `unknown CLI "nope"`) {
+	if _, err := Resolve("worker", Flags{CLI: "nope"}, defs(t), noPresets(t), "/x"); err == nil || !strings.Contains(err.Error(), `unknown CLI "nope"`) {
 		t.Errorf("err = %v", err)
 	}
 }

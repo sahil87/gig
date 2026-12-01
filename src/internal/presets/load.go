@@ -1,0 +1,279 @@
+package presets
+
+import (
+	"embed"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/sahil87/gig/internal/config"
+	"github.com/sahil87/gig/internal/roles"
+)
+
+//go:embed shipped/*.yaml
+var shippedFS embed.FS
+
+const (
+	// Default is the preset used when nothing names one.
+	Default = "claude"
+
+	userDirName = "presets"
+	fileExt     = ".yaml"
+)
+
+// entry is one preset definition and where it came from.
+type entry struct {
+	preset Preset
+	source string
+	path   string // user and repo presets
+}
+
+// Set is every preset visible from one working directory: shipped, the repo's
+// and the user's, with the user's winning a name over the repo's and neither
+// able to redefine a shipped one.
+type Set struct {
+	Warnings []string       // problems found while loading, without "warning:"
+	Machine  config.Machine // config.yaml
+	Repo     RepoFile       // the nearest gig.yaml
+
+	root    string
+	entries map[string]*entry // every effective definition, usable or not
+	flat    map[string]Flat   // the usable ones, flattened
+}
+
+// Load reads the shipped presets, <root>/presets/*.yaml, <root>/config.yaml
+// and the nearest gig.yaml from cwd upward. Loading is fail-open (Constitution
+// III): an invalid file or entry is skipped with a warning, and a preset whose
+// `extends` is broken is treated as undefined, with a warning saying why.
+func Load(root, cwd string) (*Set, error) {
+	shipped, err := loadShipped()
+	if err != nil {
+		return nil, err
+	}
+	s := &Set{Warnings: []string{}, root: root, entries: shipped}
+	user := s.loadUser(filepath.Join(root, userDirName))
+	s.Machine = config.ReadMachine(root)
+	s.Warnings = append(s.Warnings, s.Machine.Warnings...)
+	repo := s.loadRepo(cwd)
+	for _, layer := range []map[string]*entry{repo, user} { // later layers win a name
+		for name, e := range layer {
+			s.entries[name] = e
+		}
+	}
+	s.flattenAll()
+	return s, nil
+}
+
+func (s *Set) warn(format string, args ...any) {
+	s.Warnings = append(s.Warnings, fmt.Sprintf(format, args...))
+}
+
+func (s *Set) warnReserved(name, path string) {
+	s.warn("preset %q in %s ignored: shipped presets cannot be redefined", name, path)
+}
+
+func loadShipped() (map[string]*entry, error) {
+	files, err := shippedFS.ReadDir("shipped")
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]*entry{}
+	for _, f := range files {
+		data, err := shippedFS.ReadFile("shipped/" + f.Name())
+		if err != nil {
+			return nil, err
+		}
+		p, err := decodeYAML(data)
+		if err != nil { // a build defect, not a user error
+			return nil, fmt.Errorf("shipped preset %s: %w", f.Name(), err)
+		}
+		out[strings.TrimSuffix(f.Name(), fileExt)] = &entry{preset: p, source: SourceShipped}
+	}
+	return out, nil
+}
+
+var shippedNames = func() map[string]bool {
+	set, err := loadShipped()
+	if err != nil {
+		panic(err) // the embedded files are checked by the tests
+	}
+	names := map[string]bool{}
+	for n := range set {
+		names[n] = true
+	}
+	return names
+}()
+
+// isShippedName reports whether name is one of the reserved shipped presets.
+func isShippedName(name string) bool { return shippedNames[name] }
+
+// loadUser reads every valid preset under dir; a missing dir is empty.
+func (s *Set) loadUser(dir string) map[string]*entry {
+	out := map[string]*entry{}
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		return out // absent (or unreadable): nothing to add
+	}
+	for _, f := range files {
+		if f.IsDir() || !strings.HasSuffix(f.Name(), fileExt) || strings.HasPrefix(f.Name(), ".") {
+			continue
+		}
+		name := strings.TrimSuffix(f.Name(), fileExt)
+		path := filepath.Join(dir, f.Name())
+		switch {
+		case !roles.ValidName(name):
+			s.warn("skipping %s: %q is not a valid preset name", path, name)
+		case isShippedName(name):
+			s.warnReserved(name, path)
+		default:
+			p, err := readUserFile(path)
+			if err != nil {
+				s.warn("skipping %s: %v", path, err)
+				continue
+			}
+			out[name] = &entry{preset: p, source: SourceUser, path: path}
+		}
+	}
+	return out
+}
+
+func readUserFile(path string) (Preset, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Preset{}, err
+	}
+	return decodeYAML(data)
+}
+
+// flattenAll resolves every definition through `extends`; one that cannot be
+// resolved is left out of the usable set with a warning.
+func (s *Set) flattenAll() {
+	s.flat = map[string]Flat{}
+	for _, name := range sortedNames(s.entries) {
+		flat, err := flatten(name, s.get)
+		if err != nil {
+			s.warn("preset %q%s is unusable: %v", name, s.entries[name].where(), err)
+			continue
+		}
+		s.flat[name] = flat
+	}
+}
+
+// where renders " in <path>" for presets that live in a file.
+func (e *entry) where() string {
+	if e.path == "" {
+		return ""
+	}
+	return " in " + e.path
+}
+
+func sortedNames[V any](m map[string]V) []string {
+	names := make([]string, 0, len(m))
+	for n := range m {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// get finds a definition in the combined namespace, usable or not.
+func (s *Set) get(name string) (Preset, bool) {
+	e, ok := s.entries[name]
+	if !ok {
+		return Preset{}, false
+	}
+	return e.preset, true
+}
+
+// Lookup returns the flattened preset called name. A preset that is undefined
+// or unusable is not found.
+func (s *Set) Lookup(name string) (Flat, bool) {
+	f, ok := s.flat[name]
+	return f, ok
+}
+
+// Names returns the usable preset names, sorted.
+func (s *Set) Names() []string { return sortedNames(s.flat) }
+
+// UnknownError is the error for a name that is not a usable preset.
+func (s *Set) UnknownError(name string) error {
+	return fmt.Errorf("unknown preset %q (known: %s)", name, strings.Join(s.Names(), ", "))
+}
+
+// Entry is one usable preset as defined, with where it came from.
+type Entry struct {
+	Name   string
+	Source string
+	Path   string // user and repo presets
+	Preset Preset
+}
+
+// Entry returns the usable preset called name.
+func (s *Set) Entry(name string) (Entry, bool) {
+	if _, ok := s.flat[name]; !ok {
+		return Entry{}, false
+	}
+	e := s.entries[name]
+	return Entry{name, e.source, e.path, e.preset}, true
+}
+
+// List returns every usable preset sorted by name. A definition that another
+// one shadows, or that was ignored, is not listed.
+func (s *Set) List() []Entry {
+	out := make([]Entry, 0, len(s.flat))
+	for _, name := range s.Names() {
+		e, _ := s.Entry(name)
+		out = append(out, e)
+	}
+	return out
+}
+
+// IsDefault reports whether name is the machine default.
+func (s *Set) IsDefault(name string) bool { return s.Machine.Preset == name }
+
+// Listing is the `gig preset ls` view of one preset.
+type Listing struct {
+	Name        string `json:"name"`
+	Source      string `json:"source"`
+	Path        string `json:"path,omitempty"`
+	Description string `json:"description"`
+	Extends     string `json:"extends,omitempty"`
+	Default     bool   `json:"default"`
+}
+
+// View is the `gig preset show` view: the preset as written, not flattened.
+type View struct {
+	Name        string              `json:"name"`
+	Source      string              `json:"source"`
+	Path        string              `json:"path,omitempty"`
+	Default     bool                `json:"default"`
+	Description string              `json:"description"`
+	Extends     string              `json:"extends,omitempty"`
+	Roles       map[string]RolePick `json:"roles"`
+}
+
+// Listing returns e's list view.
+func (e Entry) Listing(isDefault bool) Listing {
+	return Listing{e.Name, e.Source, e.Path, e.Preset.Description, e.Preset.Extends, isDefault}
+}
+
+// View returns e's show view.
+func (e Entry) View(isDefault bool) View {
+	roles := e.Preset.Roles
+	if roles == nil {
+		roles = map[string]RolePick{}
+	}
+	return View{e.Name, e.Source, e.Path, isDefault, e.Preset.Description, e.Preset.Extends, roles}
+}
+
+// Listings returns the list view of every usable preset.
+func (s *Set) Listings() []Listing {
+	entries := s.List()
+	out := make([]Listing, len(entries))
+	for i, e := range entries {
+		out[i] = e.Listing(s.IsDefault(e.Name))
+	}
+	return out
+}
