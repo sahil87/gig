@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-01T21:59:15Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-01T22:20:57Z"}
     review: {started_at: "2026-12-01T22:20:57Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-01T22:29:47Z"}
     hydrate: {started_at: "2026-12-01T22:29:47Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-01T22:34:59Z"}
-    ship: {started_at: "2026-12-01T22:34:59Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-01T22:34:59Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-01T22:35:41Z"}
+prs:
+    - https://github.com/sahil87/gig/pull/2
 change_type_source: explicit
 base_branch: 261201-k9eh-cli-definitions-roles-who
 true_impact:
-    added: 6150
-    deleted: 242
-    net: 5908
+    added: 6442
+    deleted: 279
+    net: 6163
     excluding:
         added: 5186
         deleted: 166
@@ -49,9 +50,9 @@ true_impact:
         added: 2985
         deleted: 18
         net: 2967
-    computed_at: "2026-12-01T22:34:59Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-01T22:35:41Z"
+    computed_at_stage: ship
 summary: 'Presets: shipped set, user/repo locations, extends, config.yaml, gig.yaml, --preset on gig who, and the gig preset commands'
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-01T22:34:59Z
+last_updated: 2026-12-01T22:35:41Z
