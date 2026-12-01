@@ -35,7 +35,7 @@ func roleOf(positional []string) (string, error) {
 		role = positional[0]
 	}
 	if !roles.ValidName(role) {
-		return "", envelope.Usage("invalid role name %q (letters, digits, _ and -; at most 64 characters, not starting with -)", role)
+		return "", envelope.Usage("invalid role name %q (%s)", role, nameRule)
 	}
 	return role, nil
 }

@@ -16,9 +16,9 @@ func runCmd() *cobra.Command {
 		Long: `Run the agent that plays a role here, headless, on a prompt read from stdin.
 The role defaults to session. gig looks the role up exactly as "gig who" does,
 context hooks included (unless --preset is given), then runs the CLI's headless
-command in the current directory and passes the
-agent's stdout, stderr and exit code through. Everything after -- is appended
-to the agent's arguments before the prompt.
+command in the current directory and passes the agent's stdout, stderr and exit
+code through. Everything after -- is appended to the agent's arguments before
+the prompt.
 
 The CLI definition's prompt mode says how the prompt arrives: stdin streams
 gig's stdin to the agent; argument reads all of stdin, strips trailing
