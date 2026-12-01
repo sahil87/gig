@@ -10,11 +10,9 @@ import (
 	"os/exec"
 	"os/signal"
 	"syscall"
-)
 
-// signalExitBase is added to a signal number for the exit code of a child
-// the signal killed, as shells do.
-const signalExitBase = 128
+	"github.com/sahil87/gig/internal/proc"
+)
 
 // forwarded are the signals gig passes on to a child it waits for.
 var forwarded = []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT}
@@ -83,8 +81,5 @@ func exitCode(cmd *exec.Cmd, waitErr error) (int, error) {
 	if waitErr != nil && !errors.As(waitErr, &exitErr) {
 		return 0, fmt.Errorf("waiting for %q: %w", cmd.Args[0], waitErr)
 	}
-	if status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && status.Signaled() {
-		return signalExitBase + int(status.Signal()), nil
-	}
-	return cmd.ProcessState.ExitCode(), nil
+	return proc.ExitStatus(cmd.ProcessState), nil
 }

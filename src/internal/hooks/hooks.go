@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/sahil87/gig/internal/proc"
 	"github.com/sahil87/gig/internal/roles"
 )
 
@@ -195,7 +196,7 @@ func (h Hook) exec(stdin []byte) result {
 	case ctx.Err() != nil && err != nil:
 		res.timedOut = true
 	case errors.As(err, &exitErr):
-		res.status = exitStatus(exitErr)
+		res.status = proc.ExitStatus(exitErr.ProcessState)
 	case err != nil && !errors.Is(err, exec.ErrWaitDelay):
 		res.startErr = err
 	}
