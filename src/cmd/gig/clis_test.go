@@ -1,0 +1,588 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// cliEntry is one element of `gig clis --json` result.
+type cliEntry struct {
+	Name        string         `json:"name"`
+	Source      string         `json:"source"`
+	Path        string         `json:"path"`
+	Description string         `json:"description"`
+	Extends     string         `json:"extends"`
+	Can         map[string]any `json:"can"`
+}
+
+type clisEnvelope struct {
+	Schema   int        `json:"schema"`
+	Result   []cliEntry `json:"result"`
+	Warnings []string   `json:"warnings"`
+}
+
+// clisJSON runs `gig clis --json`, requires exit 0 and returns the parsed
+// envelope plus the raw result.
+func clisJSON(t *testing.T, o opts) (clisEnvelope, result) {
+	t.Helper()
+	r := runEnv(t, o, "clis", "--json")
+	if r.exit != 0 {
+		t.Fatalf("gig clis --json: exit %d, stderr %q", r.exit, r.stderr)
+	}
+	var env clisEnvelope
+	if err := json.Unmarshal([]byte(r.stdout), &env); err != nil {
+		t.Fatalf("stdout is not JSON: %v\n%s", err, r.stdout)
+	}
+	if env.Schema != 1 {
+		t.Errorf("schema = %d, want 1", env.Schema)
+	}
+	return env, r
+}
+
+func names(entries []cliEntry) []string {
+	out := make([]string, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, e.Name)
+	}
+	return out
+}
+
+func find(entries []cliEntry, name string) *cliEntry {
+	for i := range entries {
+		if entries[i].Name == name {
+			return &entries[i]
+		}
+	}
+	return nil
+}
+
+// --- config root (R1) ---
+
+func TestConfigRoot_XDGConfigHomeIsNotHonored(t *testing.T) {
+	home, xdg := t.TempDir(), t.TempDir()
+	mkdir(t, filepath.Join(xdg, "gig", "clis"))
+	if err := os.WriteFile(filepath.Join(xdg, "gig", "clis", "zzz.yaml"), []byte("description: z\nstart: [zzz]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeCLI(t, home, "yyy", "description: y\nstart: [yyy]\n")
+
+	env, _ := clisJSON(t, opts{home: home, env: []string{"XDG_CONFIG_HOME=" + xdg}})
+	if find(env.Result, "zzz") != nil {
+		t.Error("a definition under $XDG_CONFIG_HOME was read; the root is fixed at $HOME/.config/gig")
+	}
+	if y := find(env.Result, "yyy"); y == nil || y.Source != "user" {
+		t.Errorf("yyy = %+v, want a user definition from $HOME/.config/gig", y)
+	}
+}
+
+func TestConfigRoot_UnsetHomeIsAnActionableError(t *testing.T) {
+	for _, args := range [][]string{{"who"}, {"clis"}, {"clis", "show", "claude"}} {
+		for _, o := range []opts{{noHome: true}, {env: []string{"HOME="}}} {
+			r := runEnv(t, o, args...)
+			if r.exit != 1 || r.stdout != "" {
+				t.Errorf("gig %v: exit %d, stdout %q; want exit 1 and no stdout", args, r.exit, r.stdout)
+			}
+			if !strings.Contains(r.stderr, "$HOME is not set") || !strings.Contains(r.stderr, ".config/gig") {
+				t.Errorf("gig %v: stderr = %q; want it to name $HOME and ~/.config/gig", args, r.stderr)
+			}
+		}
+	}
+	r := runEnv(t, opts{noHome: true}, "who", "--json")
+	code, msg := errorEnvelope(t, r)
+	if r.exit != 1 || code != "operational" || !strings.Contains(msg, "$HOME") {
+		t.Errorf("exit %d, code %q, message %q", r.exit, code, msg)
+	}
+}
+
+// --- shipped set and overrides (R4, R5) ---
+
+func TestClis_ListsShippedDefinitions(t *testing.T) {
+	env, r := clisJSON(t, opts{})
+	if got := names(env.Result); !reflect.DeepEqual(got, []string{"agy", "claude", "codex", "kimi"}) {
+		t.Errorf("names = %v, want agy claude codex kimi (sorted)", got)
+	}
+	for _, e := range env.Result {
+		if e.Source != "shipped" || e.Path != "" {
+			t.Errorf("%s: source %q path %q, want shipped with no path", e.Name, e.Source, e.Path)
+		}
+		if e.Description == "" || e.Can == nil {
+			t.Errorf("%s: description %q can %v", e.Name, e.Description, e.Can)
+		}
+	}
+	if d := find(env.Result, "claude").Description; !strings.Contains(d, "2.31.1") {
+		t.Errorf("claude description %q must record its fab 2.31.1 provenance", d)
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(r.stdout), &raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := raw["sources"]; ok {
+		t.Error("list commands omit sources")
+	}
+	if string(raw["warnings"]) != "[]" {
+		t.Errorf("warnings = %s, want []", raw["warnings"])
+	}
+}
+
+func TestClis_UserFileOverridesShippedAndAdds(t *testing.T) {
+	home := t.TempDir()
+	path := writeCLI(t, home, "codex", `description: my codex
+start: [mycodex, --go, "{model}"]
+roles:
+  worker: { model: mine }
+`)
+	writeCLI(t, home, "extra", "description: an added one\nstart: [extra]\n")
+
+	env, _ := clisJSON(t, opts{home: home})
+	if got := names(env.Result); !reflect.DeepEqual(got, []string{"agy", "claude", "codex", "extra", "kimi"}) {
+		t.Errorf("names = %v", got)
+	}
+	codex := find(env.Result, "codex")
+	if codex.Source != "user" || codex.Path != path || codex.Description != "my codex" {
+		t.Errorf("codex = %+v, want source user, path %s", codex, path)
+	}
+	if find(env.Result, "extra").Source != "user" || find(env.Result, "claude").Source != "shipped" {
+		t.Errorf("sources wrong: %+v", env.Result)
+	}
+
+	who, _ := whoJSON(t, opts{home: home}, "worker", "--cli", "codex")
+	if want := []string{"mycodex", "--go", "mine"}; !reflect.DeepEqual(who.Result.Command.Start, want) {
+		t.Errorf("start = %v, want %v (wholesale override, no merge with shipped)", who.Result.Command.Start, want)
+	}
+	// Wholesale: the shipped review entry is gone, so review falls back to the user's worker entry.
+	rev, _ := whoJSON(t, opts{home: home}, "review", "--cli", "codex")
+	if rev.Result.Model != "mine" || rev.Result.Effort != "" {
+		t.Errorf("review = %s/%s, want mine/empty", rev.Result.Model, rev.Result.Effort)
+	}
+}
+
+func TestClis_InvalidUserFileFailsOpen(t *testing.T) {
+	home := t.TempDir()
+	path := writeCLI(t, home, "codex", "description: broken\nstart: [codex]\nprompt: carrier-pigeon\n")
+
+	env, r := clisJSON(t, opts{home: home})
+	if c := find(env.Result, "codex"); c == nil || c.Source != "shipped" {
+		t.Errorf("codex = %+v, want the shipped definition to stay in effect", c)
+	}
+	if !strings.Contains(r.stderr, "warning:") || !strings.Contains(r.stderr, path) || !strings.Contains(r.stderr, "prompt") {
+		t.Errorf("stderr = %q, want a warning naming %s and the prompt problem", r.stderr, path)
+	}
+	if len(env.Warnings) != 1 || !strings.Contains(env.Warnings[0], path) {
+		t.Errorf("warnings = %v", env.Warnings)
+	}
+	// who still resolves with the shipped definition.
+	who, _ := whoJSON(t, opts{home: home}, "worker", "--cli", "codex")
+	if who.Result.Model != "gpt-6-astra" {
+		t.Errorf("model = %q, want the shipped codex's gpt-6-astra", who.Result.Model)
+	}
+}
+
+func TestClis_OnlyInvalidDefinitionIsUnknownAndNamesTheFile(t *testing.T) {
+	home := t.TempDir()
+	path := writeCLI(t, home, "broken", "description: broken\nstart: [broken, \"{tier}\"]\n")
+	r := runEnv(t, opts{home: home}, "who", "--cli", "broken")
+	if r.exit != 1 || r.stdout != "" {
+		t.Fatalf("exit %d, stdout %q", r.exit, r.stdout)
+	}
+	if !strings.Contains(r.stderr, `unknown CLI "broken"`) || !strings.Contains(r.stderr, path) {
+		t.Errorf("stderr = %q, want unknown CLI naming %s", r.stderr, path)
+	}
+}
+
+// --- validation (R2, R3) ---
+
+func TestClis_ValidationRefusesBadFiles(t *testing.T) {
+	cases := []struct {
+		name, file, body, wantInWarning string
+	}{
+		{"unknown-placeholder", "tier", "description: t\nstart: [tier, \"{tier}\"]\n", "{tier}"},
+		{"unknown-placeholder-in-run", "tierrun", "description: t\nstart: [t]\nrun: [t, \"--x={nope}\"]\n", "{nope}"},
+		{"literal-env", "lit", "description: l\nstart: [l]\nenv: { API_KEY: sk-secret-literal }\n", "API_KEY"},
+		{"bad-prompt", "pigeon", "description: p\nstart: [p]\nprompt: carrier-pigeon\n", "prompt"},
+		{"unknown-key", "typo", "description: t\nstrat: [t]\nstart: [t]\n", "strat"},
+		{"empty-start", "nostart", "description: n\nstart: []\n", "start"},
+		{"missing-start", "missing", "description: n\n", "start"},
+		{"bad-name", "bad name", "description: n\nstart: [n]\n", "bad name"},
+		{"not-yaml", "garbage", ":\n  - [unterminated\n", "garbage"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			home := t.TempDir()
+			path := writeCLI(t, home, c.file, c.body)
+			env, r := clisJSON(t, opts{home: home})
+			if got := names(env.Result); !reflect.DeepEqual(got, []string{"agy", "claude", "codex", "kimi"}) {
+				t.Errorf("names = %v, the invalid file must be skipped", got)
+			}
+			if !strings.Contains(r.stderr, "warning:") || !strings.Contains(r.stderr, path) || !strings.Contains(r.stderr, c.wantInWarning) {
+				t.Errorf("stderr = %q, want a warning naming %s and %q", r.stderr, path, c.wantInWarning)
+			}
+			if len(env.Warnings) != 1 {
+				t.Errorf("warnings = %v, want exactly the skipped file", env.Warnings)
+			}
+			if strings.Contains(r.stderr+r.stdout, "sk-secret-literal") {
+				t.Error("a literal env value must never be echoed")
+			}
+		})
+	}
+}
+
+func TestClis_AcceptsNameBoundariesAndIgnoresOtherFiles(t *testing.T) {
+	home := t.TempDir()
+	long := strings.Repeat("a", 64)
+	writeCLI(t, home, long, "description: l\nstart: [l]\n")
+	writeCLI(t, home, "_under-score_9", "description: u\nstart: [u]\n")
+	writeCLI(t, home, strings.Repeat("a", 65), "description: too long\nstart: [l]\n")
+	if err := os.WriteFile(filepath.Join(home, ".config", "gig", "clis", "notes.txt"), []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	env, r := clisJSON(t, opts{home: home})
+	if find(env.Result, long) == nil || find(env.Result, "_under-score_9") == nil {
+		t.Errorf("valid boundary names missing: %v", names(env.Result))
+	}
+	if find(env.Result, strings.Repeat("a", 65)) != nil {
+		t.Error("a 65-character name must be refused")
+	}
+	if strings.Contains(r.stderr, "notes.txt") {
+		t.Errorf("non-yaml files are ignored silently, stderr = %q", r.stderr)
+	}
+}
+
+// --- placeholders (R7) ---
+
+func TestWho_DirAndRoleSubstitute(t *testing.T) {
+	home := t.TempDir()
+	writeCLI(t, home, "echoer", "description: e\nstart: [echo, \"{dir}\", \"--role={role}\"]\nrun: [echo, \"{role}\"]\n")
+	proj := filepath.Join(t.TempDir(), "proj")
+	mkdir(t, proj)
+	env, _ := whoJSON(t, opts{home: home, dir: proj}, "worker", "--cli", "echoer")
+	if want := []string{"echo", "proj", "--role=worker"}; !reflect.DeepEqual(env.Result.Command.Start, want) {
+		t.Errorf("start = %v, want %v", env.Result.Command.Start, want)
+	}
+	if want := []string{"echo", "worker"}; !reflect.DeepEqual(env.Result.Command.Run, want) {
+		t.Errorf("run = %v, want %v", env.Result.Command.Run, want)
+	}
+	// An unregistered role substitutes its own name, not "worker".
+	env, _ = whoJSON(t, opts{home: home, dir: proj}, "foo", "--cli", "echoer")
+	if want := []string{"echo", "proj", "--role=foo"}; !reflect.DeepEqual(env.Result.Command.Start, want) {
+		t.Errorf("start = %v, want %v", env.Result.Command.Start, want)
+	}
+}
+
+func TestWho_EmptyPlaceholderDropsArgAndItsBareFlag(t *testing.T) {
+	home := t.TempDir()
+	writeCLI(t, home, "dropper", `description: drop rules
+start: [d, --model, "{model}", --effort, "{effort}", --verbose, "--tag={effort}", "-c", "x={effort}", -n, "{dir}"]
+roles:
+  worker: { model: m }
+`)
+	proj := filepath.Join(t.TempDir(), "proj")
+	mkdir(t, proj)
+	env, _ := whoJSON(t, opts{home: home, dir: proj}, "worker", "--cli", "dropper")
+	// --effort/{effort} both go, --tag={effort} goes alone, -c and x={effort} both go;
+	// --verbose has no placeholder and is not directly before an empty one.
+	want := []string{"d", "--model", "m", "--verbose", "-n", "proj"}
+	if !reflect.DeepEqual(env.Result.Command.Start, want) {
+		t.Errorf("start = %v\nwant    %v", env.Result.Command.Start, want)
+	}
+}
+
+func TestWho_EmptyDropKeepsAFlagThatHasItsOwnPlaceholder(t *testing.T) {
+	home := t.TempDir()
+	writeCLI(t, home, "keeper", `description: keep
+start: [k, "--name={dir}", "{effort}"]
+`)
+	proj := filepath.Join(t.TempDir(), "proj")
+	mkdir(t, proj)
+	env, _ := whoJSON(t, opts{home: home, dir: proj}, "worker", "--cli", "keeper")
+	if want := []string{"k", "--name=proj"}; !reflect.DeepEqual(env.Result.Command.Start, want) {
+		t.Errorf("start = %v, want %v", env.Result.Command.Start, want)
+	}
+}
+
+// --- extends and env (R6) ---
+
+const moonshotDef = `description: Claude Code against Moonshot
+extends: claude
+env: { ANTHROPIC_API_KEY: "$MOONSHOT_API_KEY" }
+roles:
+  worker: { model: kimi-k3 }
+`
+
+func TestWho_ExtendsAndEnvEndToEnd(t *testing.T) {
+	home := t.TempDir()
+	writeCLI(t, home, "claude-moonshot", moonshotDef)
+	// A set variable's value must never appear anywhere in the output.
+	o := opts{home: home, env: []string{"MOONSHOT_API_KEY=sk-super-secret"}}
+
+	env, r := whoJSON(t, o, "worker", "--cli", "claude-moonshot")
+	got := env.Result
+	if got.CLI != "claude-moonshot" || got.Model != "kimi-k3" || got.Effort != "high" {
+		t.Errorf("got %s/%s/%s, want claude-moonshot/kimi-k3/high (effort from claude's worker entry)", got.CLI, got.Model, got.Effort)
+	}
+	if got.Command.Start[0] != "claude" || !contains(got.Command.Start, "kimi-k3") || !contains(got.Command.Start, "bypassPermissions") {
+		t.Errorf("start = %v, want claude's argv with kimi-k3", got.Command.Start)
+	}
+	if !reflect.DeepEqual(got.Env, map[string]string{"ANTHROPIC_API_KEY": "$MOONSHOT_API_KEY"}) {
+		t.Errorf("env = %v, want the reference verbatim", got.Env)
+	}
+	if strings.Contains(r.stdout+r.stderr, "sk-super-secret") {
+		t.Error("an environment value leaked into gig's output")
+	}
+	if !got.Can.Native {
+		t.Error("can.native should be inherited from claude")
+	}
+
+	// session still resolves claude's own entry, merged per role.
+	sess, _ := whoJSON(t, o, "session", "--cli", "claude-moonshot")
+	if sess.Result.Model != "opus" || sess.Result.Effort != "high" {
+		t.Errorf("session = %s/%s, want opus/high", sess.Result.Model, sess.Result.Effort)
+	}
+
+	// The human form also prints the reference, not the value.
+	h := runEnv(t, o, "who", "worker", "--cli", "claude-moonshot")
+	if strings.Contains(h.stdout+h.stderr, "sk-super-secret") {
+		t.Error("human output leaked an environment value")
+	}
+}
+
+func TestWho_ExtendsReplacesListsWhole(t *testing.T) {
+	home := t.TempDir()
+	writeCLI(t, home, "slim", `description: own argv
+extends: codex
+start: [slim, "{model}"]
+`)
+	env, _ := whoJSON(t, opts{home: home}, "review", "--cli", "slim")
+	if want := []string{"slim", "gpt-5.6-sol"}; !reflect.DeepEqual(env.Result.Command.Start, want) {
+		t.Errorf("start = %v, want %v (lists are replaced, not concatenated)", env.Result.Command.Start, want)
+	}
+	if env.Result.Command.Run == nil || env.Result.Command.Run[1] != "exec" {
+		t.Errorf("run = %v, want codex's run inherited", env.Result.Command.Run)
+	}
+	if env.Result.SkillPrefix != "$" || env.Result.Effort != "xhigh" {
+		t.Errorf("skill_prefix %q effort %q, want $ and xhigh inherited", env.Result.SkillPrefix, env.Result.Effort)
+	}
+}
+
+func TestClis_ExtendsCycleIsRefused(t *testing.T) {
+	home := t.TempDir()
+	pa := writeCLI(t, home, "cyc-a", "description: a\nextends: cyc-b\nstart: [a]\n")
+	pb := writeCLI(t, home, "cyc-b", "description: b\nextends: cyc-a\nstart: [b]\n")
+	env, r := clisJSON(t, opts{home: home})
+	if find(env.Result, "cyc-a") != nil || find(env.Result, "cyc-b") != nil {
+		t.Errorf("cycle members must be refused: %v", names(env.Result))
+	}
+	if !strings.Contains(r.stderr, pa) || !strings.Contains(r.stderr, pb) || !strings.Contains(strings.ToLower(r.stderr), "cycle") {
+		t.Errorf("stderr = %q, want warnings naming both files and a cycle", r.stderr)
+	}
+	// Self-extension is the shortest cycle.
+	writeCLI(t, home, "selfie", "description: s\nextends: selfie\nstart: [s]\n")
+	if env, _ = clisJSON(t, opts{home: home}); find(env.Result, "selfie") != nil {
+		t.Error("a definition extending itself must be refused")
+	}
+}
+
+func TestClis_ExtendsChainLimit(t *testing.T) {
+	// Five definitions in a chain (c1 -> c2 -> c3 -> c4 -> claude) work; a sixth does not.
+	home := t.TempDir()
+	writeCLI(t, home, "c4", "description: c4\nextends: claude\n")
+	writeCLI(t, home, "c3", "description: c3\nextends: c4\n")
+	writeCLI(t, home, "c2", "description: c2\nextends: c3\n")
+	writeCLI(t, home, "c1", "description: c1\nextends: c2\n")
+	env, _ := clisJSON(t, opts{home: home})
+	if find(env.Result, "c1") == nil {
+		t.Errorf("a chain of five must work: %v", names(env.Result))
+	}
+	who, _ := whoJSON(t, opts{home: home}, "worker", "--cli", "c1")
+	if who.Result.Model != "sonnet" {
+		t.Errorf("model = %q, want sonnet through the chain", who.Result.Model)
+	}
+
+	writeCLI(t, home, "c0", "description: c0\nextends: c1\n")
+	env, r := clisJSON(t, opts{home: home})
+	if find(env.Result, "c0") != nil {
+		t.Error("a chain of six must be refused")
+	}
+	if !strings.Contains(r.stderr, "c0") {
+		t.Errorf("stderr = %q, want a warning naming c0", r.stderr)
+	}
+}
+
+func TestClis_ExtendsUnknownParentIsRefused(t *testing.T) {
+	home := t.TempDir()
+	writeCLI(t, home, "orphan", "description: o\nextends: nonesuch\n")
+	env, r := clisJSON(t, opts{home: home})
+	if find(env.Result, "orphan") != nil || !strings.Contains(r.stderr, "nonesuch") {
+		t.Errorf("names = %v, stderr = %q", names(env.Result), r.stderr)
+	}
+}
+
+func TestClis_ListsExtendsAndUserSource(t *testing.T) {
+	home := t.TempDir()
+	path := writeCLI(t, home, "claude-moonshot", moonshotDef)
+	env, _ := clisJSON(t, opts{home: home})
+	m := find(env.Result, "claude-moonshot")
+	if m == nil || m.Source != "user" || m.Path != path || m.Extends != "claude" {
+		t.Errorf("entry = %+v", m)
+	}
+}
+
+// --- gig clis (human) and gig clis show (R13) ---
+
+func TestClis_HumanColumns(t *testing.T) {
+	home := t.TempDir()
+	writeCLI(t, home, "mine", "description: my own\nstart: [mine]\n")
+	r := runEnv(t, opts{home: home}, "clis")
+	if r.exit != 0 || r.stderr != "" {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	lines := strings.Split(strings.TrimRight(r.stdout, "\n"), "\n")
+	if len(lines) != 6 {
+		t.Fatalf("want a header plus 5 CLIs, got %d lines:\n%s", len(lines), r.stdout)
+	}
+	if f := strings.Fields(lines[0]); len(f) != 3 || f[0] != "NAME" || f[1] != "SOURCE" || f[2] != "DESCRIPTION" {
+		t.Errorf("header = %q, want NAME SOURCE DESCRIPTION", lines[0])
+	}
+	srcCol, descCol := strings.Index(lines[0], "SOURCE"), strings.Index(lines[0], "DESCRIPTION")
+	var order []string
+	for _, l := range lines[1:] {
+		order = append(order, strings.Fields(l)[0])
+		if len(l) <= descCol || l[srcCol-1] != ' ' || l[descCol-1] != ' ' || l[srcCol] == ' ' || l[descCol] == ' ' {
+			t.Errorf("columns not aligned with the header: %q", l)
+		}
+	}
+	if !reflect.DeepEqual(order, []string{"agy", "claude", "codex", "kimi", "mine"}) {
+		t.Errorf("order = %v, want sorted by name", order)
+	}
+	if !strings.Contains(lines[5], "user") || !strings.Contains(lines[5], "my own") || !strings.Contains(lines[1], "shipped") {
+		t.Errorf("sources/descriptions missing:\n%s", r.stdout)
+	}
+}
+
+func TestClisShow_JSONShape(t *testing.T) {
+	r := runEnv(t, opts{}, "clis", "show", "codex", "--json")
+	if r.exit != 0 || r.stderr != "" {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	var env struct {
+		Schema   int `json:"schema"`
+		Result   map[string]json.RawMessage
+		Sources  json.RawMessage
+		Warnings []string
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &env); err != nil {
+		t.Fatal(err)
+	}
+	if env.Schema != 1 || env.Sources != nil {
+		t.Errorf("schema %d sources %s", env.Schema, env.Sources)
+	}
+	for _, key := range []string{"name", "source", "description", "start", "run", "prompt", "roles", "can", "env", "skill_prefix"} {
+		if _, ok := env.Result[key]; !ok {
+			t.Errorf("result lacks %q: %s", key, r.stdout)
+		}
+	}
+	var start []string
+	if err := json.Unmarshal(env.Result["start"], &start); err != nil {
+		t.Fatal(err)
+	}
+	if !contains(start, "{model}") || !contains(start, "model_reasoning_effort={effort}") {
+		t.Errorf("start = %v, placeholders must stay unsubstituted", start)
+	}
+	var src string
+	_ = json.Unmarshal(env.Result["source"], &src)
+	if src != "shipped" {
+		t.Errorf("source = %q", src)
+	}
+	if _, ok := env.Result["path"]; ok {
+		t.Error("shipped definitions carry no path")
+	}
+}
+
+func TestClisShow_HumanForm(t *testing.T) {
+	r := runEnv(t, opts{}, "clis", "show", "kimi")
+	if r.exit != 0 || r.stderr != "" {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if first := strings.SplitN(r.stdout, "\n", 2)[0]; first != "# kimi (shipped)" {
+		t.Errorf("first line = %q", first)
+	}
+	for _, want := range []string{"start:", "- --auto", "prompt: flag:-p", "{model}", "skill_prefix:"} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("stdout lacks %q:\n%s", want, r.stdout)
+		}
+	}
+
+	home := t.TempDir()
+	path := writeCLI(t, home, "claude-moonshot", moonshotDef)
+	r = runEnv(t, opts{home: home}, "clis", "show", "claude-moonshot")
+	if first := strings.SplitN(r.stdout, "\n", 2)[0]; first != fmt.Sprintf("# claude-moonshot (user: %s)", path) {
+		t.Errorf("first line = %q", first)
+	}
+	// Flattened through extends: claude's argv and role entries appear, plus the env reference.
+	for _, want := range []string{"bypassPermissions", "kimi-k3", "opus", "ANTHROPIC_API_KEY", "$MOONSHOT_API_KEY"} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("flattened show lacks %q:\n%s", want, r.stdout)
+		}
+	}
+}
+
+func TestClisShow_ExtendsAndPathInJSON(t *testing.T) {
+	home := t.TempDir()
+	path := writeCLI(t, home, "claude-moonshot", moonshotDef)
+	r := runEnv(t, opts{home: home}, "clis", "show", "claude-moonshot", "--json")
+	var env struct {
+		Result struct {
+			Name    string            `json:"name"`
+			Source  string            `json:"source"`
+			Path    string            `json:"path"`
+			Extends string            `json:"extends"`
+			Start   []string          `json:"start"`
+			Env     map[string]string `json:"env"`
+			Roles   map[string]struct {
+				Model string `json:"model"`
+			} `json:"roles"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &env); err != nil {
+		t.Fatalf("%v\n%s", err, r.stdout)
+	}
+	got := env.Result
+	if got.Name != "claude-moonshot" || got.Source != "user" || got.Path != path || got.Extends != "claude" {
+		t.Errorf("result = %+v", got)
+	}
+	if got.Roles["worker"].Model != "kimi-k3" || got.Roles["session"].Model != "opus" {
+		t.Errorf("roles = %+v, want worker kimi-k3 and session opus merged in", got.Roles)
+	}
+	if got.Env["ANTHROPIC_API_KEY"] != "$MOONSHOT_API_KEY" || len(got.Start) == 0 || got.Start[0] != "claude" {
+		t.Errorf("env %v start %v", got.Env, got.Start)
+	}
+}
+
+func TestClisShow_Errors(t *testing.T) {
+	r := runEnv(t, opts{}, "clis", "show", "nope")
+	if r.exit != 1 || r.stdout != "" || !strings.Contains(r.stderr, `unknown CLI "nope"`) {
+		t.Errorf("unknown: exit %d, stdout %q, stderr %q", r.exit, r.stdout, r.stderr)
+	}
+	r = runEnv(t, opts{}, "clis", "show", "nope", "--json")
+	if code, _ := errorEnvelope(t, r); r.exit != 1 || code != "operational" {
+		t.Errorf("unknown --json: exit %d, code %q", r.exit, code)
+	}
+	for _, args := range [][]string{{"clis", "show"}, {"clis", "show", "a", "b"}} {
+		r = runEnv(t, opts{}, args...)
+		if r.exit != 2 || r.stdout != "" || r.stderr == "" {
+			t.Errorf("gig %v: exit %d, stdout %q, stderr %q; want exit 2", args, r.exit, r.stdout, r.stderr)
+		}
+		r = runEnv(t, opts{}, append(args, "--json")...)
+		if code, _ := errorEnvelope(t, r); r.exit != 2 || code != "usage" {
+			t.Errorf("gig %v --json: exit %d, code %q", args, r.exit, code)
+		}
+	}
+	// clis itself takes no positional arguments besides the show subcommand.
+	if r = runEnv(t, opts{}, "clis", "--bogus"); r.exit != 2 {
+		t.Errorf("clis --bogus: exit %d", r.exit)
+	}
+}
