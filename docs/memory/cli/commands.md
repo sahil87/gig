@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "The read commands gig ships — gig who, gig clis, gig clis show: arguments, flags, human and JSON output, exit codes, how an unknown subcommand and a bad flag are reported, and how --json is detected from the raw arguments."
+description: "The commands gig ships — gig who (with --preset), gig clis, gig clis show and every gig preset subcommand (ls, show, use, put, set, unset, cp, mv, rm): arguments, flags, human and JSON output, exit codes, unknown-subcommand and bad-flag reporting, and how --json is detected from the raw arguments."
 ---
 # CLI Commands
 
@@ -8,12 +8,12 @@ description: "The read commands gig ships — gig who, gig clis, gig clis show: 
 
 ## Overview
 
-gig answers "which agent CLI, model and effort plays this role, here?" through read-only commands. Each command is a thin `cobra.Command` constructor in `src/cmd/gig/` that parses flags and calls into `src/internal/`. Beside the three commands below the binary carries the toolkit plumbing commands (`update`, `skill`, `help-dump`). Presets, starting or running an agent, context hooks, role registration and model discovery are not implemented, so their commands and flags (including `--preset`) do not exist.
+gig answers "which agent CLI, model and effort plays this role, here?" and keeps the presets that answer it. Each command is a thin `cobra.Command` constructor in `src/cmd/gig/` that parses flags and calls into `src/internal/`. `who`, `clis` and `preset ls`/`show` only read; the other `preset` subcommands write user presets or the machine default. Beside them the binary carries the toolkit plumbing commands (`update`, `skill`, `help-dump`). Starting or running an agent, context hooks, role registration and model discovery are not implemented, so their commands do not exist. Preset semantics are in [presets](/resolution/presets.md).
 
 ## Requirements
 
 ### Requirement: `gig who [role]`
-`gig who` SHALL print the decision for one role without starting anything. The optional positional `role` defaults to `session`. Flags: `--cli C`, `--model M`, `--effort E` (one-lookup overrides, never saved) and `--json`. A role name failing `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$` is a usage error. More than one positional argument is a usage error. Flag values pass through verbatim; they are not checked against the CLI's `can.effort`.
+`gig who` SHALL print the decision for one role without starting anything. The optional positional `role` defaults to `session`. Flags: `--preset P`, `--cli C`, `--model M`, `--effort E` (one-lookup overrides, never saved) and `--json`. `--preset` picks the preset for this lookup ahead of `config.yaml` and `gig.yaml`; an undefined or unusable one is exit 1, an invalid name exit 2. A role name failing `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$` is a usage error. More than one positional argument is a usage error. Flag values pass through verbatim; they are not checked against the CLI's `can.effort`.
 
 Resolution rules are in [roles-and-resolver](/resolution/roles-and-resolver.md); the definitions it reads are in [agent-cli-definitions](/resolution/agent-cli-definitions.md).
 
@@ -30,7 +30,7 @@ Resolution rules are in [roles-and-resolver](/resolution/roles-and-resolver.md);
 ### Requirement: `gig who` human output
 Without `--json`, `gig who` SHALL print aligned columns of field, value and source for `role`, `preset`, `cli`, `model`, `effort` and `prompt`, then a `start` line and a `run` line carrying the shell-quoted argument list. Columns are separated by three spaces.
 
-Source labels: `role` is `shipped` or `unregistered`; `preset` is `built-in`; `cli` is `--cli`, `preset claude`, or `cli default` when the fallback CLI applies; `model` and `effort` are `--model`/`--effort`, `cli <name>`, or `cli default` when empty; `prompt` is `cli <name>`. An empty model or effort prints `-`. A CLI with no headless form prints the `run` line as `run      -        (CLI has no headless form)`. Warnings go to stderr as `warning: <text>` and never to stdout.
+Source labels: `role` is `shipped` or `unregistered`; `preset` is `--preset`, `config`, `repo <path-to-gig.yaml>`, or `built-in` (the `claude` fallback when no source named a preset); `cli` is `--cli`, `preset <name>` (the selected preset's real name), or `cli default` when the fallback CLI applies; `model` and `effort` are `--model`/`--effort`, `preset <name>` when the preset set them, `cli <name>`, or `cli default` when empty; `prompt` is `cli <name>`. An empty model or effort prints `-`. A CLI with no headless form prints the `run` line as `run      -        (CLI has no headless form)`. Warnings go to stderr as `warning: <text>` and never to stdout.
 
 ```
 role     review        shipped
@@ -49,14 +49,45 @@ run      codex exec --dangerously-bypass-approvals-and-sandbox -m gpt-5.6-sol -c
 ### Requirement: `gig clis show <name>`
 `gig clis show <name> [--json]` SHALL show one definition flattened through `extends`, with placeholders left unsubstituted. Human form is a first line `# <name> (shipped)` or `# <name> (user: <path>)` followed by the definition as YAML. JSON `result` is `{name, source, path?, description, extends?, start, run?, prompt, roles, can, env, skill_prefix}`. Exactly one argument is required.
 
+### Requirement: `gig preset`
+`gig preset` is a group with nine subcommands; bare `gig preset` prints its help. Every subcommand accepts `--json`. Warnings go to stderr as `warning: <text>` and, with `--json`, into the envelope's `warnings`. A write's human success output is one confirmation line on stdout. With `--json`, a success prints a schema-1 envelope with `result` and no `sources`; a failure prints the error envelope. Presets written are user presets in `~/.config/gig/presets/<name>.yaml`; validation and its exit-code split are in [presets](/resolution/presets.md).
+
+| Command | Does | Exit codes |
+|---|---|---|
+| `gig preset ls` | List every effective preset, sorted by name | 0; 1 no `$HOME`; 2 |
+| `gig preset show <name>` | Show one preset as defined (not flattened) | 0; 1 unknown; 2 |
+| `gig preset use <name>` / `use --clear` | Set or clear the machine default | 0; 1; 2 |
+| `gig preset put <name>` | Create or replace a user preset from JSON on stdin | 0; 1; 2 |
+| `gig preset set <name> <field> <value>` | Set one field, creating the preset when missing | 0; 1; 2 |
+| `gig preset unset <name> <field>` | Remove one field, creating the preset when missing | 0; 1; 2 |
+| `gig preset cp <from> <to>` | Copy any preset into a new user preset | 0; 1; 2 |
+| `gig preset mv <from> <to>` | Rename a user preset | 0; 1; 2 |
+| `gig preset rm <name>` | Delete a user preset | 0; 1; 2 |
+
+**`ls`**: lists user, repo (from the working directory) and shipped presets; a shadowed or ignored definition is not listed. Human form is aligned `NAME`, `SOURCE`, `DEFAULT`, `DESCRIPTION` columns under a header row, `DEFAULT` showing `*` for the machine default. JSON `result` is an array of `{name, source: "shipped"|"user"|"repo", path? (user and repo), description, extends?, default}`. Skipped-file warnings go to stderr and `warnings`.
+
+**`show`**: human form is `# <name> (<source>)` or `# <name> (<source>: <path>)` followed by the preset as YAML, `extends` unresolved. JSON `result` is `{name, source, path?, default, description, extends?, roles}`. The effective per-role answer is `gig who <role> --preset <name>`. Exactly one argument.
+
+**`use`**: `use <name>` writes `config.yaml` after checking the name is a usable user or shipped preset and prints `machine default set to "<name>" (<path>)`; `use --clear` removes `config.yaml`, prints `machine default cleared`, and succeeds when there is none. A name with `--clear`, or neither, is a usage error. JSON `result` is `{preset: "<name>"}`, `""` when cleared.
+
+**`put`**: reads one JSON object from stdin, `{"description"?, "extends"?, "roles"?: {<role>: {"cli"?, "model"?, "effort"?}}}`, and replaces the whole preset. Empty stdin, malformed JSON, a non-object, an unknown key or trailing data is a usage error.
+
+**`set` and `unset`**: `<field>` is `description`, `extends` or `<role>.<cli|model|effort>`; any other path is a usage error. `set` requires a non-empty value (`unset` removes a field). Both create the preset when missing; a role left with no fields is removed. A shipped name is refused (exit 1) with a hint to run `gig preset cp <shipped> <new>`. Only the user file is edited; a repo preset of the same name is untouched and is then shadowed.
+
+**`cp`**: copies the source's raw definition (`extends` kept) into a new user preset. An unknown source, an existing user target or a shipped-name target is exit 1; an invalid target name is exit 2.
+
+**`mv` and `rm`**: see [presets](/resolution/presets.md) for the repointing, refusal and `machine default "x" cleared` rules. `rm --json` result is `{name, removed: true}`.
+
+**Writes** (`put`, `set`, `unset`, `cp`, `mv`): confirmation lines are `saved preset "<name>" (<path>)` and, for `mv`, `renamed preset "<from>" to "<to>" (<path>)`; `rm` prints `removed preset "<name>"`. JSON `result` is the stored preset in the `show` shape.
+
 ### Requirement: Exit codes
 Exit codes follow the toolkit convention from `src/internal/toolkit/exit.go`:
 
 | Code | Meaning | Cases |
 |------|---------|-------|
 | 0 | success | |
-| 1 | operational failure | unknown CLI, unknown `clis show` name, `$HOME` unset or empty |
-| 2 | usage error | bad or unknown flag, wrong argument count, invalid role name, unknown subcommand |
+| 1 | operational failure | unknown CLI, unknown preset, unknown `clis show` name, a refused preset write (shipped name, unknown CLI, role or parent, effort not offered, cycle, chain too long, existing target, still extended), `$HOME` unset or empty |
+| 2 | usage error | bad or unknown flag, wrong argument count, invalid role or preset name, bad preset field path, malformed `put` input, `use` with a name and `--clear` or neither, unknown subcommand |
 
 A usage error is any `*envelope.Error` with code `usage`; every other error is operational. Stdout stays empty on failure unless `--json` is on.
 
@@ -64,7 +95,7 @@ A usage error is any `*envelope.Error` with code `usage`; every other error is o
 A first positional token that names no subcommand SHALL be a usage error (exit 2) of the form `unknown command "bogus" for "gig"`, reported ahead of any flag error, so `gig bogus --json` and `gig bogus --cli x` both name `bogus`. A bare `gig` prints help.
 
 ### Requirement: `--json` detection
-On failure the root decides from the raw arguments whether `--json` is on, because cobra raises flag-parse and argument-count errors before any command runs. `--json` is on for a bare `--json` or `--json=<bool>` with a true value (`strconv.ParseBool`), anywhere before a `--` terminator. It is not on when `--json` is the separate value of a preceding `--cli`, `--model` or `--effort`. The error envelope itself is in [json-envelope](/cli/json-envelope.md).
+On failure the root decides from the raw arguments whether `--json` is on, because cobra raises flag-parse and argument-count errors before any command runs. `--json` is on for a bare `--json` or `--json=<bool>` with a true value (`strconv.ParseBool`), anywhere before a `--` terminator. It is not on when `--json` is the separate value of a preceding `--cli`, `--model`, `--effort` or `--preset`. The error envelope itself is in [json-envelope](/cli/json-envelope.md).
 
 #### Scenario: `--json` consumed as a flag value
 - **GIVEN** `gig who --cli --json`
@@ -72,7 +103,7 @@ On failure the root decides from the raw arguments whether `--json` is on, becau
 - **THEN** stdout stays empty and no envelope is printed
 
 ### Requirement: Help text
-Command help puts a short summary first and usage examples after the flags (the toolkit help standard). The root `Long` text states that `who` and `clis` exist and that presets, starting agents, context hooks and model discovery do not.
+Command help puts a short summary first and usage examples after the flags (the toolkit help standard). The root `Long` text states that `who`, `clis` and `preset` exist and that starting agents, context hooks and model discovery do not. `gig who` help documents `--preset` and the lookup order. `gig preset` and each subcommand carry a short summary first, examples after the flags, and exit codes in `Long`.
 
 ## Design Decisions
 
@@ -87,3 +118,9 @@ Command help puts a short summary first and usage examples after the flags (the 
 **Why**: Cobra reports an unknown command as a plain error, which would exit 1; a misspelt command is a usage mistake (exit 2) and the message must name the command even when flags follow it.
 **Rejected**: Letting cobra's default handling stand — exit 1 would claim an operational failure and `gig bogus --json` would report the unrelated unknown flag.
 *Introduced by*: 261201-k9eh-cli-definitions-roles-who
+
+### Every preset subcommand takes `--json`
+**Decision**: Each `gig preset` subcommand, writes included, accepts `--json`; the bare `gig preset` group carries a hidden `--json` so `gig preset bogus --json` reports the unknown command rather than an unknown flag.
+**Why**: A UI that calls every write must parse a refusal as well as a success (Constitution II).
+**Rejected**: `--json` on reads only — a failed `put` or `rm` would be unparsable.
+*Introduced by*: 261201-s9gn-presets-extends-preset-commands
