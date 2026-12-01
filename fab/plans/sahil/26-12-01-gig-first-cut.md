@@ -58,7 +58,8 @@ Options, precedents and reasons are in `docs/wiki/gig-design-options.html`.
 | How the role is spelled | Positional; omitted means the default role |
 | Who defines roles | gig ships a default role set, and consumers register any further roles so gig can list them all. An unknown role uses the default role with a warning. fab and hexokit derive their roles from gig's set instead of the other way round. The default set is a separate study |
 | Per-repo file | `gig.yaml` at the repo root, as a suggestion ranked below the user's own config. Only role assignments are read from it, never launch commands |
-| Lookup order | flag > environment > context hook > user config > repo `gig.yaml` > role default |
+| Lookup order | flag > context hook > user config > repo `gig.yaml` > role default. There is no environment layer |
+| No environment overrides | gig reads no `GIG_*` preference variables, which keeps it within the toolkit's config-home standard. Scoped overrides come from the context hook: hexokit answers for the tab, then the group, then the workspace, so a preset can be set at any of the three and changes apply from the next lookup. Known gap: outside hexokit, a one-off `gig start --preset x` applies to that agent only; anything it starts later resolves from the machine default |
 | Context hook | A registered command gig runs at resolve time; it prints a small JSON answer. Short timeout; on failure gig carries on without it |
 | Agent CLI definitions | Data files, one per CLI. The shipped set lives in this repo and is embedded in the binary; files under `~/.config/gig/` override or add to it |
 | One model through several CLIs | A CLI entry can extend another and add environment variables, named by reference so no key is stored |
@@ -73,15 +74,18 @@ Options, precedents and reasons are in `docs/wiki/gig-design-options.html`.
 | Agent CLI definition | Argument lists with placeholders, no shell; an argument whose placeholder is empty is dropped with its flag; a `prompt: stdin \| argument` field; a model and effort per role; a `can` block for capabilities; `skill_prefix` |
 | Registering a role | `gig role add <name> --by <tool> --about <text>` writes `roles.d/<tool>.yaml`. No parent: `session` is the only session role, and every other role uses `worker`'s assignment when it has none of its own. An unregistered name is treated the same way, with a warning |
 | fab without gig | fab falls back to Claude Code with its default model for every role and says once that gig is missing. fab keeps no agent settings of its own |
-| Migration | None for now. Later, a fab-kit migration deletes `agent.*`, `agent_presets` and `clis` from fab's config once fab uses gig |
-| Override flags | `--preset`, `--cli`, `--model`, `--effort`, with matching `GIG_*` variables; extra arguments pass through after `--` |
+| Migration | None for now. Later, a fab-kit migration deletes `agent.*`, `agent_presets` and `clis` from fab's config once fab uses gig, and moves fab's machine-wide config from `~/.fab-kit/config.yaml` to `~/.config/fab-kit/` to meet the config-home standard |
+| Shipped presets | `claude` (the default; every role on Claude), `codex` (every role on Codex), `claude-codex` (session on Claude; worker, review and quick on Codex), `claude-kimi` (session on Claude; worker, review and quick on Kimi through the `kimi` CLI) |
+| Shipped agent CLIs | `claude`, `codex`, `agy`, `kimi`; `opencode` when a preset needs it |
+| Placeholders | Exactly four in an argument list: `{model}`, `{effort}`, `{dir}` (the name of the folder gig was called from) and `{role}` |
+| Override flags | `--preset`, `--cli`, `--model`, `--effort`, for one launch only; extra arguments pass through after `--` |
 
 ## Properties the tool must have
 
 From the discussion; each needs a concrete design before it is built.
 
-1. **Overrides by environment variable**, exported into the launched agent's session so anything it
-   starts resolves the same way.
+1. ~~Overrides by environment variable~~ Dropped on 2026-12-01 in favour of the context hook; see
+   Design decisions.
 2. **Overrides on the command line**, ranked above the environment.
 3. **Presets and overrides together.** A preset is a base; explicit fields at the same or a higher layer
    win; exactly one preset is active. (This is the rule fab 2.31.1 already implements.)
@@ -119,8 +123,8 @@ fab's machine-wide file keeps only `dispatch.*`.
 
 **From hexokit to gig:** nothing is stored in gig, but hexokit stops calling `fab agent` and stops
 editing fab's file. Settings > Agents and the spawn path call `gig`. The group and workspace options
-(`@rk_ses_agent_preset`, `@rk_srv_agent_preset`) stay in hexokit and reach `gig` through the context
-hook.
+(`@rk_ses_agent_preset`, `@rk_srv_agent_preset`) stay in hexokit, gain a tab-level sibling, and reach
+`gig` through the context hook.
 
 **Not in scope for the first cut:** hexokit's agent state hooks, transcript readers and text injection.
 They are also per-CLI knowledge and may move later.
@@ -131,9 +135,8 @@ They are also per-CLI knowledge and may move later.
 
 | Area | Question |
 |---|---|
-| Environment variables | The toolkit's config-home standard says environment variables must not override preference keys. `GIG_PRESET` (a tab's pick) and `GIG_CLI`/`GIG_MODEL`/`GIG_EFFORT` need either dropping or an explicit exception |
-| Shipped presets and CLIs | Which presets and which agent CLI definitions the first release ships |
-| Built-in placeholders | Which placeholders an argument list may use beyond `{model}` and `{effort}`, for example the folder name fab's Claude command uses today |
+| Kimi models | Which model and effort the `kimi` definition gives each of the four roles; fab ships that CLI with none filled in |
+| hexokit tab option | The name and UI for a tab-level preset in hexokit, now that the hook can answer per tab |
 
 ---
 
@@ -148,7 +151,7 @@ They are also per-CLI knowledge and may move later.
 | G4 | gig | Context hook | G2 |
 | R1 | — | First gig release; Homebrew formula; register with shll | G1–G4 |
 | F1 | fab-kit | `fab agent` and dispatch resolve through gig; config migration; old keys read for one release | R1 |
-| H1 | hexokit | Spawn path and operator launcher call gig; group and workspace presets supplied through the context hook | R1 |
+| H1 | hexokit | Spawn path and operator launcher call gig; tab, group and workspace presets supplied through the context hook; `FAB_AGENT_PRESET` no longer passed | R1 |
 | H2 | hexokit | Settings > Agents reads and writes through gig | H1 |
 
 ## Non-goals
