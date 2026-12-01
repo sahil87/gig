@@ -20,6 +20,13 @@ const (
 	layerNone   = ""
 )
 
+// Field keys used in a source layer's `set`.
+const (
+	FieldCLI    = "cli"
+	FieldModel  = "model"
+	FieldEffort = "effort"
+)
+
 // BuiltinPreset is the name reported for the built-in assignment.
 const BuiltinPreset = "claude"
 
@@ -105,8 +112,8 @@ func Resolve(role string, flags Flags, defs *clis.Set, cwd string) (*Outcome, er
 	entry := roleEntry(def, role)
 	// Preset model/effort apply unless --cli replaced the CLI the preset chose.
 	replaced := flags.CLI != "" && flags.CLI != presetCLI
-	model, modelLayer := choose(flags.Model, presetField(role, replaced, "model"), entry.Model)
-	effort, effortLayer := choose(flags.Effort, presetField(role, replaced, "effort"), entry.Effort)
+	model, modelLayer := choose(flags.Model, presetField(role, replaced, FieldModel), entry.Model)
+	effort, effortLayer := choose(flags.Effort, presetField(role, replaced, FieldEffort), entry.Effort)
 
 	hasEffort := clis.HasPlaceholder(def.Start, clis.PlaceholderEffort) || clis.HasPlaceholder(def.Run, clis.PlaceholderEffort)
 	if flags.Effort != "" && !hasEffort {
@@ -147,7 +154,7 @@ func presetField(role string, replaced bool, field string) string {
 		return ""
 	}
 	p := builtin[role] // a role the preset does not list takes nothing from it
-	if field == "model" {
+	if field == FieldModel {
 		return p.Model
 	}
 	return p.Effort
@@ -181,9 +188,9 @@ func choose(flag, preset, cli string) (string, string) {
 
 func sources(flags Flags, presetCLI, cliName string, entry clis.RoleEntry) []Source {
 	return []Source{
-		{Layer: LayerFlag, Set: nonEmpty(map[string]string{"cli": flags.CLI, "model": flags.Model, "effort": flags.Effort})},
-		{Layer: LayerPreset, Name: BuiltinPreset, Set: nonEmpty(map[string]string{"cli": presetCLI})},
-		{Layer: LayerCLI, Name: cliName, Set: nonEmpty(map[string]string{"model": entry.Model, "effort": entry.Effort})},
+		{Layer: LayerFlag, Set: nonEmpty(map[string]string{FieldCLI: flags.CLI, FieldModel: flags.Model, FieldEffort: flags.Effort})},
+		{Layer: LayerPreset, Name: BuiltinPreset, Set: nonEmpty(map[string]string{FieldCLI: presetCLI})},
+		{Layer: LayerCLI, Name: cliName, Set: nonEmpty(map[string]string{FieldModel: entry.Model, FieldEffort: entry.Effort})},
 	}
 }
 

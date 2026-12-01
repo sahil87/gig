@@ -96,11 +96,11 @@ resolves to empty.
 ## Errors and exit codes
 
 `0` success; `1` operational failure (unknown CLI, `$HOME` unset); `2` usage
-error (bad flag, wrong argument count, invalid role name). With `--json` anywhere
-in the arguments a failure also prints
+error (unknown command, bad flag, wrong argument count, invalid role name). With
+`--json` (or `--json=true`) in the arguments a failure also prints
 `{ "schema": 1, "error": { "code": "usage" | "operational", "message": "…" } }`
-on stdout. The message always goes to stderr. Stdout is data, stderr is
-diagnostics.
+on stdout. A `--json` consumed as another flag's value (`--cli --json`) does not
+count. The message always goes to stderr. Stdout is data, stderr is diagnostics.
 
 ## Agent CLI definitions
 

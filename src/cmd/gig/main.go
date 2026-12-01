@@ -14,13 +14,13 @@ import (
 var version = "dev"
 
 func main() {
-	root := newRootCmd()
+	root := newRootCmd(os.Args[1:])
 	if err := root.Execute(); err != nil {
 		os.Exit(report(err, os.Args[1:], os.Stdout, os.Stderr))
 	}
 }
 
-func newRootCmd() *cobra.Command {
+func newRootCmd(rawArgs []string) *cobra.Command {
 	root := &cobra.Command{
 		Use:   "gig",
 		Short: "Agent CLI roster — which agent plays which role, and how to start it",
@@ -39,7 +39,14 @@ discovery are not implemented yet.`,
 	}
 	root.SetUsageTemplate(examplesAfterFlags(root.UsageTemplate()))
 	// Flag-parse errors are usage errors (exit 2), like argument-count errors.
-	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+	// On the root, a misspelt command is reported as such even when flags
+	// follow it (`gig bogus --json`), since the root defines none of them.
+	root.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
+		if c == root {
+			if name := unknownCommand(root, rawArgs); name != "" {
+				return unknownCommandError(name, root.CommandPath())
+			}
+		}
 		return envelope.Usage("%v", err)
 	})
 
@@ -83,9 +90,33 @@ func report(err error, args []string, stdout, stderr *os.File) int {
 // cobra reports an unknown command as a plain error, which would exit 1.
 func runRoot(cmd *cobra.Command, args []string) error {
 	if len(args) > 0 {
-		return envelope.Usage("unknown command %q for %q", args[0], cmd.CommandPath())
+		return unknownCommandError(args[0], cmd.CommandPath())
 	}
 	return cmd.Help()
+}
+
+func unknownCommandError(name, path string) error {
+	return envelope.Usage("unknown command %q for %q", name, path)
+}
+
+// unknownCommand returns the first positional token of rawArgs when it does
+// not name a subcommand of root, or "" when there is none.
+func unknownCommand(root *cobra.Command, rawArgs []string) string {
+	if found, _, _ := root.Find(rawArgs); found != root {
+		return ""
+	}
+	for i := 0; i < len(rawArgs); i++ {
+		switch a := rawArgs[i]; {
+		case a == "--":
+			return ""
+		case valueFlags[a]:
+			i++
+		case strings.HasPrefix(a, "-"):
+		default:
+			return a
+		}
+	}
+	return ""
 }
 
 // valueFlags are the flags that take a separate value argument, so the token
