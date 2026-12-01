@@ -62,9 +62,18 @@ Options, precedents and reasons are in `docs/wiki/gig-design-options.html`.
 | Context hook | A registered command gig runs at resolve time; it prints a small JSON answer. Short timeout; on failure gig carries on without it |
 | Agent CLI definitions | Data files, one per CLI. The shipped set lives in this repo and is embedded in the binary; files under `~/.config/gig/` override or add to it |
 | One model through several CLIs | A CLI entry can extend another and add environment variables, named by reference so no key is stored |
-| Default roles | Four: `session` (who you talk to; the default), `worker` (who does the work), and two kinds of worker, `review` and `quick`. Session and worker are kinds of agent, not launch modes: `gig start worker` is a worker you can talk to. Each agent CLI defines one model and effort per role; there is no strength scale. Study: `docs/wiki/gig-default-roles.html` |
+| Default roles | Four: `session` (who you talk to; the default), `worker` (who does the work), `review` and `quick`. Every role other than `session` uses `worker`'s assignment when it has none of its own. Session and worker are kinds of agent, not launch modes: `gig start worker` is a worker you can talk to. Each agent CLI defines one model and effort per role; there is no strength scale. Study: `docs/wiki/gig-default-roles.html` |
 | Role mapping | fab: `default` → `session`, `doing` and `hydrate` → `worker`, `review` → `review`, `fast` → `quick`. hexokit: the operator's unattended runs → `quick`, the operator chat → `session` |
 | Presets | The only persistent configuration: a scope stores a preset name, and one preset is active (nearest scope wins; presets never merge). A preset may `extends` another. No per-role settings are saved outside a preset |
+| Config layout | `~/.config/gig/` (the toolkit's config-home standard): `config.yaml` holds the chosen preset; `presets/<name>.yaml`, `clis/<name>.yaml` and `roles.d/<tool>.yaml` hold one item per file |
+| Repo `gig.yaml` contents | A preset name plus preset definitions; role assignments only, anything else ignored with a warning |
+| Writing presets | `gig preset put <name>` takes a whole preset as JSON on stdin (for tools); `gig preset set <name> <role>.<field> <value>` edits one field (for people); plus `cp`, `mv`, `rm`, `ls`, `show`, `use` |
+| JSON envelope | Every `--json` output is `{ schema, result, sources }`. `sources` is the ordered list of layers (flag, environment, hook, config, repo, preset, cli), each with what it supplied; the first layer that sets a field wins |
+| Context hook contract | Registered with `gig hook add <name> -- <command>`. Run on every lookup that has no explicit preset, with the caller's environment and working directory; 300 ms limit; prints `{ preset, source }`; no output, failure or timeout means skipped; hooks are asked in order and the first answer wins; no cache |
+| Agent CLI definition | Argument lists with placeholders, no shell; an argument whose placeholder is empty is dropped with its flag; a `prompt: stdin \| argument` field; a model and effort per role; a `can` block for capabilities; `skill_prefix` |
+| Registering a role | `gig role add <name> --by <tool> --about <text>` writes `roles.d/<tool>.yaml`. No parent: `session` is the only session role, and every other role uses `worker`'s assignment when it has none of its own. An unregistered name is treated the same way, with a warning |
+| fab without gig | fab falls back to Claude Code with its default model for every role and says once that gig is missing. fab keeps no agent settings of its own |
+| Migration | None for now. Later, a fab-kit migration deletes `agent.*`, `agent_presets` and `clis` from fab's config once fab uses gig |
 | Override flags | `--preset`, `--cli`, `--model`, `--effort`, with matching `GIG_*` variables; extra arguments pass through after `--` |
 
 ## Properties the tool must have
@@ -122,13 +131,9 @@ They are also per-CLI knowledge and may move later.
 
 | Area | Question |
 |---|---|
-| Config | The shape of `~/.config/gig/config.yaml` and of `gig.yaml`, and the write commands |
-| Role registration | The command and file a consumer uses to register a role |
-| Context hook | The exact JSON contract, the timeout, and whether answers are cached |
-| Agent CLI data | The definition format, and whether definitions can update between gig releases |
-| Output contract | The JSON schema of `gig who --json`, and its versioning |
-| Migration | How existing `~/.fab-kit/config.yaml` and project `agent.*` keys are carried over, and for how long fab reads the old keys |
-| fab's dependency | Whether fab requires `gig` on `PATH`, or falls back to built-in defaults when it is absent |
+| Environment variables | The toolkit's config-home standard says environment variables must not override preference keys. `GIG_PRESET` (a tab's pick) and `GIG_CLI`/`GIG_MODEL`/`GIG_EFFORT` need either dropping or an explicit exception |
+| Shipped presets and CLIs | Which presets and which agent CLI definitions the first release ships |
+| Built-in placeholders | Which placeholders an argument list may use beyond `{model}` and `{effort}`, for example the folder name fab's Claude command uses today |
 
 ---
 

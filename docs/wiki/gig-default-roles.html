@@ -94,7 +94,7 @@ a { color: var(--accent); overflow-wrap: anywhere; }
       <ul>
         <li><b>Session and worker are the two kinds of agent.</b> They are not "interactive" and "headless": the verb decides that. <code>gig start worker</code> gives a worker you can talk to; <code>gig run worker</code> runs the same worker headless.</li>
         <li><b>review and quick are kinds of worker.</b> A preset that only says <code>worker: codex</code> moves all three, and either can be set on its own.</li>
-        <li><b>Consumers can register finer roles</b> under one of these, for example fab registering <code>hydrate</code> under <code>worker</code>. An unregistered name uses <code>session</code>, with a warning.</li>
+        <li><b>Consumers can register finer roles</b>, for example fab registering <code>hydrate</code>. A registered role has no parent to choose: every role other than <code>session</code> uses <code>worker</code>'s assignment when it has none of its own. An unregistered name is treated the same way, with a warning.</li>
       </ul>
     </div>
   </section>
