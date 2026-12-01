@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "The commands gig ships — gig who (with --preset), gig clis, gig clis show and every gig preset subcommand (ls, show, use, put, set, unset, cp, mv, rm): arguments, flags, human and JSON output, exit codes, unknown-subcommand and bad-flag reporting, and how --json is detected from the raw arguments."
+description: "The commands gig ships — gig who, gig start, gig run, gig clis, gig clis show and every gig preset subcommand: arguments, flags, the -- passthrough, how an agent is launched (exec, prompt modes, env, signals), human and JSON output, exit codes, unknown-subcommand and bad-flag reporting, and how --json is detected from the raw arguments."
 ---
 # CLI Commands
 
@@ -8,12 +8,12 @@ description: "The commands gig ships — gig who (with --preset), gig clis, gig 
 
 ## Overview
 
-gig answers "which agent CLI, model and effort plays this role, here?" and keeps the presets that answer it. Each command is a thin `cobra.Command` constructor in `src/cmd/gig/` that parses flags and calls into `src/internal/`. `who`, `clis` and `preset ls`/`show` only read; the other `preset` subcommands write user presets or the machine default. Beside them the binary carries the toolkit plumbing commands (`update`, `skill`, `help-dump`). Starting or running an agent, context hooks, role registration and model discovery are not implemented, so their commands do not exist. Preset semantics are in [presets](/resolution/presets.md).
+gig answers "which agent CLI, model and effort plays this role, here?" and keeps the presets that answer it. Each command is a thin `cobra.Command` constructor in `src/cmd/gig/` that parses flags and calls into `src/internal/`. `who`, `clis` and `preset ls`/`show` only read; the other `preset` subcommands write user presets or the machine default; `start` and `run` launch the agent a lookup names. Beside them the binary carries the toolkit plumbing commands (`update`, `skill`, `help-dump`). Context hooks, role registration and model discovery are not implemented, so their commands do not exist. Preset semantics are in [presets](/resolution/presets.md).
 
 ## Requirements
 
 ### Requirement: `gig who [role]`
-`gig who` SHALL print the decision for one role without starting anything. The optional positional `role` defaults to `session`. Flags: `--preset P`, `--cli C`, `--model M`, `--effort E` (one-lookup overrides, never saved) and `--json`. `--preset` picks the preset for this lookup ahead of `config.yaml` and `gig.yaml`; an undefined or unusable one is exit 1, an invalid name exit 2. A role name failing `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$` is a usage error. More than one positional argument is a usage error. Flag values pass through verbatim; they are not checked against the CLI's `can.effort`.
+`gig who` SHALL print the decision for one role without starting anything. The optional positional `role` defaults to `session`. Flags: `--preset P`, `--cli C`, `--model M`, `--effort E` (one-lookup overrides, never saved) and `--json`. `--preset` picks the preset for this lookup ahead of `config.yaml` and `gig.yaml`; an undefined or unusable one is exit 1, an invalid name exit 2. A role name failing `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$` is a usage error. More than one positional argument is a usage error. Flag values pass through verbatim; they are not checked against the CLI's `can.effort`. The role and flag parsing is one shared helper (`src/cmd/gig/lookup.go`) that `who`, `start` and `run` all use, so the three resolve identically.
 
 Resolution rules are in [roles-and-resolver](/resolution/roles-and-resolver.md); the definitions it reads are in [agent-cli-definitions](/resolution/agent-cli-definitions.md).
 
@@ -26,6 +26,44 @@ Resolution rules are in [roles-and-resolver](/resolution/roles-and-resolver.md);
 - **GIVEN** `--cli nope`
 - **WHEN** `gig who --cli nope` runs
 - **THEN** exit 1 with `gig: unknown CLI "nope" (known: agy, claude, codex, kimi)` on stderr and empty stdout
+
+### Requirement: `gig start [role] [-- args...]` and `gig run [role] [-- args...]`
+`gig start` and `gig run` SHALL launch the agent that `gig who` would name. They accept the same optional `role` (default `session`) and the same flags as `gig who`: `--preset`, `--cli`, `--model`, `--effort`, `--json`, resolved identically (same preset selection, `--cli` re-derivation and warnings). At most one positional argument may precede `--`; more is a usage error, as are an invalid role name and an unknown flag before `--`. Every argument after `--` is appended verbatim after the resolved argument list; `--` with nothing after it is allowed, and gig never interprets a token after it, `--json` included.
+
+gig runs the resolved argument list directly, never through a shell, finding `argv[0]` on the caller's `PATH` (a name containing `/` is checked as a path) and keeping the caller's working directory. A caller that launches from a non-interactive context and needs the user's rc exports runs gig under `$SHELL -i -c` itself. On every path that launches the agent gig writes nothing to stdout: warnings go to stderr as `warning: <text>` before launch.
+
+The child's environment is the caller's environment plus, for each entry `NAME: "$OTHER"` of the flattened definition's `env`, `NAME=<value of OTHER>`, overriding an existing `NAME`; gig adds nothing else. An `OTHER` that is unset or empty fails the launch with `CLI "<cli>" needs $<OTHER> (for <NAME>), which is not set` (the first in sorted `NAME` order), and no value is ever printed.
+
+**`start`** builds `command.start` plus the extra arguments and replaces the gig process with the agent via `syscall.Exec`: the agent keeps gig's PID, stdin, stdout, stderr and working directory, and its exit code is the process's exit code. A failing `Exec` is exit 1 naming the OS error.
+
+**`run`** reads the prompt from stdin and delivers it per the resolved definition's `prompt`, then runs `command.run` plus the extra arguments as a child in the caller's working directory, streaming its stdout and stderr unmodified:
+
+| `prompt` | Agent argument list | Agent stdin |
+|---|---|---|
+| `stdin` | `run… extra…` | gig's stdin, connected directly |
+| `argument` | `run… extra… <prompt>` | empty (`/dev/null`) |
+| `flag:<name>` | `run… extra… <name> <prompt>` | empty (`/dev/null`) |
+
+In `argument` and `flag:` modes gig reads all of stdin, strips trailing newlines (`\n` and `\r\n`) as `"$(cat)"` does and passes the rest as one argument; an empty prompt is an empty argument. While the child runs, gig forwards `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` to it and is not terminated by them; it exits when the child does. gig exits with the child's exit code, or `128 + N` when signal `N` killed it. The agent's own non-zero exit is not a gig failure: no `gig:` line and no error envelope, even with `--json`.
+
+Pre-launch failures are exit 1 with a message on stderr, raised before stdin is read: no `run` command (`CLI "<cli>" cannot run headless (its definition has no run command)`, `run` only); an unset `env` reference; and `argv[0]` not on `PATH` (`CLI "<cli>" runs "<bin>", which is not on PATH; install it, or point ~/.config/gig/clis/<cli>.yaml at it`).
+
+With `--json` before `--`, a gig failure before the agent starts (usage error, unknown preset or CLI, no headless form, binary not on `PATH`, unset env reference, no `$HOME`) prints the schema-1 error envelope on stdout as well as `gig: <message>` on stderr. A successful launch prints nothing from gig on stdout, `--json` or not. The definition side (`prompt`, `env`) is in [agent-cli-definitions](/resolution/agent-cli-definitions.md).
+
+#### Scenario: Extra arguments reach the agent
+- **GIVEN** a `codex` on `PATH`
+- **WHEN** `gig start worker --preset claude-codex -- --foo` runs
+- **THEN** codex is started as `codex --dangerously-bypass-approvals-and-sandbox -m gpt-6-astra -c model_reasoning_effort=high --foo` with gig's PID and working directory
+
+#### Scenario: Prompt in flag mode
+- **GIVEN** a user definition whose `prompt` is `flag:-p`, whose agent prints `out` and exits 7
+- **WHEN** `printf 'do it\n' | gig run quick --cli <that> -- --x` runs
+- **THEN** the agent's arguments end `--x -p "do it"`, gig's stdout is `out`, and gig exits 7 with no `gig:` line
+
+#### Scenario: Unset env reference
+- **GIVEN** a definition with `env: { AGENT_KEY: "$SOURCE_KEY" }` and `SOURCE_KEY` unset
+- **WHEN** `gig start --cli <that>` runs
+- **THEN** exit 1, stderr names `SOURCE_KEY` and `AGENT_KEY`, and the agent never starts
 
 ### Requirement: `gig who` human output
 Without `--json`, `gig who` SHALL print aligned columns of field, value and source for `role`, `preset`, `cli`, `model`, `effort` and `prompt`, then a `start` line and a `run` line carrying the shell-quoted argument list. Columns are separated by three spaces.
@@ -86,16 +124,17 @@ Exit codes follow the toolkit convention from `src/internal/toolkit/exit.go`:
 | Code | Meaning | Cases |
 |------|---------|-------|
 | 0 | success | |
-| 1 | operational failure | unknown CLI, unknown preset, unknown `clis show` name, a refused preset write (shipped name, unknown CLI, role or parent, effort not offered, cycle, chain too long, existing target, still extended), `$HOME` unset or empty |
+| 1 | operational failure | unknown CLI, unknown preset, unknown `clis show` name, a refused preset write (shipped name, unknown CLI, role or parent, effort not offered, cycle, chain too long, existing target, still extended), `$HOME` unset or empty, and for `start`/`run` before the agent starts: no headless form, binary not on `PATH`, unset env reference, a failed `Exec` or child start |
 | 2 | usage error | bad or unknown flag, wrong argument count, invalid role or preset name, bad preset field path, malformed `put` input, `use` with a name and `--clear` or neither, unknown subcommand |
+| agent's | `gig run` after the agent started | the agent's own exit code (`128 + N` when signal `N` killed it); `gig start` has the agent's exit code too, since the agent is the process |
 
-A usage error is any `*envelope.Error` with code `usage`; every other error is operational. Stdout stays empty on failure unless `--json` is on.
+A usage error is any `*envelope.Error` with code `usage`; every other error is operational. Stdout stays empty on failure unless `--json` is on. Once `gig run` has started the agent, a non-zero agent exit is carried to `main` as an exit-code error that exits silently with that code, never as a gig failure.
 
 ### Requirement: Unknown subcommand
 A first positional token that names no subcommand SHALL be a usage error (exit 2) of the form `unknown command "bogus" for "gig"`, reported ahead of any flag error, so `gig bogus --json` and `gig bogus --cli x` both name `bogus`. A bare `gig` prints help.
 
 ### Requirement: `--json` detection
-On failure the root decides from the raw arguments whether `--json` is on, because cobra raises flag-parse and argument-count errors before any command runs. `--json` is on for a bare `--json` or `--json=<bool>` with a true value (`strconv.ParseBool`), anywhere before a `--` terminator. It is not on when `--json` is the separate value of a preceding `--cli`, `--model`, `--effort` or `--preset`. The error envelope itself is in [json-envelope](/cli/json-envelope.md).
+On failure the root decides from the raw arguments whether `--json` is on, because cobra raises flag-parse and argument-count errors before any command runs. `--json` is on for a bare `--json` or `--json=<bool>` with a true value (`strconv.ParseBool`), anywhere before a `--` terminator. It is not on when `--json` is the separate value of a preceding `--cli`, `--model`, `--effort` or `--preset`. Because tokens after `--` are never looked at, `gig start worker -- --json` hands `--json` to the agent. The error envelope itself is in [json-envelope](/cli/json-envelope.md).
 
 #### Scenario: `--json` consumed as a flag value
 - **GIVEN** `gig who --cli --json`
@@ -103,7 +142,7 @@ On failure the root decides from the raw arguments whether `--json` is on, becau
 - **THEN** stdout stays empty and no envelope is printed
 
 ### Requirement: Help text
-Command help puts a short summary first and usage examples after the flags (the toolkit help standard). The root `Long` text states that `who`, `clis` and `preset` exist and that starting agents, context hooks and model discovery do not. `gig who` help documents `--preset` and the lookup order. `gig preset` and each subcommand carry a short summary first, examples after the flags, and exit codes in `Long`.
+Command help puts a short summary first and usage examples after the flags (the toolkit help standard). The root `Long` text states that `who`, `start`, `run`, `clis` and `preset` exist and that context hooks and model discovery do not. `gig who` help documents `--preset` and the lookup order. `gig start` and `gig run` help state the default role, that the lookup is `gig who`'s, the `--` passthrough, the prompt modes (`run`), the exit codes, and that gig execs the CLI directly with no shell (a non-interactive caller runs gig under `$SHELL -i -c`), with `Example:` blocks after the flags. `gig preset` and each subcommand carry a short summary first, examples after the flags, and exit codes in `Long`.
 
 ## Design Decisions
 
@@ -124,3 +163,21 @@ Command help puts a short summary first and usage examples after the flags (the 
 **Why**: A UI that calls every write must parse a refusal as well as a success (Constitution II).
 **Rejected**: `--json` on reads only — a failed `put` or `rm` would be unparsable.
 *Introduced by*: 261201-s9gn-presets-extends-preset-commands
+
+### Exec the agent directly, no shell
+**Decision**: `gig start` replaces itself with the resolved argument list via `syscall.Exec`, and `gig run` starts it with `exec.Cmd`; neither wraps the agent in `$SHELL -i -c`. A caller that launches from a non-interactive context wraps gig itself.
+**Why**: CLI definitions are argument lists with no shell (Constitution V) and gig stays neutral about how its caller was launched (Constitution IV); a terminal user already has their rc exports, and orchestrators that spawn from non-interactive contexts already wrap their launcher in the interactive shell.
+**Rejected**: Always wrapping — adds rc latency and noise, assumes a POSIX `$SHELL`, and puts a shell back into a contract that says none; an opt-in flag — surface no current caller needs.
+*Introduced by*: 261201-az12-gig-start-run
+
+### Agent exit codes pass through silently
+**Decision**: `gig run` exits with the agent's code (`128 + N` for a signal) through a dedicated `exitCodeError` that `main` turns into `os.Exit` without printing anything; `--json` shapes only gig's own pre-launch failures.
+**Why**: stdout and the exit code belong to the agent; a `gig:` line or an envelope would corrupt both, and `RunE` still returns errors as the commands convention requires.
+**Rejected**: Reporting a non-zero agent exit as a gig operational error.
+*Introduced by*: 261201-az12-gig-start-run
+
+### Role and flag parsing is shared by `who`, `start` and `run`
+**Decision**: One `lookupRequest` helper registers `--preset`, `--cli`, `--model`, `--effort` and `--json`, validates the optional role and runs the resolver for all three commands; `start` and `run` add only the `--` split.
+**Why**: A launch must pick the agent `gig who` shows for the same arguments, and a second copy of the parsing could drift.
+**Rejected**: Copying `who`'s flag handling into each launch command.
+*Introduced by*: 261201-az12-gig-start-run

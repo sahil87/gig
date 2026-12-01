@@ -77,7 +77,7 @@ On the default preset (`claude`):
 When `--effort` is given and neither `start` nor `run` of the resolved CLI contains `{effort}`, the resolver SHALL warn `CLI "<c>" takes no effort; --effort ignored` and report `effort` as empty. One-lookup values are not checked against `can.effort`.
 
 ### Requirement: Commands
-`start` and, when the definition has `run`, `run` are substituted with `{model}`, `{effort}`, `{dir}` (basename of the working directory) and `{role}` (the role as given, registered or not), applying the empty-placeholder drop rule from [agent-cli-definitions](/resolution/agent-cli-definitions.md). The decision also carries `prompt`, `env`, `can` and `skill_prefix` from the definition.
+`start` and, when the definition has `run`, `run` are substituted with `{model}`, `{effort}`, `{dir}` (basename of the working directory) and `{role}` (the role as given, registered or not), applying the empty-placeholder drop rule from [agent-cli-definitions](/resolution/agent-cli-definitions.md). The decision also carries `prompt`, `env`, `can` and `skill_prefix` from the definition. `gig who` shows the decision; `gig start` and `gig run` launch it ([commands](/cli/commands.md)).
 
 ### Requirement: Config root
 The config root SHALL be `$HOME/.config/gig`. `$XDG_CONFIG_HOME` is never read and `os.UserConfigDir` is never called (toolkit config-home standard). An unset or empty `$HOME` makes every command that needs the root exit 1 with `gig: $HOME is not set; cannot locate config (~/.config/gig)`. Under the root `clis/`, `presets/` and `config.yaml` are read; a repo's `gig.yaml` is read from the working directory upward.

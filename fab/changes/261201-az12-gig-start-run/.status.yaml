@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-01T22:37:18Z", driver: fab-new, iterations: 1, completed_at: "2026-12-01T22:51:33Z"}
     apply: {started_at: "2026-12-01T22:51:33Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-01T23:03:04Z"}
     review: {started_at: "2026-12-01T23:03:04Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-01T23:10:05Z"}
-    hydrate: {started_at: "2026-12-01T23:10:05Z", driver: fab-fff, iterations: 1}
+    hydrate: {started_at: "2026-12-01T23:10:05Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-01T23:13:22Z"}
+    ship: {started_at: "2026-12-01T23:13:22Z", driver: fab-fff, iterations: 1}
 prs: []
 base_branch: 261201-s9gn-presets-extends-preset-commands
 change_type_source: explicit
 true_impact:
-    added: 1960
-    deleted: 217
-    net: 1743
+    added: 2287
+    deleted: 221
+    net: 2066
     excluding:
-        added: 1607
-        deleted: 133
+        added: 1609
+        deleted: 135
         net: 1474
     tests:
         added: 1025
         deleted: 16
         net: 1009
-    computed_at: "2026-12-01T23:03:04Z"
-    computed_at_stage: apply
+    computed_at: "2026-12-01T23:13:22Z"
+    computed_at_stage: hydrate
+summary: 'Memory for gig start and gig run: launch contract (exec, prompt modes, env references, signals, exit-code passthrough, --json pre-launch only) in cli/commands and resolution/agent-cli-definitions'
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-01T23:10:05Z
+last_updated: 2026-12-01T23:13:22Z
