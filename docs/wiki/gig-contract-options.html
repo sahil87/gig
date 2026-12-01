@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gig Contract Options — design study</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one column of decision blocks; each block is a question, its options as selectable rows, and what other tools do. A sticky summary collects the picks. */
+:root {
+  --bg: #f6f7f5; --panel: #ffffff; --ink: #1c211d; --dim: #5d665f; --line: #d6dbd4;
+  --accent: #1f6f4a; --accent-soft: #e2f0e7; --warn: #8a5a00;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121512; --panel: #1a1f1b; --ink: #e6ebe5; --dim: #98a39a; --line: #313a33;
+  --accent: #6fcf9a; --accent-soft: #1d3327; --warn: #e0b45a; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #121512; --panel: #1a1f1b; --ink: #e6ebe5; --dim: #98a39a; --line: #313a33;
+  --accent: #6fcf9a; --accent-soft: #1d3327; --warn: #e0b45a; color-scheme: dark }
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.55 var(--sans);
+  padding-block: 28px 56px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+main { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+h1 { font-size: 26px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
+h2 { font-size: 17px; font-weight: 600; margin: 0; text-wrap: balance; }
+p { margin: 0; max-width: 68ch; }
+.lede { color: var(--dim); }
+code, .cmd { font-family: var(--mono); font-size: 13px; }
+code { background: var(--accent-soft); padding: 1px 5px; border-radius: 4px; }
+.block { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.bh { padding: 14px 16px 10px; display: flex; flex-direction: column; gap: 4px; }
+.num { font: 500 11px var(--mono); color: var(--dim); letter-spacing: .08em; text-transform: uppercase; }
+.why { color: var(--dim); font-size: 14px; }
+.opts { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.opt { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 4px 10px; padding: 11px 16px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.opt:last-child { border-bottom: 0; }
+.opt:hover { background: var(--accent-soft); }
+.opt input { margin: 4px 0 0; accent-color: var(--accent); width: 16px; height: 16px; }
+.opt:has(input:checked) { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.opt:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ot { font-weight: 500; }
+.rec { font: 500 10px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--accent); border: 1px solid var(--accent); border-radius: 4px; padding: 1px 5px; margin-left: 8px; white-space: nowrap; }
+.od { grid-column: 2; color: var(--dim); font-size: 14px; }
+.ex { grid-column: 2; font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px; margin-top: 2px; }
+.prec { padding: 10px 16px 13px; border-top: 1px solid var(--line); font-size: 13.5px; color: var(--dim); background: var(--bg); }
+.prec b { color: var(--ink); font-weight: 500; }
+.flow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font: 12.5px var(--mono); padding: 12px 16px; border-top: 1px solid var(--line); }
+.flow span { border: 1px solid var(--line); border-radius: 5px; padding: 3px 7px; background: var(--bg); }
+.flow i { color: var(--dim); font-style: normal; }
+.sum { background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.sum ol { margin: 0; padding-left: 20px; font-size: 14px; }
+.sum li { margin: 2px 0; }
+.sum .none { color: var(--warn); }
+button { font: 500 13px var(--sans); color: var(--panel); background: var(--accent); border: 0; border-radius: 6px; padding: 7px 12px; cursor: pointer; align-self: flex-start; }
+button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.settled ul, .src ul { margin: 6px 0 0; padding-left: 20px; font-size: 14px; }
+.settled li, .src li { margin: 3px 0; max-width: 72ch; }
+.src a { color: var(--accent); overflow-wrap: anywhere; }
+.pad { padding: 14px 16px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>gig contract options</h1>
+    <p class="lede">Nine decisions on gig's files, commands and the contracts other tools depend on. My pick is preselected in each; change any and the summary at the bottom updates so you can paste it back.</p>
+  </header>
+
+  <div id="blocks"></div>
+
+  <section class="sum" aria-live="polite">
+    <h2>Your picks</h2>
+    <ol id="picks"></ol>
+    <button type="button" id="copy">Copy picks</button>
+    <textarea id="copyout" hidden aria-label="Picks as text" rows="10" style="width:100%;font:12.5px var(--mono)"></textarea>
+  </section>
+
+  <section class="block settled">
+    <div class="pad">
+      <h2>Already decided, for reference</h2>
+      <ul>
+        <li><b>Commands:</b> <code>gig who</code>, <code>gig start</code>, <code>gig run</code>, with the role as a positional argument.</li>
+        <li><b>Roles:</b> <code>session</code>, <code>worker</code>, and two kinds of worker, <code>review</code> and <code>quick</code>. Tools may register finer ones.</li>
+        <li><b>Presets</b> are the only saved configuration; one is active, the nearest scope wins, and a preset may <code>extends</code> another.</li>
+        <li><b>Order:</b> flag, environment, context hook, your config, the repo's <code>gig.yaml</code>, the role's default.</li>
+        <li><b>Agent CLI definitions</b> are data files embedded in the binary, with your own under <code>~/.config/gig/</code> overriding them.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="block src">
+    <div class="pad">
+      <h2>Where the precedents come from</h2>
+      <p class="why">The "what others do" notes reuse the two research reports of 1 December 2026 behind the earlier design-options study, plus what I verified directly in fab 2.31.1 and hexokit. No new research was run for this page.</p>
+    </div>
+  </section>
+</main>
+
+<script>
+const D = [{"id": "files", "q": "How is gig's own config laid out on disk?", "why": "Lives under ~/.config/gig/. Tools will create, rename and delete presets, so the layout decides how safe those writes are.", "opts": [{"k": "One small file plus one file per preset", "rec": 1, "d": "config.yaml holds only the chosen preset. Each preset is its own file, so creating, renaming or deleting one is a single file operation that cannot half-finish.", "ex": "~/.config/gig/config.yaml        preset: codex-review\n~/.config/gig/presets/night-shift.yaml\n~/.config/gig/clis/claude-kimi.yaml\n~/.config/gig/roles.d/fab.yaml"}, {"k": "Everything in one config.yaml", "d": "Easiest to read and to keep in dotfiles. Every write rewrites the whole file, and a multi-field change can stop half-way, which is the problem fab has today.", "ex": "preset: codex-review\npresets:\n  night-shift: { extends: codex-workers, review: { cli: claude } }\nclis: { ... }"}], "prec": "<b>Codex</b> moved profiles to one file each (<code>~/.codex/&lt;name&gt;.config.toml</code>) and keeps agents as one file each. <b>Claude Code</b>, <b>OpenCode</b> and <b>agents-cli</b> also use a directory of one-file-per-item. <b>agent-deck</b> and <b>claude-squad</b> keep a single file."}, {"id": "repo", "q": "What may a repo's gig.yaml contain?", "why": "It sits at the repo root, is committed, and ranks below your own config.", "opts": [{"k": "A preset name, plus preset definitions", "rec": 1, "d": "The repo can suggest a preset and define ones that only make sense there. Definitions are role assignments only; anything else in the file is ignored with a warning.", "ex": "preset: house-rules\npresets:\n  house-rules: { worker: { cli: codex } }"}, {"k": "A preset name only", "d": "The repo can point at a preset but not define one, so it only works if everyone already has a preset of that name.", "ex": "preset: codex-workers"}], "prec": "<b>Claude Code</b> and <b>Codex</b> both ignore a fixed list of keys when they come from a repo file. <b>mise</b> loads plain tool versions from a repo without a trust step, and asks for trust once the file can run code."}, {"id": "write", "q": "How do tools and people change presets?", "why": "hexokit's Settings page creates, edits, duplicates, renames and deletes presets. People will also do it by hand.", "opts": [{"k": "Both: whole-preset writes for tools, field edits for people", "rec": 1, "d": "A tool sends a complete preset as JSON in one call, so a save either happens or does not. People get short field-level commands. Both validate before writing.", "ex": "gig preset put night-shift < preset.json     # tools\ngig preset set night-shift review.cli claude  # people\ngig preset cp | mv | rm | ls | show\ngig preset use night-shift                    # machine default"}, {"k": "Field edits only", "d": "What fab has today. A UI saving five fields makes five calls and has to handle one failing in the middle.", "ex": "gig preset set night-shift review.cli claude"}, {"k": "No write commands; edit the files", "d": "Smallest tool. Every UI then has to write YAML itself, which is what the constitution rules out.", "ex": "$EDITOR ~/.config/gig/presets/night-shift.yaml"}], "prec": "<b>fab</b> offers field edits only, and hexokit had to add its own lock and partial-write handling around them. <b>Agent Orchestrator</b> takes a whole JSON document (<code>ao project set-config --config-json</code>). <b>Task Master</b> and <b>llm</b> use small field-level commands."}, {"id": "json", "q": "What does gig who --json print?", "why": "This is the contract fab and hexokit parse. It carries a schema number so it can change later.", "opts": [{"k": "Flat values, with a separate map of where each came from", "rec": 1, "d": "Easy to read a value; the reasons sit beside it. It also carries the exact commands, so a caller that starts the agent itself needs no second call.", "ex": "{ \"schema\": 1, \"role\": \"review\", \"preset\": \"codex-review\",\n  \"cli\": \"codex\", \"model\": \"gpt-…-sol\", \"effort\": \"xhigh\",\n  \"source\": { \"preset\": \"group hexokit\", \"cli\": \"preset codex-review\",\n              \"model\": \"cli codex, role review\" },\n  \"command\": { \"start\": [\"codex\", \"-m\", …], \"run\": [\"codex\", \"exec\", …] },\n  \"env\": { \"GIG_PRESET\": \"codex-review\" },\n  \"can\": { \"run\": true, \"effort\": true, \"resume\": true } }"}, {"k": "Each field as an object with its value and source", "d": "Nothing can drift apart, but every reader has to unwrap every field.", "ex": "{ \"cli\": { \"value\": \"codex\", \"source\": \"preset codex-review\" }, … }"}, {"k": "Values only; a separate command explains", "d": "Smallest answer. A UI that shows where a value comes from makes two calls.", "ex": "gig who review --json      gig why review --json"}], "prec": "<b>fab agent -o yaml</b> today prints flat values with a <code>source</code> block and the command, and hexokit already parses that shape. <b>agent-deck</b> echoes the resolved model and effort as flat JSON. <b>fab config show --origin --json</b> uses one row per field with its origin."}, {"id": "hook", "q": "What is the context hook's contract?", "why": "A registered command that tells gig which preset applies where it was called, for example a hexokit group. It runs on every lookup that has no explicit preset.", "opts": [{"k": "Run every time, 300 ms limit, a preset name only", "rec": 1, "d": "gig runs each registered hook in order with the caller's environment and working directory, and takes the first that answers. Slow, failing or empty means it is skipped. No cache, so a change in the UI applies at once.", "ex": "gig hook add hexokit -- xk gig-context\n# stdout: { \"preset\": \"codex-review\", \"source\": \"group hexokit\" }\n# exit 0 with no output = nothing to say"}, {"k": "Same, but the hook may also set single fields", "d": "The hook could return a model or CLI for one role as well as a preset. More power, and a second way to configure that is not a preset.", "ex": "{ \"preset\": \"codex-review\", \"set\": { \"review.effort\": \"high\" } }"}, {"k": "Cache each answer for a few seconds", "d": "Saves the extra process when gig is called in a burst. A preset change can then take a few seconds to show up.", "ex": "{ \"preset\": \"codex-review\", \"ttl\": 5 }"}], "prec": "<b>AWS</b> <code>credential_process</code> and <b>kubectl</b> exec plugins return JSON on stdout and cache by an expiry the helper returns. <b>mise</b> hooks and <b>Claude Code</b> hooks skip a failing hook with a warning by default. <b>git</b> credential helpers are tried in order until one answers."}, {"id": "clidef", "q": "How is an agent CLI described?", "why": "One data file per CLI: how to start it, how to run it headless, and the model and effort for each of the four roles.", "opts": [{"k": "Argument lists with placeholders", "rec": 1, "d": "Each command is a list of arguments. An argument whose placeholder is empty is dropped along with its flag. No shell is involved, so nothing needs quoting.", "ex": "start: [codex, -m, \"{model}\", -c, \"model_reasoning_effort={effort}\"]\nrun:   [codex, exec, -m, \"{model}\", -c, \"model_reasoning_effort={effort}\"]\nprompt: stdin\nroles:\n  session: { model: gpt-…-astra, effort: high }\n  worker:  { model: gpt-…-astra, effort: high }\n  review:  { model: gpt-…-sol,   effort: xhigh }\n  quick:   { model: gpt-…-luna,  effort: low }\ncan: { effort: [low, medium, high, xhigh], resume: true }\nskill_prefix: \"$\""}, {"k": "Shell command strings", "d": "What fab has today. Anything the shell can do is possible, such as naming a session after the folder, and quoting mistakes become possible too.", "ex": "start: 'codex -m {model} -c model_reasoning_effort={effort}'"}, {"k": "Named flags instead of commands", "d": "The file says which flag sets the model and which sets effort, and gig builds the command. Most checkable, least able to express an unusual CLI.", "ex": "bin: codex\nmodel_flag: -m\neffort_flag: -c model_reasoning_effort="}], "prec": "<b>acpx</b> accepts either an argument list or a command plus arguments per agent. <b>agent-deck</b> uses named fields (<code>command</code>, <code>resume_flag</code>, <code>output_format_flag</code>). <b>fab</b> and <b>claude-squad</b> use shell strings; two of fab's four built-in CLIs need a nested shell to read the prompt from stdin, which a <code>prompt: stdin | argument</code> field would replace."}, {"id": "register", "q": "How does a tool register a role of its own?", "why": "For example fab adding hydrate as a kind of worker. gig has to be able to list it, and it must survive the tool being upgraded or removed.", "opts": [{"k": "A command that writes one file per tool", "rec": 1, "d": "The tool runs it when it is installed or upgraded. Running it again changes nothing. Removing the tool's file removes its roles.", "ex": "gig role add hydrate --kind-of worker --by fab --about \"writes project memory\"\n# writes ~/.config/gig/roles.d/fab.yaml\ngig role ls --json"}, {"k": "The caller names the parent on each call", "d": "Nothing is stored. gig cannot list the role, so a settings page cannot show it until it is used.", "ex": "gig who hydrate --kind-of worker"}, {"k": "Tools ship a file in their own install", "d": "gig looks in each toolkit tool's share directory. No command to run, but gig then has to know where every tool installs.", "ex": "$(brew --prefix)/share/fab-kit/gig-roles.yaml"}], "prec": "<b>llm</b> plugins register models and aliases through a hook when they load. <b>Claude Code</b>, <b>Codex</b> and <b>OpenCode</b> discover agents as files in a known directory. Shell completion and <code>conf.d</code> directories use the same one-file-per-owner layout."}, {"id": "dep", "q": "What does fab do when gig is not installed?", "why": "fab runs in plain terminals and CI. The toolkit's install standard says tools must not declare each other as install dependencies and should probe for siblings at run time.", "opts": [{"k": "Fall back to one fixed default, with a notice", "rec": 1, "d": "fab starts Claude Code with its own default model for every role and says once that gig is missing. fab keeps no agent settings of its own, so there is still one place to configure.", "ex": "fab: gig not found; using claude with its default model. Install gig to choose agents."}, {"k": "Refuse to run", "d": "No hidden fallback to explain. A fresh machine or CI job fails until gig is installed.", "ex": "fab: gig is required. Install it with: shll install gig"}, {"k": "Keep fab's current resolver as the fallback", "d": "Works exactly as today without gig. Two places hold agent settings again, which is what gig is meant to end.", "ex": "(fab reads ~/.fab-kit/config.yaml agent.* when gig is absent)"}], "prec": "The shll <b>install-composition</b> standard: no sibling <code>depends_on</code> between toolkit formulas; probe siblings at run time. hexokit already treats <code>fab</code> this way and falls back to a default launcher when it is missing."}, {"id": "migrate", "q": "How do existing fab settings move over?", "why": "Today's choices live in ~/.fab-kit/config.yaml and in repos' fab/project/config.yaml: the machine preset, your own presets, any loose per-role settings, and custom CLI entries.", "opts": [{"k": "A one-time import command", "rec": 1, "d": "It converts presets and custom CLIs, turns any loose settings into a preset called imported and selects it, and prints what it did. fab reads its old keys for one more release, with a notice, then ignores them.", "ex": "gig import fab            # machine-wide\ngig import fab --repo .   # writes gig.yaml"}, {"k": "Import automatically the first time gig runs", "d": "Nothing to remember. A config change happens without being asked for, and it is harder to see what moved.", "ex": "(first gig call: \"imported 2 presets from ~/.fab-kit/config.yaml\")"}, {"k": "No migration; start clean", "d": "Least to build. Anyone with custom presets recreates them by hand. Reasonable while the user count is very small.", "ex": "(old keys are ignored with a notice)"}], "prec": "<b>fab</b> itself carries renamed keys forward with <code>fab config upgrade</code> and reads the old spelling for one release. <b>Codex</b> and <b>OpenCode</b> both dropped old config keys with a notice and no automatic conversion."}];
+const picks = {};
+const $ = (id) => document.getElementById(id);
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+$("blocks").innerHTML = D.map((d, i) => `
+  <section class="block" style="margin-bottom:22px" aria-labelledby="h-${d.id}">
+    <div class="bh"><span class="num">Decision ${i + 1} of ${D.length}</span><h2 id="h-${d.id}">${d.q}</h2><p class="why">${d.why}</p></div>
+    <div class="opts" role="radiogroup" aria-labelledby="h-${d.id}">
+      ${d.opts.map((o, j) => `<label class="opt"><input type="radio" name="${d.id}" id="${d.id}-${j}" value="${j}"${o.rec ? " checked" : ""}>
+        <span class="ot">${o.k}${o.rec ? '<span class="rec">my pick</span>' : ""}</span>
+        <span class="od">${o.d}</span><span class="ex">${esc(o.ex)}</span></label>`).join("")}
+    </div>
+    <div class="prec"><b>What others do.</b> ${d.prec}</div>
+  </section>`).join("");
+
+function text() {
+  return D.map((d, i) => `${i + 1}. ${d.q} ${picks[d.id] == null ? "(undecided)" : D[i].opts[picks[d.id]].k}`).join("\n");
+}
+function refresh() {
+  D.forEach((d) => { const c = document.querySelector(`input[name="${d.id}"]:checked`); picks[d.id] = c ? +c.value : null; });
+  $("picks").innerHTML = D.map((d) => {
+    const p = picks[d.id];
+    return `<li>${d.q} ${p == null ? '<span class="none">undecided</span>' : `<b>${d.opts[p].k}</b>${d.opts[p].rec ? "" : " (differs from my pick)"}`}</li>`;
+  }).join("");
+  $("copyout").value = text();
+}
+document.addEventListener("change", refresh);
+$("copy").onclick = async () => {
+  const t = text(), b = $("copy");
+  try { await navigator.clipboard.writeText(t); b.textContent = "Copied"; }
+  catch (e) { const o = $("copyout"); o.hidden = false; o.focus(); o.select(); b.textContent = "Select and copy below"; }
+  setTimeout(() => { b.textContent = "Copy picks"; }, 1800);
+};
+refresh();
+</script>
+</body>
+</html>
