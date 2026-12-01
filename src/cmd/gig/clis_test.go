@@ -587,3 +587,26 @@ func TestClisShow_Errors(t *testing.T) {
 		t.Errorf("clis --bogus: exit %d", r.exit)
 	}
 }
+
+func TestClis_EmptyRunListRemovesHeadlessForm(t *testing.T) {
+	home := t.TempDir()
+	writeCLI(t, home, "nohead", "description: no headless\nextends: claude\nrun: []\n")
+	env, r := whoJSON(t, opts{home: home}, "worker", "--cli", "nohead")
+	if env.Result.Can.Run {
+		t.Error("can.run must be false when the child's run list is empty")
+	}
+	var raw struct {
+		Result struct {
+			Command map[string]any `json:"command"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &raw); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := raw.Result.Command["run"]; ok && v != nil {
+		t.Errorf("command.run = %v, want absent", v)
+	}
+	if len(env.Result.Command.Start) == 0 || env.Result.Command.Start[0] != "claude" {
+		t.Errorf("start = %v, want claude's inherited", env.Result.Command.Start)
+	}
+}

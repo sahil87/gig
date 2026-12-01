@@ -520,3 +520,46 @@ func TestWho_DoesNotTouchRealConfig(t *testing.T) {
 		t.Errorf("a definition in another HOME must not be visible, exit %d", r.exit)
 	}
 }
+
+func TestUnknownCommandIsUsageError(t *testing.T) {
+	r := runEnv(t, opts{}, "bogus")
+	if r.exit != 2 || r.stdout != "" || !strings.Contains(r.stderr, `unknown command "bogus"`) {
+		t.Errorf("gig bogus: exit %d, stdout %q, stderr %q; want exit 2, stderr only", r.exit, r.stdout, r.stderr)
+	}
+	r = runEnv(t, opts{}, "bogus", "--json")
+	code, msg := errorEnvelope(t, r)
+	if r.exit != 2 || code != "usage" || !strings.Contains(msg, "bogus") {
+		t.Errorf("gig bogus --json: exit %d, code %q, message %q", r.exit, code, msg)
+	}
+	// A bare `gig` still prints help and succeeds.
+	if r := runEnv(t, opts{}); r.exit != 0 || !strings.Contains(r.stdout, "Available Commands") {
+		t.Errorf("bare gig: exit %d, stdout %q", r.exit, r.stdout)
+	}
+}
+
+func TestJSONFlagDetection(t *testing.T) {
+	// --json=<bool> is honoured: true forms print the envelope, false does not.
+	for _, v := range []string{"1", "t", "TRUE", "true"} {
+		r := runEnv(t, opts{}, "who", "--json="+v, "--bogus")
+		if code, _ := errorEnvelope(t, r); r.exit != 2 || code != "usage" {
+			t.Errorf("--json=%s: exit %d, code %q", v, r.exit, code)
+		}
+	}
+	for _, v := range []string{"0", "false", "F"} {
+		r := runEnv(t, opts{}, "who", "--json="+v, "--bogus")
+		if r.exit != 2 || r.stdout != "" {
+			t.Errorf("--json=%s: exit %d, stdout %q; want no envelope", v, r.exit, r.stdout)
+		}
+	}
+	// A --json token that is the value of --cli/--model/--effort is not the flag.
+	for _, flag := range []string{"--cli", "--model", "--effort"} {
+		r := runEnv(t, opts{}, "who", flag, "--json")
+		if r.stdout != "" && strings.HasPrefix(strings.TrimSpace(r.stdout), "{") {
+			t.Errorf("who %s --json: stdout %q; --json was the flag's value, no envelope expected", flag, r.stdout)
+		}
+	}
+	r := runEnv(t, opts{}, "who", "--cli", "--json")
+	if r.exit != 1 || r.stdout != "" || !strings.Contains(r.stderr, `unknown CLI "--json"`) {
+		t.Errorf("who --cli --json: exit %d, stdout %q, stderr %q", r.exit, r.stdout, r.stderr)
+	}
+}
