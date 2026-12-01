@@ -1,0 +1,11 @@
+description: "Claude Code — flags from fab 2.31.1 defaults.yaml (clis.claude), checked against claude 2.1.325"
+start: [claude, --permission-mode, bypassPermissions, -n, "{dir}", --model, "{model}", --effort, "{effort}"]
+run: [claude, -p, --permission-mode, bypassPermissions, --model, "{model}", --effort, "{effort}"]
+prompt: stdin
+roles:
+  session: { model: opus, effort: high }
+  worker: { model: sonnet, effort: high }
+  review: { model: opus, effort: high }
+  quick: { model: sonnet, effort: medium }
+can: { run: true, effort: [low, medium, high, xhigh, max], resume: false, native: true }
+skill_prefix: "/"

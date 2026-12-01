@@ -1,0 +1,104 @@
+// Package clis loads and validates agent CLI definitions: one YAML file per
+// CLI, shipped inside the binary or supplied by the user.
+package clis
+
+// Source says where a definition came from.
+const (
+	SourceShipped = "shipped"
+	SourceUser    = "user"
+)
+
+// Prompt delivery modes (the `prompt` key).
+const (
+	PromptStdin    = "stdin"
+	PromptArgument = "argument"
+	PromptFlagPref = "flag:"
+)
+
+// RoleEntry is a CLI's default model and effort for one role. Empty means the
+// CLI's own default applies.
+type RoleEntry struct {
+	Model  string `yaml:"model,omitempty" json:"model,omitempty"`
+	Effort string `yaml:"effort,omitempty" json:"effort,omitempty"`
+}
+
+// Can describes what a CLI supports.
+type Can struct {
+	Run    bool     `yaml:"run" json:"run"`
+	Effort []string `yaml:"effort,omitempty" json:"effort,omitempty"`
+	Resume bool     `yaml:"resume" json:"resume"`
+	Native bool     `yaml:"native" json:"native"`
+}
+
+// Definition is one agent CLI definition after `extends` has been flattened.
+type Definition struct {
+	Name        string
+	Source      string
+	Path        string // user definitions only
+	Description string
+	Extends     string
+	Start       []string
+	Run         []string // empty when the CLI has no headless form
+	Prompt      string
+	Roles       map[string]RoleEntry
+	Can         Can
+	Env         map[string]string // $NAME references, never values
+	SkillPrefix string
+}
+
+// Summary is the one-line view `gig clis` lists: enough to pick a CLI.
+type Summary struct {
+	Name        string `json:"name"`
+	Source      string `json:"source"`
+	Path        string `json:"path,omitempty"`
+	Description string `json:"description"`
+	Extends     string `json:"extends,omitempty"`
+	Can         Can    `json:"can"`
+}
+
+// Summary returns the list view of d.
+func (d *Definition) Summary() Summary {
+	return Summary{d.Name, d.Source, d.Path, d.Description, d.Extends, d.Can}
+}
+
+// Full is the `gig clis show` view: the flattened definition with its
+// placeholders left unsubstituted.
+type Full struct {
+	Name        string               `json:"name"`
+	Source      string               `json:"source"`
+	Path        string               `json:"path,omitempty"`
+	Description string               `json:"description"`
+	Extends     string               `json:"extends,omitempty"`
+	Start       []string             `json:"start"`
+	Run         []string             `json:"run,omitempty"`
+	Prompt      string               `json:"prompt"`
+	Roles       map[string]RoleEntry `json:"roles"`
+	Can         Can                  `json:"can"`
+	Env         map[string]string    `json:"env"`
+	SkillPrefix string               `json:"skill_prefix"`
+}
+
+// Full returns the show view of d.
+func (d *Definition) Full() Full {
+	return Full{d.Name, d.Source, d.Path, d.Description, d.Extends, d.Start, d.Run,
+		d.Prompt, d.Roles, d.Can, d.Env, d.SkillPrefix}
+}
+
+// YAMLView is the flattened definition as the human `clis show` prints it
+// (the name and source go in a comment line above it).
+type YAMLView struct {
+	Description string               `yaml:"description"`
+	Extends     string               `yaml:"extends,omitempty"`
+	Start       []string             `yaml:"start"`
+	Run         []string             `yaml:"run,omitempty"`
+	Prompt      string               `yaml:"prompt"`
+	Roles       map[string]RoleEntry `yaml:"roles,omitempty"`
+	Can         Can                  `yaml:"can"`
+	Env         map[string]string    `yaml:"env,omitempty"`
+	SkillPrefix string               `yaml:"skill_prefix"`
+}
+
+// YAMLView returns the printable form of d.
+func (d *Definition) YAMLView() YAMLView {
+	return YAMLView{d.Description, d.Extends, d.Start, d.Run, d.Prompt, d.Roles, d.Can, d.Env, d.SkillPrefix}
+}
