@@ -1,0 +1,216 @@
+// Package hooks runs context hooks: commands a tool registers in
+// ~/.config/gig/hooks.d/ that gig asks, on every lookup without --preset,
+// "which preset applies here?". The hook prints a preset name; gig is neutral
+// about who the caller is and what its context means (Constitution IV).
+//
+// A hook is a source like any other, so it is fail-open and fast
+// (Constitution III): one that cannot start, fails, prints nonsense or takes
+// longer than Timeout is skipped with a warning and never fails a lookup.
+package hooks
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/sahil87/gig/internal/roles"
+)
+
+// Limits on one hook run.
+const (
+	Timeout      = 300 * time.Millisecond // per hook, from start
+	MaxOutput    = 64 << 10               // bytes of stdout read; more is invalid output
+	MaxSourceLen = 200                    // characters of a hook's `source` text kept
+	waitDelay    = 100 * time.Millisecond // bound on draining pipes once a hook is gone
+)
+
+// Answer is a hook's answer: the preset it named and its optional one-line
+// `source` text, which shows in `gig who`.
+type Answer struct {
+	Hook   string
+	Preset string
+	Source string
+}
+
+// Outcome is what the hook stage decided. Winner is the first answer naming a
+// usable preset; Undefined is the first answer naming a preset that is not
+// defined, kept so `sources` can still show it. Warnings are in run order.
+type Outcome struct {
+	Winner    *Answer
+	Undefined *Answer
+	Warnings  []string
+}
+
+// request is the one JSON object a hook reads on stdin.
+type request struct {
+	Role string `json:"role"`
+	Cwd  string `json:"cwd"`
+}
+
+// Run asks each hook, in order, which preset applies for role from cwd, and
+// stops at the first answer naming a preset for which usable returns true.
+// Hooks run one after another with no cache.
+func (s *Set) Run(role, cwd string, usable func(preset string) bool) Outcome {
+	var out Outcome
+	if len(s.Hooks) == 0 {
+		return out
+	}
+	stdin, err := json.Marshal(request{role, cwd})
+	if err != nil { // two strings cannot fail to encode
+		return out
+	}
+	stdin = append(stdin, '\n')
+	for _, h := range s.Hooks {
+		answer, warning := h.ask(stdin, usable)
+		if warning != "" {
+			out.Warnings = append(out.Warnings, warning)
+		}
+		if answer == nil {
+			continue
+		}
+		if usable(answer.Preset) {
+			out.Winner = answer
+			return out
+		}
+		if out.Undefined == nil {
+			out.Undefined = answer
+		}
+		out.Warnings = append(out.Warnings, fmt.Sprintf("hook %q names preset %q, which is not defined; skipped", h.Name, answer.Preset))
+	}
+	return out
+}
+
+// ask runs the hook and classifies what came back: an answer naming a preset
+// (which may turn out not to be usable), or nothing, with a warning when the
+// hook misbehaved.
+func (h Hook) ask(stdin []byte, usable func(string) bool) (*Answer, string) {
+	res := h.exec(stdin)
+	switch {
+	case res.startErr != nil:
+		return nil, fmt.Sprintf("hook %q could not start: %v; skipped", h.Name, res.startErr)
+	case res.timedOut:
+		return nil, fmt.Sprintf("hook %q took longer than %v; skipped", h.Name, Timeout)
+	case res.status != 0:
+		return nil, fmt.Sprintf("hook %q exited with status %d; skipped", h.Name, res.status)
+	}
+	answer, verdict := parseAnswer(h.Name, res.stdout, res.overflow)
+	if verdict != "" {
+		return nil, fmt.Sprintf("hook %q %s; skipped", h.Name, verdict)
+	}
+	return answer, ""
+}
+
+// Verdicts that make a hook's output unusable.
+const (
+	verdictInvalidOutput = "printed invalid output"
+	verdictInvalidPreset = "answered an invalid preset name"
+)
+
+// parseAnswer reads a hook's stdout. A nil answer with an empty verdict means
+// the hook had nothing to say; a verdict names why the output is unusable.
+func parseAnswer(hook string, stdout []byte, overflow bool) (*Answer, string) {
+	if overflow {
+		return nil, verdictInvalidOutput
+	}
+	if len(bytes.TrimSpace(stdout)) == 0 {
+		return nil, ""
+	}
+	dec := json.NewDecoder(bytes.NewReader(stdout))
+	var obj map[string]json.RawMessage
+	if err := dec.Decode(&obj); err != nil || obj == nil {
+		return nil, verdictInvalidOutput
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) { // trailing data
+		return nil, verdictInvalidOutput
+	}
+	raw, ok := obj["preset"]
+	if !ok {
+		return nil, ""
+	}
+	var preset string
+	if err := json.Unmarshal(raw, &preset); err != nil || (preset != "" && !roles.ValidName(preset)) {
+		return nil, verdictInvalidPreset
+	}
+	if preset == "" {
+		return nil, ""
+	}
+	return &Answer{Hook: hook, Preset: preset, Source: sourceText(obj["source"])}, ""
+}
+
+// sourceText is a hook's optional `source`: one line, at most MaxSourceLen
+// characters; anything but a string is ignored.
+func sourceText(raw json.RawMessage) string {
+	var text string
+	if len(raw) == 0 || json.Unmarshal(raw, &text) != nil {
+		return ""
+	}
+	text = strings.NewReplacer("\r", " ", "\n", " ").Replace(text)
+	if utf8.RuneCountInString(text) > MaxSourceLen {
+		text = string([]rune(text)[:MaxSourceLen])
+	}
+	return text
+}
+
+// result is how one hook run ended.
+type result struct {
+	stdout   []byte
+	overflow bool  // stdout was longer than MaxOutput
+	status   int   // non-zero exit status
+	startErr error // the hook could not be started
+	timedOut bool
+}
+
+// exec runs the hook once, directly from its argv (PATH lookup, no shell),
+// with gig's environment and working directory, stdin as given and stderr
+// discarded. The run is bounded by Timeout, and by waitDelay beyond it for the
+// pipes, so nothing the hook leaves behind can hold up a lookup.
+func (h Hook) exec(stdin []byte) result {
+	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, h.Argv[0], h.Argv[1:]...)
+	var out capped
+	cmd.Stdin, cmd.Stdout = bytes.NewReader(stdin), &out
+	cmd.Env = os.Environ()
+	cmd.WaitDelay = waitDelay
+	isolate(cmd)
+	if err := cmd.Start(); err != nil {
+		return result{startErr: err}
+	}
+	err := cmd.Wait()
+	res := result{stdout: out.buf.Bytes(), overflow: out.over}
+	var exitErr *exec.ExitError
+	switch {
+	case ctx.Err() != nil && err != nil:
+		res.timedOut = true
+	case errors.As(err, &exitErr):
+		res.status = exitStatus(exitErr)
+	case err != nil && !errors.Is(err, exec.ErrWaitDelay):
+		res.startErr = err
+	}
+	return res
+}
+
+// capped collects at most MaxOutput bytes and discards the rest while still
+// accepting every write, so a chatty hook is not cut off by a broken pipe.
+type capped struct {
+	buf  bytes.Buffer
+	over bool
+}
+
+func (c *capped) Write(p []byte) (int, error) {
+	if room := MaxOutput - c.buf.Len(); len(p) > room {
+		c.over = true
+		c.buf.Write(p[:room])
+	} else {
+		c.buf.Write(p)
+	}
+	return len(p), nil
+}
