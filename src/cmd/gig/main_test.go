@@ -238,7 +238,10 @@ func TestHelpDump_Envelope(t *testing.T) {
 		Root          struct {
 			Name     string `json:"name"`
 			Commands []struct {
-				Name string `json:"name"`
+				Name     string `json:"name"`
+				Commands []struct {
+					Name string `json:"name"`
+				} `json:"commands"`
 			} `json:"commands"`
 		} `json:"root"`
 	}
@@ -249,10 +252,21 @@ func TestHelpDump_Envelope(t *testing.T) {
 		t.Errorf("envelope = %+v", doc)
 	}
 	names := map[string]bool{}
+	children := map[string][]string{}
 	for _, c := range doc.Root.Commands {
 		names[c.Name] = true
+		for _, sub := range c.Commands {
+			children[c.Name] = append(children[c.Name], sub.Name)
+		}
 	}
-	for _, want := range []string{"skill", "update", "who", "clis", "preset", "start", "run"} {
+	for _, group := range []string{"hook", "role"} {
+		for _, want := range []string{"ls", "add", "rm"} {
+			if !contains(children[group], want) {
+				t.Errorf("%s lacks %q in the help-dump tree: %v", group, want, children[group])
+			}
+		}
+	}
+	for _, want := range []string{"skill", "update", "who", "clis", "preset", "start", "run", "hook", "role"} {
 		if !names[want] {
 			t.Errorf("tree missing %q: %v", want, names)
 		}
@@ -341,5 +355,46 @@ func TestSkillPage_DescribesStartAndRun(t *testing.T) {
 	}
 	if n := strings.Count(page, "\n"); n > 150 {
 		t.Errorf("skill page is %d lines, limit 150", n)
+	}
+}
+
+// The root help mentions hook and role, and no longer calls context hooks
+// unimplemented while model discovery still is.
+func TestRootHelp_ListsHookAndRole(t *testing.T) {
+	r := run(t, "--help")
+	if r.exit != 0 {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	for _, want := range []string{"hook", "role"} {
+		if !regexp.MustCompile(`(?m)^\s+` + want + `\s`).MatchString(r.stdout) {
+			t.Errorf("root help does not list %q:\n%s", want, r.stdout)
+		}
+	}
+	flat := strings.Join(strings.Fields(r.stdout), " ")
+	if strings.Contains(flat, "hooks and model discovery") {
+		t.Errorf("root help still says context hooks are not implemented:\n%s", r.stdout)
+	}
+	if !strings.Contains(flat, "model discovery is not implemented yet") {
+		t.Errorf("root help must keep saying model discovery is not implemented:\n%s", r.stdout)
+	}
+}
+
+// The skill page describes hook and role and no longer says they do not exist.
+func TestSkillPage_DescribesHookAndRole(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "site", "skill.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(data)
+	for _, want := range []string{"gig hook", "gig role", "roles.d", "hooks.d", "300 ms"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("skill page does not describe %q", want)
+		}
+	}
+	if strings.Contains(page, "do not exist yet") {
+		t.Error("skill page still says hooks and role registration do not exist yet")
+	}
+	if !strings.Contains(page, "gig models") {
+		t.Error("skill page must keep gig models as not yet available")
 	}
 }

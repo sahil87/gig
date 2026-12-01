@@ -348,7 +348,7 @@ func TestPresetUse_WritesConfigAndWhoReadsIt(t *testing.T) {
 		t.Errorf("config root holds %v; temp files must not be left behind", left)
 	}
 	env, _ := whoJSON(t, opts{home: home}, "worker")
-	if env.Result.Preset != "codex" || src(t, env, 1).Layer != "config" || src(t, env, 1).Set["preset"] != "codex" {
+	if env.Result.Preset != "codex" || src(t, env, 2).Layer != "config" || src(t, env, 2).Set["preset"] != "codex" {
 		t.Errorf("who after use: %+v / %+v", env.Result, env.Sources)
 	}
 
