@@ -133,12 +133,6 @@ func sortedKeys(m map[string]*entry) []string {
 	return keys
 }
 
-// Get returns the definition called name.
-func (s *Set) Get(name string) (*Definition, bool) {
-	d, ok := s.defs[name]
-	return d, ok
-}
-
 // List returns every definition sorted by name.
 func (s *Set) List() []*Definition {
 	out := make([]*Definition, 0, len(s.defs))

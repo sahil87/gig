@@ -47,7 +47,7 @@ const (
 var (
 	placeholderRE = regexp.MustCompile(`\{[^{}]*\}`)
 	envRefRE      = regexp.MustCompile(`^\$[A-Za-z_][A-Za-z0-9_]*$`)
-	flagPromptRE  = regexp.MustCompile(`^flag:\S+$`)
+	flagPromptRE  = regexp.MustCompile("^" + regexp.QuoteMeta(PromptFlagPref) + `\S+$`)
 )
 
 func knownPlaceholder(p string) bool {

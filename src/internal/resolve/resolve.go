@@ -31,8 +31,8 @@ type RolePick struct{ CLI, Model, Effort string }
 
 // builtin is the shipped preset `claude`: session and worker on Claude Code.
 var builtin = map[string]RolePick{
-	roles.Session: {CLI: "claude"},
-	roles.Worker:  {CLI: "claude"},
+	roles.Session: {CLI: defaultCLI},
+	roles.Worker:  {CLI: defaultCLI},
 }
 
 // Flags are the one-launch overrides. Empty means not given.

@@ -139,7 +139,7 @@ func TestLoad_InvalidShadowKeepsShippedAndRecordsFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d, _ := s.Get("codex"); d == nil || d.Source != SourceShipped {
+	if d, err := s.Lookup("codex"); err != nil || d.Source != SourceShipped {
 		t.Errorf("codex = %+v", d)
 	}
 	if len(s.Warnings) != 1 || !strings.Contains(s.Warnings[0], p) {
@@ -154,7 +154,7 @@ func TestLoad_CycleFallsBackToShippedForShadowingFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d, _ := s.Get("claude"); d == nil || d.Source != SourceShipped {
+	if d, err := s.Lookup("claude"); err != nil || d.Source != SourceShipped {
 		t.Errorf("claude = %+v, want the shipped definition back", d)
 	}
 	if len(s.Warnings) == 0 {
