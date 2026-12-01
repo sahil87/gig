@@ -318,7 +318,7 @@ func TestRootHelp_ListsStartAndRun(t *testing.T) {
 			t.Errorf("root help does not list %q:\n%s", want, r.stdout)
 		}
 	}
-	if strings.Contains(r.stdout, "implemented yet") {
+	if strings.Contains(r.stdout, "starting agents") {
 		t.Errorf("root help still says starting agents is not implemented:\n%s", r.stdout)
 	}
 }

@@ -1,0 +1,56 @@
+package main
+
+import (
+	"os"
+
+	"github.com/spf13/cobra"
+
+	"github.com/sahil87/gig/internal/launch"
+)
+
+const launchJSONUsage = "print gig's own failures as a schema-1 JSON error envelope (the agent's output is never wrapped)"
+
+func startCmd() *cobra.Command {
+	var req lookupRequest
+	cmd := &cobra.Command{
+		Use:   "start [role] [-- args...]",
+		Short: "Start the agent that plays a role here, replacing this process",
+		Long: `Start the agent that plays a role here. The role defaults to session. gig looks
+the role up exactly as "gig who" does, then replaces itself with the CLI's
+interactive start command, in the current directory, with the same PID, stdin,
+stdout and stderr. Everything after -- is appended to the agent's arguments
+unchanged.
+
+gig runs the CLI directly, not through a shell, and from your PATH. From a
+non-interactive caller that needs your shell's rc exports, run gig under
+"$SHELL -i -c". A CLI definition's env references (NAME: "$OTHER") are read
+from your environment; one that is unset is an error that names it. gig prints
+nothing to stdout before the agent starts, warnings go to stderr, and --json
+only shapes gig's own failures, which happen before the agent starts.
+
+Exit codes: the agent's own once it runs; 1 unknown preset or CLI, a binary not
+on PATH, an unset env reference or no $HOME; 2 usage error.`,
+		Example: `  gig start
+  gig start worker --preset claude-codex
+  gig start review --cli codex --model gpt-5.6-sol --effort xhigh
+  gig start worker -- --resume`,
+		Args: cobra.ArbitraryArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			role, extra, err := launchArgs(cmd, args)
+			if err != nil {
+				return err
+			}
+			out, _, err := req.resolve(cmd, role)
+			if err != nil {
+				return err
+			}
+			l, err := launch.Prepare(out.Decision, launch.Start, extra, os.Environ())
+			if err != nil {
+				return err
+			}
+			return l.Exec()
+		},
+	}
+	req.addFlags(cmd, "launch", launchJSONUsage)
+	return cmd
+}

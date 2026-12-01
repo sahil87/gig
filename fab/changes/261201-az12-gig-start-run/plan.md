@@ -184,11 +184,11 @@ implemented yet" wording; the skill page stays within 150 lines. The help-dump t
 
 ### Phase 2: Core implementation
 
-- [ ] T004 Create `src/internal/launch/` (unix build constraint where `syscall` is used): `Env(base []string, refs map[string]string, getenv) ([]string, error)` for R9; `Argv` assembly for start and for run with prompt delivery per mode (R7, incl. trailing-newline strip); `Find(cli, argv0)` wrapping `exec.LookPath` with the R8 message; `Exec` (R5) and `Run` (child with streamed stdio, signal forwarding, 128+N mapping — R7/R10). Unit tests in `src/internal/launch/*_test.go` for env resolution, argv/prompt assembly and newline stripping <!-- R9 -->
-- [ ] T005 Share role and flag parsing: extract from `src/cmd/gig/who.go` a helper that registers `--preset/--cli/--model/--effort/--json`, parses the optional role (default `session`, `roles.ValidName`, at most one positional before `--`, splitting extra args via `cmd.ArgsLenAtDash()`), loads the context and resolves; switch `who` to it without changing its behavior <!-- R1 -->
-- [ ] T006 Add `src/cmd/gig/start.go` (`startCmd()`): resolve via T005, print warnings to stderr, then env → find → `launch.Exec`, with help text and examples <!-- R5 -->
-- [ ] T007 Add `src/cmd/gig/run.go` (`runCmd()`): resolve, warnings to stderr, refuse no-`run` definitions, env → find before reading stdin, then `launch.Run`; return a dedicated exit-code error carrying the agent's code <!-- R7 -->
-- [ ] T008 In `src/cmd/gig/main.go`: register `startCmd()` and `runCmd()`; make `main` exit silently with the code carried by the exit-code error (no `gig:` line, no envelope); update the root `Long` text <!-- R4 -->
+- [x] T004 Create `src/internal/launch/` (unix build constraint where `syscall` is used): `Env(base []string, refs map[string]string, getenv) ([]string, error)` for R9; `Argv` assembly for start and for run with prompt delivery per mode (R7, incl. trailing-newline strip); `Find(cli, argv0)` wrapping `exec.LookPath` with the R8 message; `Exec` (R5) and `Run` (child with streamed stdio, signal forwarding, 128+N mapping — R7/R10). Unit tests in `src/internal/launch/*_test.go` for env resolution, argv/prompt assembly and newline stripping <!-- R9 -->
+- [x] T005 Share role and flag parsing: extract from `src/cmd/gig/who.go` a helper that registers `--preset/--cli/--model/--effort/--json`, parses the optional role (default `session`, `roles.ValidName`, at most one positional before `--`, splitting extra args via `cmd.ArgsLenAtDash()`), loads the context and resolves; switch `who` to it without changing its behavior <!-- R1 -->
+- [x] T006 Add `src/cmd/gig/start.go` (`startCmd()`): resolve via T005, print warnings to stderr, then env → find → `launch.Exec`, with help text and examples <!-- R5 -->
+- [x] T007 Add `src/cmd/gig/run.go` (`runCmd()`): resolve, warnings to stderr, refuse no-`run` definitions, env → find before reading stdin, then `launch.Run`; return a dedicated exit-code error carrying the agent's code <!-- R7 -->
+- [x] T008 In `src/cmd/gig/main.go`: register `startCmd()` and `runCmd()`; make `main` exit silently with the code carried by the exit-code error (no `gig:` line, no envelope); update the root `Long` text <!-- R4 -->
 
 ### Phase 3: Integration & edge cases
 
