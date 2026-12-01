@@ -310,11 +310,11 @@ tests to the implementation commits, or write them against the planned API knowi
 - [x] T011 `src/cmd/gig/who.go`: add `--preset`; load presets from config root + cwd; pass to resolver; merge preset-load warnings. `src/cmd/gig/main.go`: add `--preset` to `valueFlags`, register `presetCmd()`, update root `Long` <!-- R9 R20 -->
 - [x] T012 `src/internal/render/render.go`: `preset` row source label (`--preset`/`config`/`repo <path>`/`built-in`); `PresetList` (NAME SOURCE DEFAULT DESCRIPTION) and `PresetShow` renderers <!-- R10 R11 R12 -->
 - [x] T013 `src/cmd/gig/preset.go`: `gig preset` with `ls`, `show`, `use` (`--clear`), `put`, `set`, `unset`, `cp`, `mv`, `rm`; `--json` on each; argument-count usage errors via `usageArgs`; one-line confirmations; toolkit-standard help with examples and exit codes <!-- R11 R12 R13 R14 R15 R16 R17 R19 R20 -->
-- [ ] T014 Run `cd src && go test ./... && go vet ./...` until green; `git commit` implementation with a `feat:` message (more commits are fine; never fold tests into them) <!-- R1 R2 R3 R4 R5 R6 R7 R8 R9 R10 R11 R12 R13 R14 R15 R16 R17 R18 R19 -->
+- [x] T014 Run `cd src && go test ./... && go vet ./...` until green; `git commit` implementation with a `feat:` message (more commits are fine; never fold tests into them) <!-- R1 R2 R3 R4 R5 R6 R7 R8 R9 R10 R11 R12 R13 R14 R15 R16 R17 R18 R19 -->
 
 ### Phase 4: Docs
 
-- [ ] T015 Update `docs/site/skill.md` (presets, lookup order, config.yaml, gig.yaml, `--preset`, every `gig preset` command, new envelope layers; remove "no presets yet" / "`--preset` does not exist"), run `just sync-skill`; update `README.md` Status/Commands; run tests again; commit with a `docs:` message <!-- R20 -->
+- [x] T015 Update `docs/site/skill.md` (presets, lookup order, config.yaml, gig.yaml, `--preset`, every `gig preset` command, new envelope layers; remove "no presets yet" / "`--preset` does not exist"), run `just sync-skill`; update `README.md` Status/Commands; run tests again; commit with a `docs:` message <!-- R20 -->
 
 ## Execution Order
 
