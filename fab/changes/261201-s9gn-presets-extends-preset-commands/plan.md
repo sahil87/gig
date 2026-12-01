@@ -325,58 +325,66 @@ tests to the implementation commits, or write them against the planned API knowi
 
 ### Functional Completeness
 
-- [ ] A-001 R1: Preset files decode strictly (description/extends/roles only); bad user files and repo entries are skipped with a warning naming their location
-- [ ] A-002 R2: Four shipped presets are embedded with the contents of intake § 2; the hard-coded builtin map is gone
-- [ ] A-003 R3: User > repo > shipped precedence holds; shipped names are reserved everywhere with the specified warning
-- [ ] A-004 R4: Flattening is per-field child-over-parent; 5-chain works; cycle, missing parent and 6-chain make a preset unusable with a warning on read
-- [ ] A-005 R5: `config.yaml` `preset` is read; other keys warn
-- [ ] A-006 R6: `gig.yaml` discovery stops at the `.git` top level without running git; outside a repo only cwd; unknown top-level keys warn; gig never writes it
-- [ ] A-007 R7: Preset selection order and fall-through warnings as specified; undefined `--preset` exits 1, invalid name exits 2
-- [ ] A-008 R8: Steps 4–6 read the flattened selected preset; preset model/effort come from `roles.R` only
-- [ ] A-009 R9: `sources` order is `flag, config, repo, preset, cli` with the specified `set` contents; `--preset` is in `valueFlags`
-- [ ] A-010 R10: Human `preset` row labels are `--preset` / `config` / `repo <path>` / `built-in`
-- [ ] A-011 R11: `preset ls` lists effective presets with source, path, default; human columns NAME SOURCE DEFAULT DESCRIPTION
-- [ ] A-012 R12: `preset show` returns the raw preset with source/path/default
-- [ ] A-013 R13: `use` writes `config.yaml`; repo-only refused; `--clear` removes the file; bad argument combinations exit 2
-- [ ] A-014 R14: `put` creates/replaces from stdin JSON; empty/malformed/unknown-key stdin exits 2
-- [ ] A-015 R15: `set`/`unset` edit one field, create when missing, drop empty roles, refuse shipped names and bad paths
-- [ ] A-016 R16: `cp` copies raw definitions into a new user preset
-- [ ] A-017 R17: `mv` repoints config and extends; `rm` refuses shipped and extended presets and clears a matching default with a warning
-- [ ] A-018 R18: Every validation rule refuses with the specified exit code and leaves files byte-identical; writes are temp-file + rename
-- [ ] A-019 R19: Every `gig preset` subcommand accepts `--json` with the specified result shapes and error envelope
-- [ ] A-020 R20: Root/who/preset help updated; skill.md (synced) and README describe exactly what exists; help-dump lists `preset`
+- [x] A-001 R1: Preset files decode strictly (description/extends/roles only); bad user files and repo entries are skipped with a warning naming their location
+- [x] A-002 R2: Four shipped presets are embedded with the contents of intake § 2; the hard-coded builtin map is gone
+- [x] A-003 R3: User > repo > shipped precedence holds; shipped names are reserved everywhere with the specified warning
+- [x] A-004 R4: Flattening is per-field child-over-parent; 5-chain works; cycle, missing parent and 6-chain make a preset unusable with a warning on read
+- [x] A-005 R5: `config.yaml` `preset` is read; other keys warn
+- [x] A-006 R6: `gig.yaml` discovery stops at the `.git` top level without running git; outside a repo only cwd; unknown top-level keys warn; gig never writes it
+- [x] A-007 R7: Preset selection order and fall-through warnings as specified; undefined `--preset` exits 1, invalid name exits 2
+- [x] A-008 R8: Steps 4–6 read the flattened selected preset; preset model/effort come from `roles.R` only
+- [x] A-009 R9: `sources` order is `flag, config, repo, preset, cli` with the specified `set` contents; `--preset` is in `valueFlags`
+- [x] A-010 R10: Human `preset` row labels are `--preset` / `config` / `repo <path>` / `built-in`
+- [x] A-011 R11: `preset ls` lists effective presets with source, path, default; human columns NAME SOURCE DEFAULT DESCRIPTION
+- [x] A-012 R12: `preset show` returns the raw preset with source/path/default
+- [x] A-013 R13: `use` writes `config.yaml`; repo-only refused; `--clear` removes the file; bad argument combinations exit 2
+- [x] A-014 R14: `put` creates/replaces from stdin JSON; empty/malformed/unknown-key stdin exits 2
+- [x] A-015 R15: `set`/`unset` edit one field, create when missing, drop empty roles, refuse shipped names and bad paths
+- [x] A-016 R16: `cp` copies raw definitions into a new user preset
+- [x] A-017 R17: `mv` repoints config and extends; `rm` refuses shipped and extended presets and clears a matching default with a warning
+- [x] A-018 R18: Every validation rule refuses with the specified exit code and leaves files byte-identical; writes are temp-file + rename
+- [x] A-019 R19: Every `gig preset` subcommand accepts `--json` with the specified result shapes and error envelope
+- [x] A-020 R20: Root/who/preset help updated; skill.md (synced) and README describe exactly what exists; help-dump lists `preset`
 
 ### Scenario Coverage
 
-- [ ] A-021 R2: A binary test covers every cell of the intake § 2 four-preset × four-role table
-- [ ] A-022 R7: A binary test walks the lookup order, asserting `sources` at each step
-- [ ] A-023 R8: A binary test proves a pinned worker model does not flow to review
-- [ ] A-024 R18: A binary test feeds each invalid preset to `put` and compares file bytes before/after
+- [x] A-021 R2: A binary test covers every cell of the intake § 2 four-preset × four-role table
+- [x] A-022 R7: A binary test walks the lookup order, asserting `sources` at each step
+- [x] A-023 R8: A binary test proves a pinned worker model does not flow to review
+- [x] A-024 R18: A binary test feeds each invalid preset to `put` and compares file bytes before/after
 
 ### Edge Cases & Error Handling
 
-- [ ] A-025 R6: `gig.yaml` above the git top level is ignored; outside a git repo only cwd is checked
-- [ ] A-026 R9: `gig who --preset --json` treats `--json` as the flag value and prints no envelope
-- [ ] A-027 R13: `use --clear` succeeds when `config.yaml` is absent
-- [ ] A-028 R17: `mv` to an existing or shipped name and `rm` of a non-existent preset exit 1 and change nothing
+- [x] A-025 R6: `gig.yaml` above the git top level is ignored; outside a git repo only cwd is checked
+- [x] A-026 R9: `gig who --preset --json` treats `--json` as the flag value and prints no envelope
+- [x] A-027 R13: `use --clear` succeeds when `config.yaml` is absent
+- [x] A-028 R17: `mv` to an existing or shipped name and `rm` of a non-existent preset exit 1 and change nothing
 
 ### Code Quality
 
-- [ ] A-029 Pattern consistency: New packages and commands follow G1's structure (thin cobra constructors, logic in `internal/`, embedded `shipped/`, fail-open loading like `clis.Load`)
-- [ ] A-030 No unnecessary duplication: `roles.ValidName`, `envelope`, `render` helpers, `config.Root`, `usageArgs`, `printWarnings`, `writeEnvelope` are reused; one atomic-write helper serves all writes
-- [ ] A-031: No god functions (>50 lines without reason); named constants for messages, limits (chain 5, model 128) and file names
-- [ ] A-032: Tests first — the `test:` commit precedes every implementation commit and contains no implementation files; every Brief behavior has a binary test running with temp `$HOME` and cwd
-- [ ] A-033: No test reads or writes the real `~/.config/gig/`
+- [x] A-029 Pattern consistency: New packages and commands follow G1's structure (thin cobra constructors, logic in `internal/`, embedded `shipped/`, fail-open loading like `clis.Load`)
+- [x] A-030 No unnecessary duplication: `roles.ValidName`, `envelope`, `render` helpers, `config.Root`, `usageArgs`, `printWarnings`, `writeEnvelope` are reused; one atomic-write helper serves all writes
+- [x] A-031: No god functions (>50 lines without reason); named constants for messages, limits (chain 5, model 128) and file names
+- [x] A-032: Tests first — the `test:` commit precedes every implementation commit and contains no implementation files; every Brief behavior has a binary test running with temp `$HOME` and cwd
+- [x] A-033: No test reads or writes the real `~/.config/gig/`
 
 ### Security
 
-- [ ] A-034 R18: Writes go only under `$HOME/.config/gig/` via preset names that pass the name rule (no path traversal through `<name>`)
+- [x] A-034 R18: Writes go only under `$HOME/.config/gig/` via preset names that pass the name rule (no path traversal through `<name>`)
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `src/internal/presets/write.go:28` `Written.Warnings` — never assigned anywhere; the `w.Warnings...` append in `src/cmd/gig/preset.go:199` is a dead branch
+- `src/internal/presets/load.go:41` `Set.root` — assigned in `Load`, never read
+- `src/internal/presets/flatten.go:16` `Flat.Description` — set at `flatten.go:100`, never read by the resolver or any renderer
+- `src/internal/config/machine.go:80` `ClearMachine`'s `bool` result — both callers (`write.go:255`, `write.go:295`) discard it
+- `src/internal/presets/preset.go:230` and `src/internal/config/machine.go:88` `oneLine` — copies of `src/internal/clis/raw.go:72`
 
 ## Assumptions
 
