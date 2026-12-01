@@ -236,6 +236,16 @@ func TestSkill_MatchesCanonical(t *testing.T) {
 	}
 }
 
+// The skill standard bounds the bundle: at most 150 lines, because agents pull
+// it into context at use time.
+func TestSkill_StaysWithinTheLineBudget(t *testing.T) {
+	const budget = 150
+	out := run(t, "skill").stdout
+	if n := strings.Count(out, "\n"); n > budget {
+		t.Errorf("skill bundle is %d lines, the budget is %d", n, budget)
+	}
+}
+
 // The update standard: the literal flag shll probes for is in the help, and a
 // build not installed by Homebrew reports that and exits 0.
 func TestUpdate_Contract(t *testing.T) {
