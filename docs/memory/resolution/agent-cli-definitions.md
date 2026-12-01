@@ -1,0 +1,147 @@
+---
+type: memory
+description: "Agent CLI definition files — YAML format, placeholders and the empty-argument drop rule, extends flattening and its list rule, env references, validation, the four shipped definitions with provenance, user overrides and additions, and fail-open handling of invalid user files."
+---
+# Agent CLI Definitions
+
+**Domain**: resolution
+
+## Overview
+
+How to start an agent CLI, and how it takes a model and an effort level, is data (Constitution V). One YAML file describes one CLI. Four definitions ship embedded in the binary (`src/internal/clis/shipped/*.yaml`, `go:embed`); users add or replace definitions in `~/.config/gig/clis/<name>.yaml`. Loading, validation and flattening live in `src/internal/clis`. The resolver that consumes definitions is in [roles-and-resolver](/resolution/roles-and-resolver.md); the commands that show them are in [commands](/cli/commands.md).
+
+## Requirements
+
+### Requirement: File format
+A definition SHALL be a YAML file whose keys are `description`, `start`, `run`, `prompt`, `roles`, `can`, `skill_prefix`, `extends` and `env`. Unknown top-level keys are a validation error (strict decode).
+
+| Key | Meaning |
+|-----|---------|
+| `description` | One line shown by `gig clis`; shipped ones record their provenance |
+| `start` | Argument list that starts an interactive session. Required, non-empty after flattening |
+| `run` | Argument list for a headless run. Optional |
+| `prompt` | How a prompt is delivered: `stdin` (default), `argument`, or `flag:<name>` such as `flag:-p` |
+| `roles` | Map of role name to `{model, effort}`; each field optional, empty means the CLI's own default |
+| `can` | `{run, effort, resume, native}`: `run` bool, `effort` list of supported levels, `resume` bool, `native` bool |
+| `skill_prefix` | Character the CLI uses to invoke a skill, `$` for codex and `/` for the rest |
+| `extends` | Name of one parent definition |
+| `env` | Map of environment variable name to a `$OTHER` reference |
+
+The CLI name is the file stem and SHALL match `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`; role names under `roles` and the `extends` target follow the same rule.
+
+#### Scenario: Bad prompt mode
+- **GIVEN** a user file `clis/x.yaml` with `prompt: carrier-pigeon`
+- **WHEN** definitions are loaded
+- **THEN** `x` is skipped with a warning naming the file and the `prompt` problem
+
+### Requirement: Placeholders
+`start` and `run` MAY contain only `{model}`, `{effort}`, `{dir}` and `{role}`. Any other `{…}` token is a validation error naming the token. `{dir}` is the basename of the directory gig was called from; `{role}` is the resolved role name; `{model}` and `{effort}` are the resolved values.
+
+### Requirement: Empty-placeholder drop
+After substitution, an argument containing a placeholder whose value is empty SHALL be dropped. When the argument immediately before it starts with `-` and contains no placeholder of its own, that flag is dropped too.
+
+#### Scenario: Codex without effort
+- **GIVEN** codex resolved with an empty effort
+- **WHEN** `start` and `run` are substituted
+- **THEN** both `-c` and `model_reasoning_effort={effort}` are absent
+
+#### Scenario: Kimi without a model
+- **GIVEN** kimi, which ships no model
+- **WHEN** `gig who --cli kimi` runs
+- **THEN** `start` is `["kimi","--auto"]` and `run` is `["kimi"]`
+
+### Requirement: Headless form
+When `run` is absent or empty after flattening, `can.run` SHALL be `false` whatever the file says, and `command.run` is omitted from JSON output. When `run` is present, `can.run` defaults to `true` and the file may set it `false`.
+
+### Requirement: `env` references
+Each `env` value SHALL match `^\$[A-Za-z_][A-Za-z0-9_]*$`. A literal value is a validation error that names the key and never echoes the value (Constitution VII). gig reports the references verbatim and never expands them.
+
+### Requirement: `extends`
+A definition MAY extend one parent, resolved by name against the merged shipped and user set. Flattening is child over parent per field:
+
+- `roles` merge per role and per field; `env` merges by key; `can` merges per field.
+- `description`, `prompt` and `skill_prefix` take the child's value when non-empty.
+- Lists (`start`, `run`, `can.effort`) share one rule: absent inherits the parent's list, present replaces it, and an explicitly empty list replaces it with nothing. `run: []` therefore removes the headless form.
+- `start` MUST be non-empty after flattening.
+
+A chain longer than 5 definitions, a cycle, or an unknown parent is a validation error for the definitions involved.
+
+#### Scenario: Inherit and add env
+- **GIVEN** user `clis/claude-moonshot.yaml` with `extends: claude`, `env: { ANTHROPIC_API_KEY: "$MOONSHOT_API_KEY" }` and `roles: { worker: { model: kimi-k3 } }`
+- **WHEN** `gig who worker --cli claude-moonshot --json` runs
+- **THEN** `command.start` is claude's argument list with `kimi-k3`, `env` is `{"ANTHROPIC_API_KEY": "$MOONSHOT_API_KEY"}`, and `gig who session --cli claude-moonshot` still resolves claude's `opus`
+
+### Requirement: Shipped definitions
+gig SHALL ship `claude`, `codex`, `agy` and `kimi`. Argument lists, models and efforts are ported from fab 2.31.1 `defaults.yaml` (fab's `default`, `doing`, `review`, `fast` rows map to `session`, `worker`, `review`, `quick`). Each `description` records its provenance.
+
+| CLI | session | worker | review | quick | prompt | `can.effort` | `skill_prefix` |
+|-----|---------|--------|--------|-------|--------|--------------|----------------|
+| claude | opus / high | sonnet / high | opus / high | sonnet / medium | stdin | low…max | `/` |
+| codex | gpt-6-astra / high | gpt-6-astra / high | gpt-5.6-sol / xhigh | gpt-5.6-luna / low | stdin | low…xhigh | `$` |
+| agy | gemini-3.1-pro-high | gemini-3.1-pro-high | gemini-3.1-pro-high | gemini-3.6-flash-low | `flag:-p` | none | `/` |
+| kimi | none | none | none | none | `flag:-p` | none | `/` |
+
+- claude `start` is `claude --permission-mode bypassPermissions -n {dir} --model {model} --effort {effort}`; `run` swaps `-n {dir}` for `-p`. Native is `true`.
+- codex `start` is `codex --dangerously-bypass-approvals-and-sandbox -m {model} -c model_reasoning_effort={effort}`; `run` inserts `exec` after `codex`.
+- agy carries the effort in the model id, so it has no `{effort}` placeholder; `run` adds `--print-timeout 120m`.
+- kimi ships no model for any role, so `-m` drops and kimi uses the user's own default model. Its `run` carries no approval flag because `-p` rejects them.
+- `resume` is `false` and, except for claude, `native` is `false`, for all four.
+- Provenance: claude is checked against claude 2.1.325, codex against codex-cli 0.172.0, kimi against kimi 2.7.3; agy is recorded as not checked because it was not installed.
+
+A shipped definition that fails to parse or validate is a build defect and fails the load.
+
+### Requirement: User overrides and additions
+A valid user file `~/.config/gig/clis/<name>.yaml` SHALL replace the shipped definition of the same name wholesale (no implicit merge), or add a CLI when the name is new. A definition's source is `user` (with its file path) or `shipped`. Only `*.yaml` files directly under `clis/` are read; a missing directory is empty.
+
+#### Scenario: Override codex
+- **GIVEN** a user `clis/codex.yaml` with a different `start`
+- **WHEN** `gig who --cli codex --json` runs
+- **THEN** `command.start` uses the user argument list and `gig clis --json` lists codex with `source: "user"` and its `path`
+
+### Requirement: Fail-open on invalid user files
+An invalid user file SHALL be skipped with the warning `skipping <path>: <reason>` on stderr and in `warnings`, and loading continues (Constitution III). A shipped definition of the same name stays in effect. A user file that parses and validates alone but fails at flatten time (cycle, chain too long, unknown parent, empty `start` after inheritance) is skipped as a whole in the same way: the shipped definition of that name replaces it, or the name is removed when there is none. Definitions are then flattened again until no entry changes, so a dependent resolves against the definitions actually in effect and is not blamed for its parent's failure; only the entry at fault, or one on a cycle, is skipped.
+
+A CLI whose only definition is invalid is unknown: resolving it exits 1 with `unknown CLI "<name>" (known: …); its definition <path> is invalid and was skipped`.
+
+#### Scenario: Self-extending shadow
+- **GIVEN** user `clis/claude.yaml` containing only `extends: claude` and a valid `clis/claude-moonshot.yaml` extending `claude`
+- **WHEN** `gig clis` runs
+- **THEN** only `claude.yaml` is warned about, shipped `claude` keeps `source: shipped`, and `claude-moonshot` resolves against shipped `claude`
+
+## Design Decisions
+
+### Invalid user definitions fail open
+**Decision**: A malformed `clis/*.yaml` is skipped with a warning and resolution continues with the remaining definitions.
+**Why**: Constitution III — a broken optional source must never stop an agent from starting.
+**Rejected**: Failing every command on any bad file — one stray file would break `gig who` for every role and CLI.
+*Introduced by*: 261201-k9eh-cli-definitions-roles-who
+
+### Flatten-time failures fall back to shipped and dependents re-flatten
+**Decision**: When a user entry fails at flatten time, the shipped definition of that name (or nothing) takes its place and the whole set is flattened again until stable; a failing entry whose parent also fails waits for the parent to settle.
+**Why**: Without the fallback an invalid shadow of `claude` would poison every definition extending `claude`, although shipped `claude` is still in effect and valid.
+**Rejected**: Skipping each failing entry independently in one pass — dependents would be reported as invalid for a fault that is not theirs.
+*Introduced by*: 261201-k9eh-cli-definitions-roles-who
+
+### No shell in definitions
+**Decision**: Definitions are argument lists with placeholders; agy and kimi use `prompt: flag:-p` with plain argv instead of fab's `sh -c '… -p "$(cat)"'` wrapper.
+**Why**: Avoids quoting hazards and keeps the format data-only; delivering the prompt belongs to the launcher, not the definition.
+**Rejected**: Porting fab's shell strings verbatim — it reintroduces quoting hazards and contradicts the data format.
+*Introduced by*: 261201-k9eh-cli-definitions-roles-who
+
+### One list rule for `extends`
+**Decision**: `start`, `run` and `can.effort` all use "absent inherits, present replaces".
+**Why**: One rule is predictable, and replacing with an empty list is the only way a child can drop a parent's headless form.
+**Rejected**: Treating an empty list as absent for some fields — `run: []` could not remove `run`, and `can.run` would keep claiming a headless form that has no command.
+*Introduced by*: 261201-k9eh-cli-definitions-roles-who
+
+### A same-named user file replaces, not merges
+**Decision**: A user file named like a shipped definition replaces it entirely; partial changes use `extends` under a new name.
+**Why**: Merging a same-named file would be a second override mechanism next to `extends`.
+**Rejected**: Implicit per-field merge over the shipped file — two ways to say the same thing, and a user file would silently inherit changes from later gig releases.
+*Introduced by*: 261201-k9eh-cli-definitions-roles-who
+
+### Kimi ships no model
+**Decision**: The shipped kimi definition sets no model for any role.
+**Why**: `kimi -m` takes an alias from the user's own `~/.kimi-code/config.toml`, so no shipped id works everywhere; the empty `{model}` drops `-m` and kimi uses its configured default.
+**Rejected**: Shipping one machine's alias (an openrouter id or a managed `kimi-code/…` alias) — it fails on every other install.
+*Introduced by*: 261201-k9eh-cli-definitions-roles-who
