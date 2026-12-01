@@ -2,7 +2,7 @@
 
 ## Overview
 
-`gig` is the agent CLI roster for the HexoKit toolkit: the one place that answers "which agent CLI, model and effort plays this role, here?" and knows how to start that agent. It exists so that `fab` (fab-kit) and `hexokit` stop each holding part of that answer. As of 2026-12-01 the repo is a scaffold: only the toolkit plumbing commands exist, and the design is in `fab/plans/sahil/`.
+`gig` is the agent CLI roster for the HexoKit toolkit: the one place that answers "which agent CLI, model and effort plays this role, here?" and knows how to start that agent. It exists so that `fab` (fab-kit) and `hexokit` stop each holding part of that answer. As of 2026-12-01 the repo is a scaffold: only the toolkit plumbing commands exist. The design is settled and the build order is in `fab/plans/sahil/26-12-01-gig-first-cut.md`, whose "Reference: the contracts" section is the specification. Changes are developed tests first (Constitution IX).
 
 ## Tech Stack
 

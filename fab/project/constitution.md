@@ -12,16 +12,22 @@ Other tools consume `gig` only through its commands and their machine-readable o
 Answering "who plays this role here" MUST NOT touch the network or block on a slow lookup. A missing or failing optional source (a context provider, a cache, a discovery result) SHALL be skipped with a warning, never turned into a hard failure. Rationale: a broken lookup must never stop an agent from starting.
 
 ### IV. Neutral About Its Callers
-`gig` MUST NOT know about tmux, HexoKit, fab stages or any single orchestrator. Callers supply their context through documented, generic inputs (flags, environment, a context hook). Roles are names that callers declare; `gig` assigns no meaning to them beyond resolution. Rationale: the reason this tool exists is that the question was trapped inside two orchestrators.
+`gig` MUST NOT know about tmux, HexoKit, fab stages or any single orchestrator. Callers supply their context through documented, generic inputs: flags and the context hook. `gig` ships four roles (`session`, `worker`, `review`, `quick`) and lets callers register more; it assigns no meaning to a role beyond resolution. Rationale: the reason this tool exists is that the question was trapped inside two orchestrators.
 
 ### V. Agent CLIs Are Data
 How to start an agent CLI, and how it takes a model and an effort level, SHALL be described in data that ships with the binary and that users can extend or override, not in per-CLI code paths. Rationale: new CLIs and changed flags should not need a code change.
 
-### VI. No Secrets
+### VI. Presets Are the Only Saved Choice
+A scope stores a preset name and nothing else: the user's config, a repo's `gig.yaml`, and whatever the context hook answers. `gig` MUST NOT save per-role settings outside a preset, and MUST NOT read preference overrides from environment variables (the toolkit's config-home standard). One-launch overrides are flags. Rationale: one way to configure, visible to every UI, the same in every process.
+
+### VII. No Secrets
 `gig` MUST NOT store, print or log credentials. Where a CLI needs a key, config names the environment variable that holds it. Rationale: config files get committed and pasted.
 
-### VII. Thin Commands, Tested Through the Binary
+### VIII. Thin Commands, Tested Through the Binary
 Subcommands are `cobra.Command` constructors under `src/cmd/gig/` that parse flags and call into `src/internal/`; logic lives in `internal/`. Every command SHALL have tests that run the built binary and assert on stdout, stderr and the exit code. Rationale: the binary's observable behavior is the contract in Principle II.
+
+### IX. Tests First
+Behavior changes SHALL be developed test-first: the failing tests that state the new behavior are written and committed before the code that makes them pass, so the history shows the order. A change that adds behavior without a test that would have failed before it is incomplete. Rationale: `gig`'s value is a stable contract, and a test written after the code tends to describe the code instead of the contract.
 
 ## Additional Constraints
 
@@ -37,4 +43,4 @@ This tool is part of the shll toolkit and MUST conform to the toolkit's publishe
 
 ## Governance
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-01 | **Last Amended**: 2026-12-01
+**Version**: 1.1.0 | **Ratified**: 2026-12-01 | **Last Amended**: 2026-12-01
