@@ -1,0 +1,140 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Version bump'
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+        default: patch
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # workflow_dispatch must run from main; tag-push is allowed from any ref.
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event_name == 'workflow_dispatch' && 'main' || github.ref }}
+
+      - name: Create tag (manual dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        id: create_tag
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          ./scripts/release.sh "${{ inputs.bump }}"
+          echo "tag=$(git tag --sort=-v:refname | head -1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: src/go.mod
+          cache-dependency-path: src/go.sum
+
+      - name: Extract version from tag
+        id: version
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            tag="${{ steps.create_tag.outputs.tag }}"
+          else
+            tag="${GITHUB_REF#refs/tags/}"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Cross-compile
+        working-directory: src
+        run: |
+          mkdir -p ../dist
+          targets="darwin/arm64 darwin/amd64 linux/arm64 linux/amd64"
+          for target in $targets; do
+            os="${target%/*}"
+            arch="${target#*/}"
+            output="gig-${os}-${arch}"
+            echo "Building ${output}..."
+            mkdir -p "../dist/${output}"
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
+              go build -ldflags "-X main.version=${{ steps.version.outputs.tag }}" \
+              -o "../dist/${output}/gig" ./cmd/gig
+            tar -czf "../dist/${output}.tar.gz" -C "../dist/${output}" gig
+          done
+
+      - name: Determine release notes base tag
+        id: release-base
+        run: |
+          tag="${{ steps.version.outputs.tag }}"
+          # Extract major.minor from current tag (e.g. v0.2.0 → 0.2)
+          current_minor=$(echo "$tag" | sed 's/^v//' | cut -d. -f1-2)
+          patch=$(echo "$tag" | sed 's/^v//' | cut -d. -f3)
+
+          if [ "$patch" = "0" ]; then
+            # Minor version bump — find the first tag of the previous minor version
+            major=$(echo "$current_minor" | cut -d. -f1)
+            minor=$(echo "$current_minor" | cut -d. -f2)
+            prev_minor=$((minor - 1))
+            prev_prefix="v${major}.${prev_minor}."
+            # Get the earliest tag matching the previous minor version
+            base_tag=$(git tag -l "${prev_prefix}*" --sort=version:refname | head -1)
+            if [ -n "$base_tag" ]; then
+              echo "base_tag=$base_tag" >> "$GITHUB_OUTPUT"
+              echo "Using base tag: $base_tag (minor version release)"
+            else
+              echo "No previous minor version tags found, using default"
+            fi
+          fi
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@153bb8e04406b158c6c84fc1615b65b24149a1fe # v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          files: dist/*.tar.gz
+          generate_release_notes: true
+          previous_tag: ${{ steps.release-base.outputs.base_tag }}
+
+      - name: Update Homebrew tap
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          version="${{ steps.version.outputs.version }}"
+
+          sha_darwin_arm64=$(sha256sum dist/gig-darwin-arm64.tar.gz | cut -d' ' -f1)
+          sha_darwin_amd64=$(sha256sum dist/gig-darwin-amd64.tar.gz | cut -d' ' -f1)
+          sha_linux_arm64=$(sha256sum dist/gig-linux-arm64.tar.gz | cut -d' ' -f1)
+          sha_linux_amd64=$(sha256sum dist/gig-linux-amd64.tar.gz | cut -d' ' -f1)
+
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/sahil87/homebrew-tap.git" /tmp/homebrew-tap
+
+          sed \
+            -e "s/VERSION_PLACEHOLDER/${version}/" \
+            -e "s/SHA_DARWIN_ARM64/${sha_darwin_arm64}/" \
+            -e "s/SHA_DARWIN_AMD64/${sha_darwin_amd64}/" \
+            -e "s/SHA_LINUX_ARM64/${sha_linux_arm64}/" \
+            -e "s/SHA_LINUX_AMD64/${sha_linux_amd64}/" \
+            .github/formula-template.rb > /tmp/homebrew-tap/Formula/gig.rb
+
+          cd /tmp/homebrew-tap
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add Formula/gig.rb
+          git commit -m "gig v${version}"
+          # The tap's main may have advanced since the clone (concurrent writers).
+          # Rebase onto the current remote tip before pushing to avoid a
+          # non-fast-forward rejection.
+          git pull --rebase --autostash
+          git push

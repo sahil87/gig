@@ -1,0 +1,138 @@
+# gig, first cut — one owner for "which agent for what, and how to start it"
+
+> **Draft, not ready for the operator.** Written 2026-12-01 from a `/fab-discuss` session in hexokit, on
+> the day this repo was scaffolded. The command line and config shape are still to be discussed; the
+> Steps table at the end is an outline, and it has no Briefs yet. Facts about fab-kit and hexokit were
+> verified against fab 2.31.1 and hexokit `main` between 2026-11-23 and 2026-12-01.
+
+**Problem.** Agent orchestration keeps asking one question: which agent CLI, model and effort for this
+role, and how do I start it. Today the answer is split across two tools.
+
+1. **fab-kit holds how to launch.** `fab agent`, the `clis` table, `agent.session`, `agent.workers`,
+   `agent.profiles`, `agent.preset` and `agent_presets`, all in fab's config files.
+2. **hexokit holds where it applies.** Per-group and per-workspace presets live in tmux options, and
+   hexokit hands the chosen name to fab through `FAB_AGENT_PRESET`, but only on tabs it spawns.
+3. **Each reaches into the other.** hexokit calls `fab agent` to start an agent even in a repo that does
+   not use fab, and its Settings > Agents page edits fab's file through fab's CLI with duplicated
+   validation. The `operator` role is hexokit's, but its model is set in fab's config.
+4. **The seam leaks.** A shell opened by hand in a group with a preset does not get the preset, so
+   `fab agent` typed there ignores it.
+
+---
+
+## Goal
+
+```
+            ┌──────────── gig ────────────┐
+ fab  ────▶ │ agent CLI table             │ ◀──── hexokit
+ (stages    │ roles · presets · overrides │       (groups, workspaces,
+  → roles)  │ resolve · start · run       │        Settings UI)
+            └─────────────────────────────┘
+                     ▲
+                 you, in any shell
+```
+
+- `gig` owns the agent CLI table, roles, presets and the lookup order.
+- fab and hexokit become users of roles. Neither stores an agent choice or a launch command.
+- Starting an agent by hand follows the same answer as an orchestrator would get in that place.
+
+---
+
+## Decisions already taken
+
+| Decision | Choice | Why |
+|---|---|---|
+| A separate tool | Its own repo and binary, `gig`, not part of `fab` or `xk` | fab must run without hexokit, and hexokit must start agents in repos without fab; a neutral tool keeps both usable alone |
+| Name | `gig` | Short and memorable. Checked 2026-12-01: free on Homebrew, not installed locally; the namesakes on npm, PyPI, crates.io and RubyGems are tiny or stale. Known drawback: one keystroke from `git` |
+| Language | Go for now | Same build, release and Homebrew pipeline as the rest of the toolkit. Rust stays possible because the CLI is the only contract |
+| Who owns roles | `gig`. fab and hexokit declare and use roles | Roles are no longer fab's alone: `operator` already belongs to hexokit |
+| Toolkit membership | A shll toolkit tool, following the shll standards | Same install, update and help contracts as `wt`, `hop`, `tu`, `idea` |
+
+## Properties the tool must have
+
+From the discussion; each needs a concrete design before it is built.
+
+1. **Overrides by environment variable**, exported into the launched agent's session so anything it
+   starts resolves the same way.
+2. **Overrides on the command line**, ranked above the environment.
+3. **Presets and overrides together.** A preset is a base; explicit fields at the same or a higher layer
+   win; exactly one preset is active. (This is the rule fab 2.31.1 already implements.)
+4. **Agent CLIs as data.** New CLIs can be added and shipped ones updated without a new binary, and a
+   user's definition overrides a shipped one. Version-aware launch formats are deferred until a CLI
+   actually breaks.
+5. **One model through several CLIs.** "Harness" (Claude Code, opencode) is separate from "model"
+   (kimi), so the same model can be reached through different harnesses.
+6. **Open roles.** A consumer declares its roles with defaults; an unknown role falls back to a default.
+7. **Resolve separate from launch.** One command prints the decision as versioned JSON, including where
+   each value came from; another starts the agent.
+8. **A context hook.** One generic "what applies here" input, so hexokit can supply a group's or
+   workspace's preset without `gig` knowing tmux.
+9. **Capability reporting** per CLI: headless support, effort levels, resume, skill prefix.
+10. **A validated write API** (set, unset, list), so UIs never edit files.
+11. **Fast and fail-open.** No daemon, no network on the resolve path, discovery cached.
+
+---
+
+## What moves, and what stays
+
+**From fab-kit to gig**
+
+| Today in fab | Notes |
+|---|---|
+| `clis` table (launch commands, per-role model and effort fills) | Becomes gig's agent CLI data |
+| `agent.session`, `agent.workers`, `agent.profiles` | Role assignment |
+| `agent.preset`, `agent_presets` | Presets |
+| `fab agent`, `fab agent presets`, `fab agent models` | `fab agent` can remain as a thin alias |
+| `internal/agent`, `agentmodels`, `spawn` (profile substitution) | Code to port |
+
+**Stays in fab-kit:** `project.*`, `source_paths`, `test_paths`, `stage_hooks`, `docs_index`,
+`checklist`, `consolidate`, `dispatch.*` (pane, native or headless), and the fixed stage → role mapping.
+fab's machine-wide file keeps only `dispatch.*`.
+
+**From hexokit to gig:** nothing is stored in gig, but hexokit stops calling `fab agent` and stops
+editing fab's file. Settings > Agents and the spawn path call `gig`. The group and workspace options
+(`@rk_ses_agent_preset`, `@rk_srv_agent_preset`) stay in hexokit and reach `gig` through the context
+hook.
+
+**Not in scope for the first cut:** hexokit's agent state hooks, transcript readers and text injection.
+They are also per-CLI knowledge and may move later.
+
+---
+
+## Open design questions (to discuss before any Brief is written)
+
+| Area | Question |
+|---|---|
+| Command line | The verbs and their grammar: how you resolve, start and run headless; how a role, a preset and one-off overrides are spelled; whether the role is positional |
+| Config | File location under `~/.config/gig/` (config-home standard), whether a project-level file exists, and the file's shape |
+| Roles | How a consumer declares roles and their defaults: shipped with gig, registered by the consumer, or passed on each call |
+| Lookup order | The full order with every source named: flag, environment, context hook, machine, project, role default |
+| Context hook | Its form (an environment variable, a configured command, a file) and who registers it |
+| Agent CLI data | The definition format, where shipped definitions live, and how they update between releases |
+| Harness and model | How a profile names a harness plus a model, and how provider settings and credential variables are referenced |
+| Output contract | The JSON schema for a resolution, and its versioning |
+| Migration | How existing `~/.fab-kit/config.yaml` and project `agent.*` keys are carried over, and for how long fab reads the old keys |
+| fab's dependency | Whether fab requires `gig` on `PATH`, or falls back to built-in defaults when it is absent |
+
+---
+
+## Outline of steps (no Briefs yet)
+
+| ID | Repo | Step | Depends on |
+|---|---|---|---|
+| G0 | gig | Scaffold to shll standards: version, help-dump, skill, update, CI | done 2026-12-01 |
+| G1 | gig | Agent CLI data and `resolve` for a role, with flag and environment overrides and JSON output | design settled |
+| G2 | gig | Presets, machine and project config, validated set/unset/list | G1 |
+| G3 | gig | `start` and headless `run`; export of the resolved choice into the session | G1 |
+| G4 | gig | Context hook | G2 |
+| R1 | — | First gig release; Homebrew formula; register with shll | G1–G4 |
+| F1 | fab-kit | `fab agent` and dispatch resolve through gig; config migration; old keys read for one release | R1 |
+| H1 | hexokit | Spawn path and operator launcher call gig; group and workspace presets supplied through the context hook | R1 |
+| H2 | hexokit | Settings > Agents reads and writes through gig | H1 |
+
+## Non-goals
+
+- Running or supervising agents after they start.
+- Knowing about tmux, panes, fab stages or any one orchestrator.
+- Storing credentials.
+- A UI of its own.
