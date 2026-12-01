@@ -405,7 +405,8 @@ type hookEntry struct {
 // hookOK runs `gig hook <args> --json`, requires exit 0 and returns the envelope.
 func hookOK(t *testing.T, o opts, args ...string) (roleEnvelope, result) {
 	t.Helper()
-	r := runEnv(t, o, append(append([]string{"hook"}, args...), "--json")...)
+	// --json goes right after the subcommand: after `--` it would be the hook's.
+	r := runEnv(t, o, append([]string{"hook", args[0], "--json"}, args[1:]...)...)
 	if r.exit != 0 {
 		t.Fatalf("gig hook %v: exit %d, stderr %q, stdout %q", args, r.exit, r.stderr, r.stdout)
 	}

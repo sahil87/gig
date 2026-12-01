@@ -115,7 +115,7 @@ func TestRun_SourceText(t *testing.T) {
 	long := strings.Repeat("x", 300)
 	cases := []struct{ script, want string }{
 		{`echo '{"preset":"codex","source":"group g"}'`, "group g"},
-		{`echo '{"preset":"codex","source":"a\nb\r\nc"}'`, "a b  c"},
+		{`printf '%s' '{"preset":"codex","source":"a\nb\r\nc"}'`, "a b  c"}, // printf %s: no shell escapes
 		{`echo '{"preset":"codex","source":"` + long + `"}'`, strings.Repeat("x", MaxSourceLen)},
 		{`echo '{"preset":"codex","source":5}'`, ""},
 	}
