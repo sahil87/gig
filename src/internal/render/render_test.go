@@ -1,6 +1,12 @@
 package render
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"github.com/sahil87/gig/internal/presets"
+	"github.com/sahil87/gig/internal/resolve"
+)
 
 func TestQuote(t *testing.T) {
 	cases := map[string]string{
@@ -18,5 +24,50 @@ func TestQuote(t *testing.T) {
 		if got := Quote(in); got != want {
 			t.Errorf("Quote(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestPresetLabel(t *testing.T) {
+	cases := []struct {
+		origin resolve.Origin
+		want   string
+	}{
+		{resolve.Origin{Preset: resolve.OriginFlag}, "--preset"},
+		{resolve.Origin{Preset: resolve.OriginConfig}, "config"},
+		{resolve.Origin{Preset: resolve.OriginRepo, PresetPath: "/r/gig.yaml"}, "repo /r/gig.yaml"},
+		{resolve.Origin{Preset: resolve.OriginBuiltin}, "built-in"},
+		{resolve.Origin{}, "built-in"},
+	}
+	for _, c := range cases {
+		if got := presetLabel(c.origin); got != c.want {
+			t.Errorf("presetLabel(%+v) = %q, want %q", c.origin, got, c.want)
+		}
+	}
+}
+
+func TestPresetList_AlignsColumnsAndMarksTheDefault(t *testing.T) {
+	out := PresetList([]presets.Listing{
+		{Name: "claude", Source: "shipped", Description: "one"},
+		{Name: "a-long-name", Source: "user", Default: true, Description: "two\nlines"},
+	})
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("lines = %q", lines)
+	}
+	def, desc := strings.Index(lines[0], "DEFAULT"), strings.Index(lines[0], "DESCRIPTION")
+	if lines[1][def] != ' ' || lines[2][def] != '*' || lines[1][desc:] != "one" || lines[2][desc:] != "two lines" {
+		t.Errorf("columns misaligned:\n%s", out)
+	}
+}
+
+func TestPresetShow_HeaderNamesSourceAndPath(t *testing.T) {
+	shipped, err := PresetShow(presets.Entry{Name: "claude-codex", Source: "shipped",
+		Preset: presets.Preset{Extends: "claude", Roles: map[string]presets.RolePick{"worker": {CLI: "codex"}}}})
+	if err != nil || shipped != "# claude-codex (shipped)\nextends: claude\nroles:\n  worker:\n    cli: codex\n" {
+		t.Errorf("shipped: %q, %v", shipped, err)
+	}
+	user, _ := PresetShow(presets.Entry{Name: "mine", Source: "user", Path: "/h/mine.yaml"})
+	if user != "# mine (user: /h/mine.yaml)\n{}\n" {
+		t.Errorf("user: %q", user)
 	}
 }

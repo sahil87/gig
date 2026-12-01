@@ -1,6 +1,8 @@
 package resolve
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -84,5 +86,90 @@ func TestResolve_EffortOnEffortlessCLI(t *testing.T) {
 func TestResolve_UnknownCLI(t *testing.T) {
 	if _, err := Resolve("worker", Flags{CLI: "nope"}, defs(t), noPresets(t), "/x"); err == nil || !strings.Contains(err.Error(), `unknown CLI "nope"`) {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func writeFile(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSelectPreset_OrderAndOrigins(t *testing.T) {
+	root, repo := t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(repo, ".git", "HEAD"), "")
+	writeFile(t, filepath.Join(repo, "gig.yaml"), "preset: claude-kimi\n")
+	writeFile(t, filepath.Join(root, "config.yaml"), "preset: claude-codex\n")
+	ps, err := presets.Load(root, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		flag, name, origin, path string
+	}{
+		{"codex", "codex", OriginFlag, ""},
+		{"", "claude-codex", OriginConfig, ""},
+	}
+	for _, c := range cases {
+		sel, _, err := selectPreset(c.flag, ps)
+		if err != nil || sel.name != c.name || sel.origin != c.origin || sel.path != c.path {
+			t.Errorf("flag %q: %+v, %v; want %s from %s", c.flag, sel, err, c.name, c.origin)
+		}
+	}
+	// Without config.yaml the repo's preset applies, and it knows its path.
+	ps, err = presets.Load(t.TempDir(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sel, warnings, err := selectPreset("", ps)
+	if err != nil || sel.name != "claude-kimi" || sel.origin != OriginRepo || sel.path != filepath.Join(repo, "gig.yaml") || len(warnings) != 0 {
+		t.Errorf("repo: %+v, %v, %v", sel, warnings, err)
+	}
+	// With nothing named, the shipped claude is built in.
+	sel, _, err = selectPreset("", noPresets(t))
+	if err != nil || sel.name != "claude" || sel.origin != OriginBuiltin {
+		t.Errorf("default: %+v, %v", sel, err)
+	}
+}
+
+func TestSelectPreset_UndefinedNamesSkipAndFlagFails(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "config.yaml"), "preset: nope\n")
+	ps, err := presets.Load(root, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sel, warnings, err := selectPreset("", ps)
+	if err != nil || sel.name != "claude" || len(warnings) != 1 ||
+		warnings[0] != `config.yaml names preset "nope", which is not defined; skipped` {
+		t.Errorf("%+v, %v, %v", sel, warnings, err)
+	}
+	if _, _, err := selectPreset("nope", ps); err == nil || err.Error() != `unknown preset "nope" (known: claude, claude-codex, claude-kimi, codex)` {
+		t.Errorf("err = %v", err)
+	}
+	if _, _, err := selectPreset("bad/name", ps); err == nil || !strings.Contains(err.Error(), "invalid preset name") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestResolve_PresetModelComesFromTheRoleOnly(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "presets", "pin.yaml"), "extends: claude\nroles:\n  worker: { model: haiku }\n")
+	ps, err := presets.Load(root, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for role, want := range map[string]string{"worker": "haiku", "review": "opus", "quick": "sonnet"} {
+		out, err := Resolve(role, Flags{Preset: "pin"}, defs(t), ps, "/x")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out.Decision.Model != want || out.Decision.Preset != "pin" {
+			t.Errorf("%s: model %q preset %q, want %q", role, out.Decision.Model, out.Decision.Preset, want)
+		}
 	}
 }
