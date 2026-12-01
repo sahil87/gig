@@ -16,7 +16,8 @@ func startCmd() *cobra.Command {
 		Use:   "start [role] [-- args...]",
 		Short: "Start the agent that plays a role here, replacing this process",
 		Long: `Start the agent that plays a role here. The role defaults to session. gig looks
-the role up exactly as "gig who" does, then replaces itself with the CLI's
+the role up exactly as "gig who" does, context hooks included (unless
+--preset is given), then replaces itself with the CLI's
 interactive start command, in the current directory, with the same PID, stdin,
 stdout and stderr. Everything after -- is appended to the agent's arguments
 unchanged.

@@ -9,8 +9,10 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/sahil87/gig/internal/clis"
+	"github.com/sahil87/gig/internal/hooks"
 	"github.com/sahil87/gig/internal/presets"
 	"github.com/sahil87/gig/internal/resolve"
+	"github.com/sahil87/gig/internal/roles"
 )
 
 // columnGap is the padding between aligned columns.
@@ -19,11 +21,13 @@ const columnGap = 3
 // Source labels shown in the last column of `gig who`.
 const (
 	labelShipped      = "shipped"
+	labelRegistered   = "registered"
 	labelUnregistered = "unregistered"
 	labelBuiltIn      = "built-in"
 	labelFlagPreset   = "--preset"
 	labelConfig       = "config"
 	labelRepoPrefix   = "repo "
+	labelHookPrefix   = "hook "
 	defaultMark       = "*"
 	labelCLIDefault   = "cli default"
 	labelNoHeadless   = "(CLI has no headless form)"
@@ -52,13 +56,9 @@ func QuoteArgv(argv []string) string {
 
 // Who renders a decision as aligned columns: field, value, source.
 func Who(d resolve.Decision) string {
-	roleLabel := labelShipped
-	if !d.Registered {
-		roleLabel = labelUnregistered
-	}
 	cliName := "cli " + d.CLI
 	rows := [][3]string{
-		{"role", d.Role, roleLabel},
+		{"role", d.Role, roleLabel(d)},
 		{"preset", d.Preset, presetLabel(d.Origin)},
 		{"cli", d.CLI, originLabel(d.Origin.CLI, d.Preset, cliName, "--cli")},
 		{"model", orDash(d.Model), originLabel(d.Origin.Model, d.Preset, cliName, "--model")},
@@ -85,11 +85,28 @@ func Who(d resolve.Decision) string {
 	return b.String()
 }
 
+// roleLabel says whether the role is shipped, registered by a tool, or
+// neither.
+func roleLabel(d resolve.Decision) string {
+	switch {
+	case roles.IsShipped(d.Role):
+		return labelShipped
+	case d.Registered:
+		return labelRegistered
+	}
+	return labelUnregistered
+}
+
 // presetLabel says where the selected preset was named.
 func presetLabel(o resolve.Origin) string {
 	switch o.Preset {
 	case resolve.OriginFlag:
 		return labelFlagPreset
+	case resolve.OriginHook:
+		if o.PresetDetail != "" {
+			return fmt.Sprintf("%s%s (%s)", labelHookPrefix, o.PresetHook, o.PresetDetail)
+		}
+		return labelHookPrefix + o.PresetHook
 	case resolve.OriginConfig:
 		return labelConfig
 	case resolve.OriginRepo:
@@ -190,4 +207,46 @@ func PresetShow(e presets.Entry) (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("# %s (%s)\n%s", e.Name, where, body), nil
+}
+
+// RoleList renders `gig role ls` as aligned NAME / SOURCE / BY / ABOUT columns
+// under a header row; BY is the owning tools, comma-joined.
+func RoleList(list []roles.Entry) string {
+	rows := make([][]string, len(list))
+	for i, e := range list {
+		rows[i] = []string{e.Name, e.Source, strings.Join(e.By, ","), e.About}
+	}
+	return columns([]string{"NAME", "SOURCE", "BY", "ABOUT"}, rows)
+}
+
+// HookList renders `gig hook ls` as aligned NAME / COMMAND columns under a
+// header row; COMMAND is the shell-quoted argv.
+func HookList(list []hooks.Hook) string {
+	rows := make([][]string, len(list))
+	for i, h := range list {
+		rows[i] = []string{h.Name, QuoteArgv(h.Argv)}
+	}
+	return columns([]string{"NAME", "COMMAND"}, rows)
+}
+
+// columns lays out a header and rows with every column but the last padded to
+// its widest cell plus columnGap.
+func columns(header []string, rows [][]string) string {
+	widths := make([]int, len(header))
+	for _, r := range append([][]string{header}, rows...) {
+		for i, cell := range r[:len(r)-1] {
+			widths[i] = max(widths[i], len(cell))
+		}
+	}
+	var b strings.Builder
+	for _, r := range append([][]string{header}, rows...) {
+		var line strings.Builder
+		for i, cell := range r[:len(r)-1] {
+			fmt.Fprintf(&line, "%-*s", widths[i]+columnGap, cell)
+		}
+		line.WriteString(r[len(r)-1])
+		b.WriteString(strings.TrimRight(line.String(), " "))
+		b.WriteByte('\n')
+	}
+	return b.String()
 }
