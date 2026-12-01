@@ -107,6 +107,67 @@ func writeCLI(t *testing.T, home, name, body string) string {
 	return path
 }
 
+// writeFile writes body to path, creating parent directories, and returns path.
+func writeFile(t *testing.T, path, body string) string {
+	t.Helper()
+	mkdir(t, filepath.Dir(path))
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// presetPath is where a user preset lives under home.
+func presetPath(home, name string) string {
+	return filepath.Join(home, ".config", "gig", "presets", name+".yaml")
+}
+
+// configPath is the machine default file under home.
+func configPath(home string) string {
+	return filepath.Join(home, ".config", "gig", "config.yaml")
+}
+
+// writePreset writes <home>/.config/gig/presets/<name>.yaml and returns its path.
+func writePreset(t *testing.T, home, name, body string) string {
+	t.Helper()
+	return writeFile(t, presetPath(home, name), body)
+}
+
+// writeConfig writes <home>/.config/gig/config.yaml and returns its path.
+func writeConfig(t *testing.T, home, body string) string {
+	t.Helper()
+	return writeFile(t, configPath(home), body)
+}
+
+// gitRepo returns a fresh temp directory that is a git top level (it holds a
+// .git directory). The path is symlink-resolved, so it equals what the binary
+// sees as its working directory.
+func gitRepo(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mkdir(t, filepath.Join(dir, ".git"))
+	return dir
+}
+
+// readFile returns the contents of path, failing the test when unreadable.
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// exists reports whether path exists.
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
+}
+
 // The version standard: exit 0, stdout only, first line `gig version <v>`.
 func TestVersion_Shape(t *testing.T) {
 	r := run(t, "--version")
@@ -146,7 +207,7 @@ func TestHelpDump_Envelope(t *testing.T) {
 	for _, c := range doc.Root.Commands {
 		names[c.Name] = true
 	}
-	for _, want := range []string{"skill", "update", "who", "clis"} {
+	for _, want := range []string{"skill", "update", "who", "clis", "preset"} {
 		if !names[want] {
 			t.Errorf("tree missing %q: %v", want, names)
 		}
