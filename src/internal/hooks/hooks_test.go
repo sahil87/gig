@@ -79,6 +79,7 @@ func TestRun_Classification(t *testing.T) {
 		{"trailing data", `echo '{"preset":"codex"} {"preset":"codex"}'`, "", `hook "h" printed invalid output; skipped`},
 		{"over 64 KiB", bigSource, "", `hook "h" printed invalid output; skipped`},
 		{"preset not a string", `echo '{"preset":7}'`, "", `hook "h" answered an invalid preset name; skipped`},
+		{"preset null", `echo '{"preset":null}'`, "", `hook "h" answered an invalid preset name; skipped`},
 		{"preset fails the name rule", `echo '{"preset":"a/b"}'`, "", `hook "h" answered an invalid preset name; skipped`},
 		{"preset undefined", `echo '{"preset":"nope"}'`, "", `hook "h" names preset "nope", which is not defined; skipped`},
 		{"unknown keys ignored", `echo '{"preset":"codex","extra":[1]}'`, "codex", ""},
