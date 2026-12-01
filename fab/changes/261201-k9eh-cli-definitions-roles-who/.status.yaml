@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,13 +33,14 @@ stage_metrics:
     apply: {started_at: "2026-12-01T19:15:40Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-01T19:17:52Z"}
     review: {started_at: "2026-12-01T19:17:52Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-01T19:22:07Z"}
     hydrate: {started_at: "2026-12-01T19:22:07Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-01T19:24:51Z"}
-    ship: {started_at: "2026-12-01T19:24:51Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-01T19:24:51Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-01T19:25:45Z"}
+prs:
+    - https://github.com/sahil87/gig/pull/1
 base_branch: main
 true_impact:
-    added: 4235
-    deleted: 49
-    net: 4186
+    added: 4668
+    deleted: 51
+    net: 4617
     excluding:
         added: 3339
         deleted: 35
@@ -48,10 +49,10 @@ true_impact:
         added: 1717
         deleted: 3
         net: 1714
-    computed_at: "2026-12-01T19:24:51Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-01T19:25:45Z"
+    computed_at_stage: ship
 change_type_source: explicit
 summary: Added gig who, gig clis and gig clis show, the schema-1 JSON envelope, embedded agent CLI definitions (claude, codex, agy, kimi) with user overrides, extends and env, and the resolver on the built-in claude assignment
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-01T19:24:51Z
+last_updated: 2026-12-01T19:25:45Z
