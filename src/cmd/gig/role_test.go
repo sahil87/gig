@@ -469,3 +469,23 @@ func TestRole_NoHome(t *testing.T) {
 		t.Errorf("exit %d, stderr %q", r.exit, r.stderr)
 	}
 }
+
+// R5, R6: add and rm refuse a roles.d file the reader had to skip parts of,
+// rather than rewriting it without them: exit 1, file unchanged.
+func TestRole_AddRmRefuseAFileWithSkippedContent(t *testing.T) {
+	home := t.TempDir()
+	path := writeRoles(t, home, "fab", "roles:\n  review: {}\n  triage: {}\n")
+	before := readFile(t, path)
+	for _, args := range [][]string{
+		{"role", "rm", "triage", "--by", "fab"},
+		{"role", "add", "plan", "--by", "fab"},
+	} {
+		r := runEnv(t, opts{home: home}, args...)
+		if r.exit != 1 || r.stdout != "" || !strings.Contains(r.stderr, "cannot update "+path) {
+			t.Errorf("gig %v: exit %d, stdout %q, stderr %q", args, r.exit, r.stdout, r.stderr)
+		}
+		if readFile(t, path) != before {
+			t.Errorf("gig %v changed the file", args)
+		}
+	}
+}

@@ -217,6 +217,35 @@ func TestRemove_Errors(t *testing.T) {
 	}
 }
 
+// A rewrite must not discard what the reader only skipped: add and rm refuse
+// to touch a file whose reading produced any warning, and write nothing.
+func TestAddRemove_RefuseFilesTheReaderSkippedPartsOf(t *testing.T) {
+	cases := []struct{ name, body string }{
+		{"shipped entry", "roles:\n  review: {}\n  triage: {}\n"},
+		{"invalid name", "roles:\n  \"bad/key\": {}\n  triage: {}\n"},
+		{"unknown top-level key", "colour: red\nroles:\n  triage: {}\n"},
+		{"unknown role key", "roles:\n  triage: { colour: red }\n"},
+		{"roles not a mapping", "roles: [triage, plan]\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			path := writeRoleFile(t, root, "fab", c.body)
+			for op, err := range map[string]error{
+				"add": Add(root, "extra", "fab", ""),
+				"rm":  Remove(root, "triage", "fab"),
+			} {
+				if err == nil || !strings.Contains(err.Error(), "cannot update "+path) || !strings.Contains(err.Error(), "fix or remove the file first") {
+					t.Errorf("%s: err = %v, want a refusal naming the file and what to do", op, err)
+				}
+			}
+			if got, _ := os.ReadFile(path); string(got) != c.body {
+				t.Errorf("the file was rewritten:\n%s", got)
+			}
+		})
+	}
+}
+
 func exists(path string) bool {
 	_, err := os.Lstat(path)
 	return err == nil
