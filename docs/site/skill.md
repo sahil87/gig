@@ -96,13 +96,14 @@ CLI's defaults.
 
 - `sources` runs strongest to weakest: `flag`, `config`, `repo`, `preset`, `cli`
   (abridged above); the first layer that sets a field wins, shadowed values stay.
+  `config` and `repo` always appear (`set: {}` when nothing is named);
+  `repo.path` only when a gig.yaml was found.
 - `command.start`/`command.run` are argv arrays; `run` is absent when the CLI
   has no headless form. `env` holds `$NAME` references, never values.
 - `gig preset ls --json` puts an array of `{name, source: shipped|user|repo,
   path?, description, extends?, default}` in `result`; `show` and every write
-  put the preset as stored `{name, source, path?, default, description,
-  extends?, roles}`; `use` gives `{preset}`, `rm` gives `{name, removed}`. These
-  omit `sources`.
+  put the preset as stored `{name, source, path?, default, description, extends?,
+  roles}`; `use` gives `{preset}`, `rm` `{name, removed}`; no `sources`.
 - `warnings` is always an array and also goes to stderr as `warning: …`. Without
   `--json` commands print aligned text; a write prints one line.
 
@@ -111,9 +112,9 @@ CLI's defaults.
 `0` success; `1` operational failure (unknown CLI or preset, a refused write,
 `$HOME` unset); `2` usage error (bad flag, argument count, name, field path or
 stdin JSON). `start` and `run` exit with the agent's own code once it runs.
-With `--json` in the arguments a failure also prints
-`{ "schema": 1, "error": { "code": "usage" | "operational", "message": "…" } }`
-on stdout; the message always goes to stderr.
+With `--json` a failure also prints `{ "schema": 1, "error": { "code": "usage" |
+"operational", "message": "…" } }` on stdout; the message always goes to stderr.
+A `--json` that is another flag's value (`--preset --json`) does not count.
 
 ## Starting an agent
 
@@ -136,15 +137,14 @@ SIGINT, SIGTERM, SIGHUP and SIGQUIT.
 
 ## Agent CLI definitions
 
-Four ship: `claude`, `codex`, `agy`, `kimi`; files in
-`~/.config/gig/clis/<name>.yaml` add or replace one. A definition has `start`
-(argv), `run`, `prompt`, `roles`, `can`, `skill_prefix`, optional
-`extends: <cli>` and `env: { NAME: "$OTHER_VAR" }`. `start` and `run` may use
-`{model}`, `{effort}`, `{dir}`, `{role}`; an argument with an empty placeholder
-is dropped with the bare flag before it. An invalid file is skipped with a warning.
+Four ship: `claude`, `codex`, `agy`, `kimi`; `~/.config/gig/clis/<name>.yaml`
+adds or replaces one. A definition has `start` (argv), `run`, `prompt`, `roles`,
+`can`, `skill_prefix`, optional `extends: <cli>`, `env: { NAME: "$OTHER_VAR" }`.
+`start`/`run` may use `{model}`, `{effort}`, `{dir}`, `{role}`; an argument with
+an empty placeholder is dropped with the bare flag before it. An invalid file is
+skipped with a warning.
 
 ## Gotchas
 
-- The config root is always `$HOME/.config/gig/`; `$XDG_CONFIG_HOME` is ignored
-  and no preference is read from environment variables.
-- Do not read gig's files yourself: use `gig preset` and `gig who`.
+- The config root is always `$HOME/.config/gig/` (`$XDG_CONFIG_HOME` ignored; no
+  preference read from env). Don't read its files: use `gig preset`, `gig who`.
