@@ -310,7 +310,6 @@ func TestWho_UnknownCLI(t *testing.T) {
 func TestWho_UsageErrors(t *testing.T) {
 	cases := [][]string{
 		{"who", "--bogus"},
-		{"who", "--preset"}, // missing value
 		{"who", "a", "b"},
 	}
 	for _, args := range cases {
@@ -324,8 +323,10 @@ func TestWho_UsageErrors(t *testing.T) {
 			t.Errorf("gig %v --json: exit %d, code %q, message %q, stderr %q", args, r.exit, code, msg, r.stderr)
 		}
 	}
-	if r := runEnv(t, opts{}, "who", "--cli"); r.exit != 2 || r.stdout != "" {
-		t.Errorf("missing flag value: exit %d, stdout %q", r.exit, r.stdout)
+	for _, flag := range []string{"--cli", "--preset"} {
+		if r := runEnv(t, opts{}, "who", flag); r.exit != 2 || r.stdout != "" {
+			t.Errorf("%s without a value: exit %d, stdout %q", flag, r.exit, r.stdout)
+		}
 	}
 	// --json anywhere in the arguments, including before the bad flag.
 	r := runEnv(t, opts{}, "who", "--json", "--bogus")
