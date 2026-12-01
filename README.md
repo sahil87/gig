@@ -8,10 +8,12 @@ The agent CLI roster. `gig` is the one place that answers "which agent CLI,
 model and effort plays this role, here?" and knows how to start that agent, so
 that orchestrators and people ask the same question the same way.
 
-**Status: lookup, presets and launching.** `gig who` answers the question,
-`gig clis` lists the agent CLIs it knows, `gig preset` manages the presets that
-assign them to roles, and `gig start` and `gig run` launch the agent. Context
-hooks and model discovery are not implemented yet; the design is in
+**Status: lookup, presets, launching, hooks and roles.** `gig who` answers the
+question, `gig clis` lists the agent CLIs it knows, `gig preset` manages the
+presets that assign them to roles, `gig start` and `gig run` launch the agent,
+`gig hook` registers the context hooks that name a preset for where you are,
+and `gig role` lets a tool register the roles it uses. Model discovery is not
+implemented yet; the design is in
 [`fab/plans/`](https://github.com/sahil87/gig/tree/main/fab/plans).
 
 ## Why
@@ -31,13 +33,23 @@ Built so far:
   (`claude`, `codex`, `agy`, `kimi`); files in `~/.config/gig/clis/` add more or
   replace a shipped one.
 - **Roles:** `session`, `worker`, `review` and `quick`, each with a default
-  model and effort per CLI.
+  model and effort per CLI. A tool registers more with `gig role add <name> --by
+  <tool>` (stored in `~/.config/gig/roles.d/<tool>.yaml`); a registered role may
+  be assigned in presets and resolves without a warning.
 - **Presets, the only saved choice:** a preset assigns a CLI, model and effort
   to roles and may `extends` another. Four ship (`claude`, `codex`,
   `claude-codex`, `claude-kimi`); yours live in `~/.config/gig/presets/`. A scope
   stores just a preset name: `~/.config/gig/config.yaml` for the machine, and a
   repo's `gig.yaml` (which may also define presets). The order is `--preset`,
-  then `config.yaml`, then `gig.yaml`, then the built-in `claude`.
+  then a context hook, then `config.yaml`, then `gig.yaml`, then the built-in
+  `claude`.
+- **Context hooks:** `gig hook add <name> -- <command> [args...]` registers a
+  command (`~/.config/gig/hooks.d/<name>.yaml`) that `gig who`, `start` and `run`
+  run when no `--preset` is given. It reads `{"role", "cwd"}` as JSON on stdin and
+  prints `{"preset": "<name>", "source": "<one line>"}`; hooks run in name order,
+  the first usable answer wins, and each gets 300 ms. A hook that fails, times out
+  or prints nothing usable is skipped (with a warning, except when it has nothing
+  to say), so a hook can never stop an agent from starting.
 - **One lookup that other tools call:** `gig who <role> --json` prints a
   versioned JSON envelope with the CLI, model, effort, the start and run
   commands, and where each value came from.
@@ -54,8 +66,9 @@ Built so far:
   preset from JSON on stdin; `gig preset set` edits one field. Every write is
   checked first and replaces the file atomically.
 
-Still to come: context hooks, role registration and `gig models`. `gig` reads no preference from environment variables; one-launch
-overrides are the `--preset`, `--cli`, `--model` and `--effort` flags.
+Still to come: `gig models`. `gig` reads no preference from environment
+variables; one-launch overrides are the `--preset`, `--cli`, `--model` and
+`--effort` flags.
 
 ## Install
 
@@ -79,6 +92,10 @@ gig preset use codex         # make a preset the machine default (use --clear to
 gig preset cp claude-codex mine && gig preset set mine review.cli claude
 gig preset show mine         # one preset as written
 gig preset mv mine team      # also: put, unset, rm
+gig role ls                  # shipped roles, then the ones tools registered
+gig role add triage --by fab # register a role for a tool (rm removes it)
+gig hook add hexokit -- xk gig-context   # a context hook: argv after --
+gig hook ls                  # hooks in the order they run (also: rm)
 ```
 
 Also `gig --version`, `gig skill` and `gig update`. Exit codes: `0` success, `1`
