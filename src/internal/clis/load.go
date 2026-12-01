@@ -42,20 +42,72 @@ func Load(root string) (*Set, error) {
 	for name, e := range s.loadUser(filepath.Join(root, userDirName)) {
 		merged[name] = e // a user file replaces the shipped one wholesale
 	}
-	for _, name := range sortedKeys(merged) {
-		d, err := flatten(name, merged)
-		if err == nil {
-			s.defs[name] = d
-			continue
-		}
-		s.skip(merged[name].path, name, err)
-		if fallback, ok := shipped[name]; ok && merged[name].source == SourceUser {
-			if d, ferr := flatten(name, map[string]*entry{name: fallback}); ferr == nil {
-				s.defs[name] = d
+	s.flattenAll(merged, shipped)
+	return s, nil
+}
+
+// flattenAll resolves every entry through `extends`. A user entry that fails
+// at flatten time is skipped as a whole: the shipped definition of that name
+// takes its place (or the name is removed when there is none) and everything
+// is flattened again, so dependents resolve against the definitions actually
+// in effect and are not blamed for their parent's failure.
+func (s *Set) flattenAll(merged, shipped map[string]*entry) {
+	for {
+		defs, failing := map[string]*Definition{}, map[string]error{}
+		for _, name := range sortedKeys(merged) {
+			if d, err := flatten(name, merged); err != nil {
+				failing[name] = err
+			} else {
+				defs[name] = d
 			}
 		}
+		progressed := false
+		for _, name := range sortedKeys(merged) {
+			err, failed := failing[name]
+			if !failed || !blamed(name, merged, failing) {
+				continue
+			}
+			s.skip(merged[name].path, name, err)
+			if fallback, ok := shipped[name]; ok {
+				merged[name] = fallback
+			} else {
+				delete(merged, name)
+			}
+			progressed = true
+		}
+		if !progressed {
+			s.defs = defs
+			return
+		}
 	}
-	return s, nil
+}
+
+// blamed reports whether name's failure is its own: its parent is not failing
+// (or it has none), or it sits on an extends cycle. A failing entry whose
+// parent also fails is a dependent and gets another chance once the parent is
+// settled. Only user entries are ever blamed, since shipped ones cannot fail.
+func blamed(name string, merged map[string]*entry, failing map[string]error) bool {
+	e := merged[name]
+	if e.source != SourceUser {
+		return false
+	}
+	_, parentFailing := failing[e.raw.Extends]
+	return e.raw.Extends == "" || !parentFailing || onCycle(name, merged)
+}
+
+// onCycle reports whether following extends from name leads back to name.
+func onCycle(name string, merged map[string]*entry) bool {
+	cur := name
+	for range merged {
+		e, ok := merged[cur]
+		if !ok || e.raw.Extends == "" {
+			return false
+		}
+		if cur = e.raw.Extends; cur == name {
+			return true
+		}
+	}
+	return false
 }
 
 func loadShipped() (map[string]*entry, error) {
