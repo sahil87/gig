@@ -48,6 +48,22 @@ role, and how do I start it. Today the answer is split across two tools.
 | Who owns roles | `gig`. fab and hexokit declare and use roles | Roles are no longer fab's alone: `operator` already belongs to hexokit |
 | Toolkit membership | A shll toolkit tool, following the shll standards | Same install, update and help contracts as `wt`, `hop`, `tu`, `idea` |
 
+## Design decisions (2026-12-01)
+
+Options, precedents and reasons are in `docs/wiki/gig-design-options.html`.
+
+| Decision | Choice |
+|---|---|
+| Command shape | Separate verbs: `gig who [role]` prints the decision, `gig start [role]` starts the agent interactively, `gig run [role]` runs it headless with the prompt on stdin. Resolving never starts anything |
+| How the role is spelled | Positional; omitted means the default role |
+| Who defines roles | gig ships a default role set, and consumers register any further roles so gig can list them all. An unknown role uses the default role with a warning. fab and hexokit derive their roles from gig's set instead of the other way round. The default set is a separate study |
+| Per-repo file | `gig.yaml` at the repo root, as a suggestion ranked below the user's own config. Only role assignments are read from it, never launch commands |
+| Lookup order | flag > environment > context hook > user config > repo `gig.yaml` > role default |
+| Context hook | A registered command gig runs at resolve time; it prints a small JSON answer. Short timeout; on failure gig carries on without it |
+| Agent CLI definitions | Data files, one per CLI. The shipped set lives in this repo and is embedded in the binary; files under `~/.config/gig/` override or add to it |
+| One model through several CLIs | A CLI entry can extend another and add environment variables, named by reference so no key is stored |
+| Override flags | `--preset`, `--cli`, `--model`, `--effort`, with matching `GIG_*` variables; extra arguments pass through after `--` |
+
 ## Properties the tool must have
 
 From the discussion; each needs a concrete design before it is built.
@@ -99,18 +115,16 @@ They are also per-CLI knowledge and may move later.
 
 ---
 
-## Open design questions (to discuss before any Brief is written)
+## Open design questions
 
 | Area | Question |
 |---|---|
-| Command line | The verbs and their grammar: how you resolve, start and run headless; how a role, a preset and one-off overrides are spelled; whether the role is positional |
-| Config | File location under `~/.config/gig/` (config-home standard), whether a project-level file exists, and the file's shape |
-| Roles | How a consumer declares roles and their defaults: shipped with gig, registered by the consumer, or passed on each call |
-| Lookup order | The full order with every source named: flag, environment, context hook, machine, project, role default |
-| Context hook | Its form (an environment variable, a configured command, a file) and who registers it |
-| Agent CLI data | The definition format, where shipped definitions live, and how they update between releases |
-| Harness and model | How a profile names a harness plus a model, and how provider settings and credential variables are referenced |
-| Output contract | The JSON schema for a resolution, and its versioning |
+| Default roles | Which roles gig ships, their names and default strength (separate study in progress) |
+| Config | The shape of `~/.config/gig/config.yaml` and of `gig.yaml`, and the write commands |
+| Role registration | The command and file a consumer uses to register a role |
+| Context hook | The exact JSON contract, the timeout, and whether answers are cached |
+| Agent CLI data | The definition format, and whether definitions can update between gig releases |
+| Output contract | The JSON schema of `gig who --json`, and its versioning |
 | Migration | How existing `~/.fab-kit/config.yaml` and project `agent.*` keys are carried over, and for how long fab reads the old keys |
 | fab's dependency | Whether fab requires `gig` on `PATH`, or falls back to built-in defaults when it is absent |
 

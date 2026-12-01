@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gig Design Options — design study</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one column of decision blocks; each block is a question, its options as selectable rows, and what other tools do. A sticky summary collects the picks. */
+:root {
+  --bg: #f6f7f5; --panel: #ffffff; --ink: #1c211d; --dim: #5d665f; --line: #d6dbd4;
+  --accent: #1f6f4a; --accent-soft: #e2f0e7; --warn: #8a5a00;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121512; --panel: #1a1f1b; --ink: #e6ebe5; --dim: #98a39a; --line: #313a33;
+  --accent: #6fcf9a; --accent-soft: #1d3327; --warn: #e0b45a; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #121512; --panel: #1a1f1b; --ink: #e6ebe5; --dim: #98a39a; --line: #313a33;
+  --accent: #6fcf9a; --accent-soft: #1d3327; --warn: #e0b45a; color-scheme: dark }
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.55 var(--sans);
+  padding-block: 28px 56px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+main { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+h1 { font-size: 26px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
+h2 { font-size: 17px; font-weight: 600; margin: 0; text-wrap: balance; }
+p { margin: 0; max-width: 68ch; }
+.lede { color: var(--dim); }
+code, .cmd { font-family: var(--mono); font-size: 13px; }
+code { background: var(--accent-soft); padding: 1px 5px; border-radius: 4px; }
+.block { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.bh { padding: 14px 16px 10px; display: flex; flex-direction: column; gap: 4px; }
+.num { font: 500 11px var(--mono); color: var(--dim); letter-spacing: .08em; text-transform: uppercase; }
+.why { color: var(--dim); font-size: 14px; }
+.opts { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.opt { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 4px 10px; padding: 11px 16px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.opt:last-child { border-bottom: 0; }
+.opt:hover { background: var(--accent-soft); }
+.opt input { margin: 4px 0 0; accent-color: var(--accent); width: 16px; height: 16px; }
+.opt:has(input:checked) { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.opt:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ot { font-weight: 500; }
+.rec { font: 500 10px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--accent); border: 1px solid var(--accent); border-radius: 4px; padding: 1px 5px; margin-left: 8px; white-space: nowrap; }
+.od { grid-column: 2; color: var(--dim); font-size: 14px; }
+.ex { grid-column: 2; font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px; margin-top: 2px; }
+.prec { padding: 10px 16px 13px; border-top: 1px solid var(--line); font-size: 13.5px; color: var(--dim); background: var(--bg); }
+.prec b { color: var(--ink); font-weight: 500; }
+.flow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font: 12.5px var(--mono); padding: 12px 16px; border-top: 1px solid var(--line); }
+.flow span { border: 1px solid var(--line); border-radius: 5px; padding: 3px 7px; background: var(--bg); }
+.flow i { color: var(--dim); font-style: normal; }
+.sum { background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.sum ol { margin: 0; padding-left: 20px; font-size: 14px; }
+.sum li { margin: 2px 0; }
+.sum .none { color: var(--warn); }
+button { font: 500 13px var(--sans); color: var(--panel); background: var(--accent); border: 0; border-radius: 6px; padding: 7px 12px; cursor: pointer; align-self: flex-start; }
+button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.settled ul, .src ul { margin: 6px 0 0; padding-left: 20px; font-size: 14px; }
+.settled li, .src li { margin: 3px 0; max-width: 72ch; }
+.src a { color: var(--accent); overflow-wrap: anywhere; }
+.pad { padding: 14px 16px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>gig design options</h1>
+    <p class="lede">Seven decisions that shape gig's command line and config. Each lists the options, what comparable tools do, and my pick. All seven were decided on 1 December 2026; the decided option is the one selected in each block. The radio buttons still work if you want to compare.</p>
+  </header>
+
+  <div id="blocks"></div>
+
+  <section class="sum" aria-live="polite">
+    <h2>Decided</h2>
+    <ol id="picks"></ol>
+    <button type="button" id="copy">Copy picks</button>
+    <textarea id="copyout" hidden aria-label="Picks as text" rows="8" style="width:100%;font:12.5px var(--mono)"></textarea>
+  </section>
+
+  <section class="block settled">
+    <div class="pad">
+      <h2>Already settled by precedent</h2>
+      <ul>
+        <li><b>Override flags</b> are <code>--preset</code>, <code>--cli</code>, <code>--model</code>, <code>--effort</code>. <code>--effort</code> is the spelling in agent-launch, agent-deck and Agent Orchestrator.</li>
+        <li><b>Flags beat everything.</b> Every tool surveyed ranks the command line first, below only organisation-managed policy.</li>
+        <li><b>An unset model falls back</b> to the CLI's own default instead of failing, as OpenCode, Claude Code, Codex and Aider do.</li>
+        <li><b>The resolve output is JSON with the source of each value.</b> Only agent-deck echoes a resolved model and effort as JSON today; agent-launch prints the command as text.</li>
+        <li><b>Extra arguments pass through after <code>--</code></b>, as in agent-launch and ditto-cli.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="block src">
+    <div class="pad">
+      <h2>Sources</h2>
+      <p class="why">Collected by two research agents on 1 December 2026 from each tool's own docs or README. I have not re-read the pages myself.</p>
+      <ul>
+        <li><a href="https://github.com/dhruv-anand-aintech/agent-launch">agent-launch</a> · <a href="https://github.com/openclaw/acpx/blob/main/docs/CLI.md">acpx CLI</a> · <a href="https://github.com/asheshgoplani/agent-deck">agent-deck</a> · <a href="https://github.com/phnx-labs/agents-cli">agents-cli</a> · <a href="https://github.com/reyanshgupta/ditto-cli">ditto-cli</a> · <a href="https://github.com/easmith/startagent">startagent</a> · <a href="https://github.com/smtg-ai/claude-squad">claude-squad</a></li>
+        <li><a href="https://www.vibekanban.com/docs/configuration-customisation/agent-configurations">vibe-kanban agent configurations</a> · <a href="https://docs.orchestrator.inc/plugins/agents">Agent Orchestrator agents</a></li>
+        <li><a href="https://opencode.ai/docs/agents/">OpenCode agents</a> · <a href="https://opencode.ai/docs/config/">OpenCode config</a> · <a href="https://code.claude.com/docs/en/sub-agents">Claude Code subagents</a> · <a href="https://code.claude.com/docs/en/settings">Claude Code settings</a> · <a href="https://code.claude.com/docs/en/hooks">Claude Code hooks</a></li>
+        <li><a href="https://aider.chat/docs/config/model-aliases.html">Aider aliases</a> · <a href="https://llm.datasette.io/en/stable/plugins/plugin-hooks.html">llm plugin hooks</a> · <a href="https://docs.continue.dev/reference">Continue reference</a> · <a href="https://github.com/eyaltoledano/claude-task-master/blob/main/docs/command-reference.md">Task Master commands</a></li>
+        <li><a href="https://git-scm.com/docs/git-config">git config</a> · <a href="https://git-scm.com/docs/gitcredentials">git credentials</a> · <a href="https://mise.jdx.dev/configuration.html">mise configuration</a> · <a href="https://direnv.net/man/direnv.1.html">direnv</a> · <a href="https://docs.aws.amazon.com/cli/v1/userguide/cli-configure-sourcing-external.html">AWS credential_process</a> · <a href="https://kubernetes.io/docs/reference/access-authn-authz/authentication/">kubectl exec plugins</a></li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<script>
+const D = [
+  { id: "verbs", q: "How are the commands shaped?",
+    why: "gig does three things: say who plays a role, start that agent, and run it headless with a prompt.",
+    opts: [
+      { k: "Separate verbs", rec: 1, d: "Each job is its own command. Resolving never starts anything.",
+        ex: "gig who review            # print the decision\ngig start review          # interactive\ngig run review < prompt   # headless" },
+      { k: "One command with mode flags", d: "A single launch command; flags switch headless and dry-run.",
+        ex: "gig review                # interactive\ngig review -n < prompt    # headless\ngig review --dry-run      # print only" },
+      { k: "Prompt decides the mode", d: "Giving a prompt makes the run headless; no prompt is interactive.",
+        ex: "gig start review\ngig start review \"summarise this diff\"" } ],
+    prec: "<b>agent-launch</b> is one command with <code>-i</code>, <code>-n</code> and <code>--dry-run</code>. <b>acpx</b> splits <code>prompt</code> and <code>exec</code>. <b>agents-cli</b> lets the prompt decide. No tool has a dedicated resolve command; that part is new." },
+
+  { id: "role", q: "How is the role spelled?",
+    why: "The role is the main input on every call.",
+    opts: [
+      { k: "Positional, default when omitted", rec: 1, d: "Reads like a sentence. A bare command means the default role.",
+        ex: "gig start review\ngig start" },
+      { k: "A flag", d: "Leaves the positional slot free for a prompt or a path.",
+        ex: "gig start --role review" } ],
+    prec: "Positional in <b>acpx</b>, <b>agents-cli</b>, <b>ditto-cli</b> and <b>startagent</b>; a flag in <b>agent-launch</b> (<code>-a</code>), <b>Agent Orchestrator</b> (<code>--agent</code>) and <b>agent-deck</b> (<code>-c</code>). In all of them the slot names an agent, not a role. There is no dominant convention." },
+
+  { id: "roles", q: "Who defines the roles?",
+    why: "fab needs doing, review, hydrate and fast. hexokit needs operator. The Settings page has to list every role to edit it.",
+    opts: [
+      { k: "Consumers register their roles", rec: 1, d: "gig also ships a default role set of its own, which fab and hexokit derive from; that set is a separate study. Each tool installs a small declaration (name, description, default). gig can list them all, and you can override any. An unknown role uses the default role, with a warning.",
+        ex: "gig role declare review --by fab --default-from workers\ngig role ls" },
+      { k: "Callers pass defaults on every call", d: "Nothing stored. Simple, but gig cannot list roles, so a settings UI has nothing to show until each consumer has called.",
+        ex: "gig who review --default-cli claude --default-model opus" },
+      { k: "A fixed set shipped in gig", d: "gig knows the role names. Adding one means a gig release.",
+        ex: "default · operator · doing · review · hydrate · fast" },
+      { k: "Free-form in your config", d: "Roles exist only where you wrote them. A fresh install has none beyond default.",
+        ex: "roles:\n  review: { cli: codex }" } ],
+    prec: "<b>Task Master</b> and <b>Continue</b> ship a fixed role set and let you choose only the model. <b>OpenCode</b>, <b>Claude Code</b> and <b>Codex</b> ship names and let user or project files add and override them. <b>llm</b> lets plugins register names. What happens with an unknown name is almost never documented." },
+
+  { id: "project", q: "Does a repo get its own gig file?",
+    why: "fab has one today, so a repo can say \"workers on Codex here\". A repo file is written by whoever you cloned from.",
+    opts: [
+      { k: "Yes, as a suggestion below your own config", rec: 1, d: "Your machine-wide choice wins; the repo fills in what you left unset. Only role assignments are read from it, never launch commands. This is what fab does today. The file is gig.yaml at the repo root.",
+        ex: "flag > env > hook > your config > repo file > role default" },
+      { k: "Yes, and it beats your config", d: "The repo decides unless you override per call. This is the common convention, and it needs a trust step because a cloned repo then changes what runs.",
+        ex: "flag > env > hook > repo file > your config > role default" },
+      { k: "Yes, plus an uncommitted local file", d: "A committed file and a personal override beside it. Most flexible, two more files to explain.",
+        ex: ".gig.yaml  +  .gig.local.yaml" },
+      { k: "No repo file", d: "Only machine-wide config and the context hook. Per-repo choices come from whatever tool supplies context.",
+        ex: "flag > env > hook > your config > role default" } ],
+    prec: "The repo file beats the user file in <b>Claude Code</b>, <b>Codex</b>, <b>OpenCode</b> and <b>git</b>. <b>Codex</b>, <b>mise</b> and <b>direnv</b> require explicit trust first; <b>Claude Code</b> and <b>Codex</b> ignore some keys from repo files outright. <b>mise</b> loads plain tool versions without trust, which is the closest thing to a suggestion-only file." },
+
+  { id: "hook", q: "How does another tool supply \"what applies here\"?",
+    why: "hexokit knows a group's or workspace's preset. Today it sets an environment variable on tabs it spawns, so a shell you open yourself gets nothing.",
+    opts: [
+      { k: "A registered command", rec: 1, d: "gig runs it at resolve time and reads a small JSON answer. Short timeout; on failure gig carries on without it. Works in any shell.",
+        ex: "gig hook add hexokit -- xk gig-context\n# stdout: {\"preset\":\"codex-review\",\"source\":\"group hexokit\"}" },
+      { k: "A naming convention on PATH", d: "Any program named gig-context-* is asked. Nothing to register, but anything on PATH with that name takes part.",
+        ex: "gig-context-hexokit" },
+      { k: "Environment variable only", d: "The caller sets GIG_PRESET. No new mechanism, but the hand-opened shell problem stays.",
+        ex: "GIG_PRESET=codex-review gig start" } ],
+    prec: "<b>AWS</b> <code>credential_process</code>, <b>kubectl</b> exec plugins and <b>Claude Code</b> <code>apiKeyHelper</code> register a command in config and read JSON or text from stdout. <b>git</b> and <b>Docker</b> credential helpers use a PATH naming convention. Credential helpers fail closed; lifecycle hooks in <b>Claude Code</b> and <b>mise</b> fail open, which is the behaviour wanted here." },
+
+  { id: "clis", q: "How does gig know each agent CLI?",
+    why: "Each CLI has its own way to start, to run headless, and to take a model and an effort level.",
+    opts: [
+      { k: "Data files, shipped and overridable", rec: 1, d: "One definition per CLI. gig ships a set; yours override or add to it; definitions can update between releases.",
+        ex: "clis/codex.yaml\n  interactive: codex -m {model} -c model_reasoning_effort={effort}\n  headless:    codex exec -m {model} ..." },
+      { k: "Built into the binary", d: "Simplest to build. A new CLI or a changed flag needs a gig release.",
+        ex: "(what fab's defaults.yaml is today, minus user overrides)" },
+      { k: "Speak the Agent Client Protocol for headless runs", d: "Use ACP adapters instead of per-CLI headless commands. Structured output, but a different dependency and no help for interactive panes.",
+        ex: "gig run review   →   acpx-style adapter" } ],
+    prec: "Most tools hard-code their agent list. Only <b>agent-deck</b> (<code>[tools.X]</code> with command, resume flag, output flag) and <b>acpx</b> (<code>agents.&lt;name&gt;</code> in config) let you add a CLI without a code change. <b>agent-launch</b> and <b>vibe-kanban</b> keep a translation table per agent." },
+
+  { id: "model", q: "How is one model reached through different CLIs?",
+    why: "For example kimi through opencode, or kimi through Claude Code pointed at another provider.",
+    opts: [
+      { k: "A CLI entry can extend another and add environment", rec: 1, d: "No new concept. \"claude-kimi\" is the claude entry plus the provider variables it needs, named by reference so no key is stored.",
+        ex: "claude-kimi:\n  extends: claude\n  env: { ANTHROPIC_BASE_URL: ..., ANTHROPIC_AUTH_TOKEN: $KIMI_KEY }" },
+      { k: "Providers as their own table", d: "A profile becomes cli + provider + model. Cleaner on paper, and a third thing to configure everywhere.",
+        ex: "review: { cli: claude, provider: moonshot, model: kimi-k2 }" },
+      { k: "Leave it to each CLI", d: "gig passes a model string and nothing else. You set providers up inside each CLI.",
+        ex: "review: { cli: opencode, model: moonshot/kimi-k2 }" } ],
+    prec: "<b>agents-cli</b> profiles and <b>startagent</b> both do this with environment variables such as <code>ANTHROPIC_BASE_URL</code>, or by pointing the CLI at a separate config home. <b>claude-squad</b> only has the raw command string. No tool surveyed has a first-class provider table." }
+];
+
+const picks = {};
+const $ = (id) => document.getElementById(id);
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+$("blocks").innerHTML = D.map((d, i) => `
+  <section class="block" style="margin-bottom:22px" aria-labelledby="h-${d.id}">
+    <div class="bh"><span class="num">Decision ${i + 1} of ${D.length}</span><h2 id="h-${d.id}">${d.q}</h2><p class="why">${d.why}</p></div>
+    <div class="opts" role="radiogroup" aria-labelledby="h-${d.id}">
+      ${d.opts.map((o, j) => `<label class="opt"><input type="radio" name="${d.id}" id="${d.id}-${j}" value="${j}"${o.rec ? " checked" : ""}>
+        <span class="ot">${o.k}${o.rec ? '<span class="rec">decided</span>' : ""}</span>
+        <span class="od">${o.d}</span><span class="ex">${esc(o.ex)}</span></label>`).join("")}
+    </div>
+    ${d.id === "project" ? "" : ""}
+    <div class="prec"><b>What others do.</b> ${d.prec}</div>
+  </section>`).join("");
+
+function text() {
+  return D.map((d, i) => `${i + 1}. ${d.q} ${picks[d.id] == null ? "(undecided)" : D[i].opts[picks[d.id]].k}`).join("\n");
+}
+function refresh() {
+  D.forEach((d) => { const c = document.querySelector(`input[name="${d.id}"]:checked`); picks[d.id] = c ? +c.value : null; });
+  $("picks").innerHTML = D.map((d) => {
+    const p = picks[d.id];
+    return `<li>${d.q} ${p == null ? '<span class="none">undecided</span>' : `<b>${d.opts[p].k}</b>${d.opts[p].rec ? "" : " (differs from the decision)"}`}</li>`;
+  }).join("");
+  $("copyout").value = text();
+}
+document.addEventListener("change", refresh);
+$("copy").onclick = async () => {
+  const t = text(), b = $("copy");
+  try { await navigator.clipboard.writeText(t); b.textContent = "Copied"; }
+  catch (e) { const o = $("copyout"); o.hidden = false; o.focus(); o.select(); b.textContent = "Select and copy below"; }
+  setTimeout(() => { b.textContent = "Copy picks"; }, 1800);
+};
+refresh();
+</script>
+</body>
+</html>
