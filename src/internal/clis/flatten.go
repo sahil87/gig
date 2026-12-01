@@ -87,10 +87,11 @@ func overlay(d *Definition, can *rawCan, r raw) {
 	if r.Description != "" {
 		d.Description = r.Description
 	}
-	if len(r.Start) > 0 {
+	// Lists share one rule: absent (nil) inherits, present, even empty, replaces.
+	if r.Start != nil {
 		d.Start = r.Start
 	}
-	if len(r.Run) > 0 {
+	if r.Run != nil {
 		d.Run = r.Run
 	}
 	if r.Prompt != "" {

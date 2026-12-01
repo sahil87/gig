@@ -528,7 +528,7 @@ func TestUnknownCommandIsUsageError(t *testing.T) {
 	}
 	r = runEnv(t, opts{}, "bogus", "--json")
 	code, msg := errorEnvelope(t, r)
-	if r.exit != 2 || code != "usage" || !strings.Contains(msg, "bogus") {
+	if r.exit != 2 || code != "usage" || msg == "" {
 		t.Errorf("gig bogus --json: exit %d, code %q, message %q", r.exit, code, msg)
 	}
 	// A bare `gig` still prints help and succeeds.

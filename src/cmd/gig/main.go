@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/sahil87/gig/internal/envelope"
@@ -30,6 +31,8 @@ role, here?" so that orchestrators (fab, hexokit) and people ask the same
 question the same way. This build can answer the question (who) and list the
 agent CLIs it knows (clis); presets, starting agents, context hooks and model
 discovery are not implemented yet.`,
+		Args:          cobra.ArbitraryArgs,
+		RunE:          runRoot,
 		Version:       version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -76,14 +79,36 @@ func report(err error, args []string, stdout, stderr *os.File) int {
 	return exit
 }
 
-// jsonRequested reports whether --json appears before any "--" terminator.
+// runRoot makes a bare `gig` print help and any stray argument a usage error:
+// cobra reports an unknown command as a plain error, which would exit 1.
+func runRoot(cmd *cobra.Command, args []string) error {
+	if len(args) > 0 {
+		return envelope.Usage("unknown command %q for %q", args[0], cmd.CommandPath())
+	}
+	return cmd.Help()
+}
+
+// valueFlags are the flags that take a separate value argument, so the token
+// after one is that value even when it looks like --json.
+var valueFlags = map[string]bool{"--cli": true, "--model": true, "--effort": true}
+
+// jsonRequested reports whether --json is on in the raw arguments: bare
+// `--json`, or `--json=<bool>` with a true value, before any "--" terminator
+// and not as the value of a preceding value-taking flag.
 func jsonRequested(args []string) bool {
-	for _, a := range args {
-		switch a {
-		case "--":
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--":
 			return false
-		case "--json", "--json=true":
+		case valueFlags[a]:
+			i++ // the next token is this flag's value
+		case a == "--json":
 			return true
+		case strings.HasPrefix(a, "--json="):
+			if on, err := strconv.ParseBool(strings.TrimPrefix(a, "--json=")); err == nil {
+				return on
+			}
 		}
 	}
 	return false
