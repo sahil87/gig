@@ -24,7 +24,7 @@ docs/
   specs/            # design intent, human-written
   memory/           # what was built, maintained by fab hydrate
 fab/plans/sahil/    # plans for the operator
-scripts/            # build.sh, install.sh, release.sh, sync-skill.sh
+scripts/            # build.sh, install.sh, release.sh, render-formula.sh, sync-skill.sh
 ```
 
 ## Conventions
