@@ -67,37 +67,41 @@ With the wrong number of arguments the script SHALL print usage to stderr and ex
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `.github/formula-template.rb` line 1 is `class Gig < Formula`; no whole-word `wt` remains in it
-- [ ] A-002 R2: `scripts/render-formula.sh` exists, is executable, renders to stdout, and resolves the template relative to its own location
-- [ ] A-003 R2: `release.yml` writes `/tmp/homebrew-tap/Formula/gig.rb` from `./scripts/render-formula.sh` with the version and four shas in darwin-arm64, darwin-amd64, linux-arm64, linux-amd64 order; no inline `sed` of the template remains
-- [ ] A-004 R4: `src/cmd/gig/formula_test.go` exists and passes under `go test ./...`
+- [x] A-001 R1: `.github/formula-template.rb` line 1 is `class Gig < Formula`; no whole-word `wt` remains in it
+- [x] A-002 R2: `scripts/render-formula.sh` exists, is executable, renders to stdout, and resolves the template relative to its own location
+- [x] A-003 R2: `release.yml` writes `/tmp/homebrew-tap/Formula/gig.rb` from `./scripts/render-formula.sh` with the version and four shas in darwin-arm64, darwin-amd64, linux-arm64, linux-amd64 order; no inline `sed` of the template remains
+- [x] A-004 R4: `src/cmd/gig/formula_test.go` exists and passes under `go test ./...`
 
 ### Behavioral Correctness
 
-- [ ] A-005 R4: Git history shows a `test:` commit containing only `formula_test.go` before the fix commit, and the test fails at that commit
+- [x] A-005 R4: Git history shows a `test:` commit containing only `formula_test.go` before the fix commit, and the test fails at that commit (e2533f8 → 294e976; fails at e2533f8, and with the script added but the old template, ClassName and NoWtLeftovers fail on `class Wt`)
 
 ### Scenario Coverage
 
-- [ ] A-006 R4: The test asserts class `Gig`, no `wt`, no placeholders, sha↔url pairing, the four gig URLs, homepage, `link_overwrite`, `bin.install`, and the `--version` test block
-- [ ] A-007 R4: `ruby -c` runs on the rendered formula when ruby is on PATH, and is skipped with a log otherwise
+- [x] A-006 R4: The test asserts class `Gig`, no `wt`, no placeholders, sha↔url pairing, the four gig URLs, homepage, `link_overwrite`, `bin.install`, and the `--version` test block
+- [x] A-007 R4: `ruby -c` runs on the rendered formula when ruby is on PATH, and is skipped with a log otherwise (passed with brew's portable ruby; skipped without it)
 
 ### Edge Cases & Error Handling
 
-- [ ] A-008 R3: Wrong argument count → exit 2, `Usage:` on stderr (tested)
-- [ ] A-009 R3: A surviving placeholder → exit 1 with an error on stderr
+- [x] A-008 R3: Wrong argument count → exit 2, `Usage:` on stderr (tested)
+- [x] A-009 R3: A surviving placeholder → exit 1 with an error on stderr (verified by hand in review with an extra `SHA_LINUX_RISCV64` token: exit 1, empty stdout; not covered by a Go test)
 
 ### Code Quality
 
-- [ ] A-010 Pattern consistency: the script follows `scripts/sync-skill.sh` conventions (`set -euo pipefail`, cd to repo root); the test follows `cmd/gig` test style
-- [ ] A-011 No unnecessary duplication: the substitution exists in exactly one place (the script)
-- [ ] A-012 Readability: test helpers are small and named; no magic strings without names for the shared sample values
-- [ ] A-013 Tests are gofmt-clean and pass `go vet`
+- [x] A-010 Pattern consistency: the script follows `scripts/sync-skill.sh` conventions (`set -euo pipefail`, cd to repo root); the test follows `cmd/gig` test style
+- [x] A-011 No unnecessary duplication: the substitution exists in exactly one place (the script)
+- [x] A-012 Readability: test helpers are small and named; no magic strings without names for the shared sample values
+- [x] A-013 Tests are gofmt-clean and pass `go vet`
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant (the one thing it replaces, the inline `sed` in `.github/workflows/release.yml`, is already removed in the diff)
 
 ## Assumptions
 
