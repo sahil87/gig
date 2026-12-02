@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "The four shipped roles, unknown-role handling, the resolver's six steps — role, preset selection (--preset, config.yaml, gig.yaml, claude), flattening, CLI, model/effort and commands — the worker fallback, the --effort warning for CLIs without effort, and the fixed config root at $HOME/.config/gig."
+description: "The four shipped roles and registered roles, unknown-role handling, the resolver's six steps — role, preset selection (--preset, hooks, config.yaml, gig.yaml, claude), flattening, CLI, model/effort and commands — the worker fallback, the --effort warning for CLIs without effort, and the fixed config root at $HOME/.config/gig."
 ---
 # Roles and Resolver
 
@@ -8,31 +8,36 @@ description: "The four shipped roles, unknown-role handling, the resolver's six 
 
 ## Overview
 
-A role is a name for a job an agent does. The resolver turns a role plus optional one-lookup flags into a CLI, model, effort and ready-to-run argument lists, using the CLI definitions in [agent-cli-definitions](/resolution/agent-cli-definitions.md). It lives in `src/internal/resolve`; roles in `src/internal/roles`; the config root in `src/internal/config`. Nothing is kept between invocations: every answer is computed from files, flags and the working directory at call time (Constitution I). The resolver runs six steps: (1) classify the role, (2) select a preset, (3) flatten it through `extends`, (4) choose the CLI, (5) choose model and effort, (6) build the commands. Presets are described in [presets](/resolution/presets.md); the selection step is `src/internal/resolve/select.go`.
+A role is a name for a job an agent does. The resolver turns a role plus optional one-lookup flags into a CLI, model, effort and ready-to-run argument lists, using the CLI definitions in [agent-cli-definitions](/resolution/agent-cli-definitions.md). It lives in `src/internal/resolve`; roles in `src/internal/roles`; the config root in `src/internal/config`. Nothing is kept between invocations: every answer is computed from files, flags and the working directory at call time (Constitution I). The resolver runs six steps: (1) classify the role, (2) select a preset, (3) flatten it through `extends`, (4) choose the CLI, (5) choose model and effort, (6) build the commands. Presets are described in [presets](/resolution/presets.md); the selection step is `src/internal/resolve/select.go`. Registered roles are in [role-registration](/resolution/role-registration.md) and the hook stage of selection is in [context-hooks](/resolution/context-hooks.md).
 
 ## Requirements
 
 ### Requirement: Shipped roles
-gig SHALL ship four roles and assign them no meaning beyond resolution: `session` (who you talk to), `worker` (who does the work), `review` (who checks the work), `quick` (who does the small stuff). Roles have no parent field and no strength scale. `roles.IsShipped` is true for exactly these four names; no other role is registered. Role, CLI, preset, tool and hook names share one rule, `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$` (`roles.ValidName`).
+gig SHALL ship four roles and assign them no meaning beyond resolution: `session` (who you talk to), `worker` (who does the work), `review` (who checks the work), `quick` (who does the small stuff). Roles have no parent field and no strength scale. `roles.IsShipped` is true for exactly these four names. Tools may register further roles ([role-registration](/resolution/role-registration.md)); a role is *known* when it is shipped or registered by at least one tool. Role, CLI, preset, tool and hook names share one rule, `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$` (`roles.ValidName`).
 
 ### Requirement: Unknown roles
-A role that passes the name rule but is not shipped SHALL resolve as a worker. The resolver warns `role "<R>" is not registered; resolving it as a worker` (stderr as `warning: …`, and in `warnings`) and reports `registered: false`. A role failing the name rule is a usage error (exit 2) raised by the command before resolving.
+A role that passes the name rule but is neither shipped nor registered SHALL resolve as a worker. The resolver warns `role "<R>" is not registered; resolving it as a worker` (stderr as `warning: …`, and in `warnings`) and reports `registered: false`. A known role reports `registered: true` and no warning, and resolves with the same worker fallbacks. A role failing the name rule is a usage error (exit 2) raised by the command before resolving.
 
 #### Scenario: Unknown role
-- **GIVEN** `gig who foo --json`
+- **GIVEN** `gig who foo --json` and no registration of `foo`
 - **WHEN** the command runs
 - **THEN** exit 0, stderr carries the warning, `result.registered` is `false`, and cli, model and effort are `claude`, `sonnet`, `high` (the worker's entry)
 
+#### Scenario: Registered role
+- **GIVEN** `foo` registered by a tool
+- **WHEN** `gig who foo --json` runs
+- **THEN** exit 0, no warning, `result.registered` is `true`, and cli, model and effort are the same worker values
+
 ### Requirement: Preset selection
-Step 2 SHALL pick the first of: `--preset P`; the `preset` named in `~/.config/gig/config.yaml`; the `preset` named in the nearest repo `gig.yaml`; the shipped `claude`. The result is reported as `preset` in the decision.
+Step 2 SHALL pick the first of: `--preset P`; the preset a context hook names ([context-hooks](/resolution/context-hooks.md)); the `preset` named in `~/.config/gig/config.yaml`; the `preset` named in the nearest repo `gig.yaml`; the shipped `claude`. The result is reported as `preset` in the decision. With `--preset`, no hook is started.
 
 - An invalid `--preset` name is a usage error (exit 2) raised before the lookup. A `--preset` name that is not defined, or defined but unusable (missing parent, cycle, chain longer than 5), is an operational error (exit 1): `unknown preset "P" (known: <sorted usable names>)`; the read warning saying why an unusable preset was dropped is printed to stderr.
-- A name in `config.yaml` or `gig.yaml` that is not a usable preset is skipped with `config.yaml names preset "x", which is not defined; skipped` (for the repo file the path replaces `config.yaml`), and the next source is tried. Warnings are emitted only for sources actually tried: a `--preset` that wins hides the others.
+- A name in `config.yaml` or `gig.yaml` that is not a usable preset is skipped with `config.yaml names preset "x", which is not defined; skipped` (for the repo file the path replaces `config.yaml`), and the next source is tried. A hook that names such a preset is skipped the same way (`hook "h" names preset "x", which is not defined; skipped`) and the next hook is tried. Warnings are emitted only for sources actually tried: a `--preset` that wins hides the others, and a hook that wins hides `config.yaml` and `gig.yaml`.
 
 #### Scenario: Lookup order
-- **GIVEN** `--preset codex`, `config.yaml` naming `claude-codex` and `gig.yaml` naming `claude-kimi`
+- **GIVEN** `--preset codex`, a hook answering `claude`, `config.yaml` naming `claude-codex` and `gig.yaml` naming `claude-kimi`
 - **WHEN** `gig who worker --json` runs
-- **THEN** the preset is `codex`; without `--preset` it is `claude-codex`; without config it is `claude-kimi`; without the repo's preset it is `claude`
+- **THEN** the preset is `codex`; without `--preset` it is the hook's `claude`; without the hook it is `claude-codex`; without config it is `claude-kimi`; without the repo's preset it is `claude`
 
 #### Scenario: Undefined name falls through
 - **GIVEN** `config.yaml` naming `nope`
@@ -80,7 +85,7 @@ When `--effort` is given and neither `start` nor `run` of the resolved CLI conta
 `start` and, when the definition has `run`, `run` are substituted with `{model}`, `{effort}`, `{dir}` (basename of the working directory) and `{role}` (the role as given, registered or not), applying the empty-placeholder drop rule from [agent-cli-definitions](/resolution/agent-cli-definitions.md). The decision also carries `prompt`, `env`, `can` and `skill_prefix` from the definition. `gig who` shows the decision; `gig start` and `gig run` launch it ([commands](/cli/commands.md)).
 
 ### Requirement: Config root
-The config root SHALL be `$HOME/.config/gig`. `$XDG_CONFIG_HOME` is never read and `os.UserConfigDir` is never called (toolkit config-home standard). An unset or empty `$HOME` makes every command that needs the root exit 1 with `gig: $HOME is not set; cannot locate config (~/.config/gig)`. Under the root `clis/`, `presets/` and `config.yaml` are read; a repo's `gig.yaml` is read from the working directory upward.
+The config root SHALL be `$HOME/.config/gig`. `$XDG_CONFIG_HOME` is never read and `os.UserConfigDir` is never called (toolkit config-home standard). An unset or empty `$HOME` makes every command that needs the root exit 1 with `gig: $HOME is not set; cannot locate config (~/.config/gig)`. Under the root `clis/`, `presets/`, `roles.d/`, `hooks.d/` and `config.yaml` are read (`hooks.d/` only by lookups and the `gig hook` commands); a repo's `gig.yaml` is read from the working directory upward.
 
 #### Scenario: XDG ignored
 - **GIVEN** `$HOME=/tmp/h`, `$XDG_CONFIG_HOME=/tmp/x` and a valid `/tmp/x/gig/clis/zzz.yaml`
@@ -102,7 +107,7 @@ The config root SHALL be `$HOME/.config/gig`. `$XDG_CONFIG_HOME` is never read a
 *Introduced by*: 261201-s9gn-presets-extends-preset-commands
 
 ### Unknown roles resolve as workers
-**Decision**: A well-formed but unregistered role name resolves with worker rules and a warning rather than failing.
+**Decision**: A well-formed role that is neither shipped nor registered resolves with worker rules and a warning rather than failing; registering it only removes the warning and sets `registered: true`.
 **Why**: A caller that names a role gig has not heard of must still be able to start an agent (Constitution III); the warning and `registered: false` let it notice.
 **Rejected**: Exit 1 on an unknown role — a typo or a not-yet-registered role would stop an agent from starting.
 *Introduced by*: 261201-k9eh-cli-definitions-roles-who

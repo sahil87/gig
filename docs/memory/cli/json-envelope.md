@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "The schema-1 JSON envelope every --json output uses — gig who result, the flag/config/repo/preset/cli sources layers and their precedence order, warnings, list and show shapes including gig preset ls/show/use/rm and write results, and the error envelope with its usage and operational codes."
+description: "The schema-1 JSON envelope every --json output uses — gig who result, the flag/hook/config/repo/preset/cli sources layers and their precedence order, warnings, list and show shapes including gig preset, gig hook and gig role results, and the error envelope with its usage and operational codes."
 ---
 # JSON Envelope
 
@@ -13,7 +13,7 @@ Every `--json` output is one indented JSON object on stdout, built by `src/inter
 ## Requirements
 
 ### Requirement: Success envelope
-A success SHALL print `{ "schema": 1, "result": …, "sources": […], "warnings": […] }`. `warnings` is always present as an array of strings, `[]` when there are none. Warnings are also written to stderr as `warning: <text>`. List, show and write commands (`gig clis`, `gig clis show`, every `gig preset` subcommand) put their payload in `result` and omit `sources`.
+A success SHALL print `{ "schema": 1, "result": …, "sources": […], "warnings": […] }`. `warnings` is always present as an array of strings, `[]` when there are none. Warnings are also written to stderr as `warning: <text>`. List, show and write commands (`gig clis`, `gig clis show`, every `gig preset`, `gig hook` and `gig role` subcommand) put their payload in `result` and omit `sources`.
 
 ### Requirement: `gig who` result
 `result` SHALL carry `role`, `registered`, `preset`, `cli`, `model`, `effort`, `command`, `env`, `can` and `skill_prefix`.
@@ -22,23 +22,30 @@ A success SHALL print `{ "schema": 1, "result": …, "sources": […], "warnings
 - `env` is the definition's `env` map of `$NAME` references, `{}` when none. Values are never expanded.
 - `can` is `{run, effort?, resume, native}`.
 - `model` and `effort` are empty strings when nothing set them.
-- `preset` is the selected preset's name (`claude` when no source named one).
+- `preset` is the selected preset's name (`claude` when no source named one; the hook's preset when a hook won).
+- `registered` is `true` for a shipped or registered role and `false` for an unknown one.
 
 ### Requirement: Sources
-`sources` SHALL list the layers that took part in the decision in precedence order: `flag`, `config`, `repo`, `preset`, `cli`. Each entry is `{layer, name?, path?, set}`. The first layer that sets a field wins and shadowed values stay visible in lower layers. No `hook` layer is emitted.
+`sources` SHALL list the layers that took part in the decision in precedence order: `flag`, `hook`, `config`, `repo`, `preset`, `cli`. Each entry is `{layer, name?, path?, detail?, set}`. The first layer that sets a field wins and shadowed values stay visible in lower layers.
 
 - `flag`: no name; `set` holds the `preset`, `cli`, `model` and `effort` given as flags, `{}` when none were.
+- `hook`: `name` is the hook whose answer won or, when none won, the first hook that named an undefined preset, and is omitted when neither happened; `detail` is that answer's `source` text, omitted when empty; `set` is `{preset: <name it gave>}`, else `{}`. With `--preset` no hook runs and the layer is `{layer: hook, set: {}}`. See [context-hooks](/resolution/context-hooks.md).
 - `config`: no name; `set` is `{preset: <name>}` when `config.yaml` names a preset, else `{}`.
 - `repo`: `path` is the nearest `gig.yaml` and is omitted when none was found; `set` is `{preset: <name>}` when it names one, else `{}`.
 - `preset`: `name` is the selected preset; `set` holds its `cli` for the role (via the worker entry for a non-session role without its own) plus the `model` and `effort` of the preset's own `roles.<role>` when it sets them.
 - `cli`: `name` is the resolved CLI; `set` holds the model and effort its definition supplied for the role, including the worker-entry fallback for non-session roles.
 
-A layer appears even when its `set` is empty. `config` and `repo` are shown even when `--preset` shadows them, and a source whose name was skipped as undefined still shows the name it holds (the warning says why it did not win).
+A layer appears even when its `set` is empty. `hook`, `config` and `repo` are shown even when a higher source shadows them, and a source whose name was skipped as undefined still shows the name it holds (the warning says why it did not win).
 
 #### Scenario: Flag shadows the stored sources
 - **GIVEN** `config.yaml` naming `claude` and `gig who review --preset claude-codex --json`
 - **WHEN** the envelope is printed
-- **THEN** `sources` is `[{flag, {preset: claude-codex}}, {config, {preset: claude}}, {repo, {}}, {preset claude-codex, {cli: codex}}, {cli codex, {model: gpt-5.6-sol, effort: xhigh}}]` and `result.preset` is `claude-codex`
+- **THEN** `sources` is `[{flag, {preset: claude-codex}}, {hook, {}}, {config, {preset: claude}}, {repo, {}}, {preset claude-codex, {cli: codex}}, {cli codex, {model: gpt-5.6-sol, effort: xhigh}}]` and `result.preset` is `claude-codex`
+
+#### Scenario: A hook names the preset
+- **GIVEN** hook `hexokit` answering `{"preset":"claude-codex","source":"group g"}` and `gig who review --json`
+- **WHEN** the envelope is printed
+- **THEN** `sources[1]` is `{layer: hook, name: hexokit, detail: "group g", set: {preset: claude-codex}}` and `result.preset` is `claude-codex`
 
 #### Scenario: Flag shadows preset
 - **GIVEN** `gig who review --cli codex --json`
@@ -56,6 +63,16 @@ Every `gig preset` subcommand with `--json` prints a schema-1 envelope with `res
 
 Each preset entry's `roles` is a map of role name to `{cli?, model?, effort?}`, with unset fields omitted.
 
+### Requirement: `gig hook` and `gig role` results
+Every `gig hook` and `gig role` subcommand with `--json` prints a schema-1 envelope with `result` and no `sources`; load warnings (skipped files) are in `warnings`:
+
+- `hook ls`: an array of `{name, argv, path}` in name order, `[]` when none.
+- `hook add`: `{name, argv, path}`.
+- `hook rm`: `{name, removed: true}`.
+- `role ls`: an array of `{name, source: "shipped"|"registered", by: [<tool>…], about}`, shipped roles first; a shipped role has `by: ["gig"]`.
+- `role add`: the role's `ls` entry after the write.
+- `role rm`: `{name, by: "<tool>", removed: true}`; the warning that user presets still assign the role is in `warnings`.
+
 ### Requirement: Error envelope
 With `--json` on, a failure SHALL print `{ "schema": 1, "error": { "code": "usage" | "operational", "message": "…" } }` on stdout and the message on stderr. `usage` exits 2 and `operational` exits 1. The message is the text after the `gig: ` prefix that stderr carries. Detection of `--json` for errors raised before a command runs is in [commands](/cli/commands.md). Without `--json`, stdout stays empty on failure. For `gig start` and `gig run` the envelope covers only gig's own failures before the agent starts; a successful launch prints no envelope, and an agent's own non-zero exit prints neither a `gig:` line nor an envelope.
 
@@ -68,7 +85,7 @@ With `--json` on, a failure SHALL print `{ "schema": 1, "error": { "code": "usag
 *Introduced by*: 261201-k9eh-cli-definitions-roles-who
 
 ### Every layer is always present
-**Decision**: `sources` always includes `flag`, `config`, `repo`, `preset` and `cli`, each with a possibly empty `set`; the next source added (`hook`) slots in between `flag` and `config`.
+**Decision**: `sources` always includes `flag`, `hook`, `config`, `repo`, `preset` and `cli`, each with a possibly empty `set`; a source added later slots into its precedence position.
 **Why**: Consumers see a fixed shape under schema 1 and new sources add layers without reshaping what exists.
 **Rejected**: Emitting only the layers that contributed — a UI could not show which sources were consulted, and layers would appear and vanish between calls.
 *Introduced by*: 261201-s9gn-presets-extends-preset-commands
