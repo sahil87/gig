@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -26,6 +27,7 @@ type raw struct {
 	Can         rawCan               `yaml:"can"`
 	Env         map[string]string    `yaml:"env"`
 	SkillPrefix string               `yaml:"skill_prefix"`
+	Discover    *Discover            `yaml:"discover"`
 }
 
 // rawCan keeps "unset" apart from "false" so `can` merges per field.
@@ -92,6 +94,9 @@ func (r raw) validate() error {
 	if err := checkPrompt(r.Prompt); err != nil {
 		return err
 	}
+	if err := checkDiscover(r.Discover); err != nil {
+		return err
+	}
 	for role := range r.Roles {
 		if !roles.ValidName(role) {
 			return fmt.Errorf("roles: %q is not a valid role name", role)
@@ -123,4 +128,41 @@ func checkPrompt(p string) error {
 		return nil
 	}
 	return fmt.Errorf("prompt %q must be stdin, argument or flag:<name>", p)
+}
+
+// The built-in discovery readers a definition's `discover.reader` may name.
+const (
+	ReaderClaude = "claude"
+	ReaderCodex  = "codex"
+	ReaderKimi   = "kimi"
+)
+
+// Readers lists the known readers, in the order error messages name them.
+var Readers = []string{ReaderClaude, ReaderCodex, ReaderKimi}
+
+// checkDiscover validates one `discover` value: exactly one of a known reader
+// or a command, with no placeholders in the command. An empty value (`{}`) is
+// valid and means no discovery.
+func checkDiscover(d *Discover) error {
+	if d == nil {
+		return nil
+	}
+	if d.Reader != "" && d.Argv != nil {
+		return errors.New("discover must set reader or argv, not both")
+	}
+	if d.Reader != "" && !slices.Contains(Readers, d.Reader) {
+		return fmt.Errorf("discover.reader %q is not a known reader (known: %s)", d.Reader, strings.Join(Readers, ", "))
+	}
+	if d.Argv == nil {
+		return nil
+	}
+	if len(d.Argv) == 0 || d.Argv[0] == "" {
+		return errors.New("discover.argv must be a command: a non-empty list whose first element is not empty")
+	}
+	for _, a := range d.Argv {
+		if p := placeholderRE.FindString(a); p != "" {
+			return fmt.Errorf("discover.argv: %s is not allowed (discover.argv takes no placeholders)", p)
+		}
+	}
+	return nil
 }

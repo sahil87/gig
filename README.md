@@ -8,12 +8,12 @@ The agent CLI roster. `gig` is the one place that answers "which agent CLI,
 model and effort plays this role, here?" and knows how to start that agent, so
 that orchestrators and people ask the same question the same way.
 
-**Status: lookup, presets, launching, hooks and roles.** `gig who` answers the
-question, `gig clis` lists the agent CLIs it knows, `gig preset` manages the
-presets that assign them to roles, `gig start` and `gig run` launch the agent,
-`gig hook` registers the context hooks that name a preset for where you are,
-and `gig role` lets a tool register the roles it uses. Model discovery is not
-implemented yet; the design is in
+**Status: lookup, presets, launching, hooks, roles and models.** `gig who`
+answers the question, `gig clis` lists the agent CLIs it knows, `gig models`
+lists the models each one offers, `gig preset` manages the presets that assign
+them to roles, `gig start` and `gig run` launch the agent, `gig hook` registers
+the context hooks that name a preset for where you are, and `gig role` lets a
+tool register the roles it uses. The design is in
 [`fab/plans/`](https://github.com/sahil87/gig/tree/main/fab/plans).
 
 ## Why
@@ -62,13 +62,22 @@ Built so far:
   your rc exports runs gig under `$SHELL -i -c`. A definition's `env` references
   (`NAME: "$OTHER"`) are read from your environment, and an unset one fails the
   launch, naming the variable.
+- **Model discovery:** `gig models [cli]` lists the models each CLI offers and
+  the efforts each accepts, for a settings page to offer as choices. A
+  definition's `discover` key says how a CLI is asked (one of the built-in
+  readers for `claude`, `codex` and `kimi`, or a command of your own that prints
+  JSON); the answer is cached for 24 hours in `$XDG_STATE_HOME/gig/` (default
+  `~/.local/state/gig/`) and `--refresh` asks again. A CLI with no discovery, or
+  whose discovery fails, lists the models named in its definition, with a warning
+  in the failing case, so one broken CLI never blanks the rest. `gig who`,
+  `start` and `run` never discover and never read the cache.
 - **Validated writes for tools and people:** `gig preset put` replaces a whole
   preset from JSON on stdin; `gig preset set` edits one field. Every write is
   checked first and replaces the file atomically.
 
-Still to come: `gig models`. `gig` reads no preference from environment
-variables; one-launch overrides are the `--preset`, `--cli`, `--model` and
-`--effort` flags.
+`gig` reads no preference from environment variables (the model cache's state
+directory aside); one-launch overrides are the `--preset`, `--cli`, `--model`
+and `--effort` flags.
 
 ## Install
 

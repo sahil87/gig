@@ -9,3 +9,4 @@ roles:
   quick: { model: gpt-5.6-luna, effort: low }
 can: { run: true, effort: [low, medium, high, xhigh], resume: false, native: false }
 skill_prefix: "$"
+discover: { reader: codex }

@@ -175,3 +175,119 @@ func TestLookup_Messages(t *testing.T) {
 		t.Errorf("err = %v, want it to name %s", err, p)
 	}
 }
+
+// --- discover (G5) ---
+
+func TestValidate_Discover(t *testing.T) {
+	cases := []struct {
+		name, body, wantErr string
+	}{
+		{"reader claude", "start: [a]\ndiscover: { reader: claude }\n", ""},
+		{"reader codex", "start: [a]\ndiscover: { reader: codex }\n", ""},
+		{"reader kimi", "start: [a]\ndiscover: { reader: kimi }\n", ""},
+		{"argv", "start: [a]\ndiscover: { argv: [mycli, models, --json] }\n", ""},
+		{"explicitly none", "start: [a]\ndiscover: {}\n", ""},
+		{"both keys", "start: [a]\ndiscover: { reader: codex, argv: [a] }\n", "discover"},
+		{"unknown reader", "start: [a]\ndiscover: { reader: x }\n", `discover.reader "x" is not a known reader (known: claude, codex, kimi)`},
+		{"empty argv", "start: [a]\ndiscover: { argv: [] }\n", "discover.argv"},
+		{"empty first element", "start: [a]\ndiscover: { argv: ['', b] }\n", "discover.argv"},
+		{"placeholder in argv", "start: [a]\ndiscover: { argv: [a, '{model}'] }\n", "{model}"},
+		{"braces in a later element", "start: [a]\ndiscover: { argv: [a, 'x{y}z'] }\n", "{y}"},
+	}
+	for _, c := range cases {
+		r, err := decode([]byte(c.body))
+		if err == nil {
+			err = r.validate()
+		}
+		switch {
+		case c.wantErr == "" && err != nil:
+			t.Errorf("%s: unexpected error %v", c.name, err)
+		case c.wantErr != "" && (err == nil || !strings.Contains(err.Error(), c.wantErr)):
+			t.Errorf("%s: err = %v, want it to contain %q", c.name, err, c.wantErr)
+		}
+	}
+}
+
+func TestDecode_UnknownKeyUnderDiscover(t *testing.T) {
+	if _, err := decode([]byte("start: [a]\ndiscover: { readr: codex }\n")); err == nil || !strings.Contains(err.Error(), "readr") {
+		t.Errorf("err = %v, want the unknown key named", err)
+	}
+}
+
+func TestLoad_InvalidDiscoverSkipsTheFileWithAWarning(t *testing.T) {
+	root := t.TempDir()
+	p := writeUser(t, root, "x", "start: [x]\ndiscover: { reader: codex, argv: [a] }\n")
+	s, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Lookup("x"); err == nil {
+		t.Error("x loaded despite setting both discover.reader and discover.argv")
+	}
+	if len(s.Warnings) != 1 || !strings.Contains(s.Warnings[0], p) || !strings.Contains(s.Warnings[0], "discover") {
+		t.Errorf("warnings = %v, want one naming %s and discover", s.Warnings, p)
+	}
+}
+
+func TestLoad_ShippedDiscover(t *testing.T) {
+	s, err := Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]*Discover{
+		"claude": {Reader: "claude"},
+		"codex":  {Reader: "codex"},
+		"kimi":   {Reader: "kimi"},
+		"agy":    nil,
+	}
+	for name, w := range want {
+		d, err := s.Lookup(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case w == nil && d.Discover != nil:
+			t.Errorf("%s: discover = %+v, want none", name, d.Discover)
+		case w != nil && (d.Discover == nil || d.Discover.Reader != w.Reader || len(d.Discover.Argv) != 0):
+			t.Errorf("%s: discover = %+v, want reader %s", name, d.Discover, w.Reader)
+		}
+	}
+}
+
+func TestFlatten_DiscoverInheritanceAndReplacement(t *testing.T) {
+	root := t.TempDir()
+	writeUser(t, root, "inherits", "extends: codex\n")
+	writeUser(t, root, "switched-off", "extends: codex\ndiscover: {}\n")
+	writeUser(t, root, "replaced", "extends: codex\ndiscover: { argv: [lister, --json] }\n")
+	writeUser(t, root, "added", "extends: agy\ndiscover: { reader: kimi }\n")
+	writeUser(t, root, "grandchild", "extends: replaced\n")
+	s, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Warnings) != 0 {
+		t.Fatalf("warnings = %v", s.Warnings)
+	}
+	get := func(name string) *Discover {
+		d, err := s.Lookup(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d.Discover
+	}
+	if d := get("inherits"); d == nil || d.Reader != "codex" {
+		t.Errorf("inherits: discover = %+v, want the parent's reader", d)
+	}
+	if d := get("switched-off"); d != nil {
+		t.Errorf("switched-off: discover = %+v, want none (discover: {} replaces the parent's)", d)
+	}
+	if d := get("replaced"); d == nil || d.Reader != "" || strings.Join(d.Argv, " ") != "lister --json" {
+		t.Errorf("replaced: discover = %+v, want only the child's argv, not merged with the parent's reader", d)
+	}
+	if d := get("added"); d == nil || d.Reader != "kimi" {
+		t.Errorf("added: discover = %+v, want the child's reader over a parent with none", d)
+	}
+	if d := get("grandchild"); d == nil || strings.Join(d.Argv, " ") != "lister --json" {
+		t.Errorf("grandchild: discover = %+v, want it inherited through two levels", d)
+	}
+}

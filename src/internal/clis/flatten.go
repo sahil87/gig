@@ -100,6 +100,12 @@ func overlay(d *Definition, can *rawCan, r raw) {
 	if r.SkillPrefix != "" {
 		d.SkillPrefix = r.SkillPrefix
 	}
+	if r.Discover != nil { // absent inherits; present, even `{}`, replaces whole
+		d.Discover = nil
+		if r.Discover.Reader != "" || r.Discover.Argv != nil {
+			d.Discover = r.Discover
+		}
+	}
 	for role, e := range r.Roles {
 		cur := d.Roles[role]
 		if e.Model != "" {

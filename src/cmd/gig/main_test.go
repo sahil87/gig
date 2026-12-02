@@ -266,7 +266,7 @@ func TestHelpDump_Envelope(t *testing.T) {
 			}
 		}
 	}
-	for _, want := range []string{"skill", "update", "who", "clis", "preset", "start", "run", "hook", "role"} {
+	for _, want := range []string{"skill", "update", "who", "clis", "preset", "start", "run", "hook", "role", "models"} {
 		if !names[want] {
 			t.Errorf("tree missing %q: %v", want, names)
 		}
@@ -359,7 +359,7 @@ func TestSkillPage_DescribesStartAndRun(t *testing.T) {
 }
 
 // The root help mentions hook and role, and no longer calls context hooks
-// unimplemented while model discovery still is.
+// unimplemented.
 func TestRootHelp_ListsHookAndRole(t *testing.T) {
 	r := run(t, "--help")
 	if r.exit != 0 {
@@ -374,8 +374,23 @@ func TestRootHelp_ListsHookAndRole(t *testing.T) {
 	if strings.Contains(flat, "hooks and model discovery") {
 		t.Errorf("root help still says context hooks are not implemented:\n%s", r.stdout)
 	}
-	if !strings.Contains(flat, "model discovery is not implemented yet") {
-		t.Errorf("root help must keep saying model discovery is not implemented:\n%s", r.stdout)
+}
+
+// The root help lists models and no longer says model discovery is missing.
+func TestRootHelp_ListsModels(t *testing.T) {
+	r := run(t, "--help")
+	if r.exit != 0 {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if !regexp.MustCompile(`(?m)^\s+models\s`).MatchString(r.stdout) {
+		t.Errorf("root help does not list models:\n%s", r.stdout)
+	}
+	flat := strings.Join(strings.Fields(r.stdout), " ")
+	if strings.Contains(flat, "model discovery is not implemented yet") {
+		t.Errorf("root help still says model discovery is not implemented:\n%s", r.stdout)
+	}
+	if !strings.Contains(flat, "models") {
+		t.Errorf("the root description does not mention models:\n%s", r.stdout)
 	}
 }
 
@@ -394,7 +409,39 @@ func TestSkillPage_DescribesHookAndRole(t *testing.T) {
 	if strings.Contains(page, "do not exist yet") {
 		t.Error("skill page still says hooks and role registration do not exist yet")
 	}
-	if !strings.Contains(page, "gig models") {
-		t.Error("skill page must keep gig models as not yet available")
+}
+
+// The skill page describes gig models and the discover key, and no longer says
+// the command does not exist.
+func TestSkillPage_DescribesModels(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "site", "skill.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(data)
+	for _, want := range []string{"gig models", "--refresh", "discover", "24 h"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("skill page does not describe %q", want)
+		}
+	}
+	if strings.Contains(page, "does not exist yet") {
+		t.Error("skill page still says gig models does not exist yet")
+	}
+}
+
+// The README lists gig models and no longer says discovery is still to come.
+func TestReadme_ListsModels(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	readme := string(data)
+	if !strings.Contains(readme, "gig models") {
+		t.Error("README does not list gig models")
+	}
+	for _, stale := range []string{"Still to come", "Model discovery is not"} {
+		if strings.Contains(readme, stale) {
+			t.Errorf("README still says %q", stale)
+		}
 	}
 }

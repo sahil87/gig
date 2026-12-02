@@ -663,3 +663,51 @@ func TestClis_FailingUserFileWithoutShippedFallbackRemovesItAndDependents(t *tes
 		t.Errorf("stderr = %q, want warnings naming both files", r.stderr)
 	}
 }
+
+// --- discover in `gig clis show` (G5) ---
+
+func TestClisShow_DiscoverInJSON(t *testing.T) {
+	home := t.TempDir()
+	writeCLI(t, home, "lister", "description: lists models\nstart: [lister]\ndiscover: { argv: [lister, --json] }\n")
+	writeCLI(t, home, "plain", "description: none\nstart: [plain]\n")
+	show := func(name string) map[string]json.RawMessage {
+		t.Helper()
+		r := runEnv(t, opts{home: home}, "clis", "show", name, "--json")
+		if r.exit != 0 || r.stderr != "" {
+			t.Fatalf("show %s: exit %d, stderr %q", name, r.exit, r.stderr)
+		}
+		var env struct{ Result map[string]json.RawMessage }
+		if err := json.Unmarshal([]byte(r.stdout), &env); err != nil {
+			t.Fatal(err)
+		}
+		return env.Result
+	}
+	if got := string(show("claude")["discover"]); !strings.Contains(strings.Join(strings.Fields(got), ""), `{"reader":"claude"}`) {
+		t.Errorf("claude discover = %s, want {reader: claude}", got)
+	}
+	if got := string(show("lister")["discover"]); !strings.Contains(strings.Join(strings.Fields(got), ""), `{"argv":["lister","--json"]}`) {
+		t.Errorf("lister discover = %s", got)
+	}
+	for _, name := range []string{"agy", "plain"} {
+		if _, ok := show(name)["discover"]; ok {
+			t.Errorf("%s has no discovery but its JSON carries discover", name)
+		}
+	}
+}
+
+func TestClisShow_DiscoverInHumanYAML(t *testing.T) {
+	r := runEnv(t, opts{}, "clis", "show", "claude")
+	if r.exit != 0 || !strings.Contains(r.stdout, "discover:") || !strings.Contains(r.stdout, "reader: claude") {
+		t.Errorf("claude: exit %d, want a discover: reader: claude entry:\n%s", r.exit, r.stdout)
+	}
+	if r := runEnv(t, opts{}, "clis", "show", "agy"); strings.Contains(r.stdout, "discover") {
+		t.Errorf("agy has no discovery but the output mentions it:\n%s", r.stdout)
+	}
+}
+
+func TestClis_ListIsUnchangedByDiscover(t *testing.T) {
+	r := runEnv(t, opts{}, "clis", "--json")
+	if r.exit != 0 || strings.Contains(r.stdout, "discover") {
+		t.Errorf("gig clis --json must not carry discover (exit %d):\n%s", r.exit, r.stdout)
+	}
+}

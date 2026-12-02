@@ -8,5 +8,5 @@
 
 | File | Description |
 |------|-------------|
-| [commands](commands.md) | The commands gig ships — gig who, start, run, clis, clis show, every gig preset, gig hook and gig role subcommand: arguments, flags, the -- passthrough, how an agent is launched (exec, prompt modes, env, signals), human and JSON output, exit codes, unknown-subcommand and bad-flag reporting, and how --json is detected from the raw arguments. |
-| [json-envelope](json-envelope.md) | The schema-1 JSON envelope every --json output uses — gig who result, the flag/hook/config/repo/preset/cli sources layers and their precedence order, warnings, list and show shapes including gig preset, gig hook and gig role results, and the error envelope with its usage and operational codes. |
+| [commands](commands.md) | The commands gig ships — gig who, start, run, clis, clis show, models, every gig preset, gig hook and gig role subcommand: arguments, flags, the -- passthrough, how an agent is launched (exec, prompt modes, env, signals), human and JSON output, exit codes, unknown-subcommand and bad-flag reporting, and how --json is detected from the raw arguments. |
+| [json-envelope](json-envelope.md) | The schema-1 JSON envelope every --json output uses — gig who result, the flag/hook/config/repo/preset/cli sources layers and their precedence order, warnings, list and show shapes including gig models, gig preset, gig hook and gig role results, and the error envelope with its usage and operational codes. |
