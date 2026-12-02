@@ -264,7 +264,7 @@ or more than 300 ms means skipped, with a warning. The first answer wins.
 | **R2** | — | Release fab-kit; update the installed `fab` | F1 merged | S | **user action** |
 | **H1** | hexokit | Spawn path, operator and tab naming call gig; the context hook; tab-level preset storage | R2 released | L | — |
 | **H2** | hexokit | Settings > Agents and the preset choosers read and write through gig; tab-level preset UI | H1 | L | — |
-| **F2** | fab-kit | Delete fab's agent config keys and code; move fab's machine config to `~/.config/fab-kit/` | H2 | M | — |
+| **F2** | fab-kit | Replace `fab agent -o yaml` with `fab dispatch resolve`; remove the `fab agent` launcher and fab's agent config keys; move fab's machine config to `~/.config/fab-kit/` | H2 | L | — |
 | **R3** | — | Release hexokit and fab-kit | H2, F2 merged | S | **user action** |
 
 ```
@@ -474,9 +474,17 @@ on desktop and mobile.
 
 ### F2 — Remove fab's agent config (fab-kit)
 
+- **Replace `fab agent <stage> -o yaml`, do not just delete it.** fab's pipeline skills call it at every
+  dispatch site (eight files under `src/kit/skills/` on fab-kit `main`, 2026-12-02) to decide how to
+  dispatch a stage: it returns the role's CLI, model and effort, the `skill_prefix`, and a `dispatch`
+  block with the rung (pane, native or headless) and command. The rung is fab's decision, made from
+  `dispatch.mode` and the CLI's capabilities, so that query stays in fab. Add
+  `fab dispatch resolve <stage> [-o yaml]` returning the stage's gig role, gig's answer for it
+  (`result` from `gig who <role> --json`) and fab's `dispatch` block; move every skill, spec and memory
+  reference to it in the same change; then delete `fab agent -o yaml`.
+- Remove the `fab agent` launcher itself. `fab agent …` exits 2 with a pointer to `gig start`.
 - Delete the `agent.session`, `agent.workers`, `agent.profiles`, `agent.preset`, `agent_presets` and
-  `clis` registry rows, their resolver code, `fab agent -o yaml`, the role aliases, and
-  `fab agent presets | models`.
+  `clis` registry rows, their resolver code, the role aliases, and `fab agent presets | models`.
 - A fab migration removes those keys from the project file and the machine file, and moves the machine
   file from `~/.fab-kit/config.yaml` to `~/.config/fab-kit/config.yaml` (config-home standard). fab
   reads the old location for one release when the new one is absent, and says so.
@@ -484,7 +492,9 @@ on desktop and mobile.
 
 Behavior to test: the migration on a file with all the old keys, on one with none, and run twice; the
 machine file move, including when both locations exist; fab with only `dispatch.*` left in its machine
-config; the removed commands exit 2 with a pointer to gig.
+config; the removed commands exit 2 with a pointer to gig; `fab dispatch resolve` for each stage, with
+a fake `gig`, returns the mapped role, gig's fields and the right rung for a CLI with and without
+`can.native`; no file under `src/kit/skills/` still mentions `fab agent`.
 
 ### R3 — Final releases (user action)
 
