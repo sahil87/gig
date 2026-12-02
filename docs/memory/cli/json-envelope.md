@@ -57,7 +57,7 @@ Every `gig preset` subcommand with `--json` prints a schema-1 envelope with `res
 Each preset entry's `roles` is a map of role name to `{cli?, model?, effort?}`, with unset fields omitted.
 
 ### Requirement: Error envelope
-With `--json` on, a failure SHALL print `{ "schema": 1, "error": { "code": "usage" | "operational", "message": "…" } }` on stdout and the message on stderr. `usage` exits 2 and `operational` exits 1. The message is the text after the `gig: ` prefix that stderr carries. Detection of `--json` for errors raised before a command runs is in [commands](/cli/commands.md). Without `--json`, stdout stays empty on failure.
+With `--json` on, a failure SHALL print `{ "schema": 1, "error": { "code": "usage" | "operational", "message": "…" } }` on stdout and the message on stderr. `usage` exits 2 and `operational` exits 1. The message is the text after the `gig: ` prefix that stderr carries. Detection of `--json` for errors raised before a command runs is in [commands](/cli/commands.md). Without `--json`, stdout stays empty on failure. For `gig start` and `gig run` the envelope covers only gig's own failures before the agent starts; a successful launch prints no envelope, and an agent's own non-zero exit prints neither a `gig:` line nor an envelope.
 
 ## Design Decisions
 

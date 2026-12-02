@@ -8,10 +8,10 @@ The agent CLI roster. `gig` is the one place that answers "which agent CLI,
 model and effort plays this role, here?" and knows how to start that agent, so
 that orchestrators and people ask the same question the same way.
 
-**Status: lookup and presets.** `gig who` answers the question, `gig clis` lists
-the agent CLIs it knows, and `gig preset` manages the presets that assign them
-to roles. Starting an agent, context hooks and model discovery are not
-implemented yet; the design is in
+**Status: lookup, presets and launching.** `gig who` answers the question,
+`gig clis` lists the agent CLIs it knows, `gig preset` manages the presets that
+assign them to roles, and `gig start` and `gig run` launch the agent. Context
+hooks and model discovery are not implemented yet; the design is in
 [`fab/plans/`](https://github.com/sahil87/gig/tree/main/fab/plans).
 
 ## Why
@@ -41,12 +41,20 @@ Built so far:
 - **One lookup that other tools call:** `gig who <role> --json` prints a
   versioned JSON envelope with the CLI, model, effort, the start and run
   commands, and where each value came from.
+- **Launching:** `gig start [role]` replaces the gig process with the agent's
+  interactive command, in the current directory. `gig run [role]` reads a prompt
+  from stdin, runs the headless command and passes its output and exit code
+  through. Both resolve exactly as `gig who` does, take the same flags, and
+  append everything after `--` to the agent's arguments. gig runs the CLI
+  directly from your `PATH`, with no shell; a non-interactive caller that needs
+  your rc exports runs gig under `$SHELL -i -c`. A definition's `env` references
+  (`NAME: "$OTHER"`) are read from your environment, and an unset one fails the
+  launch, naming the variable.
 - **Validated writes for tools and people:** `gig preset put` replaces a whole
   preset from JSON on stdin; `gig preset set` edits one field. Every write is
   checked first and replaces the file atomically.
 
-Still to come: `gig start` and `gig run`, context hooks, role registration and
-`gig models`. `gig` reads no preference from environment variables; one-launch
+Still to come: context hooks, role registration and `gig models`. `gig` reads no preference from environment variables; one-launch
 overrides are the `--preset`, `--cli`, `--model` and `--effort` flags.
 
 ## Install
@@ -61,6 +69,9 @@ gig who                      # the session role: CLI, model, effort and where ea
 gig who review --cli codex   # one-launch override; nothing is saved
 gig who worker --preset claude-codex   # resolve against a preset for this lookup
 gig who worker --json        # schema-1 JSON envelope for tools
+gig start                    # replace gig with the session agent, interactive
+gig start worker --preset claude-codex -- --resume   # extra args after -- go to the agent
+echo "fix the typo" | gig run quick   # headless: prompt on stdin, the agent's output and exit code out
 gig clis                     # every agent CLI definition, shipped and user
 gig clis show codex          # one definition, flattened through extends
 gig preset ls                # every preset, its source, and the machine default
@@ -71,7 +82,8 @@ gig preset mv mine team      # also: put, unset, rm
 ```
 
 Also `gig --version`, `gig skill` and `gig update`. Exit codes: `0` success, `1`
-operational failure, `2` usage error. Once there is a release, every command
+operational failure, `2` usage error; `start` and `run` exit with the agent's
+own code once it runs. Once there is a release, every command
 and flag will be listed in the generated
 [command reference](https://shll.ai/gig/commands/).
 

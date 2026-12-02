@@ -11,13 +11,10 @@ import (
 	"github.com/sahil87/gig/internal/envelope"
 	"github.com/sahil87/gig/internal/presets"
 	"github.com/sahil87/gig/internal/render"
-	"github.com/sahil87/gig/internal/resolve"
-	"github.com/sahil87/gig/internal/roles"
 )
 
 func whoCmd() *cobra.Command {
-	var flags resolve.Flags
-	var asJSON bool
+	var req lookupRequest
 	cmd := &cobra.Command{
 		Use:   "who [role]",
 		Short: "Print which agent CLI, model and effort plays a role here",
@@ -37,36 +34,22 @@ Exit codes: 0 success, 1 unknown preset or CLI, or no $HOME, 2 usage error.`,
   gig who quick --model sonnet --effort low --json`,
 		Args: usageArgs(cobra.MaximumNArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			role := roles.Session
-			if len(args) == 1 {
-				role = args[0]
-			}
-			if !roles.ValidName(role) {
-				return envelope.Usage("invalid role name %q (letters, digits, _ and -; at most 64 characters, not starting with -)", role)
-			}
-			ctx, err := loadContext()
+			role, err := roleOf(args)
 			if err != nil {
 				return err
 			}
-			out, err := resolve.Resolve(role, flags, ctx.defs, ctx.presets, ctx.cwd)
+			out, warnings, err := req.resolve(cmd, role)
 			if err != nil {
-				printWarnings(cmd, ctx.warnings()) // they may say why the lookup failed
 				return err
 			}
-			warnings := append(ctx.warnings(), out.Warnings...)
-			printWarnings(cmd, warnings)
-			if asJSON {
+			if req.asJSON {
 				return writeEnvelope(cmd, out.Decision, out.Sources, warnings)
 			}
 			_, err = fmt.Fprint(cmd.OutOrStdout(), render.Who(out.Decision))
 			return err
 		},
 	}
-	cmd.Flags().StringVar(&flags.CLI, "cli", "", "use this agent CLI for this lookup (not saved)")
-	cmd.Flags().StringVar(&flags.Model, "model", "", "use this model for this lookup (not saved)")
-	cmd.Flags().StringVar(&flags.Effort, "effort", "", "use this effort level for this lookup (not saved)")
-	cmd.Flags().StringVar(&flags.Preset, "preset", "", "use this preset for this lookup (not saved)")
-	cmd.Flags().BoolVar(&asJSON, "json", false, "print the decision as a schema-1 JSON envelope")
+	req.addFlags(cmd, "lookup", "print the decision as a schema-1 JSON envelope")
 	return cmd
 }
 

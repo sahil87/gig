@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -16,9 +17,19 @@ var version = "dev"
 func main() {
 	root := newRootCmd(os.Args[1:])
 	if err := root.Execute(); err != nil {
+		var agent *exitCodeError
+		if errors.As(err, &agent) {
+			os.Exit(agent.code) // the agent's exit code; gig prints nothing
+		}
 		os.Exit(report(err, os.Args[1:], os.Stdout, os.Stderr))
 	}
 }
+
+// exitCodeError carries the exit code of the agent `gig run` waited for. It
+// is not a gig failure, so main exits with it without a message or envelope.
+type exitCodeError struct{ code int }
+
+func (e *exitCodeError) Error() string { return fmt.Sprintf("the agent exited with status %d", e.code) }
 
 func newRootCmd(rawArgs []string) *cobra.Command {
 	root := &cobra.Command{
@@ -28,10 +39,10 @@ func newRootCmd(rawArgs []string) *cobra.Command {
 
 gig is the one place that answers "which agent CLI, model and effort for this
 role, here?" so that orchestrators (fab, hexokit) and people ask the same
-question the same way. This build can answer the question (who), list the
-agent CLIs it knows (clis), and keep the presets that assign them to roles
-(preset); starting agents, context hooks and model discovery are not
-implemented yet.`,
+question the same way. This build can answer the question (who), start the
+agent for a role (start) or run it headless on a prompt (run), list the agent
+CLIs it knows (clis), and keep the presets that assign them to roles (preset);
+context hooks and model discovery are not implemented yet.`,
 		Args:          cobra.ArbitraryArgs,
 		RunE:          runRoot,
 		Version:       version,
@@ -53,6 +64,8 @@ implemented yet.`,
 
 	root.AddCommand(
 		whoCmd(),
+		startCmd(),
+		runCmd(),
 		clisCmd(),
 		presetCmd(),
 		updateCmd(),

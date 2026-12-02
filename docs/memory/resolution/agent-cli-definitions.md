@@ -54,7 +54,20 @@ After substitution, an argument containing a placeholder whose value is empty SH
 When `run` is absent or empty after flattening, `can.run` SHALL be `false` whatever the file says, and `command.run` is omitted from JSON output. When `run` is present, `can.run` defaults to `true` and the file may set it `false`.
 
 ### Requirement: `env` references
-Each `env` value SHALL match `^\$[A-Za-z_][A-Za-z0-9_]*$`. A literal value is a validation error that names the key and never echoes the value (Constitution VII). gig reports the references verbatim and never expands them.
+Each `env` value SHALL match `^\$[A-Za-z_][A-Za-z0-9_]*$`. A literal value is a validation error that names the key and never echoes the value (Constitution VII). `gig who`, `gig clis` and the JSON output report the references verbatim and never expand them; only `gig start` and `gig run` read the values, at launch (below).
+
+### Requirement: Launch applies `prompt` and `env`
+`gig start` and `gig run` SHALL apply a flattened definition as follows (command behavior is in [commands](/cli/commands.md)):
+
+- **`env`**: the agent's environment is the caller's plus, for each `NAME: "$OTHER"`, `NAME=<value of OTHER in the caller's environment>`, overriding an existing `NAME`. gig adds no other variable. An `OTHER` that is unset or empty fails the launch (exit 1) with `CLI "<cli>" needs $<OTHER> (for <NAME>), which is not set`, reporting the first in sorted `NAME` order; a value is never printed (Constitution VII).
+- **`prompt`** (`gig run` only): `stdin` streams gig's stdin to the agent; `argument` appends the prompt as the last argument; `flag:<name>` appends `<name>` then the prompt. In the last two modes the prompt is all of stdin with trailing newlines stripped and the agent's stdin is empty. The prompt follows any extra arguments given after `--`.
+- **`run` absent**: `gig run` fails (exit 1) naming the CLI before stdin is read; `gig start` is unaffected.
+- **Binary**: `argv[0]` is looked up on the caller's `PATH`; a miss names the CLI and the binary and points at `~/.config/gig/clis/<cli>.yaml`.
+
+#### Scenario: Unset reference
+- **GIVEN** `env: { AGENT_KEY: "$SOURCE_KEY" }` and `SOURCE_KEY` empty in the caller's environment
+- **WHEN** `gig start --cli <that>` runs
+- **THEN** exit 1 naming `SOURCE_KEY` and `AGENT_KEY`, and the agent never starts
 
 ### Requirement: `extends`
 A definition MAY extend one parent, resolved by name against the merged shipped and user set. Flattening is child over parent per field:
@@ -145,3 +158,9 @@ A CLI whose only definition is invalid is unknown: resolving it exits 1 with `un
 **Why**: `kimi -m` takes an alias from the user's own `~/.kimi-code/config.toml`, so no shipped id works everywhere; the empty `{model}` drops `-m` and kimi uses its configured default.
 **Rejected**: Shipping one machine's alias (an openrouter id or a managed `kimi-code/…` alias) — it fails on every other install.
 *Introduced by*: 261201-k9eh-cli-definitions-roles-who
+
+### Unset env reference fails the launch
+**Decision**: An `env` reference to an unset or empty variable is exit 1 before the agent starts, naming both variables and never a value.
+**Why**: An agent pointed at a second provider without its key boots unauthenticated or against the wrong endpoint; failing early with the variable's name is actionable, and Constitution VII forbids printing values.
+**Rejected**: Warning and skipping `NAME` — the cause hides in a warning while the agent misbehaves.
+*Introduced by*: 261201-az12-gig-start-run
