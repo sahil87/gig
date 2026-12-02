@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Agent CLI definition files — YAML format, placeholders and the empty-argument drop rule, extends flattening and its list rule, env references, validation, the four shipped definitions with provenance, user overrides and additions, and fail-open handling of invalid user files."
+description: "Agent CLI definition files — YAML format, placeholders and the empty-argument drop rule, extends flattening and its list rule, env references, the discover key, validation, the four shipped definitions with provenance, user overrides and additions, and fail-open handling of invalid user files."
 ---
 # Agent CLI Definitions
 
@@ -8,12 +8,12 @@ description: "Agent CLI definition files — YAML format, placeholders and the e
 
 ## Overview
 
-How to start an agent CLI, and how it takes a model and an effort level, is data (Constitution V). One YAML file describes one CLI. Four definitions ship embedded in the binary (`src/internal/clis/shipped/*.yaml`, `go:embed`); users add or replace definitions in `~/.config/gig/clis/<name>.yaml`. Loading, validation and flattening live in `src/internal/clis`. The resolver that consumes definitions is in [roles-and-resolver](/resolution/roles-and-resolver.md); the commands that show them are in [commands](/cli/commands.md).
+How to start an agent CLI, and how it takes a model and an effort level, is data (Constitution V). One YAML file describes one CLI. Four definitions ship embedded in the binary (`src/internal/clis/shipped/*.yaml`, `go:embed`); users add or replace definitions in `~/.config/gig/clis/<name>.yaml`. Loading, validation and flattening live in `src/internal/clis`. The resolver that consumes definitions is in [roles-and-resolver](/resolution/roles-and-resolver.md); the commands that show them are in [commands](/cli/commands.md). How a definition's `discover` key is used to list models is in [model-discovery](/resolution/model-discovery.md).
 
 ## Requirements
 
 ### Requirement: File format
-A definition SHALL be a YAML file whose keys are `description`, `start`, `run`, `prompt`, `roles`, `can`, `skill_prefix`, `extends` and `env`. Unknown top-level keys are a validation error (strict decode).
+A definition SHALL be a YAML file whose keys are `description`, `start`, `run`, `prompt`, `roles`, `can`, `skill_prefix`, `extends`, `env` and `discover`. Unknown top-level keys are a validation error (strict decode).
 
 | Key | Meaning |
 |-----|---------|
@@ -26,6 +26,7 @@ A definition SHALL be a YAML file whose keys are `description`, `start`, `run`, 
 | `skill_prefix` | Character the CLI uses to invoke a skill, `$` for codex and `/` for the rest |
 | `extends` | Name of one parent definition |
 | `env` | Map of environment variable name to a `$OTHER` reference |
+| `discover` | How the CLI's models are discovered: `{reader: claude\|codex\|kimi}` or `{argv: [...]}`; `{}` means none. Optional |
 
 The CLI name is the file stem and SHALL match `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`; role names under `roles` and the `extends` target follow the same rule.
 
@@ -49,6 +50,30 @@ After substitution, an argument containing a placeholder whose value is empty SH
 - **GIVEN** kimi, which ships no model
 - **WHEN** `gig who --cli kimi` runs
 - **THEN** `start` is `["kimi","--auto"]` and `run` is `["kimi"]`
+
+### Requirement: `discover`
+`discover` is an optional map with exactly one of:
+
+- `reader`: one of the built-in readers `claude`, `codex`, `kimi`;
+- `argv`: a command, a non-empty list whose first element is not empty, run directly with no shell and printing a JSON array of models ([model-discovery](/resolution/model-discovery.md)).
+
+`discover: {}` is valid and means no discovery. Validation refuses, naming the problem:
+
+| Case | Message |
+|------|---------|
+| both `reader` and `argv` | `discover must set reader or argv, not both` |
+| unknown reader | `discover.reader "x" is not a known reader (known: claude, codex, kimi)` |
+| empty `argv` or empty first element | `discover.argv must be a command: a non-empty list whose first element is not empty` |
+| a `{…}` token in `argv` | `discover.argv: {x} is not allowed (discover.argv takes no placeholders)` |
+
+An unknown key under `discover` is a validation error (strict decode). An invalid user file is skipped with a warning like any other.
+
+`gig clis show` prints `discover` (human YAML and JSON) when the flattened definition has one and omits it otherwise; the `gig clis` list is unchanged.
+
+#### Scenario: Both keys
+- **GIVEN** a user file `clis/x.yaml` with `discover: { reader: codex, argv: [a] }`
+- **WHEN** `gig clis` runs
+- **THEN** `x` is not listed and a warning names the file and `discover must set reader or argv, not both`
 
 ### Requirement: Headless form
 When `run` is absent or empty after flattening, `can.run` SHALL be `false` whatever the file says, and `command.run` is omitted from JSON output. When `run` is present, `can.run` defaults to `true` and the file may set it `false`.
@@ -75,9 +100,15 @@ A definition MAY extend one parent, resolved by name against the merged shipped 
 - `roles` merge per role and per field; `env` merges by key; `can` merges per field.
 - `description`, `prompt` and `skill_prefix` take the child's value when non-empty.
 - Lists (`start`, `run`, `can.effort`) share one rule: absent inherits the parent's list, present replaces it, and an explicitly empty list replaces it with nothing. `run: []` therefore removes the headless form.
+- `discover` is replaced whole: absent inherits the parent's, present replaces it entirely, and `discover: {}` replaces it with no discovery.
 - `start` MUST be non-empty after flattening.
 
 A chain longer than 5 definitions, a cycle, or an unknown parent is a validation error for the definitions involved.
+
+#### Scenario: Inherit discovery
+- **GIVEN** user `clis/codex2.yaml` with `extends: codex` and no `discover`
+- **WHEN** `gig clis show codex2 --json` runs
+- **THEN** `result.discover` is `{"reader": "codex"}`, and the same file with `discover: {}` shows no `discover`
 
 #### Scenario: Inherit and add env
 - **GIVEN** user `clis/claude-moonshot.yaml` with `extends: claude`, `env: { ANTHROPIC_API_KEY: "$MOONSHOT_API_KEY" }` and `roles: { worker: { model: kimi-k3 } }`
@@ -99,6 +130,7 @@ gig SHALL ship `claude`, `codex`, `agy` and `kimi`. Argument lists, models and e
 - agy carries the effort in the model id, so it has no `{effort}` placeholder; `run` adds `--print-timeout 120m`.
 - kimi ships no model for any role, so `-m` drops and kimi uses the user's own default model. Its `run` carries no approval flag because `-p` rejects them.
 - `resume` is `false` and, except for claude, `native` is `false`, for all four.
+- Discovery: claude, codex and kimi carry `discover: { reader: claude }`, `{ reader: codex }` and `{ reader: kimi }`; agy has none (fab had no agy adapter).
 - Provenance: claude is checked against claude 2.1.325, codex against codex-cli 0.172.0, kimi against kimi 2.7.3; agy is recorded as not checked because it was not installed.
 
 A shipped definition that fails to parse or validate is a build defect and fails the load.
@@ -158,6 +190,12 @@ A CLI whose only definition is invalid is unknown: resolving it exits 1 with `un
 **Why**: `kimi -m` takes an alias from the user's own `~/.kimi-code/config.toml`, so no shipped id works everywhere; the empty `{model}` drops `-m` and kimi uses its configured default.
 **Rejected**: Shipping one machine's alias (an openrouter id or a managed `kimi-code/…` alias) — it fails on every other install.
 *Introduced by*: 261201-k9eh-cli-definitions-roles-who
+
+### `discover` is replaced whole through `extends`
+**Decision**: A child's `discover`, when present (even `{}`), replaces the parent's entirely; when absent the child inherits it.
+**Why**: It is the same "absent inherits, present replaces" rule the lists use, and `{}` is the only way a child can switch off an inherited discovery; a field-level merge of `reader` and `argv` would make "both set" reachable by inheritance.
+**Rejected**: Merging `reader` and `argv` across the chain.
+*Introduced by*: 261202-51oe-gig-models-discovery-cache
 
 ### Unset env reference fails the launch
 **Decision**: An `env` reference to an unset or empty variable is exit 1 before the agent starts, naming both variables and never a value.

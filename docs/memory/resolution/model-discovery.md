@@ -1,0 +1,115 @@
+---
+type: memory
+description: "Model discovery behind gig models — how a definition's discover key picks the claude, codex or kimi reader or an argv command, the 3 s concurrent bounded runs, the merge with definition models, the 24 h per-CLI cache under the state dir, failure fallbacks, the from values and exit rule, and the guarantee that who, start and run never discover."
+---
+# Model Discovery
+
+**Domain**: resolution
+
+## Overview
+
+`gig models` lists, per agent CLI, the models it offers and the efforts each accepts, so a settings page can offer them as choices. Which models a CLI offers is found by *discovery*, declared as data in the CLI's definition (the `discover` key, [agent-cli-definitions](/resolution/agent-cli-definitions.md)) and run by `src/internal/models`. The readers are ported from fab-kit's `agentmodels` package but are chosen by the definition's `discover` value, never by the CLI's name (Constitution V). Discovery is slow and can fail, so the answer is cached per CLI and a failure is a warning, never a reason to blank the rest. The command's arguments, flags, output and exit rule are in [commands](/cli/commands.md); the JSON shape is in [json-envelope](/cli/json-envelope.md).
+
+## Requirements
+
+### Requirement: Discovery is chosen by the `discover` key
+A definition's flattened `discover` says how its CLI is discovered: `{reader: claude|codex|kimi}` runs a built-in reader, `{argv: [...]}` runs a command. A definition with no `discover` has no discovery and lists only the models its definition names. `lookup.go` treats a `discover` with neither field as no discovery. The reader is looked up by the name the definition gives it, so a CLI that `extends: codex` is discovered like codex and a user CLI can name any reader or its own command.
+
+The shipped set discovers `claude`, `codex` and `kimi` with their own readers; `agy` has no discovery.
+
+### Requirement: Built-in readers
+Each reader returns rows in the tool's order and the id the tool says is its default (empty when it does not say). A reader may return rows together with an error.
+
+| Reader | Reads | Rows | Default |
+|--------|-------|------|---------|
+| `claude` | `$CLAUDE_CONFIG_DIR` else `$HOME/.claude`: `settings.json` overlaid by `settings.local.json` (`model`, `modelPicker`) | aliases `opus`, `sonnet`, `haiku`, `fable` (source `alias`) unless `modelPicker.replaceBuiltInOptions`; then each `modelPicker.options[]` `{model, label}` (source `tool`). A missing file is not an error; a malformed one is | the effective `model` |
+| `codex` | `codex debug models` (bounded run) and `$CODEX_HOME/config.toml` else `$HOME/.codex/config.toml` | each `models[]` entry with `visibility == "list"` and a non-empty `slug`: id `slug`, label `display_name`, efforts `supported_reasoning_levels[].effort` (source `tool`) | top-level `model` of the config; a missing config means none |
+| `kimi` | `$HOME/.kimi-code/config.toml` | each non-array table `[models.<name>]` (quoted names unquoted): id `<name>`, label `display_name`, efforts `support_efforts` (source `tool`). A missing file means no rows and no error | top-level `default_model` |
+
+Reading `CLAUDE_CONFIG_DIR` and `CODEX_HOME` locates another tool's files; it is not a gig preference (Constitution VI). The codex and kimi configs are read by a minimal TOML reader in `toml.go` (top-level strings, tables, string arrays, multi-line values skipped), so there is no third-party dependency.
+
+Claude's alias rows carry no efforts of their own; they get claude's `can.effort` in the merge, which is where its per-model efforts come from.
+
+### Requirement: The argv reader
+`discover.argv` SHALL be run directly (no shell, no placeholders) with the caller's environment and working directory. Its stdout is a JSON array of `{id, label?, efforts?, default?}`. Rows with an empty `id` are dropped, every row is source `tool`, and the first `default: true` wins with later ones cleared. A non-zero exit, invalid JSON, or JSON that is not an array is a failure; the process's stderr is appended to the error.
+
+#### Scenario: Two defaults
+- **GIVEN** an argv command printing `[{"id":"m1","default":true},{"id":"m2","default":true},{"id":""}]`
+- **WHEN** it is discovered
+- **THEN** the rows are `m1` (default) and `m2` (not default)
+
+### Requirement: Process runs are bounded and concurrent
+Every process discovery (the `codex` reader and `argv`) SHALL be limited to `DiscoveryTimeout`, 3 s. The process starts in its own process group (`proc.Isolate`, shared with the hook runner) and the whole group is killed when the limit ends; `WaitDelay` of 100 ms bounds how long its pipes may stay open afterwards. Expiry fails with `timed out after 3s`. CLIs that have discovery are discovered concurrently, one goroutine each, so `gig models` takes about one timeout at worst, not the sum, and one slow or broken CLI never delays or hides the others.
+
+#### Scenario: One slow CLI
+- **GIVEN** CLI `b` whose argv sleeps 10 s, CLI `a` that exits 1 and CLI `c` that answers
+- **WHEN** `gig models --json` runs
+- **THEN** it returns in under about 5 s with `c`'s models, and `a` and `b` each listed with their definition models and one warning
+
+### Requirement: Merge with definition models
+Per CLI, after discovery or a cache read, the shown models are the discovered rows plus one row per distinct non-empty `model` in the definition's `roles` (sorted, source `definition`), merged by id with source rank `tool > alias > definition`. The higher-ranked row wins and an empty label or efforts is filled from the other. A reader default id not among the rows is added as a `tool` row; `default` is true only on that id. Then each row is normalized: `label` defaults to the id; `efforts` is the row's own set when non-empty, else the definition's `can.effort`, else `[]`. Order is discovered rows in reader order, then definition-only rows sorted. There is no reserved `tool-default` row: an empty model already means the CLI's own default and a UI offers that itself.
+
+#### Scenario: Codex with a definition-only model
+- **GIVEN** codex discovery returning `gpt-6.2-sol` as its default and the shipped codex definition naming `gpt-6-astra`, `gpt-5.6-sol` and `gpt-5.6-luna`
+- **WHEN** the models are merged
+- **THEN** `gpt-6.2-sol` (source `tool`, default) comes first, followed by the three definition models sorted (source `definition`, efforts from codex's `can.effort`)
+
+### Requirement: Cache location
+The cache lives under the state dir: `$XDG_STATE_HOME/gig/` when `XDG_STATE_HOME` is set to an absolute path, else `$HOME/.local/state/gig/`. A relative `XDG_STATE_HOME` is ignored. This is the one XDG variable gig reads, and only for this droppable, never-authoritative cache; deleting it costs one re-discovery. The config root stays `$HOME/.config/gig` ([roles-and-resolver](/resolution/roles-and-resolver.md)). Each CLI has one file, `models/<cli>.json`, replaced atomically. The state dir is located only when some requested CLI has discovery; with neither `XDG_STATE_HOME` nor `$HOME`, discovery still runs, the cache is skipped and a warning says so.
+
+### Requirement: Cache entries
+An entry is `{"schema": 1, "cli", "fetched_at" (RFC3339 UTC, to the second), "discover" (the spec), "default", "models" (the raw discovered rows)}`. It stores what discovery returned *before* the merge, so a definition edit shows on the next call without `--refresh`.
+
+An entry is **fresh** when it was written for the definition's current `discover` spec (same reader, same argv), is less than `CacheTTL` (24 h) old, and is not dated in the future. A fresh entry is served without running discovery (`from: cache`). Anything else is a miss and discovery runs. `--refresh` skips the freshness check for the requested CLIs and, when discovery succeeds, replaces the entry; a CLI with no `discover` is unaffected.
+
+#### Scenario: Miss, then hit
+- **GIVEN** a user CLI `x` whose argv counts its invocations and prints one model
+- **WHEN** `gig models x --json` runs twice
+- **THEN** the first reports `from: discovered` and writes `models/x.json`; the second reports `from: cache` and the counter is still 1
+
+#### Scenario: Expiry and spec change
+- **GIVEN** an entry 25 h old, or one whose stored argv differs from the definition's
+- **WHEN** `gig models x` runs
+- **THEN** discovery runs again; an entry 23 h old with the same spec is served
+
+### Requirement: Failures are never cached
+Only a discovery that returned no error writes or replaces an entry. A reader that returns rows together with an error is a failure: its rows are shown for this call with the warning but are not cached. On failure:
+
+- an existing entry for the same spec (expired) is served as `from: stale-cache` with the warning `<cli>: model discovery failed: <err>; using models cached at <fetched_at>`, and the entry is left as it was;
+- otherwise the definition's models are shown (plus any rows the failed reader returned) as `from: definition` with the warning `<cli>: model discovery failed: <err>; showing the models in its definition`, or `…; showing what it returned and the models in its definition` when the reader returned rows.
+
+A corrupt, unreadable or wrong-schema entry is a miss with a warning naming the file. A cache that cannot be written (`<cli>: cannot write the model cache: <err>`) is a warning and the discovered answer is still returned.
+
+### Requirement: Answers, `from` and the exit rule
+Each CLI's answer carries `from`: `discovered` (ran now), `cache` (fresh entry), `stale-cache` (discovery failed and an older entry was served) or `definition` (no `discover`, or discovery failed with no usable entry), and `discovery`: the reader name, `command` for argv, or `none`. `fetched_at` is present for `discovered`, `cache` and `stale-cache`.
+
+A CLI **answered** when its `from` is `discovered`, `cache` or `stale-cache`, or it has no `discover`. `gig models` exits 0 when at least one requested CLI answered; a failed CLI is still listed with a warning. It exits 1 only when none answered, with a message naming each CLI and its error. Because shipped `agy` has no discovery, a bare `gig models` always answers.
+
+### Requirement: Resolution never discovers
+`who`, `start`, `run`, hooks, presets, roles and `clis` SHALL NOT run discovery, call into `internal/models`, or read or create anything under the state dir; only `gig models` imports the package (Constitution III). A binary test pins this with a user CLI whose `discover.argv` writes a marker file and a deliberately corrupt `models/<cli>.json` under `XDG_STATE_HOME`: `gig who`, `gig start` and `gig run` with that CLI never create the marker, leave the state dir unchanged and print no cache warning, while `gig models` with it does create the marker.
+
+## Design Decisions
+
+### Discovery is declared in the CLI definition
+**Decision**: An optional `discover: {reader: <name>} | {argv: [...]}` key selects a built-in reader or a command, and is inherited through `extends`.
+**Why**: Constitution V (agent CLIs are data): a definition extending codex inherits its discovery, and users can add discovery for their own CLIs.
+**Rejected**: Switching on the CLI's name as fab-kit does (a per-CLI code path with no inheritance that users cannot extend); argv only (claude and kimi have no command that lists models).
+*Introduced by*: 261202-51oe-gig-models-discovery-cache
+
+### A 24-hour cache keyed by the discover spec
+**Decision**: Per-CLI cache files hold the raw discovery output, fresh for 24 h and only while the stored `discover` spec matches the definition's; failures are never cached and a stale entry is served when discovery fails.
+**Why**: A settings page calls often while discovery is slow and fallible; 24 h picks up a CLI upgrade within a day; raw storage lets definition edits show immediately; caching a failure would hide recovery for 24 h.
+**Rejected**: No expiry (new models stay hidden until someone refreshes); 7 days (upgrades take too long to show).
+*Introduced by*: 261202-51oe-gig-models-discovery-cache
+
+### Exit 1 only when nothing answered
+**Decision**: `gig models` exits 0 when any requested CLI answered, lists failed CLIs with definition models and a warning, and exits 1 only when none answered.
+**Why**: A failing CLI must not blank the page, yet `gig models codex` with codex broken and uncached cannot be answered and should fail.
+**Rejected**: Always exiting 0 (hides a broken single-CLI request).
+*Introduced by*: 261202-51oe-gig-models-discovery-cache
+
+### The process-group runner is shared
+**Decision**: Killing a child's whole process group on a timeout is `proc.Isolate` in `src/internal/proc`, used by the hook runner and discovery.
+**Why**: One tested implementation of a subtle technique; a child's children must not hold its pipes open past the limit.
+**Rejected**: A copy in `internal/models` (duplicated utility).
+*Introduced by*: 261202-51oe-gig-models-discovery-cache

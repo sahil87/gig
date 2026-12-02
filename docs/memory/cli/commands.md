@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "The commands gig ships — gig who, start, run, clis, clis show, every gig preset, gig hook and gig role subcommand: arguments, flags, the -- passthrough, how an agent is launched (exec, prompt modes, env, signals), human and JSON output, exit codes, unknown-subcommand and bad-flag reporting, and how --json is detected from the raw arguments."
+description: "The commands gig ships — gig who, start, run, clis, clis show, models, every gig preset, gig hook and gig role subcommand: arguments, flags, the -- passthrough, how an agent is launched (exec, prompt modes, env, signals), human and JSON output, exit codes, unknown-subcommand and bad-flag reporting, and how --json is detected from the raw arguments."
 ---
 # CLI Commands
 
@@ -8,7 +8,7 @@ description: "The commands gig ships — gig who, start, run, clis, clis show, e
 
 ## Overview
 
-gig answers "which agent CLI, model and effort plays this role, here?" and keeps the presets that answer it. Each command is a thin `cobra.Command` constructor in `src/cmd/gig/` that parses flags and calls into `src/internal/`. `who`, `clis`, `preset ls`/`show`, `hook ls` and `role ls` only read; the other `preset` subcommands write user presets or the machine default; `hook add`/`rm` write `hooks.d/` and `role add`/`rm` write `roles.d/`; `start` and `run` launch the agent a lookup names. Beside them the binary carries the toolkit plumbing commands (`update`, `skill`, `help-dump`). Model discovery is not implemented, so its command does not exist. Preset semantics are in [presets](/resolution/presets.md), hooks in [context-hooks](/resolution/context-hooks.md) and registered roles in [role-registration](/resolution/role-registration.md).
+gig answers "which agent CLI, model and effort plays this role, here?" and keeps the presets that answer it. Each command is a thin `cobra.Command` constructor in `src/cmd/gig/` that parses flags and calls into `src/internal/`. `who`, `clis`, `models`, `preset ls`/`show`, `hook ls` and `role ls` only read (`models` also writes its droppable cache); the other `preset` subcommands write user presets or the machine default; `hook add`/`rm` write `hooks.d/` and `role add`/`rm` write `roles.d/`; `start` and `run` launch the agent a lookup names. Beside them the binary carries the toolkit plumbing commands (`update`, `skill`, `help-dump`). `models` lists the models each CLI offers ([model-discovery](/resolution/model-discovery.md)). Preset semantics are in [presets](/resolution/presets.md), hooks in [context-hooks](/resolution/context-hooks.md) and registered roles in [role-registration](/resolution/role-registration.md).
 
 ## Requirements
 
@@ -85,7 +85,28 @@ run      codex exec --dangerously-bypass-approvals-and-sandbox -m gpt-5.6-sol -c
 `gig clis [--json]` SHALL list every definition, shipped and user after overrides, sorted by name. It takes no arguments. Human form is aligned `NAME`, `SOURCE`, `DESCRIPTION` columns under a header row. JSON `result` is an array of `{name, source: "shipped"|"user", path? (user only), description, extends?, can}` and the envelope omits `sources`; `warnings` lists the skipped invalid user files. Skipped-file warnings also go to stderr.
 
 ### Requirement: `gig clis show <name>`
-`gig clis show <name> [--json]` SHALL show one definition flattened through `extends`, with placeholders left unsubstituted. Human form is a first line `# <name> (shipped)` or `# <name> (user: <path>)` followed by the definition as YAML. JSON `result` is `{name, source, path?, description, extends?, start, run?, prompt, roles, can, env, skill_prefix}`. Exactly one argument is required.
+`gig clis show <name> [--json]` SHALL show one definition flattened through `extends`, with placeholders left unsubstituted. Human form is a first line `# <name> (shipped)` or `# <name> (user: <path>)` followed by the definition as YAML. JSON `result` is `{name, source, path?, description, extends?, start, run?, prompt, roles, can, env, skill_prefix, discover?}`; `discover` is `{reader}` or `{argv}` and is omitted when the CLI has none. Human form prints it as a `discover:` block. Exactly one argument is required.
+
+### Requirement: `gig models [cli]`
+`gig models [cli] [--json] [--refresh]` SHALL list the models each agent CLI offers and the efforts each accepts. With no argument it covers every definition, shipped and user, sorted by name (the `gig clis` order); with `<cli>` only that one. An unknown CLI is exit 1 with the message `gig who --cli` uses; more than one positional argument or a bad flag is exit 2. `--refresh` skips cache freshness for the requested CLIs and runs discovery again. Discovery, merge and cache behavior, the `from` values and the answered rule are in [model-discovery](/resolution/model-discovery.md).
+
+**Exit codes**: 0 when at least one requested CLI answered (its `from` is `discovered`, `cache` or `stale-cache`, or it has no `discover`); 1 when none did, naming each CLI and its error as `no CLI answered: <cli>: <err>[; …]`, and for an unknown CLI or no `$HOME`; 2 for usage errors. With `--json` a failure also prints the error envelope on stdout. A CLI whose discovery failed is still listed, with its definition models, and one warning. A bare `gig models` always answers because shipped `agy` has no discovery.
+
+**Warnings** — definition-load warnings and every per-CLI warning (failed discovery, corrupt cache entry, unwritable cache) — go to stderr as `warning: <text>` and into the envelope's `warnings`. When none answered, all of them are printed on stderr before the error.
+
+**Human output** is aligned columns under the header row `CLI`, `MODEL`, `LABEL`, `EFFORTS`, `SOURCE`, `DEFAULT`: one row per model, CLIs in order, `EFFORTS` comma-joined (`-` when none), and `DEFAULT` showing `*` on the model the CLI itself defaults to (the same marker `gig preset ls` uses).
+
+**JSON** `result` is an array, one entry per CLI, with no `sources` ([json-envelope](/cli/json-envelope.md)).
+
+#### Scenario: A CLI without discovery
+- **GIVEN** the shipped set and no cache
+- **WHEN** `gig models agy --json` runs
+- **THEN** exit 0, one entry with `discovery: "none"` and `from: "definition"`, agy's definition models, and no warnings
+
+#### Scenario: Nothing answered
+- **GIVEN** user CLI `a` whose discovery exits 1 and no cache entry
+- **WHEN** `gig models a --json` runs
+- **THEN** exit 1, stderr names `a` and the error, and stdout is the error envelope; `gig models --json` with other CLIs answering exits 0 with `a` at `from: "definition"` and a warning
 
 ### Requirement: `gig preset`
 `gig preset` is a group with nine subcommands; bare `gig preset` prints its help. Every subcommand accepts `--json`. Warnings go to stderr as `warning: <text>` and, with `--json`, into the envelope's `warnings`. A write's human success output is one confirmation line on stdout. With `--json`, a success prints a schema-1 envelope with `result` and no `sources`; a failure prints the error envelope. Presets written are user presets in `~/.config/gig/presets/<name>.yaml`; validation and its exit-code split are in [presets](/resolution/presets.md).
@@ -154,7 +175,7 @@ Exit codes follow the toolkit convention from `src/internal/toolkit/exit.go`:
 | Code | Meaning | Cases |
 |------|---------|-------|
 | 0 | success | |
-| 1 | operational failure | unknown CLI, unknown preset, unknown `clis show` name, a refused preset write (shipped name, unknown CLI, role or parent, effort not offered, cycle, chain too long, existing target, still extended), `hook rm` of a missing hook, `role add` of a shipped role, `role rm` of a role the tool did not register, a role file that cannot be safely rewritten, `$HOME` unset or empty, and for `start`/`run` before the agent starts: no headless form, binary not on `PATH`, unset env reference, a failed `Exec` or child start |
+| 1 | operational failure | unknown CLI (including `gig models <cli>`), unknown preset, unknown `clis show` name, a refused preset write (shipped name, unknown CLI, role or parent, effort not offered, cycle, chain too long, existing target, still extended), `hook rm` of a missing hook, `gig models` when no requested CLI answered, `role add` of a shipped role, `role rm` of a role the tool did not register, a role file that cannot be safely rewritten, `$HOME` unset or empty, and for `start`/`run` before the agent starts: no headless form, binary not on `PATH`, unset env reference, a failed `Exec` or child start |
 | 2 | usage error | bad or unknown flag, wrong argument count, invalid role or preset name, bad preset field path, malformed `put` input, `use` with a name and `--clear` or neither, `hook add` without exactly one name and an argv after `--`, an invalid hook, role or tool name, `role add`/`rm` without `--by`, an over-long or multi-line `--about`, unknown subcommand |
 | agent's | `gig run` after the agent started | the agent's own exit code (`128 + N` when signal `N` killed it); `gig start` has the agent's exit code too, since the agent is the process |
 
@@ -172,7 +193,7 @@ On failure the root decides from the raw arguments whether `--json` is on, becau
 - **THEN** stdout stays empty and no envelope is printed
 
 ### Requirement: Help text
-Command help puts a short summary first and usage examples after the flags (the toolkit help standard). The root `Long` text states that `who`, `start`, `run`, `clis`, `preset`, `hook` and `role` exist and that model discovery does not. `gig who`, `start` and `run` help document `--preset` and the lookup order, hook included. `gig start` and `gig run` help state the default role, that the lookup is `gig who`'s, the `--` passthrough, the prompt modes (`run`), the exit codes, and that gig execs the CLI directly with no shell (a non-interactive caller runs gig under `$SHELL -i -c`), with `Example:` blocks after the flags. `gig preset`, `gig hook`, `gig role` and each subcommand carry a short summary first, examples after the flags, and exit codes in `Long`; `gig hook` help also states the hook contract (stdin, stdout, 300 ms, silent on empty).
+Command help puts a short summary first and usage examples after the flags (the toolkit help standard). The root `Long` text names `who`, `start`, `run`, `clis`, `models`, `preset`, `hook` and `role`. `gig who`, `start` and `run` help document `--preset` and the lookup order, hook included. `gig start` and `gig run` help state the default role, that the lookup is `gig who`'s, the `--` passthrough, the prompt modes (`run`), the exit codes, and that gig execs the CLI directly with no shell (a non-interactive caller runs gig under `$SHELL -i -c`), with `Example:` blocks after the flags. `gig models` help puts the summary first, then the cache location (`$XDG_STATE_HOME/gig/`, default `~/.local/state/gig/`), the 24 h lifetime, `--refresh`, that definition models are always listed, that `who`, `start` and `run` never discover or read the cache, and the exit codes, with examples after the flags. `gig preset`, `gig hook`, `gig role` and each subcommand carry a short summary first, examples after the flags, and exit codes in `Long`; `gig hook` help also states the hook contract (stdin, stdout, 300 ms, silent on empty).
 
 ## Design Decisions
 

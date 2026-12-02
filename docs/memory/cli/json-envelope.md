@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "The schema-1 JSON envelope every --json output uses — gig who result, the flag/hook/config/repo/preset/cli sources layers and their precedence order, warnings, list and show shapes including gig preset, gig hook and gig role results, and the error envelope with its usage and operational codes."
+description: "The schema-1 JSON envelope every --json output uses — gig who result, the flag/hook/config/repo/preset/cli sources layers and their precedence order, warnings, list and show shapes including gig models, gig preset, gig hook and gig role results, and the error envelope with its usage and operational codes."
 ---
 # JSON Envelope
 
@@ -13,7 +13,7 @@ Every `--json` output is one indented JSON object on stdout, built by `src/inter
 ## Requirements
 
 ### Requirement: Success envelope
-A success SHALL print `{ "schema": 1, "result": …, "sources": […], "warnings": […] }`. `warnings` is always present as an array of strings, `[]` when there are none. Warnings are also written to stderr as `warning: <text>`. List, show and write commands (`gig clis`, `gig clis show`, every `gig preset`, `gig hook` and `gig role` subcommand) put their payload in `result` and omit `sources`.
+A success SHALL print `{ "schema": 1, "result": …, "sources": […], "warnings": […] }`. `warnings` is always present as an array of strings, `[]` when there are none. Warnings are also written to stderr as `warning: <text>`. List, show and write commands (`gig clis`, `gig clis show`, `gig models`, every `gig preset`, `gig hook` and `gig role` subcommand) put their payload in `result` and omit `sources`.
 
 ### Requirement: `gig who` result
 `result` SHALL carry `role`, `registered`, `preset`, `cli`, `model`, `effort`, `command`, `env`, `can` and `skill_prefix`.
@@ -51,6 +51,31 @@ A layer appears even when its `set` is empty. `hook`, `config` and `repo` are sh
 - **GIVEN** `gig who review --cli codex --json`
 - **WHEN** the envelope is printed
 - **THEN** `flag.set` is `{cli: codex}`, the `preset` layer is `{preset claude, {cli: claude}}`, and `result` model and effort come from the `cli` layer
+
+### Requirement: `gig clis show` result
+`result` SHALL be the flattened definition: `{name, source, path?, description, extends?, start, run?, prompt, roles, can, env, skill_prefix, discover?}`. `discover` is `{"reader": "<name>"}` or `{"argv": [...]}` and is omitted when the CLI has no discovery. The `gig clis` list entries do not carry it.
+
+### Requirement: `gig models` result
+`result` SHALL be an array with one entry per requested CLI, in `gig clis` order, and `sources` is omitted:
+
+```json
+{ "schema": 1,
+  "result": [
+    { "cli": "agy", "discovery": "none", "from": "definition",
+      "models": [ { "id": "gemini-3.1-pro-high", "label": "gemini-3.1-pro-high", "efforts": [], "default": false, "source": "definition" } ] },
+    { "cli": "codex", "discovery": "codex", "from": "cache", "fetched_at": "2026-12-02T09:14:03Z",
+      "models": [
+        { "id": "gpt-6.2-sol", "label": "GPT-6.2-Sol", "efforts": ["low","medium","high","xhigh"], "default": true, "source": "tool" },
+        { "id": "gpt-6-astra", "label": "gpt-6-astra", "efforts": ["low","medium","high","xhigh"], "default": false, "source": "definition" } ] } ],
+  "warnings": [] }
+```
+
+- `discovery` is the reader name (`claude`, `codex`, `kimi`), `command` for an `argv` discovery, or `none`.
+- `from` is `discovered`, `cache`, `stale-cache` or `definition`. `fetched_at` (RFC3339 UTC) is present for the first three and omitted for `definition`.
+- Each model is `{id, label, efforts, default, source}`: `efforts` is an array (`[]` when none), `source` is `tool`, `alias` or `definition`, and `default` is true on at most one model. Order is discovered models in reader order, then definition-only models sorted.
+- Discovery failures, corrupt or unwritable cache and skipped definition files are in `warnings`. A request where no CLI answered prints the error envelope instead ([commands](/cli/commands.md)).
+
+Discovery behavior is in [model-discovery](/resolution/model-discovery.md).
 
 ### Requirement: `gig preset` results
 Every `gig preset` subcommand with `--json` prints a schema-1 envelope with `result` and no `sources`:
