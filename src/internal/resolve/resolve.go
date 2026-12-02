@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/sahil87/gig/internal/clis"
+	"github.com/sahil87/gig/internal/hooks"
 	"github.com/sahil87/gig/internal/presets"
 	"github.com/sahil87/gig/internal/roles"
 )
@@ -16,6 +17,7 @@ import (
 // Layer names, in the order they take precedence.
 const (
 	LayerFlag   = "flag"
+	LayerHook   = "hook"
 	LayerConfig = "config"
 	LayerRepo   = "repo"
 	LayerPreset = "preset"
@@ -42,9 +44,10 @@ type Command struct {
 }
 
 // Origin records which layer supplied each field, for the human display. Preset
-// is where the selected preset was named (a Preset* constant) and PresetPath is
-// the gig.yaml that named it when that is the repo.
-type Origin struct{ CLI, Model, Effort, Preset, PresetPath string }
+// is where the selected preset was named (an Origin* constant); PresetPath is
+// the gig.yaml that named it when that is the repo, and PresetHook and
+// PresetDetail are the hook and its source text when that is a hook.
+type Origin struct{ CLI, Model, Effort, Preset, PresetPath, PresetHook, PresetDetail string }
 
 // Decision is the `result` of `gig who`.
 type Decision struct {
@@ -65,10 +68,11 @@ type Decision struct {
 // Source is one layer that took part in the decision. Layers are listed in
 // precedence order and a shadowed value stays visible.
 type Source struct {
-	Layer string            `json:"layer"`
-	Name  string            `json:"name,omitempty"`
-	Path  string            `json:"path,omitempty"`
-	Set   map[string]string `json:"set"`
+	Layer  string            `json:"layer"`
+	Name   string            `json:"name,omitempty"`
+	Path   string            `json:"path,omitempty"`
+	Detail string            `json:"detail,omitempty"`
+	Set    map[string]string `json:"set"`
 }
 
 // Outcome is a Decision with the evidence behind it.
@@ -78,14 +82,44 @@ type Outcome struct {
 	Warnings []string // without the "warning:" prefix
 }
 
+// HookRunner asks the registered context hooks which preset applies. usable
+// says whether a preset name is defined and usable. The real runner starts
+// processes; resolve itself starts none.
+type HookRunner interface {
+	Run(role, cwd string, usable func(preset string) bool) hooks.Outcome
+}
+
+// Deps are the lookups Resolve needs beyond the definitions and presets. The
+// zero value knows only the shipped roles and runs no hooks.
+type Deps struct {
+	Known func(role string) bool // whether a role is shipped or registered
+	Hooks HookRunner
+}
+
+func (d Deps) known(role string) bool {
+	if d.Known != nil {
+		return d.Known(role)
+	}
+	return roles.IsShipped(role)
+}
+
+// runHooks runs the hook stage; --preset skips it, so no hook is started.
+func (d Deps) runHooks(flags Flags, role, cwd string, ps *presets.Set) hooks.Outcome {
+	if flags.Preset != "" || d.Hooks == nil {
+		return hooks.Outcome{}
+	}
+	return d.Hooks.Run(role, cwd, func(name string) bool { _, ok := ps.Lookup(name); return ok })
+}
+
 // Resolve implements resolution steps 1 to 6. cwd supplies {dir}.
-func Resolve(role string, flags Flags, defs *clis.Set, ps *presets.Set, cwd string) (*Outcome, error) {
+func Resolve(role string, flags Flags, defs *clis.Set, ps *presets.Set, cwd string, deps Deps) (*Outcome, error) {
 	var warnings []string
-	registered := roles.IsShipped(role)
+	registered := deps.known(role)
 	if !registered {
 		warnings = append(warnings, fmt.Sprintf("role %q is not registered; resolving it as a worker", role))
 	}
-	sel, selWarnings, err := selectPreset(flags.Preset, ps)
+	hook := deps.runHooks(flags, role, cwd, ps)
+	sel, selWarnings, err := selectPreset(flags.Preset, ps, hook)
 	if err != nil {
 		return nil, err
 	}
@@ -128,12 +162,13 @@ func Resolve(role string, flags Flags, defs *clis.Set, ps *presets.Set, cwd stri
 		Env:         copyEnv(def.Env),
 		Can:         def.Can,
 		SkillPrefix: def.SkillPrefix,
-		Origin:      Origin{CLI: cliLayer, Model: modelLayer, Effort: effortLayer, Preset: sel.origin, PresetPath: sel.path},
+		Origin: Origin{CLI: cliLayer, Model: modelLayer, Effort: effortLayer, Preset: sel.origin,
+			PresetPath: sel.path, PresetHook: sel.hook, PresetDetail: sel.detail},
 	}
 	if len(def.Run) > 0 {
 		d.Command.Run = clis.Substitute(def.Run, vars)
 	}
-	layers := sources(flags, ps, sel, presetPick{presetCLI, own}, cliName, entry)
+	layers := sources(flags, ps, sel, hook, presetPick{presetCLI, own}, cliName, entry)
 	return &Outcome{Decision: d, Sources: layers, Warnings: warnings}, nil
 }
 
@@ -177,16 +212,32 @@ type presetPick struct {
 	own presets.RolePick // roles.<role> of the flattened preset
 }
 
-func sources(flags Flags, ps *presets.Set, sel selection, pick presetPick, cliName string, entry clis.RoleEntry) []Source {
+func sources(flags Flags, ps *presets.Set, sel selection, hook hooks.Outcome, pick presetPick, cliName string, entry clis.RoleEntry) []Source {
 	return []Source{
 		{Layer: LayerFlag, Set: nonEmpty(map[string]string{
 			FieldPreset: flags.Preset, FieldCLI: flags.CLI, FieldModel: flags.Model, FieldEffort: flags.Effort})},
+		hookSource(hook),
 		{Layer: LayerConfig, Set: nonEmpty(map[string]string{FieldPreset: ps.Machine.Preset})},
 		{Layer: LayerRepo, Path: ps.Repo.Path, Set: nonEmpty(map[string]string{FieldPreset: ps.Repo.Preset})},
 		{Layer: LayerPreset, Name: sel.name, Set: nonEmpty(map[string]string{
 			FieldCLI: pick.cli, FieldModel: pick.own.Model, FieldEffort: pick.own.Effort})},
 		{Layer: LayerCLI, Name: cliName, Set: nonEmpty(map[string]string{FieldModel: entry.Model, FieldEffort: entry.Effort})},
 	}
+}
+
+// hookSource is the hook layer: the hook whose answer won or, when none did,
+// the first hook that named an undefined preset. It is empty when no hook
+// answered, and always present.
+func hookSource(hook hooks.Outcome) Source {
+	answer := hook.Winner
+	if answer == nil {
+		answer = hook.Undefined
+	}
+	if answer == nil {
+		return Source{Layer: LayerHook, Set: map[string]string{}}
+	}
+	return Source{Layer: LayerHook, Name: answer.Hook, Detail: answer.Source,
+		Set: map[string]string{FieldPreset: answer.Preset}}
 }
 
 func nonEmpty(m map[string]string) map[string]string {

@@ -121,8 +121,8 @@ func checkModel(role, model string) error {
 // checkReferences covers the roles and CLIs a preset names.
 func (ed *Editor) checkReferences(p Preset) error {
 	for _, r := range roleNames(p.Roles) {
-		if !roles.IsShipped(r) {
-			return fmt.Errorf("roles.%s: %q is not a shipped role (known: %s)", r, r, strings.Join(roles.Shipped, ", "))
+		if !ed.knownRole(r) {
+			return fmt.Errorf("roles.%s: %q is not a known role (known: %s)", r, r, strings.Join(ed.knownRoles(), ", "))
 		}
 		if cli := p.Roles[r].CLI; cli != "" {
 			if _, err := ed.CLIs.Lookup(cli); err != nil {

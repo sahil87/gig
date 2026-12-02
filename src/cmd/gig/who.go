@@ -11,6 +11,7 @@ import (
 	"github.com/sahil87/gig/internal/envelope"
 	"github.com/sahil87/gig/internal/presets"
 	"github.com/sahil87/gig/internal/render"
+	"github.com/sahil87/gig/internal/roles"
 )
 
 func whoCmd() *cobra.Command {
@@ -21,10 +22,11 @@ func whoCmd() *cobra.Command {
 		Long: `Print which agent CLI, model and effort plays a role here, with where each
 value came from. The role defaults to session. Nothing is started.
 
-The preset is the first of: --preset; the preset named in
-~/.config/gig/config.yaml; the preset named in the nearest gig.yaml (up to the
-git top level); the built-in claude. A name that is not defined in config.yaml
-or gig.yaml is skipped with a warning.
+The preset is the first of: --preset; the preset a context hook names (gig
+hook; none runs with --preset); the preset named in ~/.config/gig/config.yaml;
+the preset named in the nearest gig.yaml (up to the git top level); the
+built-in claude. A name that is not defined (in a hook's answer, config.yaml or
+gig.yaml) is skipped with a warning.
 
 Exit codes: 0 success, 1 unknown preset or CLI, or no $HOME, 2 usage error.`,
 		Example: `  gig who
@@ -63,16 +65,17 @@ func loadDefinitions() (*clis.Set, error) {
 }
 
 // lookupContext is everything a lookup reads: the config root, the working
-// directory, the CLI definitions and the presets.
+// directory, the CLI definitions, the presets and the registered roles.
 type lookupContext struct {
 	root    string
 	cwd     string
 	defs    *clis.Set
 	presets *presets.Set
+	roles   *roles.Registry
 }
 
-// loadContext reads the CLI definitions and the presets visible from the
-// working directory.
+// loadContext reads the CLI definitions, the presets visible from the working
+// directory and the registered roles.
 func loadContext() (*lookupContext, error) {
 	root, err := config.Root()
 	if err != nil {
@@ -90,12 +93,14 @@ func loadContext() (*lookupContext, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &lookupContext{root, cwd, defs, ps}, nil
+	return &lookupContext{root, cwd, defs, ps, roles.Load(root)}, nil
 }
 
-// warnings lists what loading skipped, definitions first.
+// warnings lists what loading skipped: definitions, then presets, then roles.
 func (c *lookupContext) warnings() []string {
-	return append(append([]string{}, c.defs.Warnings...), c.presets.Warnings...)
+	all := append([]string{}, c.defs.Warnings...)
+	all = append(all, c.presets.Warnings...)
+	return append(all, c.roles.Warnings...)
 }
 
 // printWarnings writes each warning to stderr; stdout stays data.

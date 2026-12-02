@@ -89,6 +89,7 @@ func TestPresets_LookupOrderAndSources(t *testing.T) {
 	}
 	want := []whoSource{
 		{Layer: "flag", Set: map[string]string{"preset": "codex"}},
+		{Layer: "hook", Set: map[string]string{}},
 		{Layer: "config", Set: map[string]string{"preset": "claude-codex"}},
 		{Layer: "repo", Path: gigYAML, Set: map[string]string{"preset": "claude-kimi"}},
 		{Layer: "preset", Name: "codex", Set: map[string]string{"cli": "codex"}},
@@ -105,7 +106,7 @@ func TestPresets_LookupOrderAndSources(t *testing.T) {
 	if got := src(t, env, 0); got.Layer != "flag" || len(got.Set) != 0 {
 		t.Errorf("flag layer without --preset = %+v, want empty set", got)
 	}
-	if got := src(t, env, 3); got.Layer != "preset" || got.Name != "claude-codex" {
+	if got := src(t, env, 4); got.Layer != "preset" || got.Name != "claude-codex" {
 		t.Errorf("preset layer = %+v", got)
 	}
 
@@ -116,7 +117,7 @@ func TestPresets_LookupOrderAndSources(t *testing.T) {
 	if env.Result.Preset != "claude-kimi" || env.Result.CLI != "kimi" {
 		t.Errorf("gig.yaml: %+v", env.Result)
 	}
-	if got := src(t, env, 1); got.Layer != "config" || got.Set == nil || len(got.Set) != 0 {
+	if got := src(t, env, 2); got.Layer != "config" || got.Set == nil || len(got.Set) != 0 {
 		t.Errorf("config layer with no config.yaml = %+v, want empty set", got)
 	}
 
@@ -125,7 +126,7 @@ func TestPresets_LookupOrderAndSources(t *testing.T) {
 	if env.Result.Preset != "claude" {
 		t.Errorf("fallback: %+v", env.Result)
 	}
-	if got := src(t, env, 2); got.Layer != "repo" || got.Path != gigYAML || got.Set == nil || len(got.Set) != 0 {
+	if got := src(t, env, 3); got.Layer != "repo" || got.Path != gigYAML || got.Set == nil || len(got.Set) != 0 {
 		t.Errorf("repo layer with a gig.yaml that names nothing = %+v, want path and empty set", got)
 	}
 }
@@ -136,6 +137,7 @@ func TestPresets_SourcesWithFlagConfigAndFlagPreset(t *testing.T) {
 	env, _ := whoJSON(t, opts{home: home}, "review", "--preset", "claude-codex")
 	want := []whoSource{
 		{Layer: "flag", Set: map[string]string{"preset": "claude-codex"}},
+		{Layer: "hook", Set: map[string]string{}},
 		{Layer: "config", Set: map[string]string{"preset": "claude"}},
 		{Layer: "repo", Set: map[string]string{}},
 		{Layer: "preset", Name: "claude-codex", Set: map[string]string{"cli": "codex"}},
@@ -166,7 +168,7 @@ func TestPresets_ConfigNamingUndefinedPresetWarnsAndFallsThrough(t *testing.T) {
 		t.Errorf("want warning %q on stderr and in warnings; stderr %q warnings %v", warn, r.stderr, env.Warnings)
 	}
 	// The layer still shows the value it holds.
-	if got := src(t, env, 1); got.Layer != "config" || got.Set["preset"] != "nope" {
+	if got := src(t, env, 2); got.Layer != "config" || got.Set["preset"] != "nope" {
 		t.Errorf("config layer = %+v, want the skipped value visible", got)
 	}
 
@@ -190,7 +192,7 @@ func TestPresets_RepoNamingUndefinedPresetWarnsAndFallsThrough(t *testing.T) {
 	if !strings.Contains(r.stderr, "warning: ") || !strings.Contains(r.stderr, gigYAML) {
 		t.Errorf("stderr = %q", r.stderr)
 	}
-	if got := src(t, env, 2); got.Layer != "repo" || got.Set["preset"] != "nope" {
+	if got := src(t, env, 3); got.Layer != "repo" || got.Set["preset"] != "nope" {
 		t.Errorf("repo layer = %+v, want the skipped value visible", got)
 	}
 }
@@ -302,14 +304,14 @@ func TestPresets_PinnedWorkerModelDoesNotFlowToReview(t *testing.T) {
 		t.Errorf("worker = %+v, want the pinned haiku", got)
 	}
 	// The pin shows in the preset layer for worker, with the inherited cli.
-	if got := src(t, env, 3); got.Layer != "preset" || got.Name != "pin" ||
+	if got := src(t, env, 4); got.Layer != "preset" || got.Name != "pin" ||
 		!reflect.DeepEqual(got.Set, map[string]string{"cli": "claude", "model": "haiku"}) {
 		t.Errorf("preset layer = %+v", got)
 	}
 	// For review the preset layer carries only the cli: the preset's model and
 	// effort come from roles.review alone, never from roles.worker.
 	env, _ = whoJSON(t, opts{home: home}, "review", "--preset", "pin")
-	if got := src(t, env, 3); !reflect.DeepEqual(got.Set, map[string]string{"cli": "claude"}) {
+	if got := src(t, env, 4); !reflect.DeepEqual(got.Set, map[string]string{"cli": "claude"}) {
 		t.Errorf("review preset layer = %+v, want only the cli", got)
 	}
 }
@@ -326,8 +328,8 @@ func TestPresets_PresetModelAndEffortBeatCLIEntry(t *testing.T) {
 		{Layer: "preset", Name: "tune", Set: map[string]string{"cli": "codex", "model": "m1", "effort": "low"}},
 		{Layer: "cli", Name: "codex", Set: map[string]string{"model": "gpt-5.6-sol", "effort": "xhigh"}},
 	}
-	if !reflect.DeepEqual(tail3(t, env), want) {
-		t.Errorf("sources[3:] = %+v\nwant        %+v", tail3(t, env), want)
+	if !reflect.DeepEqual(tail(t, env), want) {
+		t.Errorf("sources[4:] = %+v\nwant        %+v", tail(t, env), want)
 	}
 	// --cli replaces the CLI the preset chose, so its model/effort no longer apply.
 	env, _ = whoJSON(t, opts{home: home}, "review", "--preset", "tune", "--cli", "claude")
@@ -458,7 +460,7 @@ presets:
 	if env.Result.Preset != "team" {
 		t.Errorf("preset = %q, want team", env.Result.Preset)
 	}
-	if got := src(t, env, 2); got.Layer != "repo" || got.Path != gigYAML || got.Set["preset"] != "team" {
+	if got := src(t, env, 3); got.Layer != "repo" || got.Path != gigYAML || got.Set["preset"] != "team" {
 		t.Errorf("repo layer = %+v", got)
 	}
 	// worker inherits claude.
@@ -537,7 +539,7 @@ func TestPresets_RepoDiscoveryStopsAtGitTopLevel(t *testing.T) {
 	if env.Result.Preset != "claude" {
 		t.Errorf("preset = %q; a gig.yaml above the git top level must not be read", env.Result.Preset)
 	}
-	if got := src(t, env, 2); got.Layer != "repo" || got.Path != "" || len(got.Set) != 0 {
+	if got := src(t, env, 3); got.Layer != "repo" || got.Path != "" || len(got.Set) != 0 {
 		t.Errorf("repo layer = %+v, want no path and an empty set", got)
 	}
 }
@@ -569,8 +571,8 @@ func TestPresets_RepoDiscoveryOutsideRepoChecksOnlyCwd(t *testing.T) {
 		t.Errorf("preset = %q; outside a repo a parent's gig.yaml is not read", env.Result.Preset)
 	}
 	env, _ := whoJSON(t, opts{dir: dir}, "worker")
-	if env.Result.Preset != "codex" || src(t, env, 2).Path != gigYAML {
-		t.Errorf("preset %q, repo layer %+v; the working directory's own gig.yaml is read", env.Result.Preset, src(t, env, 2))
+	if env.Result.Preset != "codex" || src(t, env, 3).Path != gigYAML {
+		t.Errorf("preset %q, repo layer %+v; the working directory's own gig.yaml is read", env.Result.Preset, src(t, env, 3))
 	}
 }
 

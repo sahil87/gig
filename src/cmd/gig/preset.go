@@ -55,7 +55,7 @@ func loadEditor() (*presets.Editor, *lookupContext, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return &presets.Editor{Root: ctx.root, Presets: ctx.presets, CLIs: ctx.defs}, ctx, nil
+	return &presets.Editor{Root: ctx.root, Presets: ctx.presets, CLIs: ctx.defs, Roles: ctx.roles}, ctx, nil
 }
 
 // emit prints a command's outcome: the envelope with --json, the human text

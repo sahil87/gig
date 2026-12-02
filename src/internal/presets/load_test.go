@@ -3,6 +3,7 @@ package presets
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -242,5 +243,24 @@ func TestSet_ListingsMarkTheMachineDefault(t *testing.T) {
 	e, _ := s.Entry("claude")
 	if v := e.View(false); v.Roles == nil {
 		t.Error("View.Roles must be an object, never null")
+	}
+}
+
+// R6: the user presets whose own roles assign a role, by name; shipped and
+// repo presets are not the user's to be warned about.
+func TestSet_UserPresetsAssigning(t *testing.T) {
+	root, cwd := t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(root, "presets", "b.yaml"), "roles:\n  triage: { cli: codex }\n")
+	writeFile(t, filepath.Join(root, "presets", "a.yaml"), "roles:\n  triage: { model: m }\n  worker: { cli: codex }\n")
+	writeFile(t, filepath.Join(root, "presets", "c.yaml"), "roles:\n  worker: { cli: codex }\n")
+	s := load(t, root, cwd)
+	if got := s.UserPresetsAssigning("triage"); !reflect.DeepEqual(got, []string{"a", "b"}) {
+		t.Errorf("triage: %v, want [a b]", got)
+	}
+	if got := s.UserPresetsAssigning("ghost"); len(got) != 0 {
+		t.Errorf("ghost: %v", got)
+	}
+	if got := s.UserPresetsAssigning("worker"); !reflect.DeepEqual(got, []string{"a", "c"}) {
+		t.Errorf("worker: %v (the shipped presets must not count)", got)
 	}
 }

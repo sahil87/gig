@@ -8,7 +8,7 @@ description: "Presets — the only saved choice: file format, the four shipped p
 
 ## Overview
 
-A preset assigns an agent CLI, model and effort to roles. It is the only configuration gig saves (Constitution VI): a scope stores a preset name and nothing else — the machine's `config.yaml`, a repo's `gig.yaml` — and one preset is active per lookup. Loading, flattening, validation and writes live in `src/internal/presets`; `config.yaml` handling and the atomic-write helper live in `src/internal/config`. The resolver steps that select and read a preset are in [roles-and-resolver](/resolution/roles-and-resolver.md); the CLI definitions a preset names are in [agent-cli-definitions](/resolution/agent-cli-definitions.md); the commands are in [commands](/cli/commands.md).
+A preset assigns an agent CLI, model and effort to roles. It is the only configuration gig saves (Constitution VI): a scope stores a preset name and nothing else — the machine's `config.yaml`, a repo's `gig.yaml`, a context hook's answer — and one preset is active per lookup. Loading, flattening, validation and writes live in `src/internal/presets`; `config.yaml` handling and the atomic-write helper live in `src/internal/config`. The resolver steps that select and read a preset are in [roles-and-resolver](/resolution/roles-and-resolver.md), and a context hook can name the preset for a lookup ([context-hooks](/resolution/context-hooks.md)); the CLI definitions a preset names are in [agent-cli-definitions](/resolution/agent-cli-definitions.md); the commands are in [commands](/cli/commands.md).
 
 ## Requirements
 
@@ -59,7 +59,7 @@ Shipped names SHALL be reserved in every source. A user file or repo entry named
 - **THEN** the user definition is used
 
 ### Requirement: Fail-open reading
-Reading presets SHALL never fail a command (Constitution III). A user file that does not parse, has an unknown key or a wrong type, or whose stem is not a valid name is skipped with a warning naming the file (`skipping <path>: …`). An invalid entry of a repo's `presets:` map is skipped with a warning naming `gig.yaml` (`skipping preset "<name>" in <path>: …`). Read-time checks are structural only; referential checks (the CLI has a definition, the role is shipped, the effort is offered) run on write. A preset naming a CLI with no definition surfaces at resolve time as `unknown CLI` (exit 1).
+Reading presets SHALL never fail a command (Constitution III). A user file that does not parse, has an unknown key or a wrong type, or whose stem is not a valid name is skipped with a warning naming the file (`skipping <path>: …`). An invalid entry of a repo's `presets:` map is skipped with a warning naming `gig.yaml` (`skipping preset "<name>" in <path>: …`). Read-time checks are structural only; referential checks (the CLI has a definition, the role is known, the effort is offered) run on write. A preset naming a CLI with no definition surfaces at resolve time as `unknown CLI` (exit 1).
 
 ### Requirement: `extends` flattening
 Flattening SHALL be child over parent per field: `description` is the child's own; for each role, each of `cli`, `model` and `effort` is the child's when set, else the parent's, recursively; role maps merge by key. Parents are looked up in the combined namespace (user, repo, shipped). A chain is at most 5 presets long, counting the child (`a→b→c→d→e` works, six does not).
@@ -93,7 +93,7 @@ Every preset write (`put`, `set`, `unset`, `cp`, `mv`) SHALL validate the result
 
 1. Malformed input is a usage error (exit 2): a bad preset, role or `extends` name; a `model` that spans lines or exceeds 128 characters.
 2. The name is not a shipped name (exit 1).
-3. Every role key is a shipped role (exit 1): `roles.<r>: "<r>" is not a shipped role (known: session, worker, review, quick)`.
+3. Every role key is a known role, shipped or registered by a tool (exit 1): `roles.<r>: "<r>" is not a known role (known: session, worker, review, quick, <registered, sorted>)`. See [role-registration](/resolution/role-registration.md).
 4. Every `cli` has a definition (exit 1).
 5. `extends` names an existing user or shipped preset (exit 1). A preset defined only in a repo's `gig.yaml` is refused with `preset "x" is defined only in <path>; user presets can extend only user or shipped presets`.
 6. The chain has no cycle and is at most 5 long, and so are the chains of the existing user presets that extend the one written (exit 1): `preset "d" would become unusable: …`.

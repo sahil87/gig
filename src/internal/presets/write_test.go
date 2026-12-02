@@ -44,7 +44,7 @@ func TestPut_ValidationClassifiesUsageAndOperationalErrors(t *testing.T) {
 		want   string
 	}{
 		{"unknown CLI", Preset{Roles: map[string]RolePick{"worker": {CLI: "nope"}}}, false, `unknown CLI "nope"`},
-		{"unknown role", Preset{Roles: map[string]RolePick{"nonesuch": {CLI: "codex"}}}, false, "not a shipped role"},
+		{"unknown role", Preset{Roles: map[string]RolePick{"nonesuch": {CLI: "codex"}}}, false, "not a known role"},
 		{"effort", Preset{Roles: map[string]RolePick{"worker": {CLI: "codex", Effort: "ultra"}}}, false, `does not offer effort "ultra"`},
 		{"model too long", Preset{Roles: map[string]RolePick{"worker": {Model: long}}}, true, "limit is 128"},
 		{"model multi-line", Preset{Roles: map[string]RolePick{"worker": {Model: "a\nb"}}}, true, "one line"},
@@ -246,5 +246,39 @@ func TestExtendsRepoOnlyParentIsRefusedWithReason(t *testing.T) {
 	_, err := ed.Put("mine", Preset{Extends: "team"})
 	if err == nil || !strings.Contains(err.Error(), "defined only in "+gig) {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// stubRoles is a role registry with one registered role.
+type stubRoles struct{}
+
+func (stubRoles) Known(name string) bool    { return name == "triage" || name == "worker" }
+func (stubRoles) RegisteredNames() []string { return []string{"triage"} }
+
+// R3: a registered role is a valid preset key; an unknown one is refused with
+// the known roles listed, registered ones after the shipped ones.
+func TestPut_AcceptsRegisteredRoles(t *testing.T) {
+	ed := editor(t, t.TempDir(), t.TempDir())
+	ed.Roles = stubRoles{}
+	if _, err := ed.Put("mine", Preset{Roles: map[string]RolePick{"triage": {CLI: "codex"}}}); err != nil {
+		t.Fatalf("a registered role must be accepted: %v", err)
+	}
+	_, err := ed.Put("other", Preset{Roles: map[string]RolePick{"x": {CLI: "codex"}}})
+	want := `roles.x: "x" is not a known role (known: session, worker, review, quick, triage)`
+	if err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %q", err, want)
+	}
+	if _, statErr := os.Stat(ed.userPath("other")); statErr == nil {
+		t.Error("a refused put must not write")
+	}
+}
+
+// R3: with no registry only the shipped roles are known.
+func TestPut_NoRegistryKnowsOnlyShippedRoles(t *testing.T) {
+	ed := editor(t, t.TempDir(), t.TempDir())
+	_, err := ed.Put("mine", Preset{Roles: map[string]RolePick{"x": {CLI: "codex"}}})
+	want := `roles.x: "x" is not a known role (known: session, worker, review, quick)`
+	if err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %q", err, want)
 	}
 }

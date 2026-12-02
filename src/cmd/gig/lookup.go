@@ -4,6 +4,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/sahil87/gig/internal/envelope"
+	"github.com/sahil87/gig/internal/hooks"
 	"github.com/sahil87/gig/internal/resolve"
 	"github.com/sahil87/gig/internal/roles"
 )
@@ -34,7 +35,7 @@ func roleOf(positional []string) (string, error) {
 		role = positional[0]
 	}
 	if !roles.ValidName(role) {
-		return "", envelope.Usage("invalid role name %q (letters, digits, _ and -; at most 64 characters, not starting with -)", role)
+		return "", envelope.Usage("invalid role name %q (%s)", role, nameRule)
 	}
 	return role, nil
 }
@@ -47,12 +48,15 @@ func (r *lookupRequest) resolve(cmd *cobra.Command, role string) (*resolve.Outco
 	if err != nil {
 		return nil, nil, err
 	}
-	out, err := resolve.Resolve(role, r.flags, ctx.defs, ctx.presets, ctx.cwd)
+	hookSet := hooks.Load(ctx.root) // only lookups read hooks.d/ and run hooks
+	loaded := append(ctx.warnings(), hookSet.Warnings...)
+	deps := resolve.Deps{Known: ctx.roles.Known, Hooks: hookSet}
+	out, err := resolve.Resolve(role, r.flags, ctx.defs, ctx.presets, ctx.cwd, deps)
 	if err != nil {
-		printWarnings(cmd, ctx.warnings())
+		printWarnings(cmd, loaded)
 		return nil, nil, err
 	}
-	warnings := append(ctx.warnings(), out.Warnings...)
+	warnings := append(loaded, out.Warnings...)
 	printWarnings(cmd, warnings)
 	return out, warnings, nil
 }

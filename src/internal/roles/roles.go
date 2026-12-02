@@ -20,8 +20,8 @@ var nameRE = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`)
 // ValidName reports whether name is a legal gig name.
 func ValidName(name string) bool { return nameRE.MatchString(name) }
 
-// IsShipped reports whether name is one of the shipped roles. Role
-// registration arrives later; until then these are all the roles gig knows.
+// IsShipped reports whether name is one of the shipped roles. Roles that tools
+// register (registry.go) are known in addition to these.
 func IsShipped(name string) bool {
 	for _, r := range Shipped {
 		if r == name {

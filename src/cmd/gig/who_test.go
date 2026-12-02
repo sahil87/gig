@@ -32,10 +32,11 @@ type whoResult struct {
 }
 
 type whoSource struct {
-	Layer string            `json:"layer"`
-	Name  string            `json:"name"`
-	Path  string            `json:"path"`
-	Set   map[string]string `json:"set"`
+	Layer  string            `json:"layer"`
+	Name   string            `json:"name"`
+	Path   string            `json:"path"`
+	Detail string            `json:"detail"`
+	Set    map[string]string `json:"set"`
 }
 
 type whoEnvelope struct {
@@ -73,11 +74,11 @@ func src(t *testing.T, env whoEnvelope, i int) whoSource {
 	return env.Sources[i]
 }
 
-// tail3 returns the preset and cli layers (sources[3:]).
-func tail3(t *testing.T, env whoEnvelope) []whoSource {
+// tail returns the preset and cli layers (sources[4:]).
+func tail(t *testing.T, env whoEnvelope) []whoSource {
 	t.Helper()
-	src(t, env, 4)
-	return env.Sources[3:]
+	src(t, env, 5)
+	return env.Sources[4:]
 }
 
 // errorEnvelope decodes the --json error envelope from stdout.
@@ -228,10 +229,12 @@ func TestWho_EnvelopeShape(t *testing.T) {
 		t.Errorf("skill_prefix = %q, want $", got.SkillPrefix)
 	}
 
-	// sources: flag, config, repo, preset, cli — in precedence order, shadowed
-	// values kept; config and repo are present (empty) even when nothing names a preset.
+	// sources: flag, hook, config, repo, preset, cli — in precedence order,
+	// shadowed values kept; hook, config and repo are present (empty) even when
+	// nothing names a preset.
 	want := []whoSource{
 		{Layer: "flag", Set: map[string]string{"cli": "codex"}},
+		{Layer: "hook", Set: map[string]string{}},
 		{Layer: "config", Set: map[string]string{}},
 		{Layer: "repo", Set: map[string]string{}},
 		{Layer: "preset", Name: "claude", Set: map[string]string{"cli": "claude"}},
@@ -256,21 +259,21 @@ func TestWho_EnvelopeShape(t *testing.T) {
 
 func TestWho_SourcesWithNoFlagsKeepsEmptyFlagLayer(t *testing.T) {
 	env, _ := whoJSON(t, opts{}, "worker")
-	layers := []string{"flag", "config", "repo", "preset", "cli"}
+	layers := []string{"flag", "hook", "config", "repo", "preset", "cli"}
 	if len(env.Sources) != len(layers) {
 		t.Fatalf("sources = %+v", env.Sources)
 	}
 	for i, l := range layers {
 		if env.Sources[i].Layer != l {
-			t.Fatalf("sources[%d].layer = %q, want %q (order flag, config, repo, preset, cli): %+v", i, env.Sources[i].Layer, l, env.Sources)
+			t.Fatalf("sources[%d].layer = %q, want %q (order flag, hook, config, repo, preset, cli): %+v", i, env.Sources[i].Layer, l, env.Sources)
 		}
 	}
-	for _, i := range []int{0, 1, 2} {
+	for _, i := range []int{0, 1, 2, 3} {
 		if env.Sources[i].Set == nil || len(env.Sources[i].Set) != 0 {
 			t.Errorf("sources[%d] (%s).set = %v, want {}", i, env.Sources[i].Layer, env.Sources[i].Set)
 		}
 	}
-	if got := src(t, env, 3).Set["cli"]; got != "claude" {
+	if got := src(t, env, 4).Set["cli"]; got != "claude" {
 		t.Errorf("preset.set.cli = %q", got)
 	}
 }
@@ -282,7 +285,7 @@ func TestWho_FlagLayerRecordsModelAndEffort(t *testing.T) {
 		t.Errorf("flag.set = %v, want %v", src(t, env, 0).Set, want)
 	}
 	// The cli layer still lists what it supplied, shadowed.
-	cli := src(t, env, 4)
+	cli := src(t, env, 5)
 	if cli.Set["model"] != "sonnet" || cli.Set["effort"] != "high" {
 		t.Errorf("cli.set = %v, want shadowed sonnet/high", cli.Set)
 	}

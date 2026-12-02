@@ -3,11 +3,14 @@ package resolve
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/sahil87/gig/internal/clis"
+	"github.com/sahil87/gig/internal/hooks"
 	"github.com/sahil87/gig/internal/presets"
+	"github.com/sahil87/gig/internal/roles"
 )
 
 func defs(t *testing.T) *clis.Set {
@@ -45,7 +48,7 @@ func TestResolve_BuiltinAssignment(t *testing.T) {
 		{"review", "codex", "m", "xhigh", Flags{CLI: "codex", Model: "m"}},
 	}
 	for _, c := range cases {
-		out, err := Resolve(c.role, c.flags, d, noPresets(t), "/x/proj")
+		out, err := Resolve(c.role, c.flags, d, noPresets(t), "/x/proj", Deps{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -57,7 +60,7 @@ func TestResolve_BuiltinAssignment(t *testing.T) {
 }
 
 func TestResolve_OriginsAndWarnings(t *testing.T) {
-	out, err := Resolve("foo", Flags{Effort: "low"}, defs(t), noPresets(t), "/x/proj")
+	out, err := Resolve("foo", Flags{Effort: "low"}, defs(t), noPresets(t), "/x/proj", Deps{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +77,7 @@ func TestResolve_OriginsAndWarnings(t *testing.T) {
 }
 
 func TestResolve_EffortOnEffortlessCLI(t *testing.T) {
-	out, err := Resolve("worker", Flags{CLI: "kimi", Effort: "high"}, defs(t), noPresets(t), "/x")
+	out, err := Resolve("worker", Flags{CLI: "kimi", Effort: "high"}, defs(t), noPresets(t), "/x", Deps{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +87,7 @@ func TestResolve_EffortOnEffortlessCLI(t *testing.T) {
 }
 
 func TestResolve_UnknownCLI(t *testing.T) {
-	if _, err := Resolve("worker", Flags{CLI: "nope"}, defs(t), noPresets(t), "/x"); err == nil || !strings.Contains(err.Error(), `unknown CLI "nope"`) {
+	if _, err := Resolve("worker", Flags{CLI: "nope"}, defs(t), noPresets(t), "/x", Deps{}); err == nil || !strings.Contains(err.Error(), `unknown CLI "nope"`) {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -115,7 +118,7 @@ func TestSelectPreset_OrderAndOrigins(t *testing.T) {
 		{"", "claude-codex", OriginConfig, ""},
 	}
 	for _, c := range cases {
-		sel, _, err := selectPreset(c.flag, ps)
+		sel, _, err := selectPreset(c.flag, ps, hooks.Outcome{})
 		if err != nil || sel.name != c.name || sel.origin != c.origin || sel.path != c.path {
 			t.Errorf("flag %q: %+v, %v; want %s from %s", c.flag, sel, err, c.name, c.origin)
 		}
@@ -125,12 +128,12 @@ func TestSelectPreset_OrderAndOrigins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sel, warnings, err := selectPreset("", ps)
+	sel, warnings, err := selectPreset("", ps, hooks.Outcome{})
 	if err != nil || sel.name != "claude-kimi" || sel.origin != OriginRepo || sel.path != filepath.Join(repo, "gig.yaml") || len(warnings) != 0 {
 		t.Errorf("repo: %+v, %v, %v", sel, warnings, err)
 	}
 	// With nothing named, the shipped claude is built in.
-	sel, _, err = selectPreset("", noPresets(t))
+	sel, _, err = selectPreset("", noPresets(t), hooks.Outcome{})
 	if err != nil || sel.name != "claude" || sel.origin != OriginBuiltin {
 		t.Errorf("default: %+v, %v", sel, err)
 	}
@@ -143,15 +146,15 @@ func TestSelectPreset_UndefinedNamesSkipAndFlagFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sel, warnings, err := selectPreset("", ps)
+	sel, warnings, err := selectPreset("", ps, hooks.Outcome{})
 	if err != nil || sel.name != "claude" || len(warnings) != 1 ||
 		warnings[0] != `config.yaml names preset "nope", which is not defined; skipped` {
 		t.Errorf("%+v, %v, %v", sel, warnings, err)
 	}
-	if _, _, err := selectPreset("nope", ps); err == nil || err.Error() != `unknown preset "nope" (known: claude, claude-codex, claude-kimi, codex)` {
+	if _, _, err := selectPreset("nope", ps, hooks.Outcome{}); err == nil || err.Error() != `unknown preset "nope" (known: claude, claude-codex, claude-kimi, codex)` {
 		t.Errorf("err = %v", err)
 	}
-	if _, _, err := selectPreset("bad/name", ps); err == nil || !strings.Contains(err.Error(), "invalid preset name") {
+	if _, _, err := selectPreset("bad/name", ps, hooks.Outcome{}); err == nil || !strings.Contains(err.Error(), "invalid preset name") {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -164,12 +167,167 @@ func TestResolve_PresetModelComesFromTheRoleOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	for role, want := range map[string]string{"worker": "haiku", "review": "opus", "quick": "sonnet"} {
-		out, err := Resolve(role, Flags{Preset: "pin"}, defs(t), ps, "/x")
+		out, err := Resolve(role, Flags{Preset: "pin"}, defs(t), ps, "/x", Deps{})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if out.Decision.Model != want || out.Decision.Preset != "pin" {
 			t.Errorf("%s: model %q preset %q, want %q", role, out.Decision.Model, out.Decision.Preset, want)
 		}
+	}
+}
+
+// fakeRunner is a HookRunner that returns a canned outcome and records how it
+// was called; resolve itself starts no process.
+type fakeRunner struct {
+	out    hooks.Outcome
+	calls  int
+	role   string
+	cwd    string
+	usable func(string) bool
+}
+
+func (f *fakeRunner) Run(role, cwd string, usable func(string) bool) hooks.Outcome {
+	f.calls++
+	f.role, f.cwd, f.usable = role, cwd, usable
+	return f.out
+}
+
+func layerNames(sources []Source) []string {
+	var names []string
+	for _, s := range sources {
+		names = append(names, s.Layer)
+	}
+	return names
+}
+
+// R8, R14: a hook's preset wins over config.yaml; the runner gets the role,
+// the cwd and a predicate for usable presets; the hook layer carries the hook.
+func TestResolve_HookWinsOverConfig(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "config.yaml"), "preset: claude-kimi\n")
+	ps, err := presets.Load(root, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := &fakeRunner{out: hooks.Outcome{Winner: &hooks.Answer{Hook: "hexokit", Preset: "claude-codex", Source: "group g"}}}
+	out, err := Resolve("review", Flags{}, defs(t), ps, "/x/proj", Deps{Hooks: runner})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Decision.Preset != "claude-codex" || out.Decision.CLI != "codex" {
+		t.Errorf("decision = %+v", out.Decision)
+	}
+	o := out.Decision.Origin
+	if o.Preset != OriginHook || o.PresetHook != "hexokit" || o.PresetDetail != "group g" {
+		t.Errorf("origin = %+v", o)
+	}
+	if got, want := layerNames(out.Sources), []string{"flag", "hook", "config", "repo", "preset", "cli"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("layers = %v, want %v", got, want)
+	}
+	want := Source{Layer: LayerHook, Name: "hexokit", Detail: "group g", Set: map[string]string{"preset": "claude-codex"}}
+	if !reflect.DeepEqual(out.Sources[1], want) {
+		t.Errorf("hook layer = %+v, want %+v", out.Sources[1], want)
+	}
+	if runner.calls != 1 || runner.role != "review" || runner.cwd != "/x/proj" {
+		t.Errorf("runner called %d times with role %q cwd %q", runner.calls, runner.role, runner.cwd)
+	}
+	if !runner.usable("codex") || runner.usable("nope") {
+		t.Error("the usable predicate must answer from the loaded presets")
+	}
+}
+
+// R8, R14: --preset starts no hook and leaves the hook layer empty.
+func TestResolve_FlagPresetRunsNoHook(t *testing.T) {
+	runner := &fakeRunner{out: hooks.Outcome{Winner: &hooks.Answer{Hook: "h", Preset: "codex"}}}
+	out, err := Resolve("worker", Flags{Preset: "claude"}, defs(t), noPresets(t), "/x", Deps{Hooks: runner})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runner.calls != 0 || out.Decision.Preset != "claude" || out.Decision.Origin.Preset != OriginFlag {
+		t.Errorf("calls %d, decision %+v", runner.calls, out.Decision)
+	}
+	if want := (Source{Layer: LayerHook, Set: map[string]string{}}); !reflect.DeepEqual(out.Sources[1], want) {
+		t.Errorf("hook layer = %+v, want %+v", out.Sources[1], want)
+	}
+}
+
+// R14: with no runner at all the hook layer is still there, empty.
+func TestResolve_NoHooksKeepsAnEmptyHookLayer(t *testing.T) {
+	out, err := Resolve("worker", Flags{}, defs(t), noPresets(t), "/x", Deps{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (Source{Layer: LayerHook, Set: map[string]string{}}); !reflect.DeepEqual(out.Sources[1], want) {
+		t.Errorf("hook layer = %+v, want %+v", out.Sources[1], want)
+	}
+}
+
+// R14: a hook that named an undefined preset stays visible in the hook layer
+// while the next source supplies the preset; its warning comes before the
+// config skip warning.
+func TestResolve_UndefinedHookPresetFallsThrough(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "config.yaml"), "preset: gone\n")
+	ps, err := presets.Load(root, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := &fakeRunner{out: hooks.Outcome{
+		Undefined: &hooks.Answer{Hook: "a", Preset: "nope", Source: "s"},
+		Warnings:  []string{`hook "a" names preset "nope", which is not defined; skipped`},
+	}}
+	out, err := Resolve("worker", Flags{}, defs(t), ps, "/x", Deps{Hooks: runner})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Decision.Preset != "claude" || out.Decision.Origin.Preset != OriginBuiltin {
+		t.Errorf("decision = %+v", out.Decision)
+	}
+	want := Source{Layer: LayerHook, Name: "a", Detail: "s", Set: map[string]string{"preset": "nope"}}
+	if !reflect.DeepEqual(out.Sources[1], want) {
+		t.Errorf("hook layer = %+v, want %+v", out.Sources[1], want)
+	}
+	if len(out.Warnings) != 2 || !strings.Contains(out.Warnings[0], `hook "a"`) || !strings.Contains(out.Warnings[1], "config.yaml") {
+		t.Errorf("warnings = %v, want the hook's first", out.Warnings)
+	}
+}
+
+// R2: a role is registered when Deps.Known says so; only an unknown role warns.
+func TestResolve_KnownRolesAreRegistered(t *testing.T) {
+	known := func(r string) bool { return r == "triage" || roles.IsShipped(r) }
+	out, err := Resolve("triage", Flags{}, defs(t), noPresets(t), "/x", Deps{Known: known})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := out.Decision
+	if !d.Registered || len(out.Warnings) != 0 || d.CLI != "claude" || d.Model != "sonnet" || d.Effort != "high" {
+		t.Errorf("decision %+v warnings %v; want a registered worker-like role", d, out.Warnings)
+	}
+	out, err = Resolve("ghost", Flags{}, defs(t), noPresets(t), "/x", Deps{Known: known})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Decision.Registered || len(out.Warnings) != 1 || !strings.Contains(out.Warnings[0], `role "ghost" is not registered; resolving it as a worker`) {
+		t.Errorf("registered %v warnings %v", out.Decision.Registered, out.Warnings)
+	}
+}
+
+// selectPreset: the hook stage sits between --preset and config.yaml.
+func TestSelectPreset_HookBetweenFlagAndConfig(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "config.yaml"), "preset: claude-kimi\n")
+	ps, err := presets.Load(root, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := hooks.Outcome{Winner: &hooks.Answer{Hook: "h", Preset: "codex", Source: "s"}}
+	sel, _, err := selectPreset("", ps, h)
+	if err != nil || sel.name != "codex" || sel.origin != OriginHook || sel.hook != "h" || sel.detail != "s" {
+		t.Errorf("hook: %+v, %v", sel, err)
+	}
+	sel, _, err = selectPreset("claude", ps, h)
+	if err != nil || sel.name != "claude" || sel.origin != OriginFlag {
+		t.Errorf("flag: %+v, %v", sel, err)
 	}
 }

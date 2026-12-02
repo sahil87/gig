@@ -1,0 +1,58 @@
+id: 0sb9
+name: 261201-0sb9-context-hooks-role-registration
+created: 2026-12-01T23:16:53Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 13
+    acceptance_count: 27
+    acceptance_completed: 27
+confidence:
+    certain: 9
+    confident: 7
+    tentative: 0
+    unresolved: 0
+    score: 3.8
+    fuzzy: true
+    dimensions:
+        signal: 74.1
+        reversibility: 82.5
+        competence: 81.6
+        disambiguation: 76.6
+stage_metrics:
+    intake: {started_at: "2026-12-01T23:16:53Z", driver: fab-new, iterations: 1, completed_at: "2026-12-01T23:30:37Z"}
+    apply: {started_at: "2026-12-01T23:54:00Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-01T23:56:33Z"}
+    review: {started_at: "2026-12-01T23:56:33Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-02T00:01:50Z"}
+    hydrate: {started_at: "2026-12-02T00:01:50Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T00:04:50Z"}
+    ship: {started_at: "2026-12-02T00:04:50Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T00:05:31Z"}
+prs:
+    - https://github.com/sahil87/gig/pull/4
+base_branch: 261201-az12-gig-start-run
+change_type_source: explicit
+true_impact:
+    added: 4738
+    deleted: 314
+    net: 4424
+    excluding:
+        added: 3556
+        deleted: 198
+        net: 3358
+    tests:
+        added: 2038
+        deleted: 43
+        net: 1995
+    computed_at: "2026-12-02T00:05:31Z"
+    computed_at_stage: ship
+summary: Context hooks (hooks.d, 300 ms, hook layer in sources) and role registration (roles.d, gig hook/role commands); presets accept registered roles
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-02T00:05:31Z
