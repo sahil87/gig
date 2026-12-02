@@ -246,8 +246,8 @@ exist yet" (keeps `models` as not-yet), and is synced to `src/cmd/gig/skill.md` 
 
 ### Phase 2: Core implementation
 
-- [x] T004 Implement the role registry in `src/internal/roles/` (new `registry.go`): `Load(root)` reading `roles.d/*.yaml` fail-open, `Known`, `IsRegistered`, `Owners`, `List` (entries with name/source/by/about, shipped descriptions), `Warnings`; plus `Add(root, name, tool, about)` / `Remove(root, name, tool)` using `config.AtomicWrite`, idempotent, deleting the empty file. Keep `ValidName`/`IsShipped` <!-- R1 R2 R4 R5 R6 -->
-- [x] T005 Implement `src/internal/hooks/` (new package): `Load(root)` for `hooks.d/*.yaml` fail-open; a runner that executes hooks sequentially in name order with `Timeout = 300 * time.Millisecond`, own process group (`_unix.go` split like `src/internal/launch/exec_unix.go`), `WaitDelay`, stdin JSON, 64 KiB stdout cap, the R11 classification with an injected "is this preset usable" predicate, returning the winning answer (name, preset, source), the first undefined-preset answer for display, and warnings; plus `Add`/`Remove` file helpers with atomic write <!-- R7 R8 R9 R10 R11 -->
+- [x] T004 Implement the role registry in `src/internal/roles/` (new `registry.go`): `Load(root)` reading `roles.d/*.yaml` fail-open, `Known`, `IsRegistered`, `Owners`, `List` (entries with name/source/by/about, shipped descriptions), `Warnings`; plus `Add(root, name, tool, about)` / `Remove(root, name, tool)` using `config.AtomicWrite`, idempotent, deleting the empty file. Keep `ValidName`/`IsShipped` <!-- R1 R2 R4 R5 R6 --> <!-- rework: readForUpdate must refuse (exit 1) to rewrite a roles.d file whose read produced warnings, instead of dropping skipped content -->
+- [x] T005 Implement `src/internal/hooks/` (new package): `Load(root)` for `hooks.d/*.yaml` fail-open; a runner that executes hooks sequentially in name order with `Timeout = 300 * time.Millisecond`, own process group (`_unix.go` split like `src/internal/launch/exec_unix.go`), `WaitDelay`, stdin JSON, 64 KiB stdout cap, the R11 classification with an injected "is this preset usable" predicate, returning the winning answer (name, preset, source), the first undefined-preset answer for display, and warnings; plus `Add`/`Remove` file helpers with atomic write <!-- R7 R8 R9 R10 R11 --> <!-- rework: {"preset": null} must warn as an invalid preset name; share 128+N exit status with launch via a small internal package; drop unused usable param of Hook.ask -->
 - [x] T006 Wire the hook stage into `src/internal/resolve/select.go` and `resolve.go`: add `OriginHook`, carry hook name/detail in `Origin`, accept hook results through an injected interface/func (no process spawning inside `resolve`), skip hooks entirely when `--preset` is set, add `Source.Detail` (omitempty) and the always-present `hook` layer between `flag` and `config`, and compute `registered` from a known-role predicate instead of `roles.IsShipped` <!-- R2 R8 R12 R14 -->
 - [x] T007 Make preset validation use known roles: give `presets.Editor` the registry (or a known-role predicate) and change `checkReferences` in `src/internal/presets/validate.go` to the `"x" is not a known role (known: …)` message; pass the registry from `src/cmd/gig/preset.go` <!-- R3 -->
 - [x] T008 Update `src/internal/render/render.go`: `presetLabel` for `OriginHook` (`hook <name>` / `hook <name> (<source>)`), role label `shipped`/`registered`/`unregistered`; add `RoleList` and `HookList` renderers (aligned columns, header row) <!-- R4 R13 R15 -->
@@ -256,8 +256,8 @@ exist yet" (keeps `models` as not-yet), and is synced to `src/cmd/gig/skill.md` 
 
 - [x] T009 Load the registry and hooks in `loadContext` (`src/cmd/gig/who.go`) and pass them through `lookupRequest.resolve` (`src/cmd/gig/lookup.go`) so `who`, `start` and `run` share the hook stage; include registry/hook load warnings in output <!-- R2 R8 R12 -->
 - [x] T010 Add `src/cmd/gig/role.go` (`roleCmd` group: `ls`, `add --by --about`, `rm --by`, all `--json`) and `src/cmd/gig/hook.go` (`hookCmd` group: `ls`, `add <name> -- <argv…>`, `rm`, all `--json`), thin over internal packages; register both in `src/cmd/gig/main.go` <!-- R4 R5 R6 R13 -->
-- [x] T011 Update help text: root `Long` in `src/cmd/gig/main.go` (hooks and roles exist; model discovery not yet), preset order in `who`/`start`/`run` `Long` text; `Short`/`Long`/`Example` for every new command per `shll standards` (help standard) <!-- R16 -->
-- [x] T012 Run `cd src && go build ./... && go test ./...` (or `just test`) until green; commit implementation as `feat: …` commits <!-- R1 R2 R3 R4 R5 R6 R7 R8 R9 R10 R11 R12 R13 R14 R15 -->
+- [x] T011 Update help text: root `Long` in `src/cmd/gig/main.go` (hooks and roles exist; model discovery not yet), preset order in `who`/`start`/`run` `Long` text; `Short`/`Long`/`Example` for every new command per `shll standards` (help standard) <!-- R16 --> <!-- rework: rewrap start/run Long help to ~80 cols; lookup.go uses the nameRule constant -->
+- [x] T012 Run `cd src && go build ./... && go test ./...` (or `just test`) until green; commit implementation as `feat: …` commits <!-- R1 R2 R3 R4 R5 R6 R7 R8 R9 R10 R11 R12 R13 R14 R15 --> <!-- rework: re-run vet and tests after the fixes -->
 
 ### Phase 4: Docs
 
@@ -273,54 +273,59 @@ exist yet" (keeps `models` as not-yet), and is synced to `src/cmd/gig/skill.md` 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `roles.d/<tool>.yaml` is read with the documented shape, and bad files/entries warn without failing a lookup
-- [ ] A-002 R2: shipped and registered roles report `registered: true` without warning; unknown roles still warn and resolve as workers
-- [ ] A-003 R3: preset writes accept registered role keys and refuse unknown ones with exit 1 and the "not a known role" message, writing nothing
-- [ ] A-004 R4: `gig role ls` human and JSON output match the documented columns and `{name, source, by, about}` shape, one entry per role
-- [ ] A-005 R5: `gig role add` is idempotent, writes only `roles.d/<tool>.yaml`, refuses shipped names (exit 1) and bad input (exit 2)
-- [ ] A-006 R6: `gig role rm` removes the pair, deletes an empty file, exits 1 for an unknown pair, and warns about presets still assigning a no-longer-known role
-- [ ] A-007 R7: `hooks.d/<name>.yaml` with `argv` is read fail-open
-- [ ] A-008 R8: preset selection order is flag → hooks → config → repo → claude; `--preset` starts no hook; first usable answer wins in name order
-- [ ] A-009 R13: `gig hook ls|add|rm` behave per the documented outputs, JSON shapes and exit codes
+- [x] A-001 R1: `roles.d/<tool>.yaml` is read with the documented shape, and bad files/entries warn without failing a lookup
+- [x] A-002 R2: shipped and registered roles report `registered: true` without warning; unknown roles still warn and resolve as workers
+- [x] A-003 R3: preset writes accept registered role keys and refuse unknown ones with exit 1 and the "not a known role" message, writing nothing
+- [x] A-004 R4: `gig role ls` human and JSON output match the documented columns and `{name, source, by, about}` shape, one entry per role
+- [x] A-005 R5: `gig role add` is idempotent, writes only `roles.d/<tool>.yaml`, refuses shipped names (exit 1) and bad input (exit 2)
+- [x] A-006 R6: `gig role rm` removes the pair, deletes an empty file, exits 1 for an unknown pair, and warns about presets still assigning a no-longer-known role
+- [x] A-007 R7: `hooks.d/<name>.yaml` with `argv` is read fail-open
+- [x] A-008 R8: preset selection order is flag → hooks → config → repo → claude; `--preset` starts no hook; first usable answer wins in name order
+- [x] A-009 R13: `gig hook ls|add|rm` behave per the documented outputs, JSON shapes and exit codes
 
 ### Behavioral Correctness
 
-- [ ] A-010 R9: a hook receives the caller's environment, working directory and `{"role","cwd"}` on stdin, and is executed without a shell
-- [ ] A-011 R10: a hook exceeding 300 ms is killed (process group) and the lookup returns promptly with the timeout warning
-- [ ] A-012 R11: each classification row produces the documented result and warning text; empty output and empty `preset` produce no warning
-- [ ] A-013 R12: `gig start` and `gig run` resolve through hooks exactly as `gig who`
-- [ ] A-014 R14: `sources` order is flag, hook, config, repo, preset, cli; the hook layer's name/detail/set follow the documented rules, including under `--preset`
-- [ ] A-015 R15: human `who` shows `hook <name> (<source>)` for a hook-selected preset and `shipped`/`registered`/`unregistered` for the role
+- [x] A-010 R9: a hook receives the caller's environment, working directory and `{"role","cwd"}` on stdin, and is executed without a shell
+- [x] A-011 R10: a hook exceeding 300 ms is killed (process group) and the lookup returns promptly with the timeout warning
+- [x] A-012 R11: each classification row produces the documented result and warning text; empty output and empty `preset` produce no warning (re-review: `{"preset": null}` now warns as an invalid preset name, `src/internal/hooks/hooks.go:139-146`, covered by the `preset null` row in `TestRun_Classification`)
+- [x] A-013 R12: `gig start` and `gig run` resolve through hooks exactly as `gig who`
+- [x] A-014 R14: `sources` order is flag, hook, config, repo, preset, cli; the hook layer's name/detail/set follow the documented rules, including under `--preset`
+- [x] A-015 R15: human `who` shows `hook <name> (<source>)` for a hook-selected preset and `shipped`/`registered`/`unregistered` for the role
 
 ### Scenario Coverage
 
-- [ ] A-016 R11: tests cover silent, non-zero, invalid JSON, missing binary, timeout, undefined preset, two hooks in order, and env/cwd/stdin receipt
-- [ ] A-017 R5: tests cover idempotent add, only-own-file writes, role valid in a preset after add and invalid after rm, and `role ls --json` with owners
-- [ ] A-018 R16: help-dump test lists `hook` and `role` with `ls`, `add`, `rm`; the skill-sync test passes
+- [x] A-016 R11: tests cover silent, non-zero, invalid JSON, missing binary, timeout, undefined preset, two hooks in order, and env/cwd/stdin receipt
+- [x] A-017 R5: tests cover idempotent add, only-own-file writes, role valid in a preset after add and invalid after rm, and `role ls --json` with owners
+- [x] A-018 R16: help-dump test lists `hook` and `role` with `ls`, `add`, `rm`; the skill-sync test passes
 
 ### Edge Cases & Error Handling
 
-- [ ] A-019 R10: a hook whose grandchild keeps stdout open still cannot hold the lookup past the limit (bounded by `WaitDelay`)
-- [ ] A-020 R11: over-long stdout (>64 KiB) and trailing data after the JSON object are treated as invalid output
-- [ ] A-021 R13: `gig hook add` with no argv after `--`, or with two positionals before `--`, exits 2; `--json` failures print the error envelope
+- [x] A-019 R10: a hook whose grandchild keeps stdout open still cannot hold the lookup past the limit (bounded by `WaitDelay`)
+- [x] A-020 R11: over-long stdout (>64 KiB) and trailing data after the JSON object are treated as invalid output
+- [x] A-021 R13: `gig hook add` with no argv after `--`, or with two positionals before `--`, exits 2; `--json` failures print the error envelope
 
 ### Code Quality
 
-- [ ] A-022 Pattern consistency: new commands follow the `xxxCmd()` constructor, `usageArgs`, `envelope.Usage` and `writeEnvelope` patterns; new loaders follow the fail-open style of `clis`/`presets`
-- [ ] A-023 No unnecessary duplication: atomic writes use `config.AtomicWrite`; argv quoting uses `render.QuoteArgv`; name checks use `roles.ValidName`
-- [ ] A-024 Readability: no function over ~50 lines without reason; timeouts, size caps and length limits are named constants, not magic numbers
-- [ ] A-025 Tests first: the `test:` commit with the failing tests precedes every implementation commit in `git log` (Constitution IX)
-- [ ] A-026 Thin commands: logic lives in `src/internal/`; `src/internal/resolve` spawns no processes (Constitution VIII, IV)
+- [x] A-022 Pattern consistency: new commands follow the `xxxCmd()` constructor, `usageArgs`, `envelope.Usage` and `writeEnvelope` patterns; new loaders follow the fail-open style of `clis`/`presets`
+- [x] A-023 No unnecessary duplication: atomic writes use `config.AtomicWrite`; argv quoting uses `render.QuoteArgv`; name checks use `roles.ValidName`
+- [x] A-024 Readability: no function over ~50 lines without reason; timeouts, size caps and length limits are named constants, not magic numbers
+- [x] A-025 Tests first: the `test:` commit with the failing tests precedes every implementation commit in `git log` (Constitution IX)
+- [x] A-026 Thin commands: logic lives in `src/internal/`; `src/internal/resolve` spawns no processes (Constitution VIII, IV)
 
 ### Security
 
-- [ ] A-027 R9: hooks are exec'd from argv with no shell interpolation; hook stderr is not echoed and no environment values are printed
+- [x] A-027 R9: hooks are exec'd from argv with no shell interpolation; hook stderr is not echoed and no environment values are printed
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `src/internal/render/render.go` `CLIList` and `PresetList` — their hand-rolled width/padding code can now be expressed with the new `columns` helper (`render.go` `columns`), which `RoleList` and `HookList` already use
+- `src/internal/presets/validate.go:98` and `src/internal/resolve/select.go:40` inline name-rule text — the new `nameRule` constant (`src/cmd/gig/role.go:18`) is a third copy of the same text; one exported constant in `internal/roles` next to `ValidName` would serve all three
 
 ## Assumptions
 
@@ -333,10 +338,11 @@ exist yet" (keeps `models` as not-yet), and is synced to `src/cmd/gig/skill.md` 
 | 5 | Confident | Process-group handling lives in a `_unix.go` file, mirroring `src/internal/launch/exec_unix.go` | Existing Unix-only exec split in the repo; gig targets Linux/macOS | S:60 R:90 A:80 D:75 |
 | 6 | Confident | Hook files are read only on lookups (`lookupRequest.resolve`), not in `loadContext`; `preset`/`role`/`clis` commands never touch `hooks.d/` or warn about it | R8 and the intake say only `who`, `start`, `run` use hooks; this keeps malformed hook files from adding noise to unrelated commands | S:70 R:90 A:80 D:70 |
 | 7 | Confident | `roles.Load` and `hooks.Load` return no error (a missing directory is empty; every read problem is a warning); `Resolve` takes a trailing `Deps{Known, Hooks}` struct and `resolve` imports `hooks` only for its answer types | Fail-open readers have no error to return; a struct keeps `Resolve`'s signature stable as inputs are added and keeps process spawning behind the `HookRunner` interface | S:55 R:85 A:75 D:65 |
-| 8 | Confident | `gig role add`/`rm` over an existing `roles.d/<tool>.yaml` that cannot be parsed fails (exit 1, `cannot update <path>: …`, file untouched) instead of overwriting it | A rewrite would silently discard what the fail-open reader had skipped; refusing is the safe reading of R5/R6 | S:55 R:85 A:70 D:65 |
+| 8 | Confident | `gig role add`/`rm` over an existing `roles.d/<tool>.yaml` that cannot be parsed, or whose reading produced any warning (shipped/invalid names, unknown keys, non-mapping `roles`), fails (exit 1, `cannot update <path>: <first warning>; fix or remove the file first`), nothing written | A rewrite from what the reader kept would silently discard what it skipped; refusing is the safe reading of R5/R6 (widened in rework cycle 1) | S:60 R:85 A:75 D:70 |
 | 9 | Confident | A hook counts as timed out when the 300 ms context expired and `Wait` returned an error; `cmd.WaitDelay` is 100 ms; a hook killed by a signal reports status 128+N | Matches R10 ("whole process group is killed and waiting for its pipes is bounded") with a margin that still returns well under the 1.5 s test bound | S:55 R:90 A:75 D:65 |
 | 10 | Confident | A hook answer with `"preset": null` (or any non-string) is "invalid preset name"; only an absent key or `""` is silent | R11 lists "not a string" as invalid and "absent or empty" as silent; null is not a string | S:60 R:85 A:80 D:70 |
 | 11 | Confident | "User presets still assign it" (R6) means user presets whose own `roles` contain the role, not ones that only inherit it through `extends` | The warning tells the user which files to edit; an inherited assignment lives in the parent, which is listed if it is a user preset | S:55 R:85 A:70 D:65 |
 | 12 | Confident | `docs/site/skill.md` was condensed (preset file example, CLI-definitions section, JSON example) to fit the hook and role content under the 150-line budget | The skill standard caps bundles at 150 lines and a test enforces it; the dropped detail is still in `gig preset`/`gig clis` help | S:60 R:85 A:80 D:70 |
+| 13 | Confident | The 128+signal exit status lives in a new `src/internal/proc` package (`ExitStatus(*os.ProcessState)`) used by `launch` and `hooks` | `launch` imports `resolve` imports `hooks`, so neither can import the other; a leaf package removes the duplicated convention | S:60 R:90 A:75 D:70 |
 
-12 assumptions (1 certain, 11 confident, 0 tentative).
+13 assumptions (1 certain, 12 confident, 0 tentative).
