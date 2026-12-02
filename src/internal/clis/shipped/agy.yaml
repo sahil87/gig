@@ -1,0 +1,11 @@
+description: "agy (Gemini) — flags from fab 2.31.1 defaults.yaml (clis.agy); not checked — not installed on the authoring machine"
+start: [agy, --dangerously-skip-permissions, --model, "{model}"]
+run: [agy, --dangerously-skip-permissions, --print-timeout, 120m, --model, "{model}"]
+prompt: "flag:-p"
+roles:
+  session: { model: gemini-3.1-pro-high }
+  worker: { model: gemini-3.1-pro-high }
+  review: { model: gemini-3.1-pro-high }
+  quick: { model: gemini-3.6-flash-low }
+can: { run: true, resume: false, native: false }
+skill_prefix: "/"

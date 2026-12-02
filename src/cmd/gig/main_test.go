@@ -38,10 +38,34 @@ type result struct {
 	exit           int
 }
 
-func run(t *testing.T, args ...string) result {
+// opts controls the environment one gig invocation runs in. The zero value
+// gives a fresh empty HOME, a clean minimal environment and a temp working
+// directory; no test ever sees the caller's real HOME or ~/.config/gig/.
+type opts struct {
+	home   string   // HOME for the process; default: a fresh t.TempDir()
+	noHome bool     // leave HOME unset entirely
+	env    []string // extra KEY=VALUE entries
+	dir    string   // working directory; default: a fresh t.TempDir()
+	stdin  string
+}
+
+// runEnv runs the built binary under o and captures stdout, stderr and exit.
+func runEnv(t *testing.T, o opts, args ...string) result {
 	t.Helper()
+	if o.home == "" && !o.noHome {
+		o.home = t.TempDir()
+	}
+	if o.dir == "" {
+		o.dir = t.TempDir()
+	}
 	cmd := exec.Command(gigBinary, args...)
-	cmd.Env = append(os.Environ(), "NO_COLOR=1")
+	cmd.Dir = o.dir
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "NO_COLOR=1"}
+	if !o.noHome {
+		cmd.Env = append(cmd.Env, "HOME="+o.home)
+	}
+	cmd.Env = append(cmd.Env, o.env...)
+	cmd.Stdin = strings.NewReader(o.stdin)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	exit := 0
@@ -53,6 +77,34 @@ func run(t *testing.T, args ...string) result {
 		exit = ee.ExitCode()
 	}
 	return result{out.String(), errb.String(), exit}
+}
+
+// run runs gig with an empty temp HOME.
+func run(t *testing.T, args ...string) result {
+	t.Helper()
+	return runEnv(t, opts{}, args...)
+}
+
+// mkdir creates dir (and parents), failing the test on error.
+func mkdir(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// writeCLI writes <home>/.config/gig/clis/<name>.yaml and returns its path.
+func writeCLI(t *testing.T, home, name, body string) string {
+	t.Helper()
+	dir := filepath.Join(home, ".config", "gig", "clis")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, name+".yaml")
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 // The version standard: exit 0, stdout only, first line `gig version <v>`.
@@ -94,7 +146,7 @@ func TestHelpDump_Envelope(t *testing.T) {
 	for _, c := range doc.Root.Commands {
 		names[c.Name] = true
 	}
-	for _, want := range []string{"skill", "update"} {
+	for _, want := range []string{"skill", "update", "who", "clis"} {
 		if !names[want] {
 			t.Errorf("tree missing %q: %v", want, names)
 		}

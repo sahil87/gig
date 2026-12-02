@@ -1,0 +1,6 @@
+description: "Kimi CLI — flags from fab 2.31.1 defaults.yaml (clis.kimi), checked against kimi 2.7.3; ships no model, so kimi uses the user's default_model"
+start: [kimi, --auto, -m, "{model}"]
+run: [kimi, -m, "{model}"]
+prompt: "flag:-p"
+can: { run: true, resume: false, native: false }
+skill_prefix: "/"

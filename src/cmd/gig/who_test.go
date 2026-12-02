@@ -1,0 +1,570 @@
+package main
+
+import (
+	"encoding/json"
+	"reflect"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// whoResult mirrors `result` of the `gig who --json` envelope.
+type whoResult struct {
+	Role       string `json:"role"`
+	Registered bool   `json:"registered"`
+	Preset     string `json:"preset"`
+	CLI        string `json:"cli"`
+	Model      string `json:"model"`
+	Effort     string `json:"effort"`
+	Command    struct {
+		Start  []string `json:"start"`
+		Run    []string `json:"run"`
+		Prompt string   `json:"prompt"`
+	} `json:"command"`
+	Env map[string]string `json:"env"`
+	Can struct {
+		Run    bool     `json:"run"`
+		Effort []string `json:"effort"`
+		Resume bool     `json:"resume"`
+		Native bool     `json:"native"`
+	} `json:"can"`
+	SkillPrefix string `json:"skill_prefix"`
+}
+
+type whoSource struct {
+	Layer string            `json:"layer"`
+	Name  string            `json:"name"`
+	Set   map[string]string `json:"set"`
+}
+
+type whoEnvelope struct {
+	Schema   int             `json:"schema"`
+	Result   whoResult       `json:"result"`
+	Sources  []whoSource     `json:"sources"`
+	Warnings []string        `json:"warnings"`
+	Error    json.RawMessage `json:"error"`
+}
+
+// whoJSON runs `gig who <args> --json`, requires exit 0 and decodes stdout.
+func whoJSON(t *testing.T, o opts, args ...string) (whoEnvelope, result) {
+	t.Helper()
+	r := runEnv(t, o, append([]string{"who"}, append(args, "--json")...)...)
+	if r.exit != 0 {
+		t.Fatalf("gig who %v: exit %d, stderr %q, stdout %q", args, r.exit, r.stderr, r.stdout)
+	}
+	var env whoEnvelope
+	if err := json.Unmarshal([]byte(r.stdout), &env); err != nil {
+		t.Fatalf("gig who %v: stdout is not one JSON object: %v\n%s", args, err, r.stdout)
+	}
+	if env.Schema != 1 {
+		t.Errorf("schema = %d, want 1", env.Schema)
+	}
+	return env, r
+}
+
+// errorEnvelope decodes the --json error envelope from stdout.
+func errorEnvelope(t *testing.T, r result) (code, message string) {
+	t.Helper()
+	var env struct {
+		Schema int `json:"schema"`
+		Error  struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+		Result json.RawMessage `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &env); err != nil {
+		t.Fatalf("stdout is not an error envelope: %v\n%q", err, r.stdout)
+	}
+	if env.Schema != 1 || env.Result != nil {
+		t.Errorf("error envelope = %s, want schema 1 and no result", r.stdout)
+	}
+	return env.Error.Code, env.Error.Message
+}
+
+func TestWho_DefaultRoleIsSession(t *testing.T) {
+	o := opts{home: t.TempDir(), dir: t.TempDir()} // same {dir} for both lookups
+	a, _ := whoJSON(t, o)
+	b, _ := whoJSON(t, o, "session")
+	if !reflect.DeepEqual(a, b) {
+		t.Errorf("`gig who` = %+v\n`gig who session` = %+v", a, b)
+	}
+	if a.Result.Role != "session" || !a.Result.Registered {
+		t.Errorf("role = %q registered = %v", a.Result.Role, a.Result.Registered)
+	}
+}
+
+func TestWho_RoleTable(t *testing.T) {
+	cases := []struct {
+		args               []string
+		cli, model, effort string
+	}{
+		{[]string{"session"}, "claude", "opus", "high"},
+		{[]string{"worker"}, "claude", "sonnet", "high"},
+		{[]string{"review"}, "claude", "opus", "high"},
+		{[]string{"quick"}, "claude", "sonnet", "medium"},
+		{[]string{"session", "--cli", "codex"}, "codex", "gpt-6-astra", "high"},
+		{[]string{"worker", "--cli", "codex"}, "codex", "gpt-6-astra", "high"},
+		{[]string{"review", "--cli", "codex"}, "codex", "gpt-5.6-sol", "xhigh"},
+		{[]string{"quick", "--cli", "codex"}, "codex", "gpt-5.6-luna", "low"},
+		{[]string{"session", "--cli", "agy"}, "agy", "gemini-3.1-pro-high", ""},
+		{[]string{"quick", "--cli", "agy"}, "agy", "gemini-3.6-flash-low", ""},
+	}
+	for _, c := range cases {
+		t.Run(strings.Join(c.args, "_"), func(t *testing.T) {
+			env, _ := whoJSON(t, opts{}, c.args...)
+			got := env.Result
+			if got.CLI != c.cli || got.Model != c.model || got.Effort != c.effort {
+				t.Errorf("got %s/%s/%s, want %s/%s/%s", got.CLI, got.Model, got.Effort, c.cli, c.model, c.effort)
+			}
+			if got.Preset != "claude" {
+				t.Errorf("preset = %q, want the built-in claude", got.Preset)
+			}
+		})
+	}
+}
+
+func TestWho_FlagsOverride(t *testing.T) {
+	env, _ := whoJSON(t, opts{}, "review", "--model", "m1", "--effort", "low")
+	if r := env.Result; r.CLI != "claude" || r.Model != "m1" || r.Effort != "low" {
+		t.Errorf("got %s/%s/%s, want claude/m1/low", r.CLI, r.Model, r.Effort)
+	}
+	want := []string{"claude", "--permission-mode", "bypassPermissions", "-n"}
+	if got := env.Result.Command.Start[:4]; !reflect.DeepEqual(got, want) {
+		t.Errorf("start prefix = %v, want %v", got, want)
+	}
+	if !contains(env.Result.Command.Start, "m1") || !contains(env.Result.Command.Start, "low") {
+		t.Errorf("start %v lacks the overridden model and effort", env.Result.Command.Start)
+	}
+
+	// --cli re-derives; --model on top of it keeps that CLI's own effort.
+	env, _ = whoJSON(t, opts{}, "review", "--cli", "codex", "--model", "m2")
+	if r := env.Result; r.CLI != "codex" || r.Model != "m2" || r.Effort != "xhigh" {
+		t.Errorf("got %s/%s/%s, want codex/m2/xhigh", r.CLI, r.Model, r.Effort)
+	}
+}
+
+func contains(list []string, want string) bool {
+	for _, s := range list {
+		if s == want {
+			return true
+		}
+	}
+	return false
+}
+
+func TestWho_UnknownRoleResolvesAsWorker(t *testing.T) {
+	env, r := whoJSON(t, opts{}, "foo")
+	got := env.Result
+	if got.Role != "foo" || got.Registered {
+		t.Errorf("role = %q registered = %v, want foo / false", got.Role, got.Registered)
+	}
+	if got.CLI != "claude" || got.Model != "sonnet" || got.Effort != "high" {
+		t.Errorf("got %s/%s/%s, want the worker's claude/sonnet/high", got.CLI, got.Model, got.Effort)
+	}
+	const warn = `warning: role "foo" is not registered; resolving it as a worker`
+	if !strings.Contains(r.stderr, warn) {
+		t.Errorf("stderr = %q, want it to contain %q", r.stderr, warn)
+	}
+	if len(env.Warnings) != 1 || !strings.Contains(env.Warnings[0], `role "foo" is not registered`) {
+		t.Errorf("warnings = %v", env.Warnings)
+	}
+}
+
+func TestWho_InvalidRoleNameIsUsageError(t *testing.T) {
+	for _, bad := range []string{"has space", "bad/name", ".hidden"} {
+		r := runEnv(t, opts{}, "who", bad)
+		if r.exit != 2 || r.stdout != "" || r.stderr == "" {
+			t.Errorf("who %q: exit %d, stdout %q, stderr %q; want exit 2 with only stderr", bad, r.exit, r.stdout, r.stderr)
+		}
+	}
+	r := runEnv(t, opts{}, "who", "bad/name", "--json")
+	code, msg := errorEnvelope(t, r)
+	if r.exit != 2 || code != "usage" || !strings.Contains(msg, "bad/name") {
+		t.Errorf("exit %d, code %q, message %q", r.exit, code, msg)
+	}
+}
+
+func TestWho_EnvelopeShape(t *testing.T) {
+	env, r := whoJSON(t, opts{}, "review", "--cli", "codex")
+	if r.stderr != "" {
+		t.Errorf("stderr = %q, want empty", r.stderr)
+	}
+	got := env.Result
+	if got.Role != "review" || !got.Registered || got.Preset != "claude" ||
+		got.CLI != "codex" || got.Model != "gpt-5.6-sol" || got.Effort != "xhigh" {
+		t.Errorf("result = %+v", got)
+	}
+	wantStart := []string{"codex", "--dangerously-bypass-approvals-and-sandbox", "-m", "gpt-5.6-sol", "-c", "model_reasoning_effort=xhigh"}
+	wantRun := []string{"codex", "exec", "--dangerously-bypass-approvals-and-sandbox", "-m", "gpt-5.6-sol", "-c", "model_reasoning_effort=xhigh"}
+	if !reflect.DeepEqual(got.Command.Start, wantStart) || !reflect.DeepEqual(got.Command.Run, wantRun) || got.Command.Prompt != "stdin" {
+		t.Errorf("command = %+v", got.Command)
+	}
+	if got.Env == nil || len(got.Env) != 0 {
+		t.Errorf("env = %v, want {}", got.Env)
+	}
+	if !got.Can.Run || got.Can.Resume || got.Can.Native || !reflect.DeepEqual(got.Can.Effort, []string{"low", "medium", "high", "xhigh"}) {
+		t.Errorf("can = %+v", got.Can)
+	}
+	if got.SkillPrefix != "$" {
+		t.Errorf("skill_prefix = %q, want $", got.SkillPrefix)
+	}
+
+	// sources: flag, preset, cli — in precedence order, shadowed values kept.
+	want := []whoSource{
+		{Layer: "flag", Set: map[string]string{"cli": "codex"}},
+		{Layer: "preset", Name: "claude", Set: map[string]string{"cli": "claude"}},
+		{Layer: "cli", Name: "codex", Set: map[string]string{"model": "gpt-5.6-sol", "effort": "xhigh"}},
+	}
+	if !reflect.DeepEqual(env.Sources, want) {
+		t.Errorf("sources = %+v\nwant     %+v", env.Sources, want)
+	}
+
+	// warnings is always present as an array, even when empty.
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(r.stdout), &raw); err != nil {
+		t.Fatal(err)
+	}
+	if string(raw["warnings"]) != "[]" {
+		t.Errorf("warnings = %s, want []", raw["warnings"])
+	}
+	if _, ok := raw["error"]; ok {
+		t.Error("success envelope must not carry error")
+	}
+}
+
+func TestWho_SourcesWithNoFlagsKeepsEmptyFlagLayer(t *testing.T) {
+	env, _ := whoJSON(t, opts{}, "worker")
+	if len(env.Sources) != 3 || env.Sources[0].Layer != "flag" || env.Sources[1].Layer != "preset" || env.Sources[2].Layer != "cli" {
+		t.Fatalf("sources = %+v", env.Sources)
+	}
+	if env.Sources[0].Set == nil || len(env.Sources[0].Set) != 0 {
+		t.Errorf("flag.set = %v, want {}", env.Sources[0].Set)
+	}
+	if got := env.Sources[1].Set["cli"]; got != "claude" {
+		t.Errorf("preset.set.cli = %q", got)
+	}
+}
+
+func TestWho_FlagLayerRecordsModelAndEffort(t *testing.T) {
+	env, _ := whoJSON(t, opts{}, "worker", "--model", "m9", "--effort", "low")
+	want := map[string]string{"model": "m9", "effort": "low"}
+	if !reflect.DeepEqual(env.Sources[0].Set, want) {
+		t.Errorf("flag.set = %v, want %v", env.Sources[0].Set, want)
+	}
+	// The cli layer still lists what it supplied, shadowed.
+	cli := env.Sources[2]
+	if cli.Set["model"] != "sonnet" || cli.Set["effort"] != "high" {
+		t.Errorf("cli.set = %v, want shadowed sonnet/high", cli.Set)
+	}
+}
+
+func TestWho_UnknownCLI(t *testing.T) {
+	r := runEnv(t, opts{}, "who", "--cli", "nope")
+	if r.exit != 1 || r.stdout != "" {
+		t.Fatalf("exit %d, stdout %q", r.exit, r.stdout)
+	}
+	if !strings.Contains(r.stderr, `gig: unknown CLI "nope" (known: agy, claude, codex, kimi)`) {
+		t.Errorf("stderr = %q", r.stderr)
+	}
+
+	r = runEnv(t, opts{}, "who", "--cli", "nope", "--json")
+	code, msg := errorEnvelope(t, r)
+	if r.exit != 1 || code != "operational" || !strings.Contains(msg, `unknown CLI "nope"`) {
+		t.Errorf("exit %d, code %q, message %q", r.exit, code, msg)
+	}
+	if !strings.Contains(r.stderr, `unknown CLI "nope"`) {
+		t.Errorf("--json must still print the message on stderr, got %q", r.stderr)
+	}
+}
+
+func TestWho_UsageErrors(t *testing.T) {
+	cases := [][]string{
+		{"who", "--bogus"},
+		{"who", "--preset", "claude"}, // arrives in G2
+		{"who", "a", "b"},
+	}
+	for _, args := range cases {
+		r := runEnv(t, opts{}, args...)
+		if r.exit != 2 || r.stdout != "" || r.stderr == "" {
+			t.Errorf("gig %v: exit %d, stdout %q, stderr %q; want exit 2, stderr only", args, r.exit, r.stdout, r.stderr)
+		}
+		r = runEnv(t, opts{}, append(args, "--json")...)
+		code, msg := errorEnvelope(t, r)
+		if r.exit != 2 || code != "usage" || msg == "" || r.stderr == "" {
+			t.Errorf("gig %v --json: exit %d, code %q, message %q, stderr %q", args, r.exit, code, msg, r.stderr)
+		}
+	}
+	if r := runEnv(t, opts{}, "who", "--cli"); r.exit != 2 || r.stdout != "" {
+		t.Errorf("missing flag value: exit %d, stdout %q", r.exit, r.stdout)
+	}
+	// --json anywhere in the arguments, including before the bad flag.
+	r := runEnv(t, opts{}, "who", "--json", "--bogus")
+	if code, _ := errorEnvelope(t, r); r.exit != 2 || code != "usage" {
+		t.Errorf("--json first: exit %d, code %q", r.exit, code)
+	}
+}
+
+func TestWho_HumanLayout(t *testing.T) {
+	r := runEnv(t, opts{}, "who", "review", "--cli", "codex")
+	if r.exit != 0 || r.stderr != "" {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	lines := strings.Split(strings.TrimRight(r.stdout, "\n"), "\n")
+	if len(lines) != 8 {
+		t.Fatalf("want 8 lines, got %d:\n%s", len(lines), r.stdout)
+	}
+	cols := []struct{ field, value, source string }{
+		{"role", "review", "shipped"},
+		{"preset", "claude", "built-in"},
+		{"cli", "codex", "--cli"},
+		{"model", "gpt-5.6-sol", "cli codex"},
+		{"effort", "xhigh", "cli codex"},
+		{"prompt", "stdin", "cli codex"},
+	}
+	sourceCol := -1
+	for i, c := range cols {
+		re := regexp.MustCompile(`^` + regexp.QuoteMeta(c.field) + ` {2,}` + regexp.QuoteMeta(c.value) + ` {2,}` + regexp.QuoteMeta(c.source) + `$`)
+		if !re.MatchString(lines[i]) {
+			t.Errorf("line %d = %q, want field %q value %q source %q", i, lines[i], c.field, c.value, c.source)
+			continue
+		}
+		idx := strings.LastIndex(lines[i], c.source)
+		if sourceCol == -1 {
+			sourceCol = idx
+		} else if idx != sourceCol {
+			t.Errorf("line %d: source starts at column %d, others at %d (columns must align)", i, idx, sourceCol)
+		}
+	}
+	if want := "start    codex --dangerously-bypass-approvals-and-sandbox -m gpt-5.6-sol -c model_reasoning_effort=xhigh"; lines[6] != want {
+		t.Errorf("start line = %q\nwant        %q", lines[6], want)
+	}
+	if want := "run      codex exec --dangerously-bypass-approvals-and-sandbox -m gpt-5.6-sol -c model_reasoning_effort=xhigh"; lines[7] != want {
+		t.Errorf("run line = %q\nwant       %q", lines[7], want)
+	}
+}
+
+func TestWho_HumanLayoutSourcesAndQuoting(t *testing.T) {
+	// A flag-supplied model with a space is shell-quoted on the start line.
+	r := runEnv(t, opts{}, "who", "quick", "--model", "my model")
+	if r.exit != 0 {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if !regexp.MustCompile(`(?m)^model {2,}my model {2,}--model$`).MatchString(r.stdout) {
+		t.Errorf("model line missing or wrong source:\n%s", r.stdout)
+	}
+	if !regexp.MustCompile(`(?m)^start {4}claude .* --model 'my model' `).MatchString(r.stdout) {
+		t.Errorf("start line must shell-quote 'my model':\n%s", r.stdout)
+	}
+	if !regexp.MustCompile(`(?m)^effort {2,}medium {2,}cli claude$`).MatchString(r.stdout) {
+		t.Errorf("effort line should come from cli claude:\n%s", r.stdout)
+	}
+
+	// An unknown role is labelled unregistered, with the warning on stderr only.
+	r = runEnv(t, opts{}, "who", "foo")
+	if !regexp.MustCompile(`(?m)^role {2,}foo {2,}unregistered$`).MatchString(r.stdout) {
+		t.Errorf("role line:\n%s", r.stdout)
+	}
+	if strings.Contains(r.stdout, "warning") || !strings.Contains(r.stderr, "warning:") {
+		t.Errorf("warnings belong on stderr only: stdout %q stderr %q", r.stdout, r.stderr)
+	}
+
+	// Empty values print "-" with source "cli default"; kimi ships no model.
+	r = runEnv(t, opts{}, "who", "worker", "--cli", "kimi")
+	for _, field := range []string{"model", "effort"} {
+		if !regexp.MustCompile(`(?m)^` + field + ` {2,}- {2,}cli default$`).MatchString(r.stdout) {
+			t.Errorf("%s line must be `-` / `cli default`:\n%s", field, r.stdout)
+		}
+	}
+}
+
+func TestWho_EffortOnEffortlessCLIWarns(t *testing.T) {
+	env, r := whoJSON(t, opts{}, "worker", "--cli", "agy", "--effort", "high")
+	if env.Result.Effort != "" {
+		t.Errorf("effort = %q, want empty", env.Result.Effort)
+	}
+	const warn = `warning: CLI "agy" takes no effort; --effort ignored`
+	if !strings.Contains(r.stderr, warn) {
+		t.Errorf("stderr = %q, want %q", r.stderr, warn)
+	}
+	if len(env.Warnings) != 1 || !strings.Contains(env.Warnings[0], `CLI "agy" takes no effort`) {
+		t.Errorf("warnings = %v", env.Warnings)
+	}
+	for _, arg := range env.Result.Command.Start {
+		if arg == "high" {
+			t.Errorf("start %v must not carry the ignored effort", env.Result.Command.Start)
+		}
+	}
+}
+
+func TestWho_KimiShipsNoModel(t *testing.T) {
+	env, _ := whoJSON(t, opts{}, "worker", "--cli", "kimi")
+	got := env.Result
+	if got.Model != "" || got.Effort != "" {
+		t.Errorf("model/effort = %q/%q, want both empty", got.Model, got.Effort)
+	}
+	if !reflect.DeepEqual(got.Command.Start, []string{"kimi", "--auto"}) {
+		t.Errorf("start = %v, want [kimi --auto]", got.Command.Start)
+	}
+	if !reflect.DeepEqual(got.Command.Run, []string{"kimi"}) || got.Command.Prompt != "flag:-p" {
+		t.Errorf("run = %v prompt = %q", got.Command.Run, got.Command.Prompt)
+	}
+	if got.SkillPrefix != "/" {
+		t.Errorf("skill_prefix = %q", got.SkillPrefix)
+	}
+}
+
+func TestWho_ShippedAgyCommands(t *testing.T) {
+	env, _ := whoJSON(t, opts{}, "review", "--cli", "agy")
+	got := env.Result.Command
+	if !reflect.DeepEqual(got.Start, []string{"agy", "--dangerously-skip-permissions", "--model", "gemini-3.1-pro-high"}) {
+		t.Errorf("start = %v", got.Start)
+	}
+	wantRun := []string{"agy", "--dangerously-skip-permissions", "--print-timeout", "120m", "--model", "gemini-3.1-pro-high"}
+	if !reflect.DeepEqual(got.Run, wantRun) || got.Prompt != "flag:-p" {
+		t.Errorf("run = %v prompt = %q", got.Run, got.Prompt)
+	}
+}
+
+func TestWho_ClaudeStartNamesSessionAfterDir(t *testing.T) {
+	dir := t.TempDir() + "/myproj"
+	mkdir(t, dir)
+	env, _ := whoJSON(t, opts{dir: dir}, "session")
+	want := []string{"claude", "--permission-mode", "bypassPermissions", "-n", "myproj", "--model", "opus", "--effort", "high"}
+	if !reflect.DeepEqual(env.Result.Command.Start, want) {
+		t.Errorf("start = %v\nwant    %v", env.Result.Command.Start, want)
+	}
+	wantRun := []string{"claude", "-p", "--permission-mode", "bypassPermissions", "--model", "opus", "--effort", "high"}
+	if !reflect.DeepEqual(env.Result.Command.Run, wantRun) {
+		t.Errorf("run = %v\nwant  %v", env.Result.Command.Run, wantRun)
+	}
+	if !env.Result.Can.Native || env.Result.SkillPrefix != "/" {
+		t.Errorf("can = %+v skill_prefix = %q", env.Result.Can, env.Result.SkillPrefix)
+	}
+}
+
+func TestWho_WorkerEntryDoesNotFlowToOtherRoles(t *testing.T) {
+	home := t.TempDir()
+	writeCLI(t, home, "both", `description: worker and review entries
+start: [both, "{model}"]
+roles:
+  worker: { model: w, effort: low }
+  review: { model: r }
+`)
+	env, _ := whoJSON(t, opts{home: home}, "review", "--cli", "both")
+	if env.Result.Model != "r" {
+		t.Errorf("review model = %q, want its own entry r, not the worker's w", env.Result.Model)
+	}
+}
+
+func TestWho_WorkerEntryFallbackForRolesWithoutOne(t *testing.T) {
+	home := t.TempDir()
+	writeCLI(t, home, "wonly", `description: worker entry only
+start: [wonly, "{model}"]
+roles:
+  worker: { model: w, effort: low }
+`)
+	for _, role := range []string{"review", "quick", "worker", "foo"} {
+		env, _ := whoJSON(t, opts{home: home}, role, "--cli", "wonly")
+		if env.Result.Model != "w" || env.Result.Effort != "low" {
+			t.Errorf("%s: model/effort = %q/%q, want w/low", role, env.Result.Model, env.Result.Effort)
+		}
+	}
+	// session never borrows the worker's entry.
+	env, _ := whoJSON(t, opts{home: home}, "session", "--cli", "wonly")
+	if env.Result.Model != "" || env.Result.Effort != "" {
+		t.Errorf("session: model/effort = %q/%q, want both empty", env.Result.Model, env.Result.Effort)
+	}
+	if got := env.Result.Command.Start; !reflect.DeepEqual(got, []string{"wonly"}) {
+		t.Errorf("session start = %v, want the empty {model} argument dropped", got)
+	}
+}
+
+func TestWho_NoRunMeansCannotRun(t *testing.T) {
+	home := t.TempDir()
+	writeCLI(t, home, "interactive", `description: no headless form
+start: [interactive]
+can: { run: true }
+`)
+	env, r := whoJSON(t, opts{home: home}, "worker", "--cli", "interactive")
+	if env.Result.Can.Run {
+		t.Error("can.run must be false when the definition has no run, whatever the file says")
+	}
+	var raw struct {
+		Result struct {
+			Command map[string]any `json:"command"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &raw); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := raw.Result.Command["run"]; ok && v != nil {
+		t.Errorf("command.run = %v, want absent or null", v)
+	}
+
+	h := runEnv(t, opts{home: home}, "who", "worker", "--cli", "interactive")
+	if !regexp.MustCompile(`(?m)^run {6}-\s+\(CLI has no headless form\)$`).MatchString(h.stdout) {
+		t.Errorf("human run line:\n%s", h.stdout)
+	}
+}
+
+func TestWho_DoesNotTouchRealConfig(t *testing.T) {
+	// The harness always points HOME at a temp dir; a user file there is seen,
+	// and the same lookup in a different empty HOME does not see it.
+	home := t.TempDir()
+	writeCLI(t, home, "mine", "description: mine\nstart: [mine]\n")
+	if r := runEnv(t, opts{home: home}, "who", "--cli", "mine"); r.exit != 0 {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if r := runEnv(t, opts{}, "who", "--cli", "mine"); r.exit != 1 {
+		t.Errorf("a definition in another HOME must not be visible, exit %d", r.exit)
+	}
+}
+
+func TestUnknownCommandIsUsageError(t *testing.T) {
+	r := runEnv(t, opts{}, "bogus")
+	if r.exit != 2 || r.stdout != "" || !strings.Contains(r.stderr, `unknown command "bogus"`) {
+		t.Errorf("gig bogus: exit %d, stdout %q, stderr %q; want exit 2, stderr only", r.exit, r.stdout, r.stderr)
+	}
+	r = runEnv(t, opts{}, "bogus", "--json")
+	code, msg := errorEnvelope(t, r)
+	if r.exit != 2 || code != "usage" || !strings.Contains(msg, "bogus") {
+		t.Errorf("gig bogus --json: exit %d, code %q, message %q", r.exit, code, msg)
+	}
+	// A flag ahead of the unknown command does not hide it.
+	r = runEnv(t, opts{}, "bogus", "--cli", "x")
+	if r.exit != 2 || r.stdout != "" || !strings.Contains(r.stderr, `unknown command "bogus"`) {
+		t.Errorf("gig bogus --cli x: exit %d, stdout %q, stderr %q", r.exit, r.stdout, r.stderr)
+	}
+	// A bare `gig` still prints help and succeeds.
+	if r := runEnv(t, opts{}); r.exit != 0 || !strings.Contains(r.stdout, "Available Commands") {
+		t.Errorf("bare gig: exit %d, stdout %q", r.exit, r.stdout)
+	}
+}
+
+func TestJSONFlagDetection(t *testing.T) {
+	// --json=<bool> is honoured: true forms print the envelope, false does not.
+	for _, v := range []string{"1", "t", "TRUE", "true"} {
+		r := runEnv(t, opts{}, "who", "--json="+v, "--bogus")
+		if code, _ := errorEnvelope(t, r); r.exit != 2 || code != "usage" {
+			t.Errorf("--json=%s: exit %d, code %q", v, r.exit, code)
+		}
+	}
+	for _, v := range []string{"0", "false", "F"} {
+		r := runEnv(t, opts{}, "who", "--json="+v, "--bogus")
+		if r.exit != 2 || r.stdout != "" {
+			t.Errorf("--json=%s: exit %d, stdout %q; want no envelope", v, r.exit, r.stdout)
+		}
+	}
+	// A --json token that is the value of --cli/--model/--effort is not the flag.
+	for _, flag := range []string{"--cli", "--model", "--effort"} {
+		r := runEnv(t, opts{}, "who", flag, "--json")
+		if r.stdout != "" && strings.HasPrefix(strings.TrimSpace(r.stdout), "{") {
+			t.Errorf("who %s --json: stdout %q; --json was the flag's value, no envelope expected", flag, r.stdout)
+		}
+	}
+	r := runEnv(t, opts{}, "who", "--cli", "--json")
+	if r.exit != 1 || r.stdout != "" || !strings.Contains(r.stderr, `unknown CLI "--json"`) {
+		t.Errorf("who --cli --json: exit %d, stdout %q, stderr %q", r.exit, r.stdout, r.stderr)
+	}
+}

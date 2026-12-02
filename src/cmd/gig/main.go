@@ -3,8 +3,10 @@ package main
 import (
 	"fmt"
 	"os"
+	"strconv"
+	"strings"
 
-	"github.com/sahil87/gig/internal/toolkit"
+	"github.com/sahil87/gig/internal/envelope"
 	"github.com/spf13/cobra"
 )
 
@@ -12,6 +14,13 @@ import (
 var version = "dev"
 
 func main() {
+	root := newRootCmd(os.Args[1:])
+	if err := root.Execute(); err != nil {
+		os.Exit(report(err, os.Args[1:], os.Stdout, os.Stderr))
+	}
+}
+
+func newRootCmd(rawArgs []string) *cobra.Command {
 	root := &cobra.Command{
 		Use:   "gig",
 		Short: "Agent CLI roster — which agent plays which role, and how to start it",
@@ -19,21 +28,119 @@ func main() {
 
 gig is the one place that answers "which agent CLI, model and effort for this
 role, here?" so that orchestrators (fab, hexokit) and people ask the same
-question the same way. This build carries only the toolkit plumbing commands;
-the role and launch commands are not implemented yet.`,
+question the same way. This build can answer the question (who) and list the
+agent CLIs it knows (clis); presets, starting agents, context hooks and model
+discovery are not implemented yet.`,
+		Args:          cobra.ArbitraryArgs,
+		RunE:          runRoot,
 		Version:       version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
+	root.SetUsageTemplate(examplesAfterFlags(root.UsageTemplate()))
+	// Flag-parse errors are usage errors (exit 2), like argument-count errors.
+	// On the root, a misspelt command is reported as such even when flags
+	// follow it (`gig bogus --json`), since the root defines none of them.
+	root.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
+		if c == root {
+			if name := unknownCommand(root, rawArgs); name != "" {
+				return unknownCommandError(name, root.CommandPath())
+			}
+		}
+		return envelope.Usage("%v", err)
+	})
 
 	root.AddCommand(
+		whoCmd(),
+		clisCmd(),
 		updateCmd(),
 		skillCmd(),
 		helpDumpCmd(),
 	)
+	return root
+}
 
-	if err := root.Execute(); err != nil {
-		fmt.Fprintf(os.Stderr, "%s\n", err)
-		os.Exit(toolkit.ExitGeneralError)
+// examplesAfterFlags moves the Examples block below Flags: the toolkit help
+// standard puts a short summary first and usage examples after the flags.
+func examplesAfterFlags(tmpl string) string {
+	const examples = "{{if .HasExample}}\n\nExamples:\n{{.Example}}{{end}}"
+	const flags = "{{if .HasAvailableLocalFlags}}\n\nFlags:\n{{.LocalFlags.FlagUsages | trimTrailingWhitespaces}}{{end}}"
+	if !strings.Contains(tmpl, examples) || !strings.Contains(tmpl, flags) {
+		return tmpl
 	}
+	tmpl = strings.Replace(tmpl, examples, "", 1)
+	return strings.Replace(tmpl, flags, flags+examples, 1)
+}
+
+// report prints a failed command's error and returns the exit status. The
+// message always goes to stderr; with --json anywhere in the arguments it is
+// also printed as an error envelope on stdout, so even failures raised by
+// cobra before a command runs (bad flags, wrong argument counts) stay
+// machine-readable.
+func report(err error, args []string, stdout, stderr *os.File) int {
+	code, exit := envelope.Classify(err)
+	fmt.Fprintf(stderr, "gig: %s\n", err)
+	if jsonRequested(args) {
+		stdout.Write(envelope.Failure(code, err.Error()))
+	}
+	return exit
+}
+
+// runRoot makes a bare `gig` print help and any stray argument a usage error:
+// cobra reports an unknown command as a plain error, which would exit 1.
+func runRoot(cmd *cobra.Command, args []string) error {
+	if len(args) > 0 {
+		return unknownCommandError(args[0], cmd.CommandPath())
+	}
+	return cmd.Help()
+}
+
+func unknownCommandError(name, path string) error {
+	return envelope.Usage("unknown command %q for %q", name, path)
+}
+
+// unknownCommand returns the first positional token of rawArgs when it does
+// not name a subcommand of root, or "" when there is none.
+func unknownCommand(root *cobra.Command, rawArgs []string) string {
+	if found, _, _ := root.Find(rawArgs); found != root {
+		return ""
+	}
+	for i := 0; i < len(rawArgs); i++ {
+		switch a := rawArgs[i]; {
+		case a == "--":
+			return ""
+		case valueFlags[a]:
+			i++
+		case strings.HasPrefix(a, "-"):
+		default:
+			return a
+		}
+	}
+	return ""
+}
+
+// valueFlags are the flags that take a separate value argument, so the token
+// after one is that value even when it looks like --json.
+var valueFlags = map[string]bool{"--cli": true, "--model": true, "--effort": true}
+
+// jsonRequested reports whether --json is on in the raw arguments: bare
+// `--json`, or `--json=<bool>` with a true value, before any "--" terminator
+// and not as the value of a preceding value-taking flag.
+func jsonRequested(args []string) bool {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--":
+			return false
+		case valueFlags[a]:
+			i++ // the next token is this flag's value
+		case a == "--json":
+			return true
+		case strings.HasPrefix(a, "--json="):
+			if on, err := strconv.ParseBool(strings.TrimPrefix(a, "--json=")); err == nil {
+				return on
+			}
+		}
+	}
+	return false
 }
