@@ -44,15 +44,14 @@ or no $HOME, 2 usage error.`,
 				return err
 			}
 			answers := models.Lookup(list, models.Options{Refresh: refresh})
-			if err := noneAnswered(answers); err != nil {
-				printWarnings(cmd, defs.Warnings) // the error itself names each CLI and why
-				return err
-			}
 			warnings := append([]string{}, defs.Warnings...)
 			for _, a := range answers {
 				warnings = append(warnings, a.Warnings...)
 			}
-			printWarnings(cmd, warnings)
+			printWarnings(cmd, warnings) // stderr, before any error
+			if err := noneAnswered(answers); err != nil {
+				return err
+			}
 			if asJSON {
 				return writeEnvelope(cmd, answers, nil, warnings)
 			}
