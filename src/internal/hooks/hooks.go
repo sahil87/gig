@@ -185,7 +185,7 @@ func (h Hook) exec(stdin []byte) result {
 	cmd.Stdin, cmd.Stdout = bytes.NewReader(stdin), &out
 	cmd.Env = os.Environ()
 	cmd.WaitDelay = waitDelay
-	isolate(cmd)
+	proc.Isolate(cmd)
 	if err := cmd.Start(); err != nil {
 		return result{startErr: err}
 	}

@@ -1,11 +1,12 @@
 //go:build unix
 
-// Package proc holds what gig's two child-process runners (agents in launch,
-// hooks in hooks) share.
+// Package proc holds what gig's child-process runners (agents in launch, hooks
+// in hooks, model discovery in models) share.
 package proc
 
 import (
 	"os"
+	"os/exec"
 	"syscall"
 )
 
@@ -20,4 +21,14 @@ func ExitStatus(state *os.ProcessState) int {
 		return signalExitBase + int(ws.Signal())
 	}
 	return state.ExitCode()
+}
+
+// Isolate starts cmd in its own process group and, when its context ends,
+// kills that whole group, so a child's children die with it instead of holding
+// its stdout open. cmd must come from exec.CommandContext.
+func Isolate(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
 }
