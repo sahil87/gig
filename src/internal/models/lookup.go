@@ -1,0 +1,166 @@
+package models
+
+import (
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/sahil87/gig/internal/clis"
+)
+
+// Where an answer came from.
+const (
+	FromDiscovered = "discovered"  // discovery ran now
+	FromCache      = "cache"       // a fresh cache entry
+	FromStaleCache = "stale-cache" // discovery failed; an older entry was served
+	FromDefinition = "definition"  // no discovery, or it failed with no usable entry
+)
+
+// What an answer reports as its discovery.
+const (
+	DiscoveryNone    = "none"
+	DiscoveryCommand = "command"
+)
+
+// Options are the knobs of one lookup.
+type Options struct {
+	Refresh bool      // ignore freshness and discover again
+	Now     time.Time // the clock; zero means time.Now()
+}
+
+// Answer is the models of one CLI and how they were found.
+type Answer struct {
+	CLI       string `json:"cli"`
+	Discovery string `json:"discovery"`
+	From      string `json:"from"`
+	FetchedAt string `json:"fetched_at,omitempty"`
+	Models    []Row  `json:"models"`
+
+	Warnings []string `json:"-"`
+	// Answered is true when the CLI gave a real answer: discovery succeeded,
+	// a cache entry was served, or the CLI has no discovery.
+	Answered bool  `json:"-"`
+	Err      error `json:"-"` // why discovery failed, when it did
+}
+
+// Lookup answers for each definition, in order. CLIs that need discovery are
+// discovered concurrently, each bounded by DiscoveryTimeout, so one slow or
+// broken CLI never holds up or hides the others; a failure is a warning on
+// that CLI's answer.
+func Lookup(defs []*clis.Definition, opt Options) []Answer {
+	if opt.Now.IsZero() {
+		opt.Now = time.Now()
+	}
+	dir, dirErr := stateDirFor(defs)
+	answers := make([]Answer, len(defs))
+	var wg sync.WaitGroup
+	for i, def := range defs {
+		if !hasDiscovery(def) {
+			answers[i] = definitionAnswer(def)
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			answers[i] = discoverOne(def, dir, dirErr, opt)
+		}()
+	}
+	wg.Wait()
+	return answers
+}
+
+func hasDiscovery(def *clis.Definition) bool {
+	return def.Discover != nil && (def.Discover.Reader != "" || def.Discover.Argv != nil)
+}
+
+// stateDirFor locates the state dir only when some definition will use it.
+func stateDirFor(defs []*clis.Definition) (string, error) {
+	for _, def := range defs {
+		if hasDiscovery(def) {
+			return StateDir()
+		}
+	}
+	return "", nil
+}
+
+// definitionAnswer is the answer for a CLI with no discovery: the models its
+// definition names.
+func definitionAnswer(def *clis.Definition) Answer {
+	return Answer{
+		CLI: def.Name, Discovery: DiscoveryNone, From: FromDefinition,
+		Models: Merge(Found{}, def), Answered: true,
+	}
+}
+
+func discoveryName(spec clis.Discover) string {
+	if spec.Reader != "" {
+		return spec.Reader
+	}
+	return DiscoveryCommand
+}
+
+// discoverOne answers for one CLI that has discovery: the fresh cache entry,
+// else a new discovery (cached when it succeeded), else the stale entry or the
+// definition's models with a warning.
+func discoverOne(def *clis.Definition, dir string, dirErr error, opt Options) Answer {
+	spec := *def.Discover
+	a := Answer{CLI: def.Name, Discovery: discoveryName(spec)}
+	var path string
+	var entry *Entry
+	if dirErr != nil {
+		a.warn("%s: not using the model cache: %v", def.Name, dirErr)
+	} else {
+		path = entryPath(dir, def.Name)
+		var err error
+		if entry, err = readEntry(path); err != nil {
+			a.warn("%s: %v", def.Name, err)
+		}
+	}
+	if entry != nil && !opt.Refresh && entry.fresh(spec, opt.Now) {
+		return a.served(def, FromCache, entry)
+	}
+	found, err := discoverWith(spec, defaultEnvironment())
+	if err == nil {
+		a.cache(def.Name, path, Entry{CLI: def.Name, FetchedAt: opt.Now, Discover: spec, Default: found.Default, Models: found.Models})
+		a.From, a.Answered, a.FetchedAt = FromDiscovered, true, opt.Now.UTC().Truncate(time.Second).Format(time.RFC3339)
+		a.Models = Merge(found, def)
+		return a
+	}
+	a.Err = err
+	if entry != nil && entry.sameSpec(spec) {
+		at := entry.FetchedAt.UTC().Format(time.RFC3339)
+		a.warn("%s: model discovery failed: %v; using models cached at %s", def.Name, err, at)
+		return a.served(def, FromStaleCache, entry)
+	}
+	a.From, a.Models = FromDefinition, Merge(found, def)
+	if len(found.Models) > 0 {
+		a.warn("%s: model discovery failed: %v; showing what it returned and the models in its definition", def.Name, err)
+	} else {
+		a.warn("%s: model discovery failed: %v; showing the models in its definition", def.Name, err)
+	}
+	return a
+}
+
+// served fills a from a cache entry.
+func (a Answer) served(def *clis.Definition, from string, e *Entry) Answer {
+	a.From, a.Answered = from, true
+	a.FetchedAt = e.FetchedAt.UTC().Format(time.RFC3339)
+	a.Models = Merge(e.found(), def)
+	return a
+}
+
+// cache stores e at path after a successful discovery; a failure to write is a
+// warning, never an error. path is empty when there is no usable state dir.
+func (a *Answer) cache(cli, path string, e Entry) {
+	if path == "" {
+		return
+	}
+	if err := writeEntry(path, e); err != nil {
+		a.warn("%s: cannot write the model cache: %v", cli, err)
+	}
+}
+
+func (a *Answer) warn(format string, args ...any) {
+	a.Warnings = append(a.Warnings, strings.TrimSpace(fmt.Sprintf(format, args...)))
+}
