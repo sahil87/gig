@@ -1,4 +1,4 @@
-class Wt < Formula
+class Gig < Formula
   desc "Agent CLI roster: which agent plays which role, and how to start it"
   homepage "https://github.com/sahil87/gig"
   version "VERSION_PLACEHOLDER"

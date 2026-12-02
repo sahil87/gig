@@ -120,13 +120,10 @@ jobs:
 
           git clone "https://x-access-token:${TAP_TOKEN}@github.com/sahil87/homebrew-tap.git" /tmp/homebrew-tap
 
-          sed \
-            -e "s/VERSION_PLACEHOLDER/${version}/" \
-            -e "s/SHA_DARWIN_ARM64/${sha_darwin_arm64}/" \
-            -e "s/SHA_DARWIN_AMD64/${sha_darwin_amd64}/" \
-            -e "s/SHA_LINUX_ARM64/${sha_linux_arm64}/" \
-            -e "s/SHA_LINUX_AMD64/${sha_linux_amd64}/" \
-            .github/formula-template.rb > /tmp/homebrew-tap/Formula/gig.rb
+          # Same script formula_test.go checks, so what ships is what is tested.
+          ./scripts/render-formula.sh "$version" \
+            "$sha_darwin_arm64" "$sha_darwin_amd64" "$sha_linux_arm64" "$sha_linux_amd64" \
+            > /tmp/homebrew-tap/Formula/gig.rb
 
           cd /tmp/homebrew-tap
           git config user.name "github-actions[bot]"

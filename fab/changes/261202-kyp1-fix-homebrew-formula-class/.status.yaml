@@ -1,0 +1,53 @@
+id: kyp1
+name: 261202-kyp1-fix-homebrew-formula-class
+created: 2026-12-02T05:27:41Z
+created_by: sahil-noon
+change_type: fix
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 5
+    acceptance_count: 13
+    acceptance_completed: 0
+confidence:
+    certain: 3
+    confident: 6
+    tentative: 0
+    unresolved: 0
+    score: 4.1
+    fuzzy: true
+    dimensions:
+        signal: 69.4
+        reversibility: 85.0
+        competence: 78.9
+        disambiguation: 74.4
+stage_metrics:
+    intake: {started_at: "2026-12-02T05:27:41Z", driver: fab-new, iterations: 1, completed_at: "2026-12-02T05:29:46Z"}
+    apply: {started_at: "2026-12-02T05:29:46Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T05:32:05Z"}
+    review: {started_at: "2026-12-02T05:32:05Z", driver: fab-fff, iterations: 1}
+prs: []
+base_branch: main
+true_impact:
+    added: 230
+    deleted: 8
+    net: 222
+    excluding:
+        added: 230
+        deleted: 8
+        net: 222
+    tests:
+        added: 190
+        deleted: 0
+        net: 190
+    computed_at: "2026-12-02T05:32:05Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-02T05:32:05Z
