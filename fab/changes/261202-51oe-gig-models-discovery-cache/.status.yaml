@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-02T00:44:48Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-02T00:46:17Z"}
     review: {started_at: "2026-12-02T00:46:17Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-02T00:48:09Z"}
     hydrate: {started_at: "2026-12-02T00:48:09Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T00:51:09Z"}
-    ship: {started_at: "2026-12-02T00:51:09Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-02T00:51:09Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T00:51:59Z"}
+prs:
+    - https://github.com/sahil87/gig/pull/5
 change_type_source: explicit
 base_branch: 261201-0sb9-context-hooks-role-registration
 true_impact:
-    added: 4568
-    deleted: 199
-    net: 4369
+    added: 4784
+    deleted: 212
+    net: 4572
     excluding:
         added: 3838
         deleted: 120
@@ -49,9 +50,9 @@ true_impact:
         added: 2376
         deleted: 6
         net: 2370
-    computed_at: "2026-12-02T00:51:09Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-02T00:51:59Z"
+    computed_at_stage: ship
 summary: 'gig models: discover key in CLI definitions, claude/codex/kimi/argv readers, 3 s concurrent bounded discovery, merge with definition models, 24 h per-CLI cache under the state dir, from values and exit rule, no discovery on resolve'
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-02T00:51:09Z
+last_updated: 2026-12-02T00:51:59Z
