@@ -30,6 +30,13 @@ type Can struct {
 	Native bool     `yaml:"native" json:"native"`
 }
 
+// Discover says how a CLI's models are discovered: by one of the built-in
+// readers (Reader) or by running a command (Argv). Exactly one is set.
+type Discover struct {
+	Reader string   `yaml:"reader,omitempty" json:"reader,omitempty"`
+	Argv   []string `yaml:"argv,omitempty" json:"argv,omitempty"`
+}
+
 // Definition is one agent CLI definition after `extends` has been flattened.
 type Definition struct {
 	Name        string
@@ -44,6 +51,7 @@ type Definition struct {
 	Can         Can
 	Env         map[string]string // $NAME references, never values
 	SkillPrefix string
+	Discover    *Discover // nil when the CLI has no model discovery
 }
 
 // Summary is the one-line view `gig clis` lists: enough to pick a CLI.
@@ -76,12 +84,13 @@ type Full struct {
 	Can         Can                  `json:"can"`
 	Env         map[string]string    `json:"env"`
 	SkillPrefix string               `json:"skill_prefix"`
+	Discover    *Discover            `json:"discover,omitempty"`
 }
 
 // Full returns the show view of d.
 func (d *Definition) Full() Full {
 	return Full{d.Name, d.Source, d.Path, d.Description, d.Extends, d.Start, d.Run,
-		d.Prompt, d.Roles, d.Can, d.Env, d.SkillPrefix}
+		d.Prompt, d.Roles, d.Can, d.Env, d.SkillPrefix, d.Discover}
 }
 
 // YAMLView is the flattened definition as the human `clis show` prints it
@@ -96,9 +105,10 @@ type YAMLView struct {
 	Can         Can                  `yaml:"can"`
 	Env         map[string]string    `yaml:"env,omitempty"`
 	SkillPrefix string               `yaml:"skill_prefix"`
+	Discover    *Discover            `yaml:"discover,omitempty"`
 }
 
 // YAMLView returns the printable form of d.
 func (d *Definition) YAMLView() YAMLView {
-	return YAMLView{d.Description, d.Extends, d.Start, d.Run, d.Prompt, d.Roles, d.Can, d.Env, d.SkillPrefix}
+	return YAMLView{d.Description, d.Extends, d.Start, d.Run, d.Prompt, d.Roles, d.Can, d.Env, d.SkillPrefix, d.Discover}
 }

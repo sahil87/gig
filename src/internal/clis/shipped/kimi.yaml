@@ -4,3 +4,4 @@ run: [kimi, -m, "{model}"]
 prompt: "flag:-p"
 can: { run: true, resume: false, native: false }
 skill_prefix: "/"
+discover: { reader: kimi }

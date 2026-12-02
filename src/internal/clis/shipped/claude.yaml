@@ -9,3 +9,4 @@ roles:
   quick: { model: sonnet, effort: medium }
 can: { run: true, effort: [low, medium, high, xhigh, max], resume: false, native: true }
 skill_prefix: "/"
+discover: { reader: claude }
