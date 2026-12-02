@@ -40,8 +40,8 @@ type Row struct {
 // Found is what discovery returned, before the merge: the rows and the id the
 // tool says is its default ("" when it does not say).
 type Found struct {
-	Default string `json:"default"`
-	Models  []Row  `json:"models"`
+	Default string
+	Models  []Row
 }
 
 // reader is one way to discover models: rows in the tool's order, the default
@@ -53,11 +53,6 @@ var readers = map[string]reader{
 	clis.ReaderClaude: discoverClaude,
 	clis.ReaderCodex:  discoverCodex,
 	clis.ReaderKimi:   discoverKimi,
-}
-
-// Discover runs the discovery spec once, for real.
-func Discover(spec clis.Discover) (Found, error) {
-	return discoverWith(spec, defaultEnvironment())
 }
 
 func discoverWith(spec clis.Discover, env environment) (Found, error) {
