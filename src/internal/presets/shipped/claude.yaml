@@ -1,0 +1,4 @@
+description: Claude Code for session and worker; the built-in default
+roles:
+  session: { cli: claude }
+  worker: { cli: claude }

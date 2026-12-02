@@ -1,7 +1,7 @@
 // Package resolve answers "which CLI, model and effort plays this role here?".
 //
-// Until presets arrive every lookup uses one built-in assignment, which is
-// exactly the shipped preset `claude`.
+// A lookup picks one preset (select.go), flattens it, and reads the role's CLI,
+// model and effort from it, then from the CLI's own definition.
 package resolve
 
 import (
@@ -9,12 +9,15 @@ import (
 	"path/filepath"
 
 	"github.com/sahil87/gig/internal/clis"
+	"github.com/sahil87/gig/internal/presets"
 	"github.com/sahil87/gig/internal/roles"
 )
 
 // Layer names, in the order they take precedence.
 const (
 	LayerFlag   = "flag"
+	LayerConfig = "config"
+	LayerRepo   = "repo"
 	LayerPreset = "preset"
 	LayerCLI    = "cli"
 	layerNone   = ""
@@ -25,25 +28,11 @@ const (
 	FieldCLI    = "cli"
 	FieldModel  = "model"
 	FieldEffort = "effort"
+	FieldPreset = "preset"
 )
 
-// BuiltinPreset is the name reported for the built-in assignment.
-const BuiltinPreset = "claude"
-
-// defaultCLI is the CLI used when neither a flag nor the preset names one.
-const defaultCLI = "claude"
-
-// RolePick is what a preset sets for one role.
-type RolePick struct{ CLI, Model, Effort string }
-
-// builtin is the shipped preset `claude`: session and worker on Claude Code.
-var builtin = map[string]RolePick{
-	roles.Session: {CLI: defaultCLI},
-	roles.Worker:  {CLI: defaultCLI},
-}
-
 // Flags are the one-launch overrides. Empty means not given.
-type Flags struct{ CLI, Model, Effort string }
+type Flags struct{ CLI, Model, Effort, Preset string }
 
 // Command is the substituted argv for starting and running the agent.
 type Command struct {
@@ -52,8 +41,10 @@ type Command struct {
 	Prompt string   `json:"prompt"`
 }
 
-// Origin records which layer supplied each field, for the human display.
-type Origin struct{ CLI, Model, Effort string }
+// Origin records which layer supplied each field, for the human display. Preset
+// is where the selected preset was named (a Preset* constant) and PresetPath is
+// the gig.yaml that named it when that is the repo.
+type Origin struct{ CLI, Model, Effort, Preset, PresetPath string }
 
 // Decision is the `result` of `gig who`.
 type Decision struct {
@@ -76,6 +67,7 @@ type Decision struct {
 type Source struct {
 	Layer string            `json:"layer"`
 	Name  string            `json:"name,omitempty"`
+	Path  string            `json:"path,omitempty"`
 	Set   map[string]string `json:"set"`
 }
 
@@ -86,23 +78,27 @@ type Outcome struct {
 	Warnings []string // without the "warning:" prefix
 }
 
-// Resolve implements resolution steps 1, 4, 5 and 6 on the built-in assignment.
-// cwd supplies {dir}.
-func Resolve(role string, flags Flags, defs *clis.Set, cwd string) (*Outcome, error) {
+// Resolve implements resolution steps 1 to 6. cwd supplies {dir}.
+func Resolve(role string, flags Flags, defs *clis.Set, ps *presets.Set, cwd string) (*Outcome, error) {
 	var warnings []string
 	registered := roles.IsShipped(role)
 	if !registered {
 		warnings = append(warnings, fmt.Sprintf("role %q is not registered; resolving it as a worker", role))
 	}
+	sel, selWarnings, err := selectPreset(flags.Preset, ps)
+	if err != nil {
+		return nil, err
+	}
+	warnings = append(warnings, selWarnings...)
 
-	presetCLI := pick(builtin, role).CLI
+	presetCLI := sel.flat.CLIFor(role)
 	cliName, cliLayer := flags.CLI, LayerFlag
 	switch {
 	case cliName != "":
 	case presetCLI != "":
 		cliName, cliLayer = presetCLI, LayerPreset
 	default:
-		cliName, cliLayer = defaultCLI, layerNone
+		cliName, cliLayer = presets.DefaultCLI, layerNone
 	}
 	def, err := defs.Lookup(cliName)
 	if err != nil {
@@ -110,10 +106,13 @@ func Resolve(role string, flags Flags, defs *clis.Set, cwd string) (*Outcome, er
 	}
 
 	entry := roleEntry(def, role)
-	// Preset model/effort apply unless --cli replaced the CLI the preset chose.
+	// The preset's own model/effort for the role apply unless --cli replaced
+	// the CLI the preset chose. They come from roles.<role> only, never from
+	// the worker's entry.
 	replaced := flags.CLI != "" && flags.CLI != presetCLI
-	model, modelLayer := choose(flags.Model, presetField(role, replaced, FieldModel), entry.Model)
-	effort, effortLayer := choose(flags.Effort, presetField(role, replaced, FieldEffort), entry.Effort)
+	own := sel.flat.Roles[role]
+	model, modelLayer := choose(flags.Model, unlessReplaced(replaced, own.Model), entry.Model)
+	effort, effortLayer := choose(flags.Effort, unlessReplaced(replaced, own.Effort), entry.Effort)
 
 	hasEffort := clis.HasPlaceholder(def.Start, clis.PlaceholderEffort) || clis.HasPlaceholder(def.Run, clis.PlaceholderEffort)
 	if flags.Effort != "" && !hasEffort {
@@ -123,41 +122,27 @@ func Resolve(role string, flags Flags, defs *clis.Set, cwd string) (*Outcome, er
 
 	vars := clis.Vars{Model: model, Effort: effort, Dir: filepath.Base(cwd), Role: role}
 	d := Decision{
-		Role: role, Registered: registered, Preset: BuiltinPreset,
+		Role: role, Registered: registered, Preset: sel.name,
 		CLI: cliName, Model: model, Effort: effort,
 		Command:     Command{Start: clis.Substitute(def.Start, vars), Prompt: def.Prompt},
 		Env:         copyEnv(def.Env),
 		Can:         def.Can,
 		SkillPrefix: def.SkillPrefix,
-		Origin:      Origin{CLI: cliLayer, Model: modelLayer, Effort: effortLayer},
+		Origin:      Origin{CLI: cliLayer, Model: modelLayer, Effort: effortLayer, Preset: sel.origin, PresetPath: sel.path},
 	}
 	if len(def.Run) > 0 {
 		d.Command.Run = clis.Substitute(def.Run, vars)
 	}
-	return &Outcome{Decision: d, Sources: sources(flags, presetCLI, cliName, entry), Warnings: warnings}, nil
+	layers := sources(flags, ps, sel, presetPick{presetCLI, own}, cliName, entry)
+	return &Outcome{Decision: d, Sources: layers, Warnings: warnings}, nil
 }
 
-// pick returns the preset's pick for role, falling back to worker's when the
-// role is not session and has none of its own.
-func pick(preset map[string]RolePick, role string) RolePick {
-	if p, ok := preset[role]; ok {
-		return p
-	}
-	if role != roles.Session {
-		return preset[roles.Worker]
-	}
-	return RolePick{}
-}
-
-func presetField(role string, replaced bool, field string) string {
+// unlessReplaced hides a preset value when --cli replaced the preset's CLI.
+func unlessReplaced(replaced bool, value string) string {
 	if replaced {
 		return ""
 	}
-	p := builtin[role] // a role the preset does not list takes nothing from it
-	if field == FieldModel {
-		return p.Model
-	}
-	return p.Effort
+	return value
 }
 
 // roleEntry returns the CLI's own entry for role; a non-session role without
@@ -186,10 +171,20 @@ func choose(flag, preset, cli string) (string, string) {
 	return "", layerNone
 }
 
-func sources(flags Flags, presetCLI, cliName string, entry clis.RoleEntry) []Source {
+// presetPick is what the selected preset supplies for the role being resolved.
+type presetPick struct {
+	cli string
+	own presets.RolePick // roles.<role> of the flattened preset
+}
+
+func sources(flags Flags, ps *presets.Set, sel selection, pick presetPick, cliName string, entry clis.RoleEntry) []Source {
 	return []Source{
-		{Layer: LayerFlag, Set: nonEmpty(map[string]string{FieldCLI: flags.CLI, FieldModel: flags.Model, FieldEffort: flags.Effort})},
-		{Layer: LayerPreset, Name: BuiltinPreset, Set: nonEmpty(map[string]string{FieldCLI: presetCLI})},
+		{Layer: LayerFlag, Set: nonEmpty(map[string]string{
+			FieldPreset: flags.Preset, FieldCLI: flags.CLI, FieldModel: flags.Model, FieldEffort: flags.Effort})},
+		{Layer: LayerConfig, Set: nonEmpty(map[string]string{FieldPreset: ps.Machine.Preset})},
+		{Layer: LayerRepo, Path: ps.Repo.Path, Set: nonEmpty(map[string]string{FieldPreset: ps.Repo.Preset})},
+		{Layer: LayerPreset, Name: sel.name, Set: nonEmpty(map[string]string{
+			FieldCLI: pick.cli, FieldModel: pick.own.Model, FieldEffort: pick.own.Effort})},
 		{Layer: LayerCLI, Name: cliName, Set: nonEmpty(map[string]string{FieldModel: entry.Model, FieldEffort: entry.Effort})},
 	}
 }

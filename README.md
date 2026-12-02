@@ -8,9 +8,10 @@ The agent CLI roster. `gig` is the one place that answers "which agent CLI,
 model and effort plays this role, here?" and knows how to start that agent, so
 that orchestrators and people ask the same question the same way.
 
-**Status: read path.** `gig who` answers the question and `gig clis` lists the
-agent CLIs it knows. Presets, starting an agent, context hooks and model
-discovery are not implemented yet; the design is in
+**Status: lookup and presets.** `gig who` answers the question, `gig clis` lists
+the agent CLIs it knows, and `gig preset` manages the presets that assign them
+to roles. Starting an agent, context hooks and model discovery are not
+implemented yet; the design is in
 [`fab/plans/`](https://github.com/sahil87/gig/tree/main/fab/plans).
 
 ## Why
@@ -31,14 +32,22 @@ Built so far:
   replace a shipped one.
 - **Roles:** `session`, `worker`, `review` and `quick`, each with a default
   model and effort per CLI.
+- **Presets, the only saved choice:** a preset assigns a CLI, model and effort
+  to roles and may `extends` another. Four ship (`claude`, `codex`,
+  `claude-codex`, `claude-kimi`); yours live in `~/.config/gig/presets/`. A scope
+  stores just a preset name: `~/.config/gig/config.yaml` for the machine, and a
+  repo's `gig.yaml` (which may also define presets). The order is `--preset`,
+  then `config.yaml`, then `gig.yaml`, then the built-in `claude`.
 - **One lookup that other tools call:** `gig who <role> --json` prints a
   versioned JSON envelope with the CLI, model, effort, the start and run
   commands, and where each value came from.
+- **Validated writes for tools and people:** `gig preset put` replaces a whole
+  preset from JSON on stdin; `gig preset set` edits one field. Every write is
+  checked first and replaces the file atomically.
 
-Still to come: named presets as the only saved choice (a scope stores a preset
-name and nothing else), `gig start` and `gig run`, context hooks, role
-registration and `gig models`. `gig` reads no preference from environment
-variables; one-launch overrides are the `--cli`, `--model` and `--effort` flags.
+Still to come: `gig start` and `gig run`, context hooks, role registration and
+`gig models`. `gig` reads no preference from environment variables; one-launch
+overrides are the `--preset`, `--cli`, `--model` and `--effort` flags.
 
 ## Install
 
@@ -50,9 +59,15 @@ from source.
 ```bash
 gig who                      # the session role: CLI, model, effort and where each came from
 gig who review --cli codex   # one-launch override; nothing is saved
+gig who worker --preset claude-codex   # resolve against a preset for this lookup
 gig who worker --json        # schema-1 JSON envelope for tools
 gig clis                     # every agent CLI definition, shipped and user
 gig clis show codex          # one definition, flattened through extends
+gig preset ls                # every preset, its source, and the machine default
+gig preset use codex         # make a preset the machine default (use --clear to unset)
+gig preset cp claude-codex mine && gig preset set mine review.cli claude
+gig preset show mine         # one preset as written
+gig preset mv mine team      # also: put, unset, rm
 ```
 
 Also `gig --version`, `gig skill` and `gig update`. Exit codes: `0` success, `1`

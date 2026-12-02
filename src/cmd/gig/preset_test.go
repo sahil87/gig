@@ -1,0 +1,1192 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"sort"
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+)
+
+// presetEntry mirrors one `gig preset ls --json` element and `show`'s result.
+type presetEntry struct {
+	Name        string                       `json:"name"`
+	Source      string                       `json:"source"`
+	Path        string                       `json:"path"`
+	Default     bool                         `json:"default"`
+	Description string                       `json:"description"`
+	Extends     string                       `json:"extends"`
+	Roles       map[string]map[string]string `json:"roles"`
+}
+
+// presetEnvelope is the success envelope of a `gig preset` command.
+type presetEnvelope struct {
+	Schema   int             `json:"schema"`
+	Result   json.RawMessage `json:"result"`
+	Sources  json.RawMessage `json:"sources"`
+	Warnings []string        `json:"warnings"`
+}
+
+// presetOK runs `gig preset <args> --json`, requires exit 0 and returns the envelope.
+func presetOK(t *testing.T, o opts, args ...string) (presetEnvelope, result) {
+	t.Helper()
+	r := runEnv(t, o, append(append([]string{"preset"}, args...), "--json")...)
+	if r.exit != 0 {
+		t.Fatalf("gig preset %v: exit %d, stderr %q, stdout %q", args, r.exit, r.stderr, r.stdout)
+	}
+	var env presetEnvelope
+	if err := json.Unmarshal([]byte(r.stdout), &env); err != nil {
+		t.Fatalf("gig preset %v: stdout is not one JSON object: %v\n%s", args, err, r.stdout)
+	}
+	if env.Schema != 1 || env.Sources != nil || env.Warnings == nil {
+		t.Errorf("gig preset %v: envelope = %s; want schema 1, no sources, warnings array", args, r.stdout)
+	}
+	return env, r
+}
+
+func lsJSON(t *testing.T, o opts) ([]presetEntry, presetEnvelope) {
+	t.Helper()
+	env, _ := presetOK(t, o, "ls")
+	var list []presetEntry
+	if err := json.Unmarshal(env.Result, &list); err != nil {
+		t.Fatalf("ls result is not an array of presets: %v\n%s", err, env.Result)
+	}
+	return list, env
+}
+
+func showJSON(t *testing.T, o opts, args ...string) presetEntry {
+	t.Helper()
+	env, _ := presetOK(t, o, append([]string{"show"}, args...)...)
+	var e presetEntry
+	if err := json.Unmarshal(env.Result, &e); err != nil {
+		t.Fatalf("show result: %v\n%s", err, env.Result)
+	}
+	return e
+}
+
+func findPreset(list []presetEntry, name string) *presetEntry {
+	for i := range list {
+		if list[i].Name == name {
+			return &list[i]
+		}
+	}
+	return nil
+}
+
+// fail runs a command that must fail with the given exit code and leave
+// stdout empty; it returns the result for message checks.
+func fail(t *testing.T, o opts, exit int, args ...string) result {
+	t.Helper()
+	r := runEnv(t, o, args...)
+	if r.exit != exit || r.stdout != "" || r.stderr == "" {
+		t.Fatalf("gig %v: exit %d, stdout %q, stderr %q; want exit %d, stderr only", args, r.exit, r.stdout, r.stderr, exit)
+	}
+	return r
+}
+
+// readYAML parses a preset or config file into a generic map.
+func readYAML(t *testing.T, path string) map[string]any {
+	t.Helper()
+	var m map[string]any
+	if err := yaml.Unmarshal([]byte(readFile(t, path)), &m); err != nil {
+		t.Fatalf("%s is not valid YAML: %v", path, err)
+	}
+	if m == nil {
+		m = map[string]any{}
+	}
+	return m
+}
+
+// dirFiles lists the file names in dir (empty when it does not exist).
+func dirFiles(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	sort.Strings(names)
+	return names
+}
+
+func oneLine(t *testing.T, out string) {
+	t.Helper()
+	if strings.Count(strings.TrimRight(out, "\n"), "\n") != 0 || !strings.HasSuffix(out, "\n") || len(out) < 2 {
+		t.Errorf("want one confirmation line on stdout, got %q", out)
+	}
+}
+
+// ---- ls ----
+
+func TestPresetLs_JSONMarksDefaultAndSources(t *testing.T) {
+	home := t.TempDir()
+	writeConfig(t, home, "preset: codex\n")
+	mine := writePreset(t, home, "mine", "description: mine\nextends: claude\n")
+
+	list, env := lsJSON(t, opts{home: home})
+	var names []string
+	for _, e := range list {
+		names = append(names, e.Name)
+	}
+	if want := []string{"claude", "claude-codex", "claude-kimi", "codex", "mine"}; !reflect.DeepEqual(names, want) {
+		t.Fatalf("names = %v, want %v (sorted)", names, want)
+	}
+	for _, e := range list {
+		wantSource := "shipped"
+		if e.Name == "mine" {
+			wantSource = "user"
+		}
+		if e.Source != wantSource {
+			t.Errorf("%s: source = %q, want %q", e.Name, e.Source, wantSource)
+		}
+		if e.Default != (e.Name == "codex") {
+			t.Errorf("%s: default = %v", e.Name, e.Default)
+		}
+		if (e.Path != "") != (e.Name == "mine") {
+			t.Errorf("%s: path = %q (only user and repo presets carry one)", e.Name, e.Path)
+		}
+		if e.Description == "" {
+			t.Errorf("%s: description is empty", e.Name)
+		}
+	}
+	if got := findPreset(list, "mine"); got.Path != mine || got.Extends != "claude" || got.Description != "mine" {
+		t.Errorf("mine = %+v", got)
+	}
+	if got := findPreset(list, "claude-codex"); got.Extends != "claude" {
+		t.Errorf("claude-codex.extends = %q", got.Extends)
+	}
+	if len(env.Warnings) != 0 {
+		t.Errorf("warnings = %v", env.Warnings)
+	}
+}
+
+func TestPresetLs_RepoPresetsAndShadowing(t *testing.T) {
+	home := t.TempDir()
+	repo := gitRepo(t)
+	gigYAML := writeFile(t, filepath.Join(repo, "gig.yaml"),
+		"presets:\n  team:\n    description: repo team\n  solo:\n    description: repo solo\n")
+	userTeam := writePreset(t, home, "team", "description: user team\n")
+
+	list, _ := lsJSON(t, opts{home: home, dir: repo})
+	team, solo := findPreset(list, "team"), findPreset(list, "solo")
+	if team == nil || team.Source != "user" || team.Path != userTeam || team.Description != "user team" {
+		t.Errorf("team = %+v, want the user definition only (a shadowed one is not listed)", team)
+	}
+	if solo == nil || solo.Source != "repo" || solo.Path != gigYAML {
+		t.Errorf("solo = %+v, want source repo with the gig.yaml path", solo)
+	}
+	n := 0
+	for _, e := range list {
+		if e.Name == "team" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("team listed %d times", n)
+	}
+	// Outside the repo only user and shipped presets are visible.
+	list, _ = lsJSON(t, opts{home: home})
+	if findPreset(list, "solo") != nil {
+		t.Error("a repo preset must not be listed outside its repo")
+	}
+}
+
+func TestPresetLs_InvalidFileWarnsAndIsOmitted(t *testing.T) {
+	home := t.TempDir()
+	bad := writePreset(t, home, "bad", "colour: red\n")
+	list, env := lsJSON(t, opts{home: home})
+	if findPreset(list, "bad") != nil || len(list) != 4 {
+		t.Errorf("list = %+v, want only the four shipped presets", list)
+	}
+	if !anyWarning(env.Warnings, bad) {
+		t.Errorf("warnings = %v, want one naming %s", env.Warnings, bad)
+	}
+	r := runEnv(t, opts{home: home}, "preset", "ls")
+	if r.exit != 0 || !strings.Contains(r.stderr, "warning: ") || !strings.Contains(r.stderr, bad) {
+		t.Errorf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+}
+
+func TestPresetLs_HumanColumns(t *testing.T) {
+	home := t.TempDir()
+	writeConfig(t, home, "preset: codex\n")
+	r := runEnv(t, opts{home: home}, "preset", "ls")
+	if r.exit != 0 || r.stderr != "" {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	lines := strings.Split(strings.TrimRight(r.stdout, "\n"), "\n")
+	if len(lines) != 5 {
+		t.Fatalf("want a header and four rows, got %d lines:\n%s", len(lines), r.stdout)
+	}
+	header := lines[0]
+	if got := strings.Fields(header); !reflect.DeepEqual(got, []string{"NAME", "SOURCE", "DEFAULT", "DESCRIPTION"}) {
+		t.Fatalf("header = %q", header)
+	}
+	srcCol, defCol, descCol := strings.Index(header, "SOURCE"), strings.Index(header, "DEFAULT"), strings.Index(header, "DESCRIPTION")
+	for _, l := range lines[1:] {
+		name := strings.Fields(l)[0]
+		if len(l) <= descCol || !strings.HasPrefix(l[srcCol:], "shipped") {
+			t.Errorf("row %q: SOURCE column misaligned", l)
+			continue
+		}
+		wantMark := byte(' ')
+		if name == "codex" {
+			wantMark = '*'
+		}
+		if l[defCol] != wantMark {
+			t.Errorf("row %q: DEFAULT column = %q, want %q", l, l[defCol], wantMark)
+		}
+	}
+	// Names come in sorted order.
+	var got []string
+	for _, l := range lines[1:] {
+		got = append(got, strings.Fields(l)[0])
+	}
+	if want := []string{"claude", "claude-codex", "claude-kimi", "codex"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("rows = %v, want %v", got, want)
+	}
+}
+
+func TestPresetLs_ArgumentsAreUsageErrors(t *testing.T) {
+	fail(t, opts{}, 2, "preset", "ls", "extra")
+	fail(t, opts{}, 2, "preset", "ls", "--bogus")
+}
+
+// ---- show ----
+
+func TestPresetShow_JSON(t *testing.T) {
+	e := showJSON(t, opts{}, "claude-codex")
+	want := presetEntry{
+		Name: "claude-codex", Source: "shipped", Default: false, Extends: "claude",
+		Description: e.Description, Roles: map[string]map[string]string{"worker": {"cli": "codex"}},
+	}
+	if !reflect.DeepEqual(e, want) || e.Description == "" {
+		t.Errorf("show claude-codex = %+v", e)
+	}
+
+	// The preset as defined, not flattened; the default flag and path for a user preset.
+	home := t.TempDir()
+	writeConfig(t, home, "preset: mine\n")
+	path := writePreset(t, home, "mine", "description: d\nextends: claude\nroles:\n  review: { cli: codex, effort: high }\n")
+	e = showJSON(t, opts{home: home}, "mine")
+	want = presetEntry{
+		Name: "mine", Source: "user", Path: path, Default: true, Description: "d", Extends: "claude",
+		Roles: map[string]map[string]string{"review": {"cli": "codex", "effort": "high"}},
+	}
+	if !reflect.DeepEqual(e, want) {
+		t.Errorf("show mine = %+v\nwant        %+v", e, want)
+	}
+}
+
+func TestPresetShow_RepoPreset(t *testing.T) {
+	repo := gitRepo(t)
+	gigYAML := writeFile(t, filepath.Join(repo, "gig.yaml"), "presets:\n  team:\n    roles:\n      worker: { cli: codex }\n")
+	e := showJSON(t, opts{dir: repo}, "team")
+	if e.Source != "repo" || e.Path != gigYAML || e.Roles["worker"]["cli"] != "codex" {
+		t.Errorf("show team = %+v", e)
+	}
+}
+
+func TestPresetShow_Human(t *testing.T) {
+	r := runEnv(t, opts{}, "preset", "show", "claude-codex")
+	if r.exit != 0 || r.stderr != "" {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	first, body, _ := strings.Cut(r.stdout, "\n")
+	if first != "# claude-codex (shipped)" {
+		t.Errorf("first line = %q", first)
+	}
+	var doc struct {
+		Extends string                       `yaml:"extends"`
+		Roles   map[string]map[string]string `yaml:"roles"`
+	}
+	if err := yaml.Unmarshal([]byte(body), &doc); err != nil || doc.Extends != "claude" || doc.Roles["worker"]["cli"] != "codex" {
+		t.Errorf("body is not the preset as YAML (%v): %q", err, body)
+	}
+
+	home := t.TempDir()
+	path := writePreset(t, home, "mine", "description: d\n")
+	r = runEnv(t, opts{home: home}, "preset", "show", "mine")
+	if first, _, _ := strings.Cut(r.stdout, "\n"); first != "# mine (user: "+path+")" {
+		t.Errorf("first line = %q", first)
+	}
+}
+
+func TestPresetShow_Errors(t *testing.T) {
+	r := fail(t, opts{}, 1, "preset", "show", "nope")
+	if !strings.Contains(r.stderr, "nope") {
+		t.Errorf("stderr = %q", r.stderr)
+	}
+	r = runEnv(t, opts{}, "preset", "show", "nope", "--json")
+	if code, _ := errorEnvelope(t, r); r.exit != 1 || code != "operational" {
+		t.Errorf("exit %d, code %q", r.exit, code)
+	}
+	fail(t, opts{}, 2, "preset", "show")
+	fail(t, opts{}, 2, "preset", "show", "a", "b")
+}
+
+// ---- use ----
+
+func TestPresetUse_WritesConfigAndWhoReadsIt(t *testing.T) {
+	home := t.TempDir()
+	r := runEnv(t, opts{home: home}, "preset", "use", "codex")
+	if r.exit != 0 || r.stderr != "" {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	oneLine(t, r.stdout)
+	if got := readFile(t, configPath(home)); got != "preset: codex\n" {
+		t.Errorf("config.yaml = %q", got)
+	}
+	if left := dirFiles(t, filepath.Dir(configPath(home))); !reflect.DeepEqual(left, []string{"config.yaml"}) {
+		t.Errorf("config root holds %v; temp files must not be left behind", left)
+	}
+	env, _ := whoJSON(t, opts{home: home}, "worker")
+	if env.Result.Preset != "codex" || src(t, env, 1).Layer != "config" || src(t, env, 1).Set["preset"] != "codex" {
+		t.Errorf("who after use: %+v / %+v", env.Result, env.Sources)
+	}
+
+	// A user preset is a valid machine default, and it replaces the previous one.
+	writePreset(t, home, "mine", "roles:\n  worker: { cli: agy }\n")
+	if r := runEnv(t, opts{home: home}, "preset", "use", "mine"); r.exit != 0 {
+		t.Fatalf("use mine: exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if got := readFile(t, configPath(home)); got != "preset: mine\n" {
+		t.Errorf("config.yaml = %q", got)
+	}
+}
+
+func TestPresetUse_JSON(t *testing.T) {
+	home := t.TempDir()
+	env, _ := presetOK(t, opts{home: home}, "use", "codex")
+	if got := string(env.Result); !strings.Contains(got, `"preset": "codex"`) {
+		t.Errorf("result = %s", got)
+	}
+	env, _ = presetOK(t, opts{home: home}, "use", "--clear")
+	if got := string(env.Result); !strings.Contains(got, `"preset": ""`) {
+		t.Errorf("result = %s", got)
+	}
+}
+
+func TestPresetUse_RefusesBadTargets(t *testing.T) {
+	home := t.TempDir()
+	repo := gitRepo(t)
+	gigYAML := writeFile(t, filepath.Join(repo, "gig.yaml"), "presets:\n  team:\n    roles:\n      worker: { cli: codex }\n")
+
+	r := fail(t, opts{home: home, dir: repo}, 1, "preset", "use", "team")
+	for _, want := range []string{`preset "team" is defined only in ` + gigYAML, "the machine default must be a user or shipped preset"} {
+		if !strings.Contains(r.stderr, want) {
+			t.Errorf("stderr = %q, want %q", r.stderr, want)
+		}
+	}
+	fail(t, opts{home: home}, 1, "preset", "use", "nope")
+	fail(t, opts{home: home}, 2, "preset", "use", "bad/name")
+	if exists(configPath(home)) {
+		t.Error("a refused use must not create config.yaml")
+	}
+
+	// An unusable user preset (cycle) is not a valid default either.
+	writePreset(t, home, "a", "extends: b\n")
+	writePreset(t, home, "b", "extends: a\n")
+	fail(t, opts{home: home}, 1, "preset", "use", "a")
+
+	// A refusal keeps the existing default.
+	writeConfig(t, home, "preset: codex\n")
+	fail(t, opts{home: home}, 1, "preset", "use", "nope")
+	if got := readFile(t, configPath(home)); got != "preset: codex\n" {
+		t.Errorf("config.yaml = %q after a refused use", got)
+	}
+}
+
+func TestPresetUse_ClearRemovesConfig(t *testing.T) {
+	home := t.TempDir()
+	writeConfig(t, home, "preset: codex\n")
+	r := runEnv(t, opts{home: home}, "preset", "use", "--clear")
+	if r.exit != 0 || r.stderr != "" {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	oneLine(t, r.stdout)
+	if exists(configPath(home)) {
+		t.Error("config.yaml must be removed")
+	}
+	// Success when it is already absent.
+	if r := runEnv(t, opts{home: home}, "preset", "use", "--clear"); r.exit != 0 {
+		t.Errorf("clear when absent: exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if env, _ := whoJSON(t, opts{home: home}, "worker"); env.Result.Preset != "claude" {
+		t.Errorf("preset = %q after clear", env.Result.Preset)
+	}
+}
+
+func TestPresetUse_ArgumentCombinationsAreUsageErrors(t *testing.T) {
+	home := t.TempDir()
+	writeConfig(t, home, "preset: claude-codex\n")
+	fail(t, opts{home: home}, 2, "preset", "use")
+	fail(t, opts{home: home}, 2, "preset", "use", "codex", "--clear")
+	fail(t, opts{home: home}, 2, "preset", "use", "a", "b")
+	if got := readFile(t, configPath(home)); got != "preset: claude-codex\n" {
+		t.Errorf("config.yaml = %q; usage errors change nothing", got)
+	}
+}
+
+// ---- put ----
+
+const mineBody = "description: keep me\nroles:\n  worker:\n    cli: codex\n"
+
+func TestPresetPut_CreatesAndReplaces(t *testing.T) {
+	home := t.TempDir()
+	path := presetPath(home, "mine")
+
+	r := runEnv(t, opts{home: home, stdin: `{"extends":"claude","roles":{"worker":{"cli":"codex"}}}`}, "preset", "put", "mine")
+	if r.exit != 0 || r.stderr != "" {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if want := `saved preset "mine" (` + path + ")\n"; r.stdout != want {
+		t.Errorf("stdout = %q, want %q", r.stdout, want)
+	}
+	if got := readYAML(t, path); !reflect.DeepEqual(got, map[string]any{
+		"extends": "claude", "roles": map[string]any{"worker": map[string]any{"cli": "codex"}}}) {
+		t.Errorf("mine.yaml = %v", got)
+	}
+
+	// The whole preset is replaced: no extends survives.
+	r = runEnv(t, opts{home: home, stdin: `{"roles":{"worker":{"cli":"agy"}}}`}, "preset", "put", "mine")
+	if r.exit != 0 {
+		t.Fatalf("replace: exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if got := readYAML(t, path); !reflect.DeepEqual(got, map[string]any{
+		"roles": map[string]any{"worker": map[string]any{"cli": "agy"}}}) {
+		t.Errorf("replaced mine.yaml = %v", got)
+	}
+	if got := dirFiles(t, filepath.Dir(path)); !reflect.DeepEqual(got, []string{"mine.yaml"}) {
+		t.Errorf("presets/ holds %v; temp files must not be left behind", got)
+	}
+}
+
+func TestPresetPut_StableKeyOrder(t *testing.T) {
+	home := t.TempDir()
+	stdin := `{"roles":{"quick":{"effort":"low","model":"mq","cli":"codex"},"zeta":{"cli":"codex"},"session":{"cli":"claude"},` +
+		`"review":{"cli":"codex"},"worker":{"effort":"high","cli":"codex","model":"m"}},` +
+		`"extends":"claude","description":"d"}`
+	r := runEnv(t, opts{home: home, stdin: stdin}, "preset", "put", "ordered")
+	if r.exit == 0 {
+		t.Fatalf("`zeta` is not a shipped role, put must refuse: %q", r.stdout)
+	}
+	stdin = strings.Replace(stdin, `"zeta":{"cli":"codex"},`, "", 1)
+	if r := runEnv(t, opts{home: home, stdin: stdin}, "preset", "put", "ordered"); r.exit != 0 {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	want := `description: d
+extends: claude
+roles:
+  session:
+    cli: claude
+  worker:
+    cli: codex
+    model: m
+    effort: high
+  review:
+    cli: codex
+  quick:
+    cli: codex
+    model: mq
+    effort: low
+`
+	if got := readFile(t, presetPath(home, "ordered")); got != want {
+		t.Errorf("ordered.yaml =\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestPresetPut_JSONResultIsTheStoredPreset(t *testing.T) {
+	home := t.TempDir()
+	env, _ := presetOK(t, opts{home: home, stdin: `{"description":"d","extends":"claude","roles":{"review":{"cli":"codex"}}}`}, "put", "mine")
+	var e presetEntry
+	if err := json.Unmarshal(env.Result, &e); err != nil {
+		t.Fatal(err)
+	}
+	want := presetEntry{Name: "mine", Source: "user", Path: presetPath(home, "mine"), Description: "d",
+		Extends: "claude", Roles: map[string]map[string]string{"review": {"cli": "codex"}}}
+	if !reflect.DeepEqual(e, want) {
+		t.Errorf("result = %+v\nwant     %+v", e, want)
+	}
+}
+
+func TestPresetPut_EmptyObjectIsAnEmptyPreset(t *testing.T) {
+	home := t.TempDir()
+	if r := runEnv(t, opts{home: home, stdin: `{}`}, "preset", "put", "empty"); r.exit != 0 {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if got := readYAML(t, presetPath(home, "empty")); len(got) != 0 {
+		t.Errorf("empty.yaml = %v", got)
+	}
+}
+
+// Every refused put leaves the existing file byte-identical.
+func TestPresetPut_RefusalsChangeNothing(t *testing.T) {
+	repo := gitRepo(t)
+	writeFile(t, filepath.Join(repo, "gig.yaml"), "presets:\n  repoonly:\n    roles:\n      worker: { cli: codex }\n")
+
+	long := strings.Repeat("x", 129)
+	cases := []struct {
+		name  string
+		stdin string
+		exit  int
+	}{
+		// malformed input: usage (2)
+		{"empty stdin", ``, 2},
+		{"whitespace stdin", " \n", 2},
+		{"malformed JSON", `{"roles":`, 2},
+		{"not an object", `[]`, 2},
+		{"unknown key", `{"colour":"red"}`, 2},
+		{"unknown role pick key", `{"roles":{"worker":{"cli":"codex","speed":"fast"}}}`, 2},
+		{"wrong field type", `{"description":5}`, 2},
+		{"model too long", `{"roles":{"worker":{"cli":"codex","model":"` + long + `"}}}`, 2},
+		{"model multi-line", `{"roles":{"worker":{"cli":"codex","model":"a\nb"}}}`, 2},
+		{"invalid role name", `{"roles":{"bad role":{"cli":"codex"}}}`, 2},
+		{"invalid extends name", `{"extends":"bad/name"}`, 2},
+		// well-formed but forbidden or missing: operational (1)
+		{"unknown CLI", `{"roles":{"worker":{"cli":"nope"}}}`, 1},
+		{"unknown role", `{"roles":{"nonesuch":{"cli":"codex"}}}`, 1},
+		{"effort not offered", `{"roles":{"worker":{"cli":"codex","effort":"ultra"}}}`, 1},
+		{"effort not offered by inherited CLI", `{"extends":"codex","roles":{"worker":{"effort":"max"}}}`, 1},
+		{"effort checked against the worker's CLI", `{"roles":{"worker":{"cli":"codex"},"review":{"effort":"max"}}}`, 1},
+		{"missing parent", `{"extends":"ghost"}`, 1},
+		{"self cycle", `{"extends":"mine"}`, 1},
+		{"repo-only parent", `{"extends":"repoonly"}`, 1},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			home := t.TempDir()
+			path := writePreset(t, home, "mine", mineBody)
+			o := opts{home: home, dir: repo, stdin: c.stdin}
+			r := runEnv(t, o, "preset", "put", "mine")
+			if r.exit != c.exit || r.stdout != "" || r.stderr == "" {
+				t.Fatalf("exit %d, stdout %q, stderr %q; want exit %d with stderr only", r.exit, r.stdout, r.stderr, c.exit)
+			}
+			if got := readFile(t, path); got != mineBody {
+				t.Errorf("mine.yaml changed to %q", got)
+			}
+			if files := dirFiles(t, filepath.Dir(path)); !reflect.DeepEqual(files, []string{"mine.yaml"}) {
+				t.Errorf("presets/ holds %v", files)
+			}
+			// With --json the refusal is an error envelope of the same code.
+			jr := runEnv(t, o, "preset", "put", "mine", "--json")
+			code, _ := errorEnvelope(t, jr)
+			wantCode := map[int]string{1: "operational", 2: "usage"}[c.exit]
+			if jr.exit != c.exit || code != wantCode {
+				t.Errorf("--json: exit %d, code %q; want %d, %q", jr.exit, code, c.exit, wantCode)
+			}
+		})
+	}
+}
+
+func TestPresetPut_NameRules(t *testing.T) {
+	home := t.TempDir()
+	o := opts{home: home, stdin: `{}`}
+	// A shipped name is forbidden (1); a malformed name is usage (2).
+	fail(t, o, 1, "preset", "put", "claude")
+	for _, name := range []string{"bad/name", "../evil", "bad name", "-x", strings.Repeat("a", 65)} {
+		fail(t, o, 2, "preset", "put", name)
+	}
+	fail(t, o, 2, "preset", "put")
+	if _, err := os.Stat(filepath.Join(home, ".config", "gig", "presets")); err == nil {
+		files := dirFiles(t, filepath.Join(home, ".config", "gig", "presets"))
+		t.Errorf("refused names must write nothing, presets/ holds %v", files)
+	}
+	if exists(filepath.Join(home, ".config", "gig", "evil.yaml")) || exists(filepath.Join(home, ".config", "evil.yaml")) {
+		t.Error("a name must never escape the presets directory")
+	}
+}
+
+func TestPresetPut_ValidEffortCases(t *testing.T) {
+	home := t.TempDir()
+	// Valid: claude offers max; kimi lists no efforts so any is accepted; the
+	// session role with no cli of its own is on claude.
+	for _, stdin := range []string{
+		`{"roles":{"worker":{"cli":"claude","effort":"max"}}}`,
+		`{"roles":{"worker":{"cli":"kimi","effort":"whatever"}}}`,
+		`{"roles":{"session":{"effort":"max"}}}`,
+		`{"extends":"claude-codex","roles":{"review":{"effort":"xhigh"}}}`,
+	} {
+		if r := runEnv(t, opts{home: home, stdin: stdin}, "preset", "put", "ok"); r.exit != 0 {
+			t.Errorf("put %s: exit %d, stderr %q", stdin, r.exit, r.stderr)
+		}
+	}
+}
+
+func TestPresetPut_ChainLimitAndDependents(t *testing.T) {
+	home := t.TempDir()
+	// l5 -> l4 -> l3 -> l2 -> claude is five presets long.
+	writePreset(t, home, "l2", "extends: claude\n")
+	writePreset(t, home, "l3", "extends: l2\n")
+	writePreset(t, home, "l4", "extends: l3\n")
+	writePreset(t, home, "l5", "extends: l4\n")
+	before := map[string]string{}
+	for _, n := range []string{"l2", "l3", "l4", "l5"} {
+		before[n] = readFile(t, presetPath(home, n))
+	}
+	unchanged := func() {
+		t.Helper()
+		for n, body := range before {
+			if got := readFile(t, presetPath(home, n)); got != body {
+				t.Errorf("%s.yaml changed to %q", n, got)
+			}
+		}
+		if files := dirFiles(t, filepath.Dir(presetPath(home, "x"))); len(files) != len(before) {
+			t.Errorf("presets/ holds %v", files)
+		}
+	}
+
+	// A sixth link is refused.
+	fail(t, opts{home: home, stdin: `{"extends":"l5"}`}, 1, "preset", "put", "l6")
+	unchanged()
+
+	// Lengthening a parent that existing presets extend is refused as well:
+	// l2 -> claude-codex -> claude makes l5's chain six long.
+	r := fail(t, opts{home: home, stdin: `{"extends":"claude-codex"}`}, 1, "preset", "put", "l2")
+	if !strings.Contains(r.stderr, "l5") {
+		t.Errorf("stderr = %q, want the dependent chain named", r.stderr)
+	}
+	unchanged()
+
+	// A cycle through an existing preset is refused.
+	fail(t, opts{home: home, stdin: `{"extends":"l5"}`}, 1, "preset", "put", "l2")
+	unchanged()
+
+	// Within the limit, the same edit works.
+	if r := runEnv(t, opts{home: home, stdin: `{"extends":"claude"}`}, "preset", "put", "l2"); r.exit != 0 {
+		t.Errorf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+}
+
+// ---- set / unset ----
+
+func TestPresetSet_CreatesAndEditsOneField(t *testing.T) {
+	home := t.TempDir()
+	path := presetPath(home, "x")
+
+	r := runEnv(t, opts{home: home}, "preset", "set", "x", "worker.cli", "codex")
+	if r.exit != 0 || r.stderr != "" {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	oneLine(t, r.stdout)
+	if got := readFile(t, path); got != "roles:\n  worker:\n    cli: codex\n" {
+		t.Errorf("x.yaml = %q", got)
+	}
+	for _, args := range [][]string{
+		{"worker.model", "m1"}, {"worker.effort", "high"}, {"review.cli", "claude"},
+		{"description", "hello world"}, {"extends", "claude"},
+	} {
+		if r := runEnv(t, opts{home: home}, append([]string{"preset", "set", "x"}, args...)...); r.exit != 0 {
+			t.Fatalf("set %v: exit %d, stderr %q", args, r.exit, r.stderr)
+		}
+	}
+	want := map[string]any{
+		"description": "hello world", "extends": "claude",
+		"roles": map[string]any{
+			"worker": map[string]any{"cli": "codex", "model": "m1", "effort": "high"},
+			"review": map[string]any{"cli": "claude"},
+		},
+	}
+	if got := readYAML(t, path); !reflect.DeepEqual(got, want) {
+		t.Errorf("x.yaml = %v\nwant     %v", got, want)
+	}
+	// Setting one field again replaces just that field.
+	if r := runEnv(t, opts{home: home}, "preset", "set", "x", "worker.model", "m2"); r.exit != 0 {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if got := readYAML(t, path)["roles"].(map[string]any)["worker"]; !reflect.DeepEqual(got, map[string]any{"cli": "codex", "model": "m2", "effort": "high"}) {
+		t.Errorf("worker = %v", got)
+	}
+}
+
+func TestPresetSet_JSONResultIsTheStoredPreset(t *testing.T) {
+	home := t.TempDir()
+	env, _ := presetOK(t, opts{home: home}, "set", "x", "worker.cli", "codex")
+	var e presetEntry
+	if err := json.Unmarshal(env.Result, &e); err != nil {
+		t.Fatal(err)
+	}
+	if e.Name != "x" || e.Source != "user" || e.Path != presetPath(home, "x") || e.Roles["worker"]["cli"] != "codex" {
+		t.Errorf("result = %+v", e)
+	}
+}
+
+func TestPresetSet_RefusalsChangeNothing(t *testing.T) {
+	long := strings.Repeat("x", 129)
+	cases := []struct {
+		name string
+		args []string
+		exit int
+	}{
+		{"bad path", []string{"bogus", "v"}, 2},
+		{"role without a field", []string{"worker", "v"}, 2},
+		{"unknown field", []string{"worker.speed", "fast"}, 2},
+		{"empty role", []string{".cli", "codex"}, 2},
+		{"too deep", []string{"worker.cli.x", "codex"}, 2},
+		{"malformed role name", []string{"bad/role.cli", "codex"}, 2},
+		{"model too long", []string{"worker.model", long}, 2},
+		{"model multi-line", []string{"worker.model", "a\nb"}, 2},
+		{"unknown role", []string{"nonesuch.cli", "codex"}, 1},
+		{"unknown CLI", []string{"worker.cli", "nope"}, 1},
+		{"effort not offered", []string{"worker.effort", "ultra"}, 1},
+		{"missing parent", []string{"extends", "ghost"}, 1},
+		{"self cycle", []string{"extends", "mine"}, 1},
+		{"malformed parent name", []string{"extends", "bad/name"}, 2},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			home := t.TempDir()
+			path := writePreset(t, home, "mine", mineBody) // worker is on codex
+			fail(t, opts{home: home}, c.exit, append([]string{"preset", "set", "mine"}, c.args...)...)
+			if got := readFile(t, path); got != mineBody {
+				t.Errorf("mine.yaml changed to %q", got)
+			}
+			if files := dirFiles(t, filepath.Dir(path)); !reflect.DeepEqual(files, []string{"mine.yaml"}) {
+				t.Errorf("presets/ holds %v", files)
+			}
+		})
+	}
+	fail(t, opts{}, 2, "preset", "set", "x", "worker.cli")
+	fail(t, opts{}, 2, "preset", "set", "x")
+	fail(t, opts{}, 2, "preset", "set", "x", "worker.cli", "codex", "extra")
+}
+
+func TestPresetSet_ShippedNameIsRefusedWithHint(t *testing.T) {
+	home := t.TempDir()
+	r := fail(t, opts{home: home}, 1, "preset", "set", "claude", "worker.cli", "codex")
+	if !strings.Contains(r.stderr, "gig preset cp") {
+		t.Errorf("stderr = %q, want a hint to gig preset cp", r.stderr)
+	}
+	fail(t, opts{home: home}, 1, "preset", "unset", "codex", "worker.cli")
+	if exists(presetPath(home, "claude")) || exists(presetPath(home, "codex")) {
+		t.Error("a shipped name must not be written")
+	}
+	r = runEnv(t, opts{home: home}, "preset", "set", "claude", "worker.cli", "codex", "--json")
+	if code, _ := errorEnvelope(t, r); r.exit != 1 || code != "operational" {
+		t.Errorf("--json: exit %d, code %q", r.exit, code)
+	}
+}
+
+func TestPresetSet_LeavesTheRepoPresetAlone(t *testing.T) {
+	home := t.TempDir()
+	repo := gitRepo(t)
+	repoBody := "presets:\n  team:\n    roles:\n      worker: { cli: codex }\n"
+	gigYAML := writeFile(t, filepath.Join(repo, "gig.yaml"), repoBody)
+	if r := runEnv(t, opts{home: home, dir: repo}, "preset", "set", "team", "review.cli", "claude"); r.exit != 0 {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if got := readFile(t, gigYAML); got != repoBody {
+		t.Errorf("gig.yaml was modified: %q", got)
+	}
+	// A new user preset now shadows the repo one: it has only what was set.
+	e := showJSON(t, opts{home: home, dir: repo}, "team")
+	if e.Source != "user" || !reflect.DeepEqual(e.Roles, map[string]map[string]string{"review": {"cli": "claude"}}) {
+		t.Errorf("team = %+v", e)
+	}
+}
+
+func TestPresetUnset_RemovesFieldsAndEmptyRoles(t *testing.T) {
+	home := t.TempDir()
+	path := writePreset(t, home, "x", `description: d
+extends: claude
+roles:
+  worker: { cli: codex, model: m }
+  review: { effort: low }
+`)
+	unset := func(field string) {
+		t.Helper()
+		r := runEnv(t, opts{home: home}, "preset", "unset", "x", field)
+		if r.exit != 0 || r.stderr != "" {
+			t.Fatalf("unset %s: exit %d, stderr %q", field, r.exit, r.stderr)
+		}
+		oneLine(t, r.stdout)
+	}
+	unset("worker.model")
+	if got := readYAML(t, path)["roles"].(map[string]any)["worker"]; !reflect.DeepEqual(got, map[string]any{"cli": "codex"}) {
+		t.Errorf("worker = %v", got)
+	}
+	unset("review.effort") // the role is left with no fields, so it is removed
+	if roles := readYAML(t, path)["roles"].(map[string]any); !reflect.DeepEqual(roles, map[string]any{"worker": map[string]any{"cli": "codex"}}) {
+		t.Errorf("roles = %v, want review removed", roles)
+	}
+	unset("description")
+	unset("extends")
+	if got := readYAML(t, path); !reflect.DeepEqual(got, map[string]any{"roles": map[string]any{"worker": map[string]any{"cli": "codex"}}}) {
+		t.Errorf("x.yaml = %v", got)
+	}
+	unset("worker.cli")
+	if got := readYAML(t, path); len(got) != 0 {
+		t.Errorf("x.yaml = %v, want an empty preset once every field is gone", got)
+	}
+}
+
+func TestPresetUnset_CreatesPresetWhenMissing(t *testing.T) {
+	home := t.TempDir()
+	r := runEnv(t, opts{home: home}, "preset", "unset", "fresh", "worker.model")
+	if r.exit != 0 {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if !exists(presetPath(home, "fresh")) {
+		t.Error("unset must create the preset when it is missing")
+	}
+	if got := readYAML(t, presetPath(home, "fresh")); len(got) != 0 {
+		t.Errorf("fresh.yaml = %v", got)
+	}
+}
+
+func TestPresetUnset_Errors(t *testing.T) {
+	home := t.TempDir()
+	path := writePreset(t, home, "mine", mineBody)
+	fail(t, opts{home: home}, 2, "preset", "unset", "mine", "bogus")
+	fail(t, opts{home: home}, 2, "preset", "unset", "mine", "worker")
+	fail(t, opts{home: home}, 2, "preset", "unset", "mine", "worker.speed")
+	fail(t, opts{home: home}, 2, "preset", "unset", "mine")
+	fail(t, opts{home: home}, 2, "preset", "unset", "mine", "worker.cli", "extra")
+	fail(t, opts{home: home}, 1, "preset", "unset", "claude", "worker.cli")
+	if got := readFile(t, path); got != mineBody {
+		t.Errorf("mine.yaml changed to %q", got)
+	}
+	// Removing a field can break validation (kimi lists no efforts, claude
+	// does not offer "turbo"): such an unset is refused and changes nothing.
+	body := "roles:\n  worker: { cli: kimi, effort: turbo }\n"
+	p2 := writePreset(t, home, "eff", body)
+	fail(t, opts{home: home}, 1, "preset", "unset", "eff", "worker.cli")
+	if got := readFile(t, p2); got != body {
+		t.Errorf("eff.yaml changed to %q", got)
+	}
+}
+
+// ---- cp ----
+
+func TestPresetCp_CopiesTheRawDefinition(t *testing.T) {
+	home := t.TempDir()
+	r := runEnv(t, opts{home: home}, "preset", "cp", "claude-codex", "mine")
+	if r.exit != 0 || r.stderr != "" {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	oneLine(t, r.stdout)
+	got := readYAML(t, presetPath(home, "mine"))
+	if got["extends"] != "claude" || !reflect.DeepEqual(got["roles"], map[string]any{"worker": map[string]any{"cli": "codex"}}) {
+		t.Errorf("mine.yaml = %v, want extends claude and worker on codex (raw, not flattened)", got)
+	}
+	if got["description"] == "" || got["description"] == nil {
+		t.Errorf("the description is copied too: %v", got)
+	}
+	// A copied shipped preset is editable.
+	if r := runEnv(t, opts{home: home}, "preset", "set", "mine", "review.cli", "claude"); r.exit != 0 {
+		t.Errorf("set on the copy: exit %d, stderr %q", r.exit, r.stderr)
+	}
+}
+
+func TestPresetCp_CopiesUserAndRepoPresets(t *testing.T) {
+	home := t.TempDir()
+	repo := gitRepo(t)
+	writeFile(t, filepath.Join(repo, "gig.yaml"), `presets:
+  team:
+    description: repo team
+    roles:
+      review: { cli: codex }
+  child:
+    extends: team
+`)
+	writePreset(t, home, "base", "roles:\n  worker: { cli: agy }\n")
+	if r := runEnv(t, opts{home: home}, "preset", "cp", "base", "baby"); r.exit != 0 {
+		t.Fatalf("user copy: exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if got := readYAML(t, presetPath(home, "baby")); !reflect.DeepEqual(got["roles"], map[string]any{"worker": map[string]any{"cli": "agy"}}) {
+		t.Errorf("baby.yaml = %v", got)
+	}
+	if r := runEnv(t, opts{home: home, dir: repo}, "preset", "cp", "team", "mine"); r.exit != 0 {
+		t.Fatalf("repo copy: exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if got := readYAML(t, presetPath(home, "mine")); got["description"] != "repo team" {
+		t.Errorf("mine.yaml = %v", got)
+	}
+	// A copied repo preset whose extends names a repo-only preset fails validation.
+	fail(t, opts{home: home, dir: repo}, 1, "preset", "cp", "child", "kid")
+	if exists(presetPath(home, "kid")) {
+		t.Error("a refused copy must not write")
+	}
+}
+
+func TestPresetCp_Refusals(t *testing.T) {
+	home := t.TempDir()
+	path := writePreset(t, home, "taken", mineBody)
+	fail(t, opts{home: home}, 1, "preset", "cp", "claude", "taken")
+	fail(t, opts{home: home}, 1, "preset", "cp", "claude", "codex") // shipped name
+	fail(t, opts{home: home}, 1, "preset", "cp", "nope", "mine")    // unknown source
+	fail(t, opts{home: home}, 2, "preset", "cp", "claude", "bad/name")
+	fail(t, opts{home: home}, 2, "preset", "cp", "claude")
+	fail(t, opts{home: home}, 2, "preset", "cp", "claude", "a", "b")
+	if got := readFile(t, path); got != mineBody {
+		t.Errorf("taken.yaml changed to %q", got)
+	}
+	if files := dirFiles(t, filepath.Dir(path)); !reflect.DeepEqual(files, []string{"taken.yaml"}) {
+		t.Errorf("presets/ holds %v", files)
+	}
+}
+
+func TestPresetCp_JSON(t *testing.T) {
+	home := t.TempDir()
+	env, _ := presetOK(t, opts{home: home}, "cp", "claude-codex", "mine")
+	var e presetEntry
+	if err := json.Unmarshal(env.Result, &e); err != nil {
+		t.Fatal(err)
+	}
+	if e.Name != "mine" || e.Source != "user" || e.Extends != "claude" || e.Roles["worker"]["cli"] != "codex" {
+		t.Errorf("result = %+v", e)
+	}
+}
+
+// ---- mv ----
+
+func TestPresetMv_RepointsConfigAndExtends(t *testing.T) {
+	home := t.TempDir()
+	writePreset(t, home, "base", mineBody)
+	writePreset(t, home, "kid", "extends: base\nroles:\n  review: { cli: codex }\n")
+	other := writePreset(t, home, "other", "extends: claude\n")
+	otherBody := readFile(t, other)
+	writeConfig(t, home, "preset: base\n")
+
+	r := runEnv(t, opts{home: home}, "preset", "mv", "base", "core")
+	if r.exit != 0 || r.stderr != "" {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	oneLine(t, r.stdout)
+	if exists(presetPath(home, "base")) {
+		t.Error("base.yaml must be gone")
+	}
+	if got := readFile(t, presetPath(home, "core")); got != mineBody {
+		t.Errorf("core.yaml = %q, want the moved content", got)
+	}
+	if got := readYAML(t, presetPath(home, "kid")); got["extends"] != "core" || got["roles"] == nil {
+		t.Errorf("kid.yaml = %v, want extends core and the rest kept", got)
+	}
+	if got := readFile(t, configPath(home)); got != "preset: core\n" {
+		t.Errorf("config.yaml = %q", got)
+	}
+	if got := readFile(t, other); got != otherBody {
+		t.Errorf("other.yaml changed to %q", got)
+	}
+	// The renamed chain still resolves.
+	if env, _ := whoJSON(t, opts{home: home}, "worker", "--preset", "kid"); env.Result.CLI != "codex" {
+		t.Errorf("kid worker = %+v", env.Result)
+	}
+	if files := dirFiles(t, filepath.Dir(other)); !reflect.DeepEqual(files, []string{"core.yaml", "kid.yaml", "other.yaml"}) {
+		t.Errorf("presets/ holds %v", files)
+	}
+}
+
+func TestPresetMv_LeavesUnrelatedConfigAndRepoFilesAlone(t *testing.T) {
+	home := t.TempDir()
+	repo := gitRepo(t)
+	repoBody := "preset: base\npresets:\n  kid:\n    extends: base\n"
+	gigYAML := writeFile(t, filepath.Join(repo, "gig.yaml"), repoBody)
+	writePreset(t, home, "base", mineBody)
+	writeConfig(t, home, "preset: codex\n")
+	if r := runEnv(t, opts{home: home, dir: repo}, "preset", "mv", "base", "core"); r.exit != 0 {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if got := readFile(t, configPath(home)); got != "preset: codex\n" {
+		t.Errorf("config.yaml = %q; it did not name the renamed preset", got)
+	}
+	if got := readFile(t, gigYAML); got != repoBody {
+		t.Errorf("gig.yaml was modified: %q", got)
+	}
+}
+
+func TestPresetMv_Refusals(t *testing.T) {
+	home := t.TempDir()
+	repo := gitRepo(t)
+	writeFile(t, filepath.Join(repo, "gig.yaml"), "presets:\n  team:\n    roles:\n      worker: { cli: codex }\n")
+	a := writePreset(t, home, "a", mineBody)
+	b := writePreset(t, home, "b", "description: b\n")
+	o := opts{home: home, dir: repo}
+
+	fail(t, o, 1, "preset", "mv", "claude", "mine") // shipped source
+	fail(t, o, 1, "preset", "mv", "team", "mine")   // repo source
+	fail(t, o, 1, "preset", "mv", "nope", "mine")   // missing
+	fail(t, o, 1, "preset", "mv", "a", "b")         // target exists
+	fail(t, o, 1, "preset", "mv", "a", "codex")     // shipped target
+	fail(t, o, 2, "preset", "mv", "a", "bad/name")
+	fail(t, o, 2, "preset", "mv", "a")
+	fail(t, o, 2, "preset", "mv", "a", "b", "c")
+	if got := readFile(t, a); got != mineBody {
+		t.Errorf("a.yaml changed to %q", got)
+	}
+	if got := readFile(t, b); got != "description: b\n" {
+		t.Errorf("b.yaml changed to %q", got)
+	}
+	if files := dirFiles(t, filepath.Dir(a)); !reflect.DeepEqual(files, []string{"a.yaml", "b.yaml"}) {
+		t.Errorf("presets/ holds %v", files)
+	}
+	r := runEnv(t, o, "preset", "mv", "claude", "mine", "--json")
+	if code, _ := errorEnvelope(t, r); r.exit != 1 || code != "operational" {
+		t.Errorf("--json: exit %d, code %q", r.exit, code)
+	}
+}
+
+func TestPresetMv_JSON(t *testing.T) {
+	home := t.TempDir()
+	writePreset(t, home, "base", mineBody)
+	env, _ := presetOK(t, opts{home: home}, "mv", "base", "core")
+	var e presetEntry
+	if err := json.Unmarshal(env.Result, &e); err != nil {
+		t.Fatal(err)
+	}
+	if e.Name != "core" || e.Source != "user" || e.Path != presetPath(home, "core") {
+		t.Errorf("result = %+v", e)
+	}
+}
+
+// ---- rm ----
+
+func TestPresetRm_DeletesAUserPreset(t *testing.T) {
+	home := t.TempDir()
+	keep := writePreset(t, home, "keep", mineBody)
+	writePreset(t, home, "gone", mineBody)
+	r := runEnv(t, opts{home: home}, "preset", "rm", "gone")
+	if r.exit != 0 || r.stderr != "" {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	oneLine(t, r.stdout)
+	if exists(presetPath(home, "gone")) || !exists(keep) {
+		t.Error("rm must delete exactly the named preset")
+	}
+	writePreset(t, home, "gone", mineBody)
+	env, _ := presetOK(t, opts{home: home}, "rm", "gone")
+	if got := string(env.Result); !strings.Contains(got, `"name": "gone"`) || !strings.Contains(got, `"removed": true`) {
+		t.Errorf("result = %s", got)
+	}
+}
+
+func TestPresetRm_Refusals(t *testing.T) {
+	home := t.TempDir()
+	repo := gitRepo(t)
+	writeFile(t, filepath.Join(repo, "gig.yaml"), "presets:\n  team:\n    roles:\n      worker: { cli: codex }\n")
+	writePreset(t, home, "core", mineBody)
+	kid := writePreset(t, home, "kid", "extends: core\n")
+	writeConfig(t, home, "preset: core\n")
+	o := opts{home: home, dir: repo}
+
+	fail(t, o, 1, "preset", "rm", "claude") // shipped
+	fail(t, o, 1, "preset", "rm", "team")   // repo-defined
+	fail(t, o, 1, "preset", "rm", "nope")   // missing
+	r := fail(t, o, 1, "preset", "rm", "core")
+	if !strings.Contains(r.stderr, "kid") {
+		t.Errorf("stderr = %q, want the extending preset named", r.stderr)
+	}
+	fail(t, o, 2, "preset", "rm")
+	fail(t, o, 2, "preset", "rm", "a", "b")
+	fail(t, o, 2, "preset", "rm", "bad/name")
+
+	if !exists(presetPath(home, "core")) || !exists(kid) {
+		t.Error("a refused rm must delete nothing")
+	}
+	if got := readFile(t, configPath(home)); got != "preset: core\n" {
+		t.Errorf("config.yaml = %q after a refused rm", got)
+	}
+	jr := runEnv(t, o, "preset", "rm", "claude", "--json")
+	if code, _ := errorEnvelope(t, jr); jr.exit != 1 || code != "operational" {
+		t.Errorf("--json: exit %d, code %q", jr.exit, code)
+	}
+}
+
+func TestPresetRm_ClearsAMatchingDefaultWithWarning(t *testing.T) {
+	home := t.TempDir()
+	writePreset(t, home, "solo", mineBody)
+	writeConfig(t, home, "preset: solo\n")
+	r := runEnv(t, opts{home: home}, "preset", "rm", "solo")
+	if r.exit != 0 {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if !strings.Contains(r.stderr, `warning: machine default "solo" cleared`) {
+		t.Errorf("stderr = %q", r.stderr)
+	}
+	if exists(configPath(home)) || exists(presetPath(home, "solo")) {
+		t.Error("both the preset and the default naming it must be gone")
+	}
+
+	writePreset(t, home, "solo", mineBody)
+	writeConfig(t, home, "preset: solo\n")
+	env, _ := presetOK(t, opts{home: home}, "rm", "solo")
+	if !anyWarning(env.Warnings, `machine default "solo" cleared`) {
+		t.Errorf("warnings = %v", env.Warnings)
+	}
+
+	// A default naming a different preset stays.
+	writePreset(t, home, "solo", mineBody)
+	writeConfig(t, home, "preset: codex\n")
+	if r := runEnv(t, opts{home: home}, "preset", "rm", "solo"); r.exit != 0 || r.stderr != "" {
+		t.Errorf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if got := readFile(t, configPath(home)); got != "preset: codex\n" {
+		t.Errorf("config.yaml = %q", got)
+	}
+}
+
+// ---- command shape, help and isolation ----
+
+func TestPreset_BareCommandPrintsHelpAndUnknownSubcommandIsUsage(t *testing.T) {
+	r := runEnv(t, opts{}, "preset")
+	if r.exit != 0 {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	for _, sub := range []string{"ls", "show", "use", "put", "set", "unset", "cp", "mv", "rm"} {
+		if !strings.Contains(r.stdout, "  "+sub+" ") {
+			t.Errorf("gig preset help lacks %q:\n%s", sub, r.stdout)
+		}
+	}
+	r = fail(t, opts{}, 2, "preset", "bogus")
+	if !strings.Contains(r.stderr, `unknown command "bogus"`) {
+		t.Errorf("stderr = %q", r.stderr)
+	}
+	r = runEnv(t, opts{}, "preset", "bogus", "--json")
+	if code, _ := errorEnvelope(t, r); r.exit != 2 || code != "usage" {
+		t.Errorf("exit %d, code %q", r.exit, code)
+	}
+}
+
+func TestPreset_EverySubcommandHasToolkitHelp(t *testing.T) {
+	for _, sub := range []string{"ls", "show", "use", "put", "set", "unset", "cp", "mv", "rm"} {
+		r := runEnv(t, opts{}, "preset", sub, "--help")
+		if r.exit != 0 {
+			t.Errorf("preset %s --help: exit %d", sub, r.exit)
+			continue
+		}
+		flags, examples := strings.Index(r.stdout, "\nFlags:"), strings.Index(r.stdout, "\nExamples:")
+		if !strings.Contains(r.stdout, "Exit codes:") || flags < 0 || examples < flags {
+			t.Errorf("preset %s --help must put Examples after Flags and list exit codes:\n%s", sub, r.stdout)
+		}
+		if !strings.Contains(r.stdout, "--json") {
+			t.Errorf("preset %s --help lacks --json", sub)
+		}
+	}
+}
+
+// Presets live under $HOME/.config/gig only, and a different HOME sees nothing.
+func TestPreset_WritesStayUnderTheTempHome(t *testing.T) {
+	home := t.TempDir()
+	if r := runEnv(t, opts{home: home, stdin: `{}`}, "preset", "put", "mine"); r.exit != 0 {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if r := runEnv(t, opts{home: home}, "preset", "use", "mine"); r.exit != 0 {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if list, _ := lsJSON(t, opts{}); findPreset(list, "mine") != nil {
+		t.Error("a preset in another HOME must not be visible")
+	}
+	if env, _ := whoJSON(t, opts{}, "worker"); env.Result.Preset != "claude" {
+		t.Errorf("another HOME's default leaked: %q", env.Result.Preset)
+	}
+	// With no $HOME the commands fail rather than guess a location.
+	fail(t, opts{noHome: true, stdin: `{}`}, 1, "preset", "put", "mine")
+	fail(t, opts{noHome: true}, 1, "preset", "ls")
+}

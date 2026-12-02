@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "The four shipped roles, unknown-role handling, the resolver's role/CLI/model-effort/command steps on the built-in claude assignment with the worker fallback, the --effort warning for CLIs without effort, and the fixed config root at $HOME/.config/gig."
+description: "The four shipped roles, unknown-role handling, the resolver's six steps — role, preset selection (--preset, config.yaml, gig.yaml, claude), flattening, CLI, model/effort and commands — the worker fallback, the --effort warning for CLIs without effort, and the fixed config root at $HOME/.config/gig."
 ---
 # Roles and Resolver
 
@@ -8,7 +8,7 @@ description: "The four shipped roles, unknown-role handling, the resolver's role
 
 ## Overview
 
-A role is a name for a job an agent does. The resolver turns a role plus optional one-lookup flags into a CLI, model, effort and ready-to-run argument lists, using the CLI definitions in [agent-cli-definitions](/resolution/agent-cli-definitions.md). It lives in `src/internal/resolve`; roles in `src/internal/roles`; the config root in `src/internal/config`. Nothing is kept between invocations: every answer is computed from files, flags and the working directory at call time (Constitution I). Only resolver steps 1, 4, 5 and 6 exist. There are no presets, so every lookup reads one built-in assignment.
+A role is a name for a job an agent does. The resolver turns a role plus optional one-lookup flags into a CLI, model, effort and ready-to-run argument lists, using the CLI definitions in [agent-cli-definitions](/resolution/agent-cli-definitions.md). It lives in `src/internal/resolve`; roles in `src/internal/roles`; the config root in `src/internal/config`. Nothing is kept between invocations: every answer is computed from files, flags and the working directory at call time (Constitution I). The resolver runs six steps: (1) classify the role, (2) select a preset, (3) flatten it through `extends`, (4) choose the CLI, (5) choose model and effort, (6) build the commands. Presets are described in [presets](/resolution/presets.md); the selection step is `src/internal/resolve/select.go`.
 
 ## Requirements
 
@@ -23,16 +23,39 @@ A role that passes the name rule but is not shipped SHALL resolve as a worker. T
 - **WHEN** the command runs
 - **THEN** exit 0, stderr carries the warning, `result.registered` is `false`, and cli, model and effort are `claude`, `sonnet`, `high` (the worker's entry)
 
-### Requirement: Built-in assignment
-Every lookup SHALL use the built-in assignment `roles: { session: { cli: claude }, worker: { cli: claude } }`, which equals the shipped preset `claude` and is reported as `preset: "claude"`. It sets no model or effort. For a role other than `session` that the assignment does not list, the worker's pick applies.
+### Requirement: Preset selection
+Step 2 SHALL pick the first of: `--preset P`; the `preset` named in `~/.config/gig/config.yaml`; the `preset` named in the nearest repo `gig.yaml`; the shipped `claude`. The result is reported as `preset` in the decision.
+
+- An invalid `--preset` name is a usage error (exit 2) raised before the lookup. A `--preset` name that is not defined, or defined but unusable (missing parent, cycle, chain longer than 5), is an operational error (exit 1): `unknown preset "P" (known: <sorted usable names>)`; the read warning saying why an unusable preset was dropped is printed to stderr.
+- A name in `config.yaml` or `gig.yaml` that is not a usable preset is skipped with `config.yaml names preset "x", which is not defined; skipped` (for the repo file the path replaces `config.yaml`), and the next source is tried. Warnings are emitted only for sources actually tried: a `--preset` that wins hides the others.
+
+#### Scenario: Lookup order
+- **GIVEN** `--preset codex`, `config.yaml` naming `claude-codex` and `gig.yaml` naming `claude-kimi`
+- **WHEN** `gig who worker --json` runs
+- **THEN** the preset is `codex`; without `--preset` it is `claude-codex`; without config it is `claude-kimi`; without the repo's preset it is `claude`
+
+#### Scenario: Undefined name falls through
+- **GIVEN** `config.yaml` naming `nope`
+- **WHEN** `gig who` runs
+- **THEN** exit 0, a skip warning on stderr, and the next source applies; `gig who --preset nope` exits 1
+
+### Requirement: Flattening
+Step 3 SHALL flatten the selected preset through `extends` (child over parent, per field) and read only the flattened result. The decision's preset is the selected preset's name.
 
 ### Requirement: CLI selection
-For role `R`, the CLI is the first of: `--cli`; the assignment's `roles.R.cli`; for `R` other than `session`, the assignment's `roles.worker.cli`; `claude`. A CLI with no valid definition is an operational error (exit 1): `unknown CLI "C" (known: <sorted names>)`, with `; its definition <path> is invalid and was skipped` appended when an invalid user file is why it is missing.
+For role `R`, the CLI is the first of: `--cli`; the flattened preset's `roles.R.cli`; for `R` other than `session`, its `roles.worker.cli`; `claude`. A CLI with no valid definition is an operational error (exit 1): `unknown CLI "C" (known: <sorted names>)`, with `; its definition <path> is invalid and was skipped` appended when an invalid user file is why it is missing.
 
 ### Requirement: Model and effort
-Model and effort are chosen independently. Each is the first non-empty of: the flag; the assignment's `roles.R` field, unless `--cli` named a CLI different from the one the assignment chose for `R`; the CLI definition's `roles.R` entry; for `R` other than `session`, the definition's `roles.worker` entry; empty, meaning the CLI's own default applies. `--model` and `--effort` pass through verbatim.
+Model and effort are chosen independently. Each is the first non-empty of: the flag; the flattened preset's own `roles.R` field (never `roles.worker`'s), unless `--cli` named a CLI different from the one the preset chose for `R`; the CLI definition's `roles.R` entry; for `R` other than `session`, the definition's `roles.worker` entry; empty, meaning the CLI's own default applies. `--model` and `--effort` pass through verbatim.
 
-A worker value never reaches a role that has its own entry: `review` and `quick` take their own definition entry first, and only a role with no entry takes the worker's.
+A worker value never reaches a role that has its own entry: `review` and `quick` take their own definition entry first, and only a role with no entry takes the worker's. A model or effort pinned on a preset's `worker` likewise does not flow to `review` or `quick`.
+
+#### Scenario: Pinned worker model
+- **GIVEN** a user preset `pin` with `extends: claude` and `roles.worker: { model: haiku }`
+- **WHEN** `gig who worker --preset pin` and `gig who review --preset pin` run
+- **THEN** the worker's model is `haiku` (from the `preset` layer) and the reviewer's is `opus` (claude's own review entry)
+
+On the default preset (`claude`):
 
 | Invocation | cli | model | effort |
 |---|---|---|---|
@@ -57,7 +80,7 @@ When `--effort` is given and neither `start` nor `run` of the resolved CLI conta
 `start` and, when the definition has `run`, `run` are substituted with `{model}`, `{effort}`, `{dir}` (basename of the working directory) and `{role}` (the role as given, registered or not), applying the empty-placeholder drop rule from [agent-cli-definitions](/resolution/agent-cli-definitions.md). The decision also carries `prompt`, `env`, `can` and `skill_prefix` from the definition.
 
 ### Requirement: Config root
-The config root SHALL be `$HOME/.config/gig`. `$XDG_CONFIG_HOME` is never read and `os.UserConfigDir` is never called (toolkit config-home standard). An unset or empty `$HOME` makes every command that needs the root exit 1 with `gig: $HOME is not set; cannot locate config (~/.config/gig)`. Under the root only `clis/` is read.
+The config root SHALL be `$HOME/.config/gig`. `$XDG_CONFIG_HOME` is never read and `os.UserConfigDir` is never called (toolkit config-home standard). An unset or empty `$HOME` makes every command that needs the root exit 1 with `gig: $HOME is not set; cannot locate config (~/.config/gig)`. Under the root `clis/`, `presets/` and `config.yaml` are read; a repo's `gig.yaml` is read from the working directory upward.
 
 #### Scenario: XDG ignored
 - **GIVEN** `$HOME=/tmp/h`, `$XDG_CONFIG_HOME=/tmp/x` and a valid `/tmp/x/gig/clis/zzz.yaml`
@@ -66,11 +89,17 @@ The config root SHALL be `$HOME/.config/gig`. `$XDG_CONFIG_HOME` is never read a
 
 ## Design Decisions
 
-### Built-in assignment stands in for presets
-**Decision**: Resolution runs against a hard-coded assignment identical to the shipped `claude` preset and reports it as `preset: "claude"` in a `preset` source layer.
-**Why**: The envelope shape stays fixed; a real preset source changes where the data comes from, not the shape of `result` or `sources`.
-**Rejected**: Omitting `preset` — consumers would see the field appear later, and the CLI step would have no preset to read.
-*Introduced by*: 261201-k9eh-cli-definitions-roles-who
+### The shipped `claude` preset is the only built-in
+**Decision**: No assignment is hard-coded in the resolver; when no source names a preset, the shipped `claude` preset is read like any other.
+**Why**: One code path for every lookup, and a `preset` layer that always has a real preset behind it.
+**Rejected**: A separate built-in map — it would duplicate the shipped preset and drift from it.
+*Introduced by*: 261201-s9gn-presets-extends-preset-commands
+
+### An undefined source skips, an undefined `--preset` fails
+**Decision**: A stale name in `config.yaml` or `gig.yaml` warns and falls through to the next source; a `--preset` the caller typed exits 1.
+**Why**: A stored name can go stale without the caller noticing and must not stop an agent from starting (Constitution III); a flag is an explicit request and a typo should be told.
+**Rejected**: Failing on a stale stored name — a deleted preset would break every lookup in that scope.
+*Introduced by*: 261201-s9gn-presets-extends-preset-commands
 
 ### Unknown roles resolve as workers
 **Decision**: A well-formed but unregistered role name resolves with worker rules and a warning rather than failing.

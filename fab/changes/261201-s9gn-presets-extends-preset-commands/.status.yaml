@@ -1,0 +1,58 @@
+id: s9gn
+name: 261201-s9gn-presets-extends-preset-commands
+created: 2026-12-01T19:29:13Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 15
+    acceptance_count: 34
+    acceptance_completed: 34
+confidence:
+    certain: 10
+    confident: 10
+    tentative: 0
+    unresolved: 0
+    score: 4.3
+    fuzzy: true
+    dimensions:
+        signal: 94.3
+        reversibility: 81.3
+        competence: 78.5
+        disambiguation: 72.8
+stage_metrics:
+    intake: {started_at: "2026-12-01T19:29:13Z", driver: fab-new, iterations: 1, completed_at: "2026-12-01T21:59:15Z"}
+    apply: {started_at: "2026-12-01T21:59:15Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-01T22:20:57Z"}
+    review: {started_at: "2026-12-01T22:20:57Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-01T22:29:47Z"}
+    hydrate: {started_at: "2026-12-01T22:29:47Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-01T22:34:59Z"}
+    ship: {started_at: "2026-12-01T22:34:59Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-01T22:35:41Z"}
+prs:
+    - https://github.com/sahil87/gig/pull/2
+change_type_source: explicit
+base_branch: 261201-k9eh-cli-definitions-roles-who
+true_impact:
+    added: 6442
+    deleted: 279
+    net: 6163
+    excluding:
+        added: 5186
+        deleted: 166
+        net: 5020
+    tests:
+        added: 2985
+        deleted: 18
+        net: 2967
+    computed_at: "2026-12-01T22:35:41Z"
+    computed_at_stage: ship
+summary: 'Presets: shipped set, user/repo locations, extends, config.yaml, gig.yaml, --preset on gig who, and the gig preset commands'
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-01T22:35:41Z

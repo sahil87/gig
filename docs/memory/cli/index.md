@@ -8,5 +8,5 @@
 
 | File | Description |
 |------|-------------|
-| [commands](commands.md) | The read commands gig ships — gig who, gig clis, gig clis show: arguments, flags, human and JSON output, exit codes, how an unknown subcommand and a bad flag are reported, and how --json is detected from the raw arguments. |
-| [json-envelope](json-envelope.md) | The schema-1 JSON envelope every --json output uses — result, sources layers and their precedence order, warnings, list-command shape, and the error envelope with its usage and operational codes. |
+| [commands](commands.md) | The commands gig ships — gig who (with --preset), gig clis, gig clis show and every gig preset subcommand (ls, show, use, put, set, unset, cp, mv, rm): arguments, flags, human and JSON output, exit codes, unknown-subcommand and bad-flag reporting, and how --json is detected from the raw arguments. |
+| [json-envelope](json-envelope.md) | The schema-1 JSON envelope every --json output uses — gig who result, the flag/config/repo/preset/cli sources layers and their precedence order, warnings, list and show shapes including gig preset ls/show/use/rm and write results, and the error envelope with its usage and operational codes. |

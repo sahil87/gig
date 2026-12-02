@@ -9,6 +9,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/sahil87/gig/internal/clis"
+	"github.com/sahil87/gig/internal/presets"
 	"github.com/sahil87/gig/internal/resolve"
 )
 
@@ -20,6 +21,10 @@ const (
 	labelShipped      = "shipped"
 	labelUnregistered = "unregistered"
 	labelBuiltIn      = "built-in"
+	labelFlagPreset   = "--preset"
+	labelConfig       = "config"
+	labelRepoPrefix   = "repo "
+	defaultMark       = "*"
 	labelCLIDefault   = "cli default"
 	labelNoHeadless   = "(CLI has no headless form)"
 	emptyValue        = "-"
@@ -54,7 +59,7 @@ func Who(d resolve.Decision) string {
 	cliName := "cli " + d.CLI
 	rows := [][3]string{
 		{"role", d.Role, roleLabel},
-		{"preset", d.Preset, labelBuiltIn},
+		{"preset", d.Preset, presetLabel(d.Origin)},
 		{"cli", d.CLI, originLabel(d.Origin.CLI, d.Preset, cliName, "--cli")},
 		{"model", orDash(d.Model), originLabel(d.Origin.Model, d.Preset, cliName, "--model")},
 		{"effort", orDash(d.Effort), originLabel(d.Origin.Effort, d.Preset, cliName, "--effort")},
@@ -78,6 +83,19 @@ func Who(d resolve.Decision) string {
 		fmt.Fprintf(&b, "%-*s%s\n", fieldW, "run", QuoteArgv(d.Command.Run))
 	}
 	return b.String()
+}
+
+// presetLabel says where the selected preset was named.
+func presetLabel(o resolve.Origin) string {
+	switch o.Preset {
+	case resolve.OriginFlag:
+		return labelFlagPreset
+	case resolve.OriginConfig:
+		return labelConfig
+	case resolve.OriginRepo:
+		return labelRepoPrefix + o.PresetPath
+	}
+	return labelBuiltIn
 }
 
 func orDash(s string) string {
@@ -135,4 +153,41 @@ func CLIShow(d *clis.Definition) (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("# %s (%s)\n%s", d.Name, where, body.String()), nil
+}
+
+// PresetList renders `gig preset ls` as aligned NAME / SOURCE / DEFAULT /
+// DESCRIPTION columns under a header row; DEFAULT is `*` for the machine default.
+func PresetList(list []presets.Listing) string {
+	nameW, srcW, defW := len("NAME"), len("SOURCE"), len("DEFAULT")
+	for _, p := range list {
+		nameW, srcW = max(nameW, len(p.Name)), max(srcW, len(p.Source))
+	}
+	nameW += columnGap
+	srcW += columnGap
+	defW += columnGap
+	var b strings.Builder
+	fmt.Fprintf(&b, "%-*s%-*s%-*s%s\n", nameW, "NAME", srcW, "SOURCE", defW, "DEFAULT", "DESCRIPTION")
+	for _, p := range list {
+		mark := ""
+		if p.Default {
+			mark = defaultMark
+		}
+		desc := strings.Join(strings.Fields(p.Description), " ")
+		fmt.Fprintf(&b, "%-*s%-*s%-*s%s\n", nameW, p.Name, srcW, p.Source, defW, mark, desc)
+	}
+	return b.String()
+}
+
+// PresetShow renders `gig preset show`: a comment naming the preset and where
+// it came from, then the preset as written, as YAML.
+func PresetShow(e presets.Entry) (string, error) {
+	where := e.Source
+	if e.Path != "" {
+		where = fmt.Sprintf("%s: %s", e.Source, e.Path)
+	}
+	body, err := presets.Marshal(e.Preset)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("# %s (%s)\n%s", e.Name, where, body), nil
 }

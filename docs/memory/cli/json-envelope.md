@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "The schema-1 JSON envelope every --json output uses — result, sources layers and their precedence order, warnings, list-command shape, and the error envelope with its usage and operational codes."
+description: "The schema-1 JSON envelope every --json output uses — gig who result, the flag/config/repo/preset/cli sources layers and their precedence order, warnings, list and show shapes including gig preset ls/show/use/rm and write results, and the error envelope with its usage and operational codes."
 ---
 # JSON Envelope
 
@@ -13,7 +13,7 @@ Every `--json` output is one indented JSON object on stdout, built by `src/inter
 ## Requirements
 
 ### Requirement: Success envelope
-A success SHALL print `{ "schema": 1, "result": …, "sources": […], "warnings": […] }`. `warnings` is always present as an array of strings, `[]` when there are none. Warnings are also written to stderr as `warning: <text>`. List and show commands (`gig clis`, `gig clis show`) put their payload in `result` and omit `sources`.
+A success SHALL print `{ "schema": 1, "result": …, "sources": […], "warnings": […] }`. `warnings` is always present as an array of strings, `[]` when there are none. Warnings are also written to stderr as `warning: <text>`. List, show and write commands (`gig clis`, `gig clis show`, every `gig preset` subcommand) put their payload in `result` and omit `sources`.
 
 ### Requirement: `gig who` result
 `result` SHALL carry `role`, `registered`, `preset`, `cli`, `model`, `effort`, `command`, `env`, `can` and `skill_prefix`.
@@ -22,21 +22,39 @@ A success SHALL print `{ "schema": 1, "result": …, "sources": […], "warnings
 - `env` is the definition's `env` map of `$NAME` references, `{}` when none. Values are never expanded.
 - `can` is `{run, effort?, resume, native}`.
 - `model` and `effort` are empty strings when nothing set them.
-- `preset` is `claude`, the built-in assignment.
+- `preset` is the selected preset's name (`claude` when no source named one).
 
 ### Requirement: Sources
-`sources` SHALL list the layers that took part in the decision in precedence order: `flag`, `preset`, `cli`. Each entry is `{layer, name?, set}`. The first layer that sets a field wins and shadowed values stay visible in lower layers.
+`sources` SHALL list the layers that took part in the decision in precedence order: `flag`, `config`, `repo`, `preset`, `cli`. Each entry is `{layer, name?, path?, set}`. The first layer that sets a field wins and shadowed values stay visible in lower layers. No `hook` layer is emitted.
 
-- `flag`: no name; `set` holds the `cli`, `model` and `effort` given as flags, `{}` when none were.
-- `preset`: `name: "claude"`; `set` holds the preset's `cli` for the role (`{"cli": "claude"}` for `session` and `worker`, and for any other role via the worker entry).
+- `flag`: no name; `set` holds the `preset`, `cli`, `model` and `effort` given as flags, `{}` when none were.
+- `config`: no name; `set` is `{preset: <name>}` when `config.yaml` names a preset, else `{}`.
+- `repo`: `path` is the nearest `gig.yaml` and is omitted when none was found; `set` is `{preset: <name>}` when it names one, else `{}`.
+- `preset`: `name` is the selected preset; `set` holds its `cli` for the role (via the worker entry for a non-session role without its own) plus the `model` and `effort` of the preset's own `roles.<role>` when it sets them.
 - `cli`: `name` is the resolved CLI; `set` holds the model and effort its definition supplied for the role, including the worker-entry fallback for non-session roles.
 
-A layer appears even when its `set` is empty. The `hook`, `config` and `repo` layers are not emitted because those sources do not exist yet.
+A layer appears even when its `set` is empty. `config` and `repo` are shown even when `--preset` shadows them, and a source whose name was skipped as undefined still shows the name it holds (the warning says why it did not win).
+
+#### Scenario: Flag shadows the stored sources
+- **GIVEN** `config.yaml` naming `claude` and `gig who review --preset claude-codex --json`
+- **WHEN** the envelope is printed
+- **THEN** `sources` is `[{flag, {preset: claude-codex}}, {config, {preset: claude}}, {repo, {}}, {preset claude-codex, {cli: codex}}, {cli codex, {model: gpt-5.6-sol, effort: xhigh}}]` and `result.preset` is `claude-codex`
 
 #### Scenario: Flag shadows preset
 - **GIVEN** `gig who review --cli codex --json`
 - **WHEN** the envelope is printed
-- **THEN** `sources` is `[{flag, {cli: codex}}, {preset claude, {cli: claude}}, {cli codex, {model: gpt-5.6-sol, effort: xhigh}}]` and `result` model and effort come from the `cli` layer
+- **THEN** `flag.set` is `{cli: codex}`, the `preset` layer is `{preset claude, {cli: claude}}`, and `result` model and effort come from the `cli` layer
+
+### Requirement: `gig preset` results
+Every `gig preset` subcommand with `--json` prints a schema-1 envelope with `result` and no `sources`:
+
+- `ls`: an array of `{name, source: "shipped"|"user"|"repo", path? (user and repo), description, extends?, default}`; `default` marks the machine default.
+- `show`: `{name, source, path?, default, description, extends?, roles}`, the preset as written with `extends` unresolved; `roles` is `{}` when empty.
+- `put`, `set`, `unset`, `cp`, `mv`: the stored preset in the `show` shape (`source` `user`, `path` its file).
+- `use`: `{preset: "<name>"}`, `""` after `--clear`.
+- `rm`: `{name, removed: true}`.
+
+Each preset entry's `roles` is a map of role name to `{cli?, model?, effort?}`, with unset fields omitted.
 
 ### Requirement: Error envelope
 With `--json` on, a failure SHALL print `{ "schema": 1, "error": { "code": "usage" | "operational", "message": "…" } }` on stdout and the message on stderr. `usage` exits 2 and `operational` exits 1. The message is the text after the `gig: ` prefix that stderr carries. Detection of `--json` for errors raised before a command runs is in [commands](/cli/commands.md). Without `--json`, stdout stays empty on failure.
@@ -49,8 +67,8 @@ With `--json` on, a failure SHALL print `{ "schema": 1, "error": { "code": "usag
 **Rejected**: Choosing the exit code at each failure site — cobra raises flag errors before any command code runs, so the mapping has to be central.
 *Introduced by*: 261201-k9eh-cli-definitions-roles-who
 
-### The preset layer is present before presets exist
-**Decision**: `sources` always includes a `preset` layer named `claude`, backed by a built-in assignment identical to the shipped `claude` preset.
-**Why**: The envelope shape stays fixed; adding the real preset source later changes where the data comes from, not what consumers see.
-**Rejected**: Omitting `preset` until presets exist — consumers would see the layer appear later, and resolution has no preset to read for the CLI step.
-*Introduced by*: 261201-k9eh-cli-definitions-roles-who
+### Every layer is always present
+**Decision**: `sources` always includes `flag`, `config`, `repo`, `preset` and `cli`, each with a possibly empty `set`; the next source added (`hook`) slots in between `flag` and `config`.
+**Why**: Consumers see a fixed shape under schema 1 and new sources add layers without reshaping what exists.
+**Rejected**: Emitting only the layers that contributed — a UI could not show which sources were consulted, and layers would appear and vanish between calls.
+*Introduced by*: 261201-s9gn-presets-extends-preset-commands

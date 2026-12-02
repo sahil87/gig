@@ -34,6 +34,7 @@ type whoResult struct {
 type whoSource struct {
 	Layer string            `json:"layer"`
 	Name  string            `json:"name"`
+	Path  string            `json:"path"`
 	Set   map[string]string `json:"set"`
 }
 
@@ -60,6 +61,23 @@ func whoJSON(t *testing.T, o opts, args ...string) (whoEnvelope, result) {
 		t.Errorf("schema = %d, want 1", env.Schema)
 	}
 	return env, r
+}
+
+// src returns sources[i], failing the test (not panicking) when the envelope
+// carries fewer layers.
+func src(t *testing.T, env whoEnvelope, i int) whoSource {
+	t.Helper()
+	if i >= len(env.Sources) {
+		t.Fatalf("sources has %d layers, want index %d: %+v", len(env.Sources), i, env.Sources)
+	}
+	return env.Sources[i]
+}
+
+// tail3 returns the preset and cli layers (sources[3:]).
+func tail3(t *testing.T, env whoEnvelope) []whoSource {
+	t.Helper()
+	src(t, env, 4)
+	return env.Sources[3:]
 }
 
 // errorEnvelope decodes the --json error envelope from stdout.
@@ -210,9 +228,12 @@ func TestWho_EnvelopeShape(t *testing.T) {
 		t.Errorf("skill_prefix = %q, want $", got.SkillPrefix)
 	}
 
-	// sources: flag, preset, cli — in precedence order, shadowed values kept.
+	// sources: flag, config, repo, preset, cli — in precedence order, shadowed
+	// values kept; config and repo are present (empty) even when nothing names a preset.
 	want := []whoSource{
 		{Layer: "flag", Set: map[string]string{"cli": "codex"}},
+		{Layer: "config", Set: map[string]string{}},
+		{Layer: "repo", Set: map[string]string{}},
 		{Layer: "preset", Name: "claude", Set: map[string]string{"cli": "claude"}},
 		{Layer: "cli", Name: "codex", Set: map[string]string{"model": "gpt-5.6-sol", "effort": "xhigh"}},
 	}
@@ -235,13 +256,21 @@ func TestWho_EnvelopeShape(t *testing.T) {
 
 func TestWho_SourcesWithNoFlagsKeepsEmptyFlagLayer(t *testing.T) {
 	env, _ := whoJSON(t, opts{}, "worker")
-	if len(env.Sources) != 3 || env.Sources[0].Layer != "flag" || env.Sources[1].Layer != "preset" || env.Sources[2].Layer != "cli" {
+	layers := []string{"flag", "config", "repo", "preset", "cli"}
+	if len(env.Sources) != len(layers) {
 		t.Fatalf("sources = %+v", env.Sources)
 	}
-	if env.Sources[0].Set == nil || len(env.Sources[0].Set) != 0 {
-		t.Errorf("flag.set = %v, want {}", env.Sources[0].Set)
+	for i, l := range layers {
+		if env.Sources[i].Layer != l {
+			t.Fatalf("sources[%d].layer = %q, want %q (order flag, config, repo, preset, cli): %+v", i, env.Sources[i].Layer, l, env.Sources)
+		}
 	}
-	if got := env.Sources[1].Set["cli"]; got != "claude" {
+	for _, i := range []int{0, 1, 2} {
+		if env.Sources[i].Set == nil || len(env.Sources[i].Set) != 0 {
+			t.Errorf("sources[%d] (%s).set = %v, want {}", i, env.Sources[i].Layer, env.Sources[i].Set)
+		}
+	}
+	if got := src(t, env, 3).Set["cli"]; got != "claude" {
 		t.Errorf("preset.set.cli = %q", got)
 	}
 }
@@ -249,11 +278,11 @@ func TestWho_SourcesWithNoFlagsKeepsEmptyFlagLayer(t *testing.T) {
 func TestWho_FlagLayerRecordsModelAndEffort(t *testing.T) {
 	env, _ := whoJSON(t, opts{}, "worker", "--model", "m9", "--effort", "low")
 	want := map[string]string{"model": "m9", "effort": "low"}
-	if !reflect.DeepEqual(env.Sources[0].Set, want) {
-		t.Errorf("flag.set = %v, want %v", env.Sources[0].Set, want)
+	if !reflect.DeepEqual(src(t, env, 0).Set, want) {
+		t.Errorf("flag.set = %v, want %v", src(t, env, 0).Set, want)
 	}
 	// The cli layer still lists what it supplied, shadowed.
-	cli := env.Sources[2]
+	cli := src(t, env, 4)
 	if cli.Set["model"] != "sonnet" || cli.Set["effort"] != "high" {
 		t.Errorf("cli.set = %v, want shadowed sonnet/high", cli.Set)
 	}
@@ -281,7 +310,6 @@ func TestWho_UnknownCLI(t *testing.T) {
 func TestWho_UsageErrors(t *testing.T) {
 	cases := [][]string{
 		{"who", "--bogus"},
-		{"who", "--preset", "claude"}, // arrives in G2
 		{"who", "a", "b"},
 	}
 	for _, args := range cases {
@@ -295,8 +323,10 @@ func TestWho_UsageErrors(t *testing.T) {
 			t.Errorf("gig %v --json: exit %d, code %q, message %q, stderr %q", args, r.exit, code, msg, r.stderr)
 		}
 	}
-	if r := runEnv(t, opts{}, "who", "--cli"); r.exit != 2 || r.stdout != "" {
-		t.Errorf("missing flag value: exit %d, stdout %q", r.exit, r.stdout)
+	for _, flag := range []string{"--cli", "--preset"} {
+		if r := runEnv(t, opts{}, "who", flag); r.exit != 2 || r.stdout != "" {
+			t.Errorf("%s without a value: exit %d, stdout %q", flag, r.exit, r.stdout)
+		}
 	}
 	// --json anywhere in the arguments, including before the bad flag.
 	r := runEnv(t, opts{}, "who", "--json", "--bogus")
@@ -557,7 +587,7 @@ func TestJSONFlagDetection(t *testing.T) {
 		}
 	}
 	// A --json token that is the value of --cli/--model/--effort is not the flag.
-	for _, flag := range []string{"--cli", "--model", "--effort"} {
+	for _, flag := range []string{"--cli", "--model", "--effort", "--preset"} {
 		r := runEnv(t, opts{}, "who", flag, "--json")
 		if r.stdout != "" && strings.HasPrefix(strings.TrimSpace(r.stdout), "{") {
 			t.Errorf("who %s --json: stdout %q; --json was the flag's value, no envelope expected", flag, r.stdout)
