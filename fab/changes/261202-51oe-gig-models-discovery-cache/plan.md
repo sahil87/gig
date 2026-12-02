@@ -168,13 +168,13 @@ Root help `Long` SHALL mention `models` and no longer say discovery is not imple
 
 - [x] T005 Add `discover` to `src/internal/clis`: `Discover` struct (`Reader string`, `Argv []string`) in `definition.go` with `Definition.Discover *Discover`, in `Full` (`json:"discover,omitempty"`) and `YAMLView` (`yaml:"discover,omitempty"`); decode + validate in `raw.go` (R1 messages; known readers as named constants); replace-whole inheritance in `flatten.go` (`{}` → nil discovery); add `discover` to `shipped/claude.yaml`, `codex.yaml`, `kimi.yaml`. Commit `feat: discover key in CLI definitions` <!-- R1 R2 R3 -->
 - [x] T006 Move the process-group helper from `src/internal/hooks/proc_unix.go` into `src/internal/proc/` (exported, e.g. `proc.Isolate(cmd)`) and use it from `internal/hooks`; keep hooks tests green <!-- R6 -->
-- [x] T007 Create `src/internal/models/`: port `toml.go`, readers `claude.go`, `codex.go`, `kimi.go`, and `argv.go` (no shell, caller env/cwd), bounded runner (`DiscoveryTimeout = 3 * time.Second`, `proc.Isolate`, `WaitDelay`), keyed by reader name; `merge.go` implementing R7 with `Row{ID, Label, Efforts, Default, Source}` <!-- R4 R5 R6 R7 -->
+- [x] T007 Create `src/internal/models/`: port `toml.go`, readers `claude.go`, `codex.go`, `kimi.go`, and `argv.go` (no shell, caller env/cwd), bounded runner (`DiscoveryTimeout = 3 * time.Second`, `proc.Isolate`, `WaitDelay`), keyed by reader name; `merge.go` implementing R7 with `Row{ID, Label, Efforts, Default, Source}` <!-- R4 R5 R6 R7 --> <!-- rework: delete the exported models.Discover wrapper (no call site) or make lookup.go discoverOne call it so there is one entry point; drop the unused json tags on Found -->
 - [x] T008 Add the cache in `src/internal/models/cache.go`: state-dir resolution (R8), entry format, `CacheTTL = 24 * time.Hour`, freshness + spec comparison, atomic write via `config.AtomicWrite`, corrupt/unwritable handling; and the per-CLI orchestration (`Lookup(defs, names, refresh, now)` or similar) that runs needed discoveries concurrently and yields `{cli, discovery, from, fetched_at, models}` plus warnings and an "answered" flag per R11/R13. Commit `feat: model discovery and cache` <!-- R8 R9 R10 R11 R13 -->
 
 ### Phase 3: Command, wiring and guarantees
 
-- [x] T009 Add `src/cmd/gig/models.go` (`modelsCmd`: `[cli]`, `--json`, `--refresh`, exit rule, envelope, warnings) and a `render.Models` table renderer in `src/internal/render/render.go`; render `discover` in `clis show`; register `modelsCmd()` in `src/cmd/gig/main.go` and update the root `Long`. Ensure no other command imports `internal/models` <!-- R12 R13 R14 R15 -->
-- [x] T010 Run `cd src && go vet ./... && go test ./...` until green; commit as `feat: gig models command` <!-- R1 R2 R3 R4 R5 R6 R7 R8 R9 R10 R11 R12 R13 R14 -->
+- [x] T009 Add `src/cmd/gig/models.go` (`modelsCmd`: `[cli]`, `--json`, `--refresh`, exit rule, envelope, warnings) and a `render.Models` table renderer in `src/internal/render/render.go`; render `discover` in `clis show`; register `modelsCmd()` in `src/cmd/gig/main.go` and update the root `Long`. Ensure no other command imports `internal/models` <!-- R12 R13 R14 R15 --> <!-- rework: when no requested CLI answered, print every per-CLI warning (corrupt cache entry, unwritable cache dir) before the error, not only definition-load warnings; add a failing test for this first in its own test: commit -->
+- [x] T010 Run `cd src && go vet ./... && go test ./...` until green; commit as `feat: gig models command` <!-- R1 R2 R3 R4 R5 R6 R7 R8 R9 R10 R11 R12 R13 R14 --> <!-- rework: re-run go vet and go test after the rework -->
 
 ### Phase 4: Docs
 
@@ -190,48 +190,52 @@ Root help `Long` SHALL mention `models` and no longer say discovery is not imple
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `discover` with `reader` or `argv` loads; each invalid form is refused with the specified message and the user file skipped with a warning
-- [ ] A-002 R2: `discover` is inherited through `extends` when absent and replaced whole (including `{}`) when present
-- [ ] A-003 R3: Shipped claude/codex/kimi carry their reader, agy none; `clis show` human and JSON show `discover` only when set
-- [ ] A-004 R4: The claude, codex and kimi readers match fab-kit's behavior (ported tests pass) and are selected by reader name, not CLI name
-- [ ] A-005 R5: The argv reader runs without a shell, with caller env/cwd, and parses the JSON array with the id/default rules
-- [ ] A-006 R6: Process discovery is limited to 3 s with process-group kill, runs concurrently across CLIs, and the process-group helper lives in `internal/proc` shared with hooks
-- [ ] A-007 R7: Merge follows rank `tool > alias > definition`, fills labels/efforts, uses `can.effort` as the efforts fallback, and emits no tool-default row
-- [ ] A-008 R8: The cache path honors an absolute `XDG_STATE_HOME`, else `$HOME/.local/state/gig`; the config root is unaffected
-- [ ] A-009 R9: A fresh, same-spec entry is served without discovery; an expired or spec-mismatched entry is re-discovered
-- [ ] A-010 R10: `--refresh` re-runs discovery and replaces the entry
-- [ ] A-011 R11: Failures are never cached; stale-cache and definition fallbacks carry the specified warnings
-- [ ] A-012 R12: `gig models` arguments, JSON shape, human table and help text are as specified
-- [ ] A-013 R13: Exit 0 when any requested CLI answered; exit 1 with the error envelope when none did
-- [ ] A-014 R14: `who`, `start`, `run` never discover or touch the state dir (binary test with marker + corrupt cache)
-- [ ] A-015 R15: Root help, skill page (synced, within budget), README and help-dump describe `gig models`
+- [x] A-001 R1: `discover` with `reader` or `argv` loads; each invalid form is refused with the specified message and the user file skipped with a warning
+- [x] A-002 R2: `discover` is inherited through `extends` when absent and replaced whole (including `{}`) when present
+- [x] A-003 R3: Shipped claude/codex/kimi carry their reader, agy none; `clis show` human and JSON show `discover` only when set
+- [x] A-004 R4: The claude, codex and kimi readers match fab-kit's behavior (ported tests pass) and are selected by reader name, not CLI name
+- [x] A-005 R5: The argv reader runs without a shell, with caller env/cwd, and parses the JSON array with the id/default rules
+- [x] A-006 R6: Process discovery is limited to 3 s with process-group kill, runs concurrently across CLIs, and the process-group helper lives in `internal/proc` shared with hooks
+- [x] A-007 R7: Merge follows rank `tool > alias > definition`, fills labels/efforts, uses `can.effort` as the efforts fallback, and emits no tool-default row
+- [x] A-008 R8: The cache path honors an absolute `XDG_STATE_HOME`, else `$HOME/.local/state/gig`; the config root is unaffected
+- [x] A-009 R9: A fresh, same-spec entry is served without discovery; an expired or spec-mismatched entry is re-discovered
+- [x] A-010 R10: `--refresh` re-runs discovery and replaces the entry
+- [x] A-011 R11: Failures are never cached; stale-cache and definition fallbacks carry the specified warnings
+- [x] A-012 R12: `gig models` arguments, JSON shape, human table and help text are as specified
+- [x] A-013 R13: Exit 0 when any requested CLI answered; exit 1 with the error envelope when none did
+- [x] A-014 R14: `who`, `start`, `run` never discover or touch the state dir (binary test with marker + corrupt cache)
+- [x] A-015 R15: Root help, skill page (synced, within budget), README and help-dump describe `gig models`
 
 ### Scenario Coverage
 
-- [ ] A-016 R9: Binary tests cover cache miss, hit, 24 h expiry boundary and spec change
-- [ ] A-017 R6: A binary test with one failing and one slow CLI returns the others in under ~5 s with warnings
-- [ ] A-018 R7: A binary test shows definition models merged with discovered ones
+- [x] A-016 R9: Binary tests cover cache miss, hit, 24 h expiry boundary and spec change
+- [x] A-017 R6: A binary test with one failing and one slow CLI returns the others in under ~5 s with warnings
+- [x] A-018 R7: A binary test shows definition models merged with discovered ones
 
 ### Edge Cases & Error Handling
 
-- [ ] A-019 R11: A corrupt cache file is a miss with a warning; an unwritable cache dir warns but the answer is returned
-- [ ] A-020 R12: Unknown CLI exits 1; two positionals or a bad flag exit 2; `--json` failures print the error envelope
-- [ ] A-021 R4: A reader returning rows plus an error shows the rows with a warning and does not cache them
+- [x] A-019 R11: A corrupt cache file is a miss with a warning; an unwritable cache dir warns but the answer is returned
+- [x] A-020 R12: Unknown CLI exits 1; two positionals or a bad flag exit 2; `--json` failures print the error envelope
+- [x] A-021 R4: A reader returning rows plus an error shows the rows with a warning and does not cache them
 
 ### Code Quality
 
-- [ ] A-022 Pattern consistency: New code follows the thin-command / logic-in-internal layout, naming and error style of surrounding code
-- [ ] A-023 No unnecessary duplication: The process-group helper, atomic write, envelope and column renderer are reused, not copied
-- [ ] A-024 Readability and maintainability over cleverness: readers, merge and cache are separate, small units
-- [ ] A-025 No god functions: no new function exceeds ~50 lines without clear reason
-- [ ] A-026 No magic strings or numbers: timeout, TTL, reader names, `from` values and sources are named constants
-- [ ] A-027 Tests first: the `test:` commit precedes every implementation commit and covers each Brief behavior
+- [x] A-022 Pattern consistency: New code follows the thin-command / logic-in-internal layout, naming and error style of surrounding code
+- [x] A-023 No unnecessary duplication: The process-group helper, atomic write, envelope and column renderer are reused, not copied
+- [x] A-024 Readability and maintainability over cleverness: readers, merge and cache are separate, small units
+- [x] A-025 No god functions: no new function exceeds ~50 lines without clear reason
+- [x] A-026 No magic strings or numbers: timeout, TTL, reader names, `from` values and sources are named constants
+- [x] A-027 Tests first: the `test:` commit precedes every implementation commit and covers each Brief behavior
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `src/internal/models/models.go:62-69` unknown-reader and empty-spec branches of `discoverWith` — unreachable from `gig models`: `clis` validation refuses unknown readers and `hasDiscovery` filters empty specs (kept only by `TestDiscoverDispatchesOnTheSpecNotTheCLIName`)
 
 ## Assumptions
 

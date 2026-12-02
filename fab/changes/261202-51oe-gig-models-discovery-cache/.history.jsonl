@@ -5,3 +5,8 @@
 {"cmd":"fab-fff","event":"command","ts":"2026-12-02T00:23:15Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-02T00:23:21Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-02T00:40:49Z"}
+{"event":"review","result":"failed","ts":"2026-12-02T00:44:48Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-02T00:44:48Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-02T00:46:17Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-02T00:48:09Z"}
+{"event":"review","result":"passed","ts":"2026-12-02T00:48:09Z"}
