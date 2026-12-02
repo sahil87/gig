@@ -1,0 +1,54 @@
+id: 51oe
+name: 261202-51oe-gig-models-discovery-cache
+created: 2026-12-02T00:10:04Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 11
+    acceptance_count: 27
+    acceptance_completed: 0
+confidence:
+    certain: 7
+    confident: 9
+    tentative: 0
+    unresolved: 0
+    score: 3.9
+    fuzzy: true
+    dimensions:
+        signal: 74.1
+        reversibility: 81.6
+        competence: 82.5
+        disambiguation: 78.1
+stage_metrics:
+    intake: {started_at: "2026-12-02T00:10:04Z", driver: fab-new, iterations: 1, completed_at: "2026-12-02T00:23:21Z"}
+    apply: {started_at: "2026-12-02T00:23:21Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-02T00:40:49Z"}
+    review: {started_at: "2026-12-02T00:40:49Z", driver: fab-fff, iterations: 1}
+prs: []
+change_type_source: explicit
+base_branch: 261201-0sb9-context-hooks-role-registration
+true_impact:
+    added: 3896
+    deleted: 199
+    net: 3697
+    excluding:
+        added: 3817
+        deleted: 120
+        net: 3697
+    tests:
+        added: 2349
+        deleted: 6
+        net: 2343
+    computed_at: "2026-12-02T00:40:49Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-02T00:40:49Z
