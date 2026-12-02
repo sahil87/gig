@@ -561,8 +561,9 @@ func TestModels_NoCLIAnsweredExitsOneWithTheErrorEnvelope(t *testing.T) {
 	if env.Error == nil || env.Error.Code != "operational" || !strings.Contains(env.Error.Message, "a") {
 		t.Errorf("stdout = %s, want the operational error envelope naming a", r.stdout)
 	}
-	if !strings.HasPrefix(r.stderr, "gig: ") || !strings.Contains(r.stderr, "a") {
-		t.Errorf("stderr = %q, want `gig: <message>` naming a", r.stderr)
+	lines := strings.Split(strings.TrimRight(r.stderr, "\n"), "\n")
+	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "gig: ") || !strings.Contains(last, "a") {
+		t.Errorf("stderr = %q, want its last line to be `gig: <message>` naming a", r.stderr)
 	}
 
 	// The same CLI beside one that answers is a warning, not a failure.
@@ -575,6 +576,32 @@ func TestModels_NoCLIAnsweredExitsOneWithTheErrorEnvelope(t *testing.T) {
 	}
 	if len(env.Warnings) != 1 || !strings.Contains(env.Warnings[0], "a: model discovery failed") {
 		t.Errorf("warnings = %q", env.Warnings)
+	}
+}
+
+// When nothing answered, the warnings every CLI raised (a corrupt cache entry,
+// an unwritable cache dir) still reach stderr, before the error.
+func TestModels_NoCLIAnsweredStillPrintsEachCLIsWarnings(t *testing.T) {
+	m := newModelsEnv(t)
+	m.cli("a", m.script("a-disc", "exit 1\n"))
+	writeFile(t, m.cacheFile("a"), "{not json")
+	r := runEnv(t, m.opts(), "models", "a")
+	if r.exit != 1 || r.stdout != "" {
+		t.Fatalf("exit %d, stdout %q", r.exit, r.stdout)
+	}
+	lines := strings.Split(strings.TrimRight(r.stderr, "\n"), "\n")
+	if !strings.Contains(r.stderr, "warning: ") || !strings.Contains(r.stderr, m.cacheFile("a")) {
+		t.Errorf("stderr = %q, want the corrupt-cache warning naming %s", r.stderr, m.cacheFile("a"))
+	}
+	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "gig: ") {
+		t.Errorf("last line = %q, want the error after the warnings", last)
+	}
+	env, jr := modelsJSON(t, m.opts(), "a")
+	if jr.exit != 1 || env.Error == nil || len(env.Warnings) != 0 {
+		t.Errorf("--json: exit %d, stdout %s, want only the error envelope", jr.exit, jr.stdout)
+	}
+	if !strings.Contains(jr.stderr, m.cacheFile("a")) {
+		t.Errorf("--json stderr = %q, want the warnings there too", jr.stderr)
 	}
 }
 
