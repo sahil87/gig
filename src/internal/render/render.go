@@ -250,3 +250,26 @@ func columns(header []string, rows [][]string) string {
 	}
 	return b.String()
 }
+
+// ModelLine is one row of `gig models`: a model of one CLI.
+type ModelLine struct {
+	CLI, Model, Label string
+	Efforts           []string
+	Source            string
+	Default           bool
+}
+
+// Models renders `gig models` as aligned CLI / MODEL / LABEL / EFFORTS /
+// SOURCE / DEFAULT columns under a header row; DEFAULT is `*` on the model the
+// CLI itself defaults to.
+func Models(lines []ModelLine) string {
+	rows := make([][]string, len(lines))
+	for i, l := range lines {
+		mark := ""
+		if l.Default {
+			mark = defaultMark
+		}
+		rows[i] = []string{l.CLI, l.Model, l.Label, orDash(strings.Join(l.Efforts, ",")), l.Source, mark}
+	}
+	return columns([]string{"CLI", "MODEL", "LABEL", "EFFORTS", "SOURCE", "DEFAULT"}, rows)
+}

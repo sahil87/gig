@@ -41,9 +41,9 @@ gig is the one place that answers "which agent CLI, model and effort for this
 role, here?" so that orchestrators (fab, hexokit) and people ask the same
 question the same way. This build can answer the question (who), start the
 agent for a role (start) or run it headless on a prompt (run), list the agent
-CLIs it knows (clis), keep the presets that assign them to roles (preset), let
-a tool register the roles it uses (role) and the context hooks that name a
-preset for where you are (hook); model discovery is not implemented yet.`,
+CLIs it knows (clis) and the models each offers (models), keep the presets
+that assign them to roles (preset), let a tool register the roles it uses
+(role) and the context hooks that name a preset for where you are (hook).`,
 		Args:          cobra.ArbitraryArgs,
 		RunE:          runRoot,
 		Version:       version,
@@ -68,6 +68,7 @@ preset for where you are (hook); model discovery is not implemented yet.`,
 		startCmd(),
 		runCmd(),
 		clisCmd(),
+		modelsCmd(),
 		presetCmd(),
 		roleCmd(),
 		hookCmd(),
