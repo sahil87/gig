@@ -27,13 +27,14 @@ func reservedCommandNames(root *cobra.Command) map[string]struct{} {
 
 // rewriteRoleArgs expands a known role to start and returns the registry it
 // checked. An empty registry still knows the shipped roles.
-func rewriteRoleArgs(root *cobra.Command, args []string) ([]string, *roles.Registry) {
+func rewriteRoleArgs(root *cobra.Command, args []string, startName string) ([]string, *roles.Registry) {
 	registry := &roles.Registry{}
-	name := firstPositionalArg(args)
+	reserved := reservedCommandNames(root)
+	name := unknownCommand(root, args)
 	if name == "" {
 		return args, registry
 	}
-	if _, reserved := reservedCommandNames(root)[name]; reserved {
+	if _, isReserved := reserved[name]; isReserved {
 		return args, registry
 	}
 	if configRoot, err := config.Root(); err == nil {
@@ -41,7 +42,7 @@ func rewriteRoleArgs(root *cobra.Command, args []string) ([]string, *roles.Regis
 	}
 	if registry.Known(name) {
 		// Put start before any flags so Cobra passes them all to start.
-		args = append([]string{"start"}, args...)
+		args = append([]string{startName}, args...)
 	}
 	return args, registry
 }

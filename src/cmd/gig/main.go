@@ -62,9 +62,10 @@ that assign them to roles (preset), let a tool register the roles it uses
 		SilenceErrors: true,
 	}
 	root.SetUsageTemplate(examplesAfterFlags(root.UsageTemplate()))
+	start := startCmd()
 	root.AddCommand(
 		whoCmd(),
-		startCmd(),
+		start,
 		runCmd(),
 		clisCmd(),
 		modelsCmd(),
@@ -75,7 +76,7 @@ that assign them to roles (preset), let a tool register the roles it uses
 		skillCmd(),
 		helpDumpCmd(),
 	)
-	args, registry := rewriteRoleArgs(root, rawArgs)
+	args, registry := rewriteRoleArgs(root, rawArgs, start.Name())
 	root.SetArgs(args)
 	root.RunE = func(cmd *cobra.Command, args []string) error {
 		return runRoot(cmd, args, registry)
