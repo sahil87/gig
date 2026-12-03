@@ -181,3 +181,16 @@ func mustContain(t *testing.T, frame []string, want ...string) {
 		}
 	}
 }
+
+func TestEffortCycleVisitsDistinctValuesInDefinitionOrder(t *testing.T) {
+	rows := fixtureRows()
+	rows[0].Effort = "low"
+	rows[0].Can.Effort = []string{"low", "low", "high", "low", "max", "high"}
+	s := New("test", rows, nil)
+	for _, want := range []string{"high", "max", "", "high"} {
+		s.Handle('e')
+		if got := pick(t, s).Effort; got != want {
+			t.Fatalf("effort override = %q, want %q", got, want)
+		}
+	}
+}

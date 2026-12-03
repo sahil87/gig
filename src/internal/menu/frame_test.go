@@ -1,6 +1,7 @@
 package menu
 
 import (
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -63,6 +64,8 @@ func TestPresetFrameMarksAndEscapes(t *testing.T) {
 	s.Handle(KeyUp)
 	s.Handle(KeyEnter)
 	argv := []string{"codex", "--force", "two' words", strings.Repeat("x", 70), "last-token"}
+	colored := s.Frame(80, true, argv)
+	mustContain(t, colored, "\x1b[32mcodex\x1b[0m", "\x1b[33mtwo' words*\x1b[0m", "\x1b[33mmax*\x1b[0m")
 	plain := s.Frame(80, false, argv)
 	mustContain(t, plain, `directory\x1b[H\n`, "max*", "gig start who -p codex -m 'two'\\'' words' -e max", "runs     codex --force", "…")
 	if strings.Contains(strings.Join(plain, "\n"), "\x1b") {
@@ -85,5 +88,69 @@ func TestTypedCommandQuotesControlCharacters(t *testing.T) {
 		if strings.ContainsAny(line, "\t\n") {
 			t.Fatalf("frame line contains a control character: %q", line)
 		}
+	}
+}
+
+func TestRunsPreviewRoundTripsControlCharacters(t *testing.T) {
+	rows := fixtureRows()
+	flag := "--label=one\ttwo"
+	rows[0].Command.Start = []string{"agent", flag}
+	frame := New("test", rows, nil).Frame(80, false, nil)
+	for _, line := range frame {
+		command, ok := strings.CutPrefix(line, " runs     ")
+		if !ok {
+			continue
+		}
+		shell := exec.Command("/bin/bash", "-c", "set -- "+command+"\nprintf '%s' \"$2\"")
+		got, err := shell.CombinedOutput()
+		if err != nil || string(got) != flag {
+			t.Fatalf("preview %q decodes to %q (%v), want %q", command, got, err, flag)
+		}
+		return
+	}
+	t.Fatal("no runs preview")
+}
+
+func TestRunsPreviewCarriesLongExecutableToSecondLine(t *testing.T) {
+	path := "/" + strings.Repeat("directory/", 8) + "agent"
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"fits", []string{path, "--small"}, path + " --small"},
+		{"overflows", []string{path, strings.Repeat("x", 60)}, path + " " + strings.Repeat("x", 50) + "…"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			first, second := commandLines(tc.args, 69)
+			if got := first + second; got != tc.want {
+				t.Fatalf("preview %q + %q = %q, want %q", first, second, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestTypedCommandWrapsWithoutChangingArguments(t *testing.T) {
+	rows := fixtureRows()
+	rows[0].Role = strings.Repeat("r", 60)
+	model := strings.Repeat("first 'segment'\t", 10) + "last"
+	s := New("test", rows, nil)
+	s.Handle('m')
+	s.SetModels(ModelList{Models: []Model{{ID: model}}})
+	s.Handle(KeyEnter)
+
+	frame := strings.Join(s.Frame(80, false, nil), "\n")
+	_, typed, _ := strings.Cut(frame, " typed    ")
+	command, _, _ := strings.Cut(typed, "\n runs     ")
+	for _, line := range strings.Split(command, "\n") {
+		if len(line) >= 80 {
+			t.Errorf("typed command contains an overlong terminal line: %q", line)
+		}
+	}
+	shell := exec.Command("/bin/bash", "-c", "set -- "+command+"\nprintf '%s\\0' \"$@\"")
+	got, err := shell.CombinedOutput()
+	want := strings.Join([]string{"gig", rows[0].Role, "-m", model, ""}, "\x00")
+	if err != nil || string(got) != want {
+		t.Fatalf("preview %q decodes to %q (%v), want %q", command, got, err, want)
 	}
 }

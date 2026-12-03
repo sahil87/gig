@@ -99,7 +99,15 @@ type menuProcess struct {
 
 func startMenu(t *testing.T, o opts, size pty.Winsize, piped int, args ...string) *menuProcess {
 	t.Helper()
+	return startMenuWithPrefix(t, o, size, piped, "", args...)
+}
+
+func startMenuWithPrefix(t *testing.T, o opts, size pty.Winsize, piped int, prefix string, args ...string) *menuProcess {
+	t.Helper()
 	stdio := openMenuTTY(t, size)
+	if _, err := stdio.slave.WriteString(prefix); err != nil {
+		t.Fatal(err)
+	}
 	stdout := openMenuTTY(t, size)
 	initialMode := ttyMode(t, stdio.slave)
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
