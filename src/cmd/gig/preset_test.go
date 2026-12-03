@@ -2,12 +2,14 @@ package main
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -632,6 +634,231 @@ func TestPresetPut_ValidEffortCases(t *testing.T) {
 		if r := runEnv(t, opts{home: home, stdin: stdin}, "preset", "put", "ok"); r.exit != 0 {
 			t.Errorf("put %s: exit %d, stderr %q", stdin, r.exit, r.stderr)
 		}
+	}
+}
+
+const (
+	codexDiscoverSpec = `{"reader":"codex"}`
+	codexEffortHint   = "; gig models codex lists each model's efforts"
+	codexRefusedUltra = `gig: roles.worker.effort: CLI "codex" does not offer effort "ultra" (offers: low, medium, high, xhigh)` + codexEffortHint
+	codexRefusedLuna  = `gig: roles.worker.effort: CLI "codex" does not offer effort "ultra" (offers: low, medium, high, xhigh, max)` + codexEffortHint
+	putSolUltra       = `{"roles":{"worker":{"cli":"codex","model":"gpt-6.2-sol","effort":"ultra"}}}`
+	putWorkerUltra    = `{"roles":{"worker":{"cli":"codex","effort":"ultra"}}}`
+	putSolHigh        = `{"roles":{"worker":{"cli":"codex","model":"gpt-6.2-sol","effort":"high"}}}`
+)
+
+func (m *modelsEnv) writeCodexEfforts(spec string, age time.Duration) {
+	m.t.Helper()
+	m.writeEntryFor("codex", spec, age,
+		modelRow{ID: "gpt-6.2-sol", Efforts: []string{"low", "max", "ultra"}, Source: "tool"},
+		modelRow{ID: "gpt-6-luna", Efforts: []string{"low", "medium", "high", "xhigh", "max", "max"}, Source: "tool"},
+		modelRow{ID: "gpt-6-astra", Efforts: []string{"ultra"}, Source: "tool"},
+		modelRow{ID: "gpt-5.6-sol", Efforts: []string{"ultra"}, Source: "tool"})
+}
+
+func (m *modelsEnv) checkPresetStateUnchanged() {
+	m.t.Helper()
+	homeState := filepath.Join(m.home, ".local", "state")
+	before, homeBefore := snapshotFiles(m.t, m.state), snapshotFiles(m.t, homeState)
+	m.t.Cleanup(func() {
+		if !maps.Equal(before, snapshotFiles(m.t, m.state)) {
+			m.t.Errorf("state under %s changed during preset write", m.state)
+		}
+		if !maps.Equal(homeBefore, snapshotFiles(m.t, homeState)) {
+			m.t.Errorf("state under %s changed during preset write", homeState)
+		}
+		if n := m.runs("codex"); n != 0 {
+			m.t.Errorf("codex ran %d times during preset write", n)
+		}
+	})
+}
+
+func TestPresetPut_CachedEfforts(t *testing.T) {
+	for _, tc := range []struct {
+		name, input, role, effort, refusal string
+		setup                              func(*modelsEnv)
+	}{
+		{"pinned model", putSolUltra, "worker", "ultra", "", nil},
+		{"different model", `{"roles":{"worker":{"cli":"codex","model":"gpt-6-luna","effort":"ultra"}}}`, "", "", codexRefusedLuna, nil},
+		{"default model", putWorkerUltra, "worker", "ultra", "", nil},
+		{"review follows worker CLI", `{"roles":{"worker":{"cli":"codex"},"review":{"effort":"ultra"}}}`, "review", "ultra", "", nil},
+		{"inherited model", `{"extends":"base","roles":{"worker":{"effort":"ultra"}}}`, "", "", codexRefusedLuna, func(m *modelsEnv) {
+			writePreset(m.t, m.home, "base", "roles:\n  worker: {cli: codex, model: gpt-6-luna}\n")
+		}},
+		{"stale entry", putSolUltra, "worker", "ultra", "", func(m *modelsEnv) {
+			m.writeCodexEfforts(codexDiscoverSpec, 48*time.Hour)
+		}},
+		{"effort in definition", putSolHigh, "worker", "high", "", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newModelsEnv(t)
+			m.writeCodexEfforts(codexDiscoverSpec, 0)
+			if tc.setup != nil {
+				tc.setup(m)
+			}
+			m.checkPresetStateUnchanged()
+			o := m.opts()
+			o.stdin = tc.input
+			if tc.refusal != "" {
+				assertPresetEffortRefused(t, o, tc.refusal)
+				return
+			}
+			assertPresetEffortStored(t, o, tc.role, tc.effort, "put", "mine")
+		})
+	}
+}
+
+func TestPresetPut_DefaultEffortCache(t *testing.T) {
+	for _, tc := range []struct {
+		name, cachedModel string
+		wantRefusal       bool
+	}{
+		{"matching model", "gpt-6.2-sol", false},
+		{"missing model", "gpt-6-luna", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newModelsEnv(t)
+			defaultCache := *m
+			defaultCache.state = filepath.Join(m.home, ".local", "state")
+			defaultCache.writeEntryFor("codex", codexDiscoverSpec, 0,
+				modelRow{ID: tc.cachedModel, Efforts: []string{"ultra"}, Source: "tool"})
+			m.checkPresetStateUnchanged()
+
+			o := opts{home: m.home, path: m.tools, stdin: putSolUltra}
+			if tc.wantRefusal {
+				assertPresetEffortRefused(t, o, codexRefusedUltra)
+			} else {
+				assertPresetEffortStored(t, o, "worker", "ultra", "put", "mine")
+			}
+		})
+	}
+}
+
+func TestPresetPut_UnusableEffortCache(t *testing.T) {
+	for _, tc := range []struct {
+		name, input, refusal string
+		setup                func(*modelsEnv)
+	}{
+		{"no entry", putWorkerUltra, codexRefusedUltra, nil},
+		{"effort in definition", putSolHigh, "", nil},
+		{"unlisted effort", `{"roles":{"worker":{"cli":"codex","effort":"bogus"}}}`,
+			`gig: roles.worker.effort: CLI "codex" does not offer effort "bogus" (offers: low, medium, high, xhigh)` + codexEffortHint, nil},
+		{"corrupt entry", putSolUltra, codexRefusedUltra, func(m *modelsEnv) {
+			writeFile(m.t, m.cacheFile("codex"), "{not json")
+		}},
+		{"other spec", putSolUltra, codexRefusedUltra, func(m *modelsEnv) {
+			m.writeCodexEfforts(`{"reader":"claude"}`, 0)
+		}},
+		{"other schema", putSolUltra, codexRefusedUltra, func(m *modelsEnv) {
+			m.writeCodexEfforts(codexDiscoverSpec, 0)
+			cache := m.cacheFile("codex")
+			writeFile(m.t, cache, strings.Replace(readFile(m.t, cache), `"schema":1`, `"schema":2`, 1))
+		}},
+		{"unreadable entry", putSolUltra, codexRefusedUltra, func(m *modelsEnv) {
+			mkdir(m.t, m.cacheFile("codex"))
+		}},
+		{"unusable state directory", putSolUltra, codexRefusedUltra, func(m *modelsEnv) {
+			writeFile(m.t, filepath.Join(m.state, "gig"), "not a directory")
+		}},
+		{"no discovery", `{"roles":{"worker":{"cli":"custom","model":"gpt-6.2-sol","effort":"ultra"}}}`,
+			`gig: roles.worker.effort: CLI "custom" does not offer effort "ultra" (offers: low)`, func(m *modelsEnv) {
+				writeCLI(m.t, m.home, "custom", `description: CLI without discovery
+start: [custom, --effort, "{effort}"]
+can: {effort: [low]}
+`)
+				m.writeEntryFor("custom", codexDiscoverSpec, 0,
+					modelRow{ID: "gpt-6.2-sol", Efforts: []string{"ultra"}, Source: "tool"})
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newModelsEnv(t)
+			if tc.setup != nil {
+				tc.setup(m)
+			}
+			m.checkPresetStateUnchanged()
+			o := m.opts()
+			o.stdin = tc.input
+			if tc.refusal != "" {
+				assertPresetEffortRefused(t, o, tc.refusal)
+				return
+			}
+			assertPresetEffortStored(t, o, "worker", "high", "put", "mine")
+		})
+	}
+}
+
+func TestPresetEdits_AcceptCachedEffort(t *testing.T) {
+	m := newModelsEnv(t)
+	m.writeCodexEfforts(codexDiscoverSpec, 0)
+	m.checkPresetStateUnchanged()
+	writePreset(t, m.home, "mine", "description: pinned\nroles:\n  worker: {cli: codex, model: gpt-6.2-sol}\n")
+	assertPresetEffortStored(t, m.opts(), "worker", "ultra", "set", "mine", "worker.effort", "ultra")
+	assertPresetEffortStored(t, m.opts(), "worker", "ultra", "unset", "mine", "description")
+	assertPresetEffortStored(t, m.opts(), "worker", "ultra", "cp", "mine", "copy")
+	assertPresetEffortStored(t, m.opts(), "worker", "ultra", "mv", "copy", "moved")
+}
+
+func TestPresetMove_RepointsDependentWithCacheOnlyEffort(t *testing.T) {
+	m := newModelsEnv(t)
+	m.writeCodexEfforts(codexDiscoverSpec, 0)
+	writePreset(t, m.home, "base", "roles:\n  worker: {cli: codex, model: gpt-6.2-sol}\n")
+	o := m.opts()
+	o.stdin = `{"extends":"base","roles":{"worker":{"effort":"ultra"}}}`
+	assertPresetEffortStored(t, o, "worker", "ultra", "put", "kid")
+	if err := os.Remove(m.cacheFile("codex")); err != nil {
+		t.Fatal(err)
+	}
+	m.checkPresetStateUnchanged()
+
+	o = m.opts()
+	env, r := presetOK(t, o, "mv", "base", "trunk")
+	if r.stderr != "" || len(env.Warnings) != 0 {
+		t.Errorf("rename stderr = %q, warnings = %q", r.stderr, env.Warnings)
+	}
+	if exists(presetPath(m.home, "base")) || !exists(presetPath(m.home, "trunk")) {
+		t.Error("rename did not move base to trunk")
+	}
+	kid := showJSON(t, o, "kid")
+	if effort := kid.Roles["worker"]["effort"]; kid.Extends != "trunk" || effort != "ultra" {
+		t.Errorf("kid extends %q with effort %q, want trunk and ultra", kid.Extends, effort)
+	}
+	kidPath := presetPath(m.home, "kid")
+	before := readFile(t, kidPath)
+	r = fail(t, o, 1, "preset", "set", "kid", "description", "x")
+	if r.stderr != codexRefusedUltra+"\n" {
+		t.Errorf("stderr = %q, want %q", r.stderr, codexRefusedUltra+"\n")
+	}
+	if got := readFile(t, kidPath); got != before {
+		t.Errorf("refused edit changed kid to %q", got)
+	}
+}
+
+func assertPresetEffortStored(t *testing.T, o opts, role, effort string, args ...string) {
+	t.Helper()
+	env, r := presetOK(t, o, args...)
+	if r.stderr != "" || len(env.Warnings) != 0 {
+		t.Errorf("preset %v: stderr = %q, warnings = %q", args, r.stderr, env.Warnings)
+	}
+	var entry presetEntry
+	if err := json.Unmarshal(env.Result, &entry); err != nil {
+		t.Fatal(err)
+	}
+	if got := entry.Roles[role]["effort"]; got != effort {
+		t.Errorf("preset %v: %s effort = %q, want %q", args, role, got, effort)
+	}
+	if got := showJSON(t, o, entry.Name).Roles[role]["effort"]; got != effort {
+		t.Errorf("preset %q: stored %s effort = %q, want %q", entry.Name, role, got, effort)
+	}
+}
+
+func assertPresetEffortRefused(t *testing.T, o opts, want string) {
+	t.Helper()
+	r := fail(t, o, 1, "preset", "put", "mine")
+	if r.stderr != want+"\n" {
+		t.Errorf("stderr = %q, want %q", r.stderr, want+"\n")
+	}
+	if _, err := os.Stat(presetPath(o.home, "mine")); !os.IsNotExist(err) {
+		t.Errorf("refused put left a preset: stat error = %v", err)
 	}
 }
 

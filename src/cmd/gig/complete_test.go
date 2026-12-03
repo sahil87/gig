@@ -1,9 +1,7 @@
 package main
 
 import (
-	"io/fs"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -85,8 +83,8 @@ func TestComplete_Positions(t *testing.T) {
 
 	cache := writeFile(t, discovery.cacheFile("codex"), oldCodexCache)
 	configRoot := filepath.Join(o.home, ".config", "gig")
-	configBefore := snapshotCompletionFiles(t, configRoot)
-	stateBefore := snapshotCompletionFiles(t, discovery.state)
+	configBefore := snapshotFiles(t, configRoot)
+	stateBefore := snapshotFiles(t, discovery.state)
 
 	checkRootCompletion(t, o, append(slices.Clone(shippedRoleNames), "triage"))
 	roles := append(slices.Clone(shippedRoleNames), "models", "triage")
@@ -148,32 +146,12 @@ func TestComplete_Positions(t *testing.T) {
 	if got := discovery.runs("codex"); got != 0 {
 		t.Errorf("completion ran discovery %d times", got)
 	}
-	if !maps.Equal(configBefore, snapshotCompletionFiles(t, configRoot)) {
+	if !maps.Equal(configBefore, snapshotFiles(t, configRoot)) {
 		t.Error("completion changed the config root")
 	}
-	if !maps.Equal(stateBefore, snapshotCompletionFiles(t, discovery.state)) {
+	if !maps.Equal(stateBefore, snapshotFiles(t, discovery.state)) {
 		t.Errorf("completion changed the state directory containing %s", cache)
 	}
-}
-
-func snapshotCompletionFiles(t *testing.T, root string) map[string]string {
-	t.Helper()
-	snapshot := map[string]string{}
-	err := fs.WalkDir(os.DirFS(root), ".", func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
-			snapshot[path+"/"] = ""
-		} else {
-			snapshot[path] = readFile(t, filepath.Join(root, path))
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return snapshot
 }
 
 const oldCodexCache = `{"schema":1,"cli":"codex","fetched_at":"2020-01-01T00:00:00Z","discover":{"reader":"codex"},"default":"","models":[{"id":"fake-codex","source":"tool"}]}`

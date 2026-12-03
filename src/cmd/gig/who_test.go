@@ -441,6 +441,82 @@ func TestWho_HumanLayoutSourcesAndQuoting(t *testing.T) {
 	}
 }
 
+const ultraEffortWarning = `CLI "claude" does not list effort "ultra" (lists: low, medium, high, xhigh, max); passing it through`
+
+func TestWho_EffortFlagWarnings(t *testing.T) {
+	f := newFake(t)
+	f.agent("claude")
+	f.agent("kimi")
+	r := runEnv(t, f.opts(), "who", "review", "--effort", "ultra")
+	if r.exit != 0 || r.stderr != "warning: "+ultraEffortWarning+"\n" {
+		t.Errorf("exit = %d, stderr = %q", r.exit, r.stderr)
+	}
+	if !regexp.MustCompile(`(?m)^effort +ultra +--effort$`).MatchString(r.stdout) {
+		t.Errorf("who did not display the effort override:\n%s", r.stdout)
+	}
+	env, r := whoJSON(t, f.opts(), "review", "--effort", "ultra")
+	if r.stderr != "warning: "+ultraEffortWarning+"\n" || !reflect.DeepEqual(env.Warnings, []string{ultraEffortWarning}) {
+		t.Errorf("stderr = %q, envelope warnings = %q", r.stderr, env.Warnings)
+	}
+	for _, argv := range [][]string{env.Result.Command.Start, env.Result.Command.Run} {
+		if len(argv) < 2 || !reflect.DeepEqual(argv[len(argv)-2:], []string{"--effort", "ultra"}) {
+			t.Errorf("argv = %q, want --effort ultra", argv)
+		}
+	}
+	var raw struct {
+		Result map[string]json.RawMessage `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &raw); err != nil {
+		t.Fatal(err)
+	}
+	fields := []string{"role", "registered", "preset", "cli", "model", "effort", "command", "env", "can", "skill_prefix"}
+	for _, field := range fields {
+		if _, ok := raw.Result[field]; !ok {
+			t.Errorf("who result omits %q", field)
+		}
+	}
+	env, r = whoJSON(t, f.opts(), "review", "--effort", "max")
+	if r.stderr != "" || len(env.Warnings) != 0 || env.Result.Effort != "max" {
+		t.Errorf("listed effort: got %q, stderr %q, warnings %q", env.Result.Effort, r.stderr, env.Warnings)
+	}
+	env, r = whoJSON(t, f.opts(), "review", "--cli", "kimi", "--effort", "high")
+	const ignored = `CLI "kimi" takes no effort; --effort ignored`
+	if r.stderr != "warning: "+ignored+"\n" || !reflect.DeepEqual(env.Warnings, []string{ignored}) || env.Result.Effort != "" {
+		t.Errorf("effortless CLI: got effort %q, stderr %q, warnings %q", env.Result.Effort, r.stderr, env.Warnings)
+	}
+}
+
+func TestWho_EffortFlagWithNoListedLevels(t *testing.T) {
+	f := newFake(t)
+	f.agent("no-levels")
+	writeCLI(t, f.home, "no-levels", `description: accepts effort without a list
+start: [no-levels, --effort, "{effort}"]
+run: [no-levels, --effort, "{effort}"]
+`)
+	env, r := whoJSON(t, f.opts(), "review", "--cli", "no-levels", "--effort", "ultra")
+	if r.stderr != "" || len(env.Warnings) != 0 || env.Result.Effort != "ultra" {
+		t.Errorf("effort = %q, stderr = %q, warnings = %q", env.Result.Effort, r.stderr, env.Warnings)
+	}
+	want := []string{"no-levels", "--effort", "ultra"}
+	if !reflect.DeepEqual(env.Result.Command.Start, want) || !reflect.DeepEqual(env.Result.Command.Run, want) {
+		t.Errorf("start = %q, run = %q, want both %q", env.Result.Command.Start, env.Result.Command.Run, want)
+	}
+}
+
+func TestWho_EffortFlagUsesDefinitionWithCachedModel(t *testing.T) {
+	m := newModelsEnv(t)
+	m.writeEntryFor("codex", `{"reader":"codex"}`, 0,
+		modelRow{ID: "gpt-6.2-sol", Efforts: []string{"ultra"}, Source: "tool"})
+	env, r := whoJSON(t, m.opts(), "worker", "--cli", "codex", "--model", "gpt-6.2-sol", "--effort", "ultra")
+	const want = `CLI "codex" does not list effort "ultra" (lists: low, medium, high, xhigh); passing it through`
+	if !reflect.DeepEqual(env.Warnings, []string{want}) || r.stderr != "warning: "+want+"\n" {
+		t.Errorf("stderr = %q, envelope warnings = %q", r.stderr, env.Warnings)
+	}
+	if n := m.runs("codex"); n != 0 {
+		t.Errorf("codex ran %d times", n)
+	}
+}
+
 func TestWho_EffortOnEffortlessCLIWarns(t *testing.T) {
 	env, r := whoJSON(t, opts{}, "worker", "--cli", "agy", "--effort", "high")
 	if env.Result.Effort != "" {

@@ -7,6 +7,8 @@ package resolve
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/sahil87/gig/internal/clis"
 	"github.com/sahil87/gig/internal/hooks"
@@ -31,6 +33,11 @@ const (
 	FieldModel  = "model"
 	FieldEffort = "effort"
 	FieldPreset = "preset"
+)
+
+const (
+	noEffortWarningFormat       = "CLI %q takes no effort; --effort ignored"
+	unlistedEffortWarningFormat = "CLI %q does not list effort %q (lists: %s); passing it through"
 )
 
 // Flags are the one-launch overrides. Empty means not given.
@@ -145,7 +152,7 @@ func Resolve(role string, flags Flags, defs *clis.Set, ps *presets.Set, cwd stri
 		return nil, err
 	}
 
-	entry := roleEntry(def, role)
+	entry := def.RoleEntry(role)
 	// The role's preset model and effort apply when the CLI matches the
 	// unflagged choice, including when that choice came from the default.
 	replaced := cliName != unflaggedCLI
@@ -153,9 +160,11 @@ func Resolve(role string, flags Flags, defs *clis.Set, ps *presets.Set, cwd stri
 	model, modelLayer := choose(flags.Model, unlessReplaced(replaced, own.Model), entry.Model)
 	effort, effortLayer := choose(flags.Effort, unlessReplaced(replaced, own.Effort), entry.Effort)
 
-	hasEffort := clis.HasPlaceholder(def.Start, clis.PlaceholderEffort) || clis.HasPlaceholder(def.Run, clis.PlaceholderEffort)
-	if flags.Effort != "" && !hasEffort {
-		warnings = append(warnings, fmt.Sprintf("CLI %q takes no effort; --effort ignored", cliName))
+	warning, ignoreEffort := effortFlagWarning(def, flags.Effort)
+	if warning != "" {
+		warnings = append(warnings, warning)
+	}
+	if ignoreEffort {
 		effort, effortLayer = "", layerNone
 	}
 
@@ -177,24 +186,28 @@ func Resolve(role string, flags Flags, defs *clis.Set, ps *presets.Set, cwd stri
 	return &Outcome{Decision: d, Sources: layers, Warnings: warnings}, nil
 }
 
+// effortFlagWarning checks the override against the definition alone.
+func effortFlagWarning(def *clis.Definition, effort string) (warning string, ignored bool) {
+	if effort == "" {
+		return "", false
+	}
+	takesEffort := clis.HasPlaceholder(def.Start, clis.PlaceholderEffort) || clis.HasPlaceholder(def.Run, clis.PlaceholderEffort)
+	if !takesEffort {
+		return fmt.Sprintf(noEffortWarningFormat, def.Name), true
+	}
+	if len(def.Can.Effort) > 0 && !slices.Contains(def.Can.Effort, effort) {
+		return fmt.Sprintf(unlistedEffortWarningFormat,
+			def.Name, effort, strings.Join(def.Can.Effort, ", ")), false
+	}
+	return "", false
+}
+
 // unlessReplaced hides a preset value when --cli replaced the preset's CLI.
 func unlessReplaced(replaced bool, value string) string {
 	if replaced {
 		return ""
 	}
 	return value
-}
-
-// roleEntry returns the CLI definition's entry for the role. If that entry is
-// absent, it uses the parent role's entry when available.
-func roleEntry(def *clis.Definition, role string) clis.RoleEntry {
-	if e, ok := def.Roles[role]; ok {
-		return e
-	}
-	if parent := roles.Parent(role); parent != "" {
-		return def.Roles[parent]
-	}
-	return clis.RoleEntry{}
 }
 
 // choose returns the first non-empty value and the layer that supplied it.

@@ -2,6 +2,8 @@
 // CLI, shipped inside the binary or supplied by the user.
 package clis
 
+import "github.com/sahil87/gig/internal/roles"
+
 // Source says where a definition came from.
 const (
 	SourceShipped = "shipped"
@@ -37,6 +39,11 @@ type Discover struct {
 	Argv   []string `yaml:"argv,omitempty" json:"argv,omitempty"`
 }
 
+// Configured reports whether d specifies a discovery reader or command.
+func (d *Discover) Configured() bool {
+	return d != nil && (d.Reader != "" || d.Argv != nil)
+}
+
 // Definition is one agent CLI definition after `extends` has been flattened.
 type Definition struct {
 	Name        string
@@ -52,6 +59,17 @@ type Definition struct {
 	Env         map[string]string // $NAME references, never values
 	SkillPrefix string
 	Discover    *Discover // nil when the CLI has no model discovery
+}
+
+// RoleEntry returns the role's entry, or its parent's when the role has no entry.
+func (d *Definition) RoleEntry(role string) RoleEntry {
+	if entry, ok := d.Roles[role]; ok {
+		return entry
+	}
+	if parent := roles.Parent(role); parent != "" {
+		return d.Roles[parent]
+	}
+	return RoleEntry{}
 }
 
 // Summary is the one-line view `gig clis` lists: enough to pick a CLI.

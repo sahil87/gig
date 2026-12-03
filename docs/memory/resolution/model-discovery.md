@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Model discovery for gig models, including discovery specs and readers, bounded concurrent runs, model merge order, the 24 h per-CLI cache, failure handling, from values and exit codes. Covers read-only cache access for shell completion and the cache-free role resolution path."
+description: "Model discovery for gig models, including discovery specs and readers, bounded concurrent runs, model merge order, the 24 h per-CLI cache, failure handling, from values and exit codes. Covers read-only cache access for shell completion and preset writes and the cache-free role resolution path."
 ---
 # Model Discovery
 
@@ -10,7 +10,7 @@ description: "Model discovery for gig models, including discovery specs and read
 
 `gig models` lists, per agent CLI, the models it offers and the efforts each accepts, so a settings page can offer them as choices. Which models a CLI offers is found by *discovery*, declared as data in the CLI's definition (the `discover` key, [agent-cli-definitions](/resolution/agent-cli-definitions.md)) and run by `src/internal/models`. The readers are ported from fab-kit's `agentmodels` package but are chosen by the definition's `discover` value, never by the CLI's name (Constitution V). Discovery is slow and can fail, so the answer is cached per CLI and a failure is a warning, never a reason to blank the rest. The command's arguments, flags, output and exit rule are in [commands](/cli/commands.md); the JSON shape is in [json-envelope](/cli/json-envelope.md).
 
-Shell completion is a second user of `internal/models` and uses its read-only cache API for `--model` and `-m`.
+Shell completion uses the read-only cache API for `--model` and `-m`. Preset writes use it to check the efforts offered for a role's model.
 
 ## Requirements
 
@@ -57,7 +57,7 @@ Per CLI, after discovery or a cache read, the shown models are the discovered ro
 - **THEN** `gpt-6.2-sol` (source `tool`, default) comes first, followed by the three definition models sorted (source `definition`, efforts from codex's `can.effort`)
 
 ### Requirement: Cache location
-The cache lives under the state dir: `$XDG_STATE_HOME/gig/` when `XDG_STATE_HOME` is set to an absolute path, else `$HOME/.local/state/gig/`. A relative `XDG_STATE_HOME` is ignored. This is the one XDG variable gig reads, and only for this droppable, never-authoritative cache; deleting it costs one re-discovery. The config root stays `$HOME/.config/gig` ([roles-and-resolver](/resolution/roles-and-resolver.md)). Each CLI has one file, `models/<cli>.json`, replaced atomically. The state dir is located only when some requested CLI has discovery; with neither `XDG_STATE_HOME` nor `$HOME`, discovery still runs, the cache is skipped and a warning says so.
+The cache lives under the state dir at `$XDG_STATE_HOME/gig/` when `XDG_STATE_HOME` is set to an absolute path, else `$HOME/.local/state/gig/`. A relative `XDG_STATE_HOME` is ignored. Gig reads this XDG variable only for the model cache. The config root is `$HOME/.config/gig` ([roles-and-resolver](/resolution/roles-and-resolver.md)). Each CLI has one file, `models/<cli>.json`, replaced atomically. `gig models` locates the state dir only when some requested CLI has discovery. If the state dir is unavailable, discovery still runs and emits a warning about skipping the cache.
 
 ### Requirement: Cache entries
 An entry is `{"schema": 1, "cli", "fetched_at" (RFC3339 UTC, to the second), "discover" (the spec), "default", "models" (the raw discovered rows)}`. It stores what discovery returned *before* the merge, so a definition edit shows on the next call without `--refresh`.
@@ -92,8 +92,11 @@ A CLI **answered** when its `from` is `discovered`, `cache` or `stale-cache`, or
 
 A CLI without discovery, a missing, unreadable, corrupt or mismatched entry, or an unusable state directory yields only the rows for distinct models named in the definition's `roles`, sorted by ID. `models.Known` SHALL NOT run a reader or discovery command, write or refresh an entry, or report a warning about the state directory or cache.
 
+### Requirement: Preset writes read the cache
+Preset write validation uses `models.KnownEfforts` to find the matching model ID in the same merged rows and use its efforts. Matching cache entries of any age are eligible. Definition-only rows supply no additional levels beyond `can.effort`. A cache miss or read failure adds no warning. Preset writes SHALL NOT run discovery, start the agent CLI, access the network or create or change any files in the state directory. The lookup is used only when the [preset's effort needs model-level validation](/resolution/presets.md#requirement-write-validation).
+
 ### Requirement: Resolution never discovers
-Ordinary execution of `who`, `start`, `run`, `hook`, `preset`, `role` and `clis` SHALL NOT run discovery, call into `internal/models` or access the state directory (Constitution III). A binary test uses a CLI whose `discover.argv` writes a marker file and a corrupt `models/<cli>.json` under `XDG_STATE_HOME`. Resolving that CLI with `gig who`, `gig start` or `gig run` leaves the marker absent and the state directory untouched, with no cache warning.
+Ordinary execution of `who`, `start`, `run`, `hook`, `role` and `clis` SHALL NOT run discovery, call into `internal/models` or access the state directory (Constitution III). A binary test uses a CLI whose `discover.argv` writes a marker file and a corrupt `models/<cli>.json` under `XDG_STATE_HOME`. Resolving that CLI with `gig who`, `gig start` or `gig run` leaves the marker absent and the state directory untouched, with no cache warning.
 
 ## Design Decisions
 

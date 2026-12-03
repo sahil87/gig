@@ -8,6 +8,7 @@ import (
 
 	"github.com/sahil87/gig/internal/config"
 	"github.com/sahil87/gig/internal/envelope"
+	"github.com/sahil87/gig/internal/models"
 	"github.com/sahil87/gig/internal/presets"
 	"github.com/sahil87/gig/internal/render"
 )
@@ -55,7 +56,11 @@ func loadEditor() (*presets.Editor, *lookupContext, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return &presets.Editor{Root: ctx.root, Presets: ctx.presets, CLIs: ctx.defs, Roles: ctx.roles}, ctx, nil
+	ed := &presets.Editor{
+		Root: ctx.root, Presets: ctx.presets, CLIs: ctx.defs, Roles: ctx.roles,
+		ModelEfforts: models.KnownEfforts,
+	}
+	return ed, ctx, nil
 }
 
 // emit prints a command's outcome: the envelope with --json, the human text
@@ -216,11 +221,11 @@ func saved(w presets.Written, _ []string) string {
 	return fmt.Sprintf("saved preset %q (%s)\n", w.View.Name, w.View.Path)
 }
 
-const writeRules = `Before anything is written the result is checked: roles must be shipped roles,
-a cli must have a definition (gig clis), an effort must be one the role's CLI
-offers when it lists any, a model is one line of at most 128 characters, and
-extends must name one of your presets or a shipped one without a cycle or a
-chain longer than 5. A refused write changes nothing.`
+const writeRules = `Before writing, gig checks the roles, CLI definitions (gig clis) and models
+(one line of at most 128 characters). An extends value must name a user or
+shipped preset, with no cycle and a chain of at most 5. When the role's CLI
+lists effort levels, the effort must be among them or in the cached model
+list (gig models) for the role's model. A refused write changes nothing.`
 
 func presetPutCmd() *cobra.Command {
 	return presetWriteCmd("put <name>",

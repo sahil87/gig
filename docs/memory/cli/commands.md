@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "gig command contracts for the roster, role shorthand and dispatch, lookup flags, agent launches and prompt delivery, CLIs and models, presets, hooks and roles. Includes shell completion candidates and parsing, reserved names, near-miss suggestions, human and JSON output, exit codes and help."
+description: "gig command contracts for the roster, role shorthand and dispatch, lookup flags and effort warnings, agent launches and prompt delivery, CLIs and models, presets, hooks and roles. Includes shell completion candidates and parsing, reserved names, near-miss suggestions, human and JSON output, exit codes and help."
 ---
 # CLI Commands
 
@@ -32,7 +32,7 @@ A non-empty `--preset` value picks the preset ahead of hooks, `config.yaml` and 
 
 Hook, registry and hook-file warnings go to stderr and the success envelope's `warnings`. A role name failing `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$` is a usage error. More than one positional argument is a usage error (exit 2) with `gig: accepts at most 1 arg(s), received N`. Once the registry has loaded, the shared lookup in `src/cmd/gig/lookup.go` refuses an unknown role that is a near miss of a known role. It prints any loading warnings to stderr before `gig: unknown role "<typed>"; did you mean "<known>"?` and exits 2. Stdout is empty unless `--json` requests the schema-1 error envelope with code `usage`. Refusal occurs before preset selection or hook execution. Other unknown roles reach the resolver and take the worker fallback with a warning.
 
-Flag values pass through verbatim without validation against the CLI's `can.effort`. `who`, `start` and `run` share role and flag parsing, the near-miss check and the resolver.
+`--model` passes through verbatim. `--effort` passes through verbatim on a CLI that takes effort. When that CLI lists effort levels, an unlisted override produces a `warning:` line on stderr and appears in `gig who --json`'s `warnings` array. When the CLI takes effort and lists no levels, any override passes through silently. A CLI that takes no effort ignores `--effort` with a warning. `who`, `start` and `run` share role and flag parsing, the near-miss check and the resolver.
 
 Resolution rules are in [roles-and-resolver](/resolution/roles-and-resolver.md); the definitions it reads are in [agent-cli-definitions](/resolution/agent-cli-definitions.md).
 
@@ -207,7 +207,7 @@ run      codex exec --dangerously-bypass-approvals-and-sandbox -m gpt-5.6-sol -c
 
 **`mv` and `rm`**: see [presets](/resolution/presets.md) for the repointing, refusal and `machine default "x" cleared` rules. `rm --json` result is `{name, removed: true}`.
 
-**Writes** (`put`, `set`, `unset`, `cp`, `mv`): confirmation lines are `saved preset "<name>" (<path>)` and, for `mv`, `renamed preset "<from>" to "<to>" (<path>)`; `rm` prints `removed preset "<name>"`. JSON `result` is the stored preset in the `show` shape.
+**Writes** (`put`, `set`, `unset`, `cp`, `mv`) validate stored effort against the role's effective CLI. When it lists effort levels, the value must occur in the CLI's `can.effort` or in the cached list from `gig models` for that role's model. A refusal exits 1 before changing any file. On success the confirmation line is `saved preset "<name>" (<path>)` or, for `mv`, `renamed preset "<from>" to "<to>" (<path>)`. `rm` prints `removed preset "<name>"`. JSON `result` for a write is the stored preset in the `show` shape.
 
 ### Requirement: `gig hook`
 `gig hook` is a group with three subcommands; bare `gig hook` prints its help. Every subcommand accepts `--json`; success prints a schema-1 envelope with `result` and no `sources`, a failure the error envelope. Hook files are `~/.config/gig/hooks.d/<name>.yaml` ([context-hooks](/resolution/context-hooks.md)); skipped-file warnings go to stderr and `warnings`.
@@ -306,11 +306,13 @@ Command help puts a short summary first and usage examples after the flags (the 
 
 `gig who` help lists `--all` under Flags, describes in `Long` that it lists every known role and accepts only `--preset` and `--json` as lookup options, and shows `gig who --all` in Examples. The command's `Use` string is `who [role]`. Help and `help-dump` display its usage as `gig who [role] [flags]`, with `help-dump` carrying the same root and `who` help text as `-h`.
 
-`gig who`, `start` and `run` help list `-p, --preset`, `-c, --cli`, `-m, --model` and `-e, --effort`, show at least one short-flag example each, and describe the lookup order, hook included. Their shared role paragraph describes the near-miss threshold, the exit 2 suggestion and the worker fallback with a warning for other unknown roles. `gig start` and `gig run` help state the default role, that the lookup is `gig who`'s, the `--` passthrough, the exit codes, and that gig launches the CLI directly with no shell (a non-interactive caller runs gig under `$SHELL -i -c`).
+`gig who`, `start` and `run` help list `-p, --preset`, `-c, --cli`, `-m, --model` and `-e, --effort`, show at least one short-flag example each, and describe the lookup order, hook included. Their shared role paragraph describes the near-miss threshold, the exit 2 suggestion and the worker fallback with a warning for other unknown roles. The shared help explains effort passthrough and the warning when a CLI takes no effort. Both that help and the `--effort` flag description say that unlisted values warn only if the CLI lists effort levels. The flag description marks the override `(not saved)`. `gig start` and `gig run` help state the default role, that the lookup is `gig who`'s, the `--` passthrough, the exit codes, and that gig launches the CLI directly with no shell (a non-interactive caller runs gig under `$SHELL -i -c`).
 
 `gig run` help summarizes a headless launch on a prompt. It gives both prompt sources, explains that an argument requires a role and is delivered as given while gig skips stdin, and describes delivery by mode, leading-`-` prompts on stdin, and the terminal hint. The first example is `gig run quick "summarise the diff"`, followed by a piped example. The `Use` string is `run [role] [prompt] [-- args...]`. Both `-h` and the `help-dump` run node give usage as `gig run [role] [prompt] [-- args...] [flags]`.
 
 `gig models` help puts the summary first, then the cache location (`$XDG_STATE_HOME/gig/`, default `~/.local/state/gig/`), the 24 h lifetime, `--refresh`, that definition models are always listed, that `who`, `start` and `run` never discover or read the cache, and the exit codes, with examples after the flags. `gig preset`, `gig hook`, `gig role` and each subcommand carry a short summary first, examples after the flags, and exit codes in `Long`. `gig hook` help also states the hook contract (stdin, stdout, 300 ms, silent on empty).
+
+The preset write help describes both the CLI's listed levels and the cached model list (`gig models`) for the role's model.
 
 `gig start` help names the shorthand. `gig role` and `gig role add` help explain the refusal to register shipped role names and gig command names, and `role add` lists the command-name refusal under exit 1. `help-dump` includes this help text in its command tree and excludes `help`, `completion` and hidden commands as nodes. (tsr2)
 

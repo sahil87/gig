@@ -86,6 +86,71 @@ func TestResolve_EffortOnEffortlessCLI(t *testing.T) {
 	}
 }
 
+func TestResolve_EffortFlagWarnings(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "clis", "no-placeholder.yaml"),
+		"description: no effort placeholder\nstart: [fake]\ncan: {effort: [low]}\n")
+	writeFile(t, filepath.Join(root, "clis", "unlisted.yaml"), `description: CLI with no effort list
+start: [fake, --effort, "{effort}"]
+`)
+	writeFile(t, filepath.Join(root, "clis", "default-effort.yaml"), `description: CLI with an unlisted default
+start: [fake, --effort, "{effort}"]
+can: {effort: [low]}
+roles:
+  review: {effort: default-effort}
+`)
+	writeFile(t, filepath.Join(root, "presets", "mine.yaml"),
+		"roles:\n  review: {cli: claude, effort: saved-effort}\n")
+	defs, err := clis.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps, err := presets.Load(root, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name          string
+		flags         Flags
+		effort, warn  string
+		checkCommands bool
+	}{
+		{"unlisted", Flags{Effort: "ultra"}, "ultra",
+			`CLI "claude" does not list effort "ultra" (lists: low, medium, high, xhigh, max); passing it through`, true},
+		{"listed", Flags{Effort: "max"}, "max", "", true},
+		{"kimi", Flags{CLI: "kimi", Effort: "high"}, "", `CLI "kimi" takes no effort; --effort ignored`, false},
+		{"listed levels without placeholder", Flags{CLI: "no-placeholder", Effort: "ultra"}, "",
+			`CLI "no-placeholder" takes no effort; --effort ignored`, false},
+		{"empty effort list", Flags{CLI: "unlisted", Effort: "ultra"}, "ultra", "", false},
+		{"preset effort", Flags{Preset: "mine"}, "saved-effort", "", true},
+		{"definition effort", Flags{CLI: "default-effort"}, "default-effort", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := Resolve("review", tc.flags, defs, ps, "/x", Deps{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := out.Decision.Effort; got != tc.effort {
+				t.Errorf("effort = %q, want %q", got, tc.effort)
+			}
+			var wantWarnings []string
+			if tc.warn != "" {
+				wantWarnings = []string{tc.warn}
+			}
+			if !reflect.DeepEqual(out.Warnings, wantWarnings) {
+				t.Errorf("warnings = %q, want %q", out.Warnings, wantWarnings)
+			}
+			if tc.checkCommands {
+				for _, argv := range [][]string{out.Decision.Command.Start, out.Decision.Command.Run} {
+					if len(argv) < 2 || !reflect.DeepEqual(argv[len(argv)-2:], []string{"--effort", tc.effort}) {
+						t.Errorf("argv = %q, want --effort %s", argv, tc.effort)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestResolve_UnknownCLI(t *testing.T) {
 	if _, err := Resolve("worker", Flags{CLI: "nope"}, defs(t), noPresets(t), "/x", Deps{}); err == nil || !strings.Contains(err.Error(), `unknown CLI "nope"`) {
 		t.Errorf("err = %v", err)

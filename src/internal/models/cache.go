@@ -46,9 +46,9 @@ func entryPath(stateDir, cli string) string {
 }
 
 // Known returns the definition's models and any cached models for its current
-// discover spec. Completion can use an entry of any age without refreshing it.
+// discover spec. It uses entries of any age without refreshing them.
 func Known(def *clis.Definition) []Row {
-	if hasDiscovery(def) {
+	if def.Discover.Configured() {
 		if dir, err := StateDir(); err == nil {
 			entry, err := readEntry(entryPath(dir, def.Name))
 			if err == nil && entry != nil && entry.sameSpec(*def.Discover) {
@@ -57,6 +57,16 @@ func Known(def *clis.Definition) []Row {
 		}
 	}
 	return Merge(Found{}, def)
+}
+
+// KnownEfforts returns the efforts Known lists for model without running discovery.
+func KnownEfforts(def *clis.Definition, model string) []string {
+	for _, row := range Known(def) {
+		if row.ID == model {
+			return row.Efforts
+		}
+	}
+	return nil
 }
 
 // Entry is one CLI's cache file: what discovery returned (before the merge

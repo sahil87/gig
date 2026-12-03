@@ -96,6 +96,64 @@ func TestPut_EffortIsCheckedAgainstTheEffectiveCLI(t *testing.T) {
 	}
 }
 
+func TestPut_ModelEffortLookup(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		preset             Preset
+		noLookup, refused  bool
+		wantCLI, wantModel string
+	}{
+		{"no lookup", Preset{Roles: map[string]RolePick{"worker": {CLI: "codex", Model: "pin", Effort: "ultra"}}}, true, true, "", ""},
+		{"pinned model", Preset{Roles: map[string]RolePick{"worker": {CLI: "codex", Model: "pin", Effort: "ultra"}}}, false, false, "codex", "pin"},
+		{"inherited model", Preset{Extends: "base", Roles: map[string]RolePick{"worker": {Effort: "ultra"}}}, false, false, "codex", "pin"},
+		{"definition role", Preset{Roles: map[string]RolePick{"worker": {CLI: "codex"}, "review": {Effort: "ultra"}}}, false, false, "codex", "gpt-5.6-sol"},
+		{"parent role", Preset{Roles: map[string]RolePick{"worker": {CLI: "custom"}, "review": {Effort: "ultra"}}}, false, false, "custom", "parent-model"},
+		{"own role with no model", Preset{Roles: map[string]RolePick{"worker": {CLI: "custom"}, "quick": {Effort: "ultra"}}}, false, true, "", ""},
+		{"listed effort", Preset{Roles: map[string]RolePick{"worker": {CLI: "codex", Effort: "high"}}}, false, false, "", ""},
+		{"empty list", Preset{Roles: map[string]RolePick{"worker": {CLI: "kimi", Effort: "ultra"}}}, false, false, "", ""},
+		{"no definition", Preset{Extends: "missing-cli", Roles: map[string]RolePick{"worker": {Effort: "ultra"}}}, false, false, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, "presets", "base.yaml"), "roles:\n  worker: {cli: codex, model: pin}\n")
+			writeFile(t, filepath.Join(root, "presets", "missing-cli.yaml"), "roles:\n  worker: {cli: missing}\n")
+			writeFile(t, filepath.Join(root, "clis", "custom.yaml"), `description: test CLI with a worker model
+start: [custom, --effort, "{effort}"]
+can: {effort: [low]}
+roles:
+  worker: {model: parent-model}
+  quick: {effort: low}
+`)
+			ed := editor(t, root, t.TempDir())
+			calls := 0
+			if !tc.noLookup {
+				ed.ModelEfforts = func(def *clis.Definition, model string) []string {
+					calls++
+					if def.Name != tc.wantCLI || model != tc.wantModel {
+						t.Errorf("lookup = %s/%s, want %s/%s", def.Name, model, tc.wantCLI, tc.wantModel)
+					}
+					return []string{"ultra"}
+				}
+			}
+			_, err := ed.Put("mine", tc.preset)
+			if tc.refused {
+				if err == nil || !strings.Contains(err.Error(), `does not offer effort "ultra"`) {
+					t.Errorf("put = %v, want effort refusal", err)
+				}
+			} else if err != nil {
+				t.Errorf("put: %v", err)
+			}
+			wantCalls := 0
+			if tc.wantModel != "" {
+				wantCalls = 1
+			}
+			if calls != wantCalls {
+				t.Errorf("lookup calls = %d, want %d", calls, wantCalls)
+			}
+		})
+	}
+}
+
 func TestPut_ChainAndDependents(t *testing.T) {
 	root := t.TempDir()
 	ed := editor(t, root, t.TempDir())

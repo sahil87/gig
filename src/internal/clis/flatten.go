@@ -102,7 +102,7 @@ func overlay(d *Definition, can *rawCan, r raw) {
 	}
 	if r.Discover != nil { // absent inherits; present, even `{}`, replaces whole
 		d.Discover = nil
-		if r.Discover.Reader != "" || r.Discover.Argv != nil {
+		if r.Discover.Configured() {
 			d.Discover = r.Discover
 		}
 	}

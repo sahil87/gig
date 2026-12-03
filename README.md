@@ -79,12 +79,16 @@ Built so far:
   in the failing case, so one broken CLI never blanks the rest. `gig who`,
   `start` and `run` never discover and never read the cache.
 - **Validated writes for tools and people:** `gig preset put` replaces a whole
-  preset from JSON on stdin; `gig preset set` edits one field. Every write is
-  checked first and replaces the file atomically.
+  preset from JSON on stdin, and `gig preset set` edits one field. Writes are
+  validated and atomic. When the role's CLI lists effort levels, a write
+  accepts those and any in the cached model list (`gig models`) for the role's
+  model.
 
 `gig` reads no preference from environment variables (the model cache's state
 directory aside). One-launch overrides are `--preset` (`-p`), `--cli` (`-c`),
-`--model` (`-m`) and `--effort` (`-e`).
+`--model` (`-m`) and `--effort` (`-e`). `--effort` passes through on a CLI that
+takes effort. Gig warns on unlisted values only if the CLI lists effort
+levels.
 
 ## Install
 
