@@ -387,3 +387,28 @@ discover: {reader: codex}
 		checkCompletionRequest(t, o, request, []string{"low", "high"}, ":4", "who", "--cli", "local", "--effort", "")
 	}
 }
+
+func TestComplete_SkipsTrimmedAndEmptyCandidates(t *testing.T) {
+	m := newModelsEnv(t)
+	o := m.opts("PATH=" + m.tools)
+	writeCLI(t, m.home, "local", `start: [local]
+roles:
+  session: {model: " padded "}
+  worker: {model: ordinary-model}
+can: {effort: [" normal", "", "trailing ", "wide\u2003", high]}
+`)
+
+	for _, request := range []string{"__complete", "__completeNoDesc"} {
+		checkCompletionRequest(t, o, request, []string{"ordinary-model"}, ":4", "who", "--cli", "local", "--model", "")
+		checkCompletionRequest(t, o, request, nil, ":4", "who", "--cli", "local", "--model", " p")
+		checkCompletionRequest(t, o, request, []string{"high"}, ":4", "who", "--cli", "local", "--effort", "")
+	}
+}
+
+func TestComplete_PresetUseClear(t *testing.T) {
+	m := newModelsEnv(t)
+	o := m.opts("PATH=" + m.tools)
+	checkCompletion(t, o, nil, ":4", "preset", "use", "--clear", "co")
+	checkCompletion(t, o, []string{"codex"}, ":4", "preset", "use", "co")
+	checkCompletion(t, o, []string{"codex"}, ":4", "preset", "use", "--clear=false", "co")
+}
