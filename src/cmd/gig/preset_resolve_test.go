@@ -34,19 +34,23 @@ func picked(env whoEnvelope) pick {
 func TestPresets_ShippedTable(t *testing.T) {
 	table := map[string]map[string]pick{
 		"claude": {
-			"session": {"claude", "opus", "high"}, "worker": {"claude", "sonnet", "high"},
+			"orchestrator": {"claude", "sonnet", "medium"},
+			"session":      {"claude", "opus", "high"}, "worker": {"claude", "sonnet", "high"},
 			"review": {"claude", "opus", "high"}, "quick": {"claude", "sonnet", "medium"},
 		},
 		"codex": {
-			"session": {"codex", "gpt-6-astra", "high"}, "worker": {"codex", "gpt-6-astra", "high"},
+			"orchestrator": {"codex", "gpt-6-astra", "medium"},
+			"session":      {"codex", "gpt-6-astra", "high"}, "worker": {"codex", "gpt-6-astra", "high"},
 			"review": {"codex", "gpt-5.6-sol", "xhigh"}, "quick": {"codex", "gpt-5.6-luna", "low"},
 		},
 		"claude-codex": {
-			"session": {"claude", "opus", "high"}, "worker": {"codex", "gpt-6-astra", "high"},
+			"orchestrator": {"claude", "sonnet", "medium"},
+			"session":      {"claude", "opus", "high"}, "worker": {"codex", "gpt-6-astra", "high"},
 			"review": {"codex", "gpt-5.6-sol", "xhigh"}, "quick": {"codex", "gpt-5.6-luna", "low"},
 		},
 		"claude-kimi": {
-			"session": {"claude", "opus", "high"}, "worker": {"kimi", "", ""},
+			"orchestrator": {"claude", "sonnet", "medium"},
+			"session":      {"claude", "opus", "high"}, "worker": {"kimi", "", ""},
 			"review": {"kimi", "", ""}, "quick": {"kimi", "", ""},
 		},
 	}
@@ -62,6 +66,39 @@ func TestPresets_ShippedTable(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestPresets_OrchestratorFollowsSessionCLI(t *testing.T) {
+	home := t.TempDir()
+	o := opts{home: home}
+	writePreset(t, home, "pin", "extends: claude\nroles:\n  session: { model: haiku, effort: low }\n  worker: { model: worker-pin, effort: xhigh }\n")
+	writePreset(t, home, "split", "roles:\n  session: { cli: codex }\n  worker: { cli: kimi }\n")
+	writePreset(t, home, "worker-only", "roles:\n  worker: { cli: kimi }\n")
+	writePreset(t, home, "own", "extends: split\nroles:\n  orchestrator: { cli: kimi, model: m }\n")
+	writePreset(t, home, "tuned", "extends: split\nroles:\n  orchestrator: { model: m, effort: low }\n")
+	cases := []struct {
+		name string
+		args []string
+		want pick
+	}{
+		{"session pin", []string{"session", "--preset", "pin"}, pick{"claude", "haiku", "low"}},
+		{"pins stay local", []string{"orchestrator", "--preset", "pin"}, pick{"claude", "sonnet", "medium"}},
+		{"session CLI", []string{"orchestrator", "--preset", "split"}, pick{"codex", "gpt-6-astra", "medium"}},
+		{"no session CLI", []string{"orchestrator", "--preset", "worker-only"}, pick{"claude", "sonnet", "medium"}},
+		{"own CLI and model", []string{"orchestrator", "--preset", "own"}, pick{"kimi", "m", ""}},
+		{"same CLI flag", []string{"orchestrator", "--preset", "tuned", "--cli", "codex"}, pick{"codex", "m", "low"}},
+		{"different CLI flag", []string{"orchestrator", "--preset", "tuned", "--cli", "claude"}, pick{"claude", "sonnet", "medium"}},
+		{"model flag", []string{"orchestrator", "--preset", "tuned", "--model", "override"}, pick{"codex", "override", "low"}},
+		{"effort flag", []string{"orchestrator", "--preset", "tuned", "--effort", "high"}, pick{"codex", "m", "high"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			env, _ := whoJSON(t, o, tc.args...)
+			if got := picked(env); got != tc.want {
+				t.Errorf("got %+v, want %+v", got, tc.want)
+			}
+		})
 	}
 }
 

@@ -88,17 +88,19 @@ func TestChainOf_CycleAndMissing(t *testing.T) {
 
 func TestFlat_CLIFor(t *testing.T) {
 	f := Flat{Roles: map[string]RolePick{"worker": {CLI: "codex"}, "session": {CLI: "claude"}, "review": {CLI: "agy"}}}
-	for role, want := range map[string]string{"session": "claude", "worker": "codex", "review": "agy", "quick": "codex", "custom": "codex"} {
+	for role, want := range map[string]string{"session": "claude", "orchestrator": "claude", "worker": "codex", "review": "agy", "quick": "codex", "custom": "codex"} {
 		if got := f.CLIFor(role); got != want {
 			t.Errorf("CLIFor(%s) = %q, want %q", role, got, want)
 		}
 	}
-	// With no worker entry, a role other than session has no preset CLI; so
-	// does session when it lists none.
+	// Roles with no CLI on their own entry or their parent have no preset CLI.
 	if got := (Flat{Roles: map[string]RolePick{"session": {CLI: "codex"}}}).CLIFor("review"); got != "" {
 		t.Errorf("review = %q, want none", got)
 	}
 	if got := (Flat{Roles: map[string]RolePick{"worker": {CLI: "codex"}}}).CLIFor("session"); got != "" {
 		t.Errorf("session = %q, want none (the worker's CLI does not flow to session)", got)
+	}
+	if got := (Flat{Roles: map[string]RolePick{"worker": {CLI: "codex"}}}).CLIFor("orchestrator"); got != "" {
+		t.Errorf("orchestrator = %q, want none (the worker's CLI does not flow to orchestrator)", got)
 	}
 }

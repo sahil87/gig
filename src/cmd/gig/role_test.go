@@ -70,13 +70,14 @@ func writeRoles(t *testing.T, home, tool, body string) string {
 	return writeFile(t, roleFilePath(home, tool), body)
 }
 
-var shippedRoleNames = []string{"session", "worker", "review", "quick"}
+var shippedRoleNames = []string{"session", "orchestrator", "worker", "review", "quick"}
 
-// R4: the four shipped roles come first, in shipped order, owned by gig.
+// R4: the five shipped roles come first, in shipped order, owned by gig.
 func TestRoleLs_ShippedRoles(t *testing.T) {
 	list := roleList(t, opts{})
 	want := []roleEntry{
 		{"session", "shipped", []string{"gig"}, "who you talk to"},
+		{"orchestrator", "shipped", []string{"gig"}, "who coordinates the work"},
 		{"worker", "shipped", []string{"gig"}, "who does the work"},
 		{"review", "shipped", []string{"gig"}, "who checks the work"},
 		{"quick", "shipped", []string{"gig"}, "who does the small stuff"},
@@ -118,16 +119,17 @@ func TestRoleLs_HumanColumns(t *testing.T) {
 		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
 	}
 	lines := strings.Split(strings.TrimRight(r.stdout, "\n"), "\n")
-	if len(lines) != 6 {
-		t.Fatalf("want header and 5 rows, got %d lines:\n%s", len(lines), r.stdout)
-	}
 	rows := []struct{ name, source, by, about string }{
 		{"NAME", "SOURCE", "BY", "ABOUT"},
 		{"session", "shipped", "gig", "who you talk to"},
+		{"orchestrator", "shipped", "gig", "who coordinates the work"},
 		{"worker", "shipped", "gig", "who does the work"},
 		{"review", "shipped", "gig", "who checks the work"},
 		{"quick", "shipped", "gig", "who does the small stuff"},
 		{"triage", "registered", "fab,hexokit", "sorts"},
+	}
+	if len(lines) != len(rows) {
+		t.Fatalf("want %d lines, got %d:\n%s", len(rows), len(lines), r.stdout)
 	}
 	aboutCol := -1
 	for i, w := range rows {
@@ -227,17 +229,23 @@ func TestRoleAdd_UsageErrors(t *testing.T) {
 
 // R5: a shipped role cannot be registered: exit 1, nothing written.
 func TestRoleAdd_RefusesShippedRole(t *testing.T) {
-	home := t.TempDir()
-	r := runEnv(t, opts{home: home}, "role", "add", "review", "--by", "fab")
-	if r.exit != 1 || r.stdout != "" || !strings.Contains(r.stderr, `"review" is a shipped role and cannot be registered`) {
-		t.Errorf("exit %d, stdout %q, stderr %q", r.exit, r.stdout, r.stderr)
-	}
-	if exists(filepath.Join(home, ".config", "gig", "roles.d")) {
-		t.Error("a refused add must not write")
-	}
-	r = runEnv(t, opts{home: home}, "role", "add", "review", "--by", "fab", "--json")
-	if code, msg := errorEnvelope(t, r); r.exit != 1 || code != "operational" || !strings.Contains(msg, "shipped role") {
-		t.Errorf("--json: exit %d, code %q, message %q", r.exit, code, msg)
+	for _, role := range []string{"review", "orchestrator"} {
+		t.Run(role, func(t *testing.T) {
+			home := t.TempDir()
+			args := []string{"role", "add", role, "--by", "fab"}
+			want := `"` + role + `" is a shipped role and cannot be registered`
+			r := runEnv(t, opts{home: home}, args...)
+			if r.exit != 1 || r.stdout != "" || !strings.Contains(r.stderr, want) {
+				t.Errorf("exit %d, stdout %q, stderr %q", r.exit, r.stdout, r.stderr)
+			}
+			r = runEnv(t, opts{home: home}, append(args, "--json")...)
+			if code, msg := errorEnvelope(t, r); r.exit != 1 || code != "operational" || msg != want {
+				t.Errorf("--json: exit %d, code %q, message %q", r.exit, code, msg)
+			}
+			if exists(filepath.Join(home, ".config", "gig", "roles.d")) {
+				t.Error("a refused add must not write")
+			}
+		})
 	}
 }
 
@@ -322,7 +330,7 @@ func TestRole_RegistrationMakesItValidAndKnown(t *testing.T) {
 	o := opts{home: home}
 
 	before := runEnv(t, o, "preset", "set", "p", "triage.cli", "codex")
-	if before.exit != 1 || !strings.Contains(before.stderr, `roles.triage: "triage" is not a known role (known: session, worker, review, quick)`) {
+	if before.exit != 1 || !strings.Contains(before.stderr, `roles.triage: "triage" is not a known role (known: session, orchestrator, worker, review, quick)`) {
 		t.Errorf("before add: exit %d, stderr %q", before.exit, before.stderr)
 	}
 	if exists(presetPath(home, "p")) {
@@ -360,7 +368,7 @@ func TestRole_PresetWritesUseKnownRoles(t *testing.T) {
 		t.Errorf("put with a registered role: exit %d, stderr %q", put.exit, put.stderr)
 	}
 	bad := runEnv(t, opts{home: home, stdin: `{"roles":{"ghost":{"cli":"codex"}}}`}, "preset", "put", "bad")
-	if bad.exit != 1 || !strings.Contains(bad.stderr, `"ghost" is not a known role (known: session, worker, review, quick, triage)`) {
+	if bad.exit != 1 || !strings.Contains(bad.stderr, `"ghost" is not a known role (known: session, orchestrator, worker, review, quick, triage)`) {
 		t.Errorf("put with an unknown role: exit %d, stderr %q", bad.exit, bad.stderr)
 	}
 	if r := runEnv(t, o, "preset", "cp", "viaput", "copy"); r.exit != 0 {
@@ -438,6 +446,25 @@ func TestRole_MalformedRegistrationFileWarnsButLookupsWork(t *testing.T) {
 	}
 }
 
+func TestRole_PreexistingOrchestratorRegistration(t *testing.T) {
+	home := t.TempDir()
+	writeRoles(t, home, "fab", "roles:\n  orchestrator: { about: legacy }\n  triage: {}\n")
+	o := opts{home: home}
+	const warn = `roles.d/fab.yaml: "orchestrator" is a shipped role; ignored`
+	env, r := whoJSON(t, o, "orchestrator", "--preset", "claude-codex")
+	if !env.Result.Registered || picked(env) != (pick{"claude", "sonnet", "medium"}) ||
+		!reflect.DeepEqual(env.Warnings, []string{warn}) || !strings.Contains(r.stderr, warn) {
+		t.Errorf("lookup: stdout %q, stderr %q", r.stdout, r.stderr)
+	}
+	list := roleList(t, o)
+	if want := append(append([]string{}, shippedRoleNames...), "triage"); !reflect.DeepEqual(roleNames(list), want) {
+		t.Fatalf("role names = %v, want %v", roleNames(list), want)
+	}
+	if want := (roleEntry{"orchestrator", "shipped", []string{"gig"}, "who coordinates the work"}); !reflect.DeepEqual(list[1], want) {
+		t.Errorf("role entry = %+v, want %+v", list[1], want)
+	}
+}
+
 // R1: a file whose name is not a valid tool name is skipped.
 func TestRole_InvalidToolFileNameIsSkipped(t *testing.T) {
 	home := t.TempDir()
@@ -454,10 +481,20 @@ func TestRole_BareCommandPrintsHelp(t *testing.T) {
 	if r.exit != 0 || !strings.Contains(r.stdout, "ls") || !strings.Contains(r.stdout, "add") || !strings.Contains(r.stdout, "rm") {
 		t.Errorf("exit %d, stdout %q", r.exit, r.stdout)
 	}
+	if !strings.Contains(strings.Join(strings.Fields(r.stdout), " "), "gig ships five roles (session, orchestrator, worker, review, quick)") {
+		t.Errorf("role help lacks the shipped roster:\n%s", r.stdout)
+	}
+	root := run(t, "--help")
+	if root.exit != 0 || !strings.Contains(root.stdout, "tools (fab, hexokit)") {
+		t.Errorf("root help: exit %d, stdout %q", root.exit, root.stdout)
+	}
 	for _, sub := range []string{"ls", "add", "rm"} {
 		h := run(t, "role", sub, "--help")
 		if h.exit != 0 || !strings.Contains(h.stdout, "Examples:") || !strings.Contains(h.stdout, "--json") {
 			t.Errorf("role %s --help: exit %d\n%s", sub, h.exit, h.stdout)
+		}
+		if sub == "add" && !strings.Contains(h.stdout, `gig role add hydrate --by fab --about "writes the docs after a change" --json`) {
+			t.Errorf("role add help lacks the registration example:\n%s", h.stdout)
 		}
 	}
 }

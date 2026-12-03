@@ -39,8 +39,8 @@ func TestLoad_MissingDirIsEmpty(t *testing.T) {
 	if !r.Known("review") || r.Known("triage") || r.IsRegistered("review") {
 		t.Errorf("known/registered wrong for an empty registry")
 	}
-	if got := len(r.List()); got != 4 {
-		t.Errorf("List() has %d entries, want the 4 shipped", got)
+	if got := len(r.List()); got != 5 {
+		t.Errorf("List() has %d entries, want the 5 shipped", got)
 	}
 }
 
@@ -102,7 +102,7 @@ func TestLoad_ListOrderingAndOwners(t *testing.T) {
 	for _, e := range r.List() {
 		names = append(names, e.Name)
 	}
-	want := []string{"session", "worker", "review", "quick", "operator", "ship", "triage"}
+	want := []string{"session", "orchestrator", "worker", "review", "quick", "operator", "ship", "triage"}
 	if !reflect.DeepEqual(names, want) {
 		t.Errorf("order = %v, want shipped first then alphabetical %v", names, want)
 	}
