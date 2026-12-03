@@ -4,7 +4,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/spf13/cobra"
 
@@ -18,18 +17,37 @@ import (
 
 type completionFunc = func(cmd *cobra.Command, args []string, prefix string) ([]string, cobra.ShellCompDirective)
 
-// completeNames offers the names that start with prefix. It skips an empty
-// name and one with whitespace anywhere: Cobra ends a candidate at a tab or
-// newline and trims it, and the generated Bash script splits it at a space,
-// so accepting such a candidate would insert a different string.
+// completionSafeMarks are the non-alphanumeric characters a completion
+// candidate may contain.
+const completionSafeMarks = "._-/:@+=,[]"
+
+// completeNames offers the names that start with prefix. A name is offered
+// only when it is made of ASCII letters, digits and completionSafeMarks: Cobra
+// ends a candidate at a tab or newline and trims it, and the generated Bash
+// script passes candidates through compgen -W, which splits them at
+// whitespace and expands parameters, command substitutions, braces, tildes
+// and quotes. Any other name must be typed.
 func completeNames(names []string, prefix string) ([]string, cobra.ShellCompDirective) {
 	var matches []string
 	for _, name := range names {
-		if name != "" && strings.HasPrefix(name, prefix) && !strings.ContainsFunc(name, unicode.IsSpace) {
+		if strings.HasPrefix(name, prefix) && completionSafe(name) {
 			matches = append(matches, name)
 		}
 	}
 	return matches, cobra.ShellCompDirectiveNoFileComp
+}
+
+func completionSafe(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, r := range name {
+		letterOrDigit := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9'
+		if !letterOrDigit && !strings.ContainsRune(completionSafeMarks, r) {
+			return false
+		}
+	}
+	return true
 }
 
 func firstArgCompletion(complete completionFunc) completionFunc {

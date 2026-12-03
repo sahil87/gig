@@ -58,5 +58,6 @@ gig completion fish > ~/.config/fish/completions/gig.fish
 ```
 
 Completion reads gig's configuration and the model cache populated by
-`gig models`. It skips hook execution and model discovery. A name that contains
-whitespace is never offered, because shells split it; type it in quotes.
+`gig models`. It skips hook execution and model discovery. Only names made
+of ASCII letters, digits and `. _ - / : @ + = , [ ]` are offered; type any other name
+yourself, in quotes.
