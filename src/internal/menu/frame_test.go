@@ -73,3 +73,17 @@ func TestPresetFrameMarksAndEscapes(t *testing.T) {
 		t.Fatalf("reset left overrides: %+v", sel)
 	}
 }
+
+func TestTypedCommandQuotesControlCharacters(t *testing.T) {
+	s := New("test", fixtureRows(), nil)
+	s.Handle('m')
+	s.SetModels(ModelList{Models: []Model{{ID: "one\ttwo\n"}}})
+	s.Handle(KeyEnter)
+	frame := s.Frame(80, false, nil)
+	mustContain(t, frame, `typed    gig session -m $'one\011two\012'`)
+	for _, line := range frame {
+		if strings.ContainsAny(line, "\t\n") {
+			t.Fatalf("frame line contains a control character: %q", line)
+		}
+	}
+}

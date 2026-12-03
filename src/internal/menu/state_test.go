@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/sahil87/gig/internal/clis"
-	"github.com/sahil87/gig/internal/models"
 	"github.com/sahil87/gig/internal/resolve"
 )
 
@@ -22,14 +21,14 @@ func fixtureRows() []Row {
 	}
 }
 
-func fixtureModels() models.Answer {
-	answer := models.Answer{From: models.FromCache, Models: []models.Row{
+func fixtureModels() ModelList {
+	answer := ModelList{Source: "the 24-hour cache", Models: []Model{
 		{ID: "sonnet", Label: "Sonnet", Default: true},
 		{ID: "opus", Label: "Opus"},
 		{ID: "étoile", Label: "Bright Star"},
 	}}
 	for i := 3; i < 12; i++ {
-		answer.Models = append(answer.Models, models.Row{ID: fmt.Sprintf("model-%d", i), Label: "Other Model"})
+		answer.Models = append(answer.Models, Model{ID: fmt.Sprintf("model-%d", i), Label: "Other Model"})
 	}
 	return answer
 }

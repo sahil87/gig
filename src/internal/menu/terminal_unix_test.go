@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/creack/pty"
-	"github.com/sahil87/gig/internal/models"
 )
 
 func TestTerminalRestoresAfterPanic(t *testing.T) {
@@ -56,7 +55,7 @@ func TestTerminalRestoresAfterPanic(t *testing.T) {
 	go func() {
 		defer func() { done <- recover() }()
 		_, _ = tty.Run(New("test", fixtureRows(), nil), Services{
-			Models: func(string) models.Answer { panic("model loader failed") },
+			Models: func(string) ModelList { panic("model loader failed") },
 		})
 	}()
 	select {

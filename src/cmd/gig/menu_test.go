@@ -112,7 +112,7 @@ func startMenu(t *testing.T, o opts, size pty.Winsize, piped int, args ...string
 		o.home = t.TempDir()
 	}
 	cmd.Dir = o.dir
-	path := os.Getenv("PATH")
+	path := "/usr/bin:/bin"
 	if o.path != "" {
 		path = o.path + string(os.PathListSeparator) + path
 	}
@@ -277,9 +277,13 @@ func TestMenuExternalSignalAndResize(t *testing.T) {
 func trackedMenuHook(t *testing.T, home, preset string) string {
 	t.Helper()
 	marker := filepath.Join(t.TempDir(), "hook-input")
-	h := newHookFixture(t)
-	h.home = home
-	h.register("picker", h.script("picker", fmt.Sprintf("cat \"$rec/stdin-picker\" >> %q\nprintf '%%s\\n' '{\"preset\":%q,\"source\":\"workspace\"}'", marker, preset)))
+	h := &hookFixture{t: t, home: home}
+	hook := writeFile(t, filepath.Join(t.TempDir(), "hook"), fmt.Sprintf(
+		"#!/bin/sh\ncat >> %q\nprintf '%%s\\n' '{\"preset\":%q,\"source\":\"workspace\"}'\n", marker, preset))
+	if err := os.Chmod(hook, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h.register("picker", hook)
 	return marker
 }
 
