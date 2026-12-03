@@ -18,6 +18,21 @@
 long form in every pflag spelling (`-c x`, `-cx`, `-c=x`). `--json` and `--all` get no shorthand. No
 other command gains a shorthand.
 
+An empty attached value MUST also match the long form: on `who`, `start` and `run` (and through the
+role shorthand), `-p=`, `-c=`, `-m=` and `-e=` SHALL behave exactly as `--preset=`, `--cli=`,
+`--model=` and `--effort=` (an empty value, so no override), not as the literal value `=` that
+pflag's shorthand parser gives that token. The token is treated this way only where pflag would read
+it as that flag: before `--`, and not when it is the value of a preceding value-taking flag. Commands
+that do not define these shorthands are not affected.
+
+- **GIVEN** an empty config root
+- **WHEN** `gig who -p=`, `gig who -c=`, `gig who -m=` and `gig who -e=` run, with and without `--json`
+- **THEN** each equals the long-flag form with an empty value (`gig who --preset=` and so on): same
+  stdout, stderr and exit code
+- **AND** `gig who --all -p=` prints what `gig who --all --preset=` prints
+- **AND** `gig start worker -m= -e=` gives the agent the argument list `gig start worker --model= --effort=` gives it
+- **AND** `gig who --cli -c=` still reads `-c=` as the CLI name (the value of `--cli`)
+
 - **GIVEN** an empty config root
 - **WHEN** `gig who review -c codex -m gpt-5.6-sol -e xhigh -p claude-codex` runs, with and without
   `--json`
@@ -100,6 +115,16 @@ Presence is decided by the positional count: `gig run quick ""` is a given, empt
 validation, the near-miss refusal, the lookup, `launch.Prepare`'s checks and their order, signal
 forwarding, and the pass-through of the agent's stdout, stderr and exit code are unchanged. Delivery
 logic lives in `src/internal/launch`; `run.go` only passes the value.
+
+In `stdin` mode, feeding the prompt to the agent MUST NOT outlive the agent: once the agent process
+has exited, gig SHALL return promptly with the agent's exit status even when the prompt was not
+fully read and another process still holds the agent's stdin open. The prompt MUST NOT be written to
+disk to achieve this.
+
+- **GIVEN** a `stdin` definition whose agent starts a background helper that inherits stdin and
+  sleeps, then exits 7 at once without reading stdin
+- **WHEN** `gig run quick <a prompt larger than a pipe buffer, e.g. 96,000 bytes> --cli <fake>` runs
+- **THEN** gig exits 7 well before the helper finishes (not after it), with no `gig:` line
 
 - **GIVEN** a user CLI definition per prompt mode backed by the fake agent, `GIG_FAKE_EXIT=7`, and an
   open, never-written pipe as gig's stdin
@@ -269,8 +294,16 @@ prompt and the passthrough arguments; `start` passes 1 and `run` passes 2.
 
 - [x] T011 Run `gofmt -l src`, `cd src && go vet ./...` and `cd src && go test ./...`; all clean and green; commit the implementation and docs (not `fab/`) in one or more commits after the `test:` commit <!-- R13 -->
 
+### Phase 5: Rework after review cycle 1
+
+- [x] T012 Add failing binary tests, then commit them alone with a subject starting `test:`: in `src/cmd/gig/who_test.go` (and `roster_test.go`, `launch_test.go` as fits) the empty attached short values of R1 (`-p=`, `-c=`, `-m=`, `-e=` equal `--preset=`, `--cli=`, `--model=`, `--effort=` for `who` in human and JSON form, `who --all -p=`, `start`/`run` argv, and `--cli -c=` still reading `-c=` as a value); in `src/cmd/gig/launch_test.go` (or `src/internal/launch/exec_unix_test.go`) the early-exit case of R6 (agent exits 7 without reading a 96,000-byte prompt argument while a helper that inherited stdin sleeps; gig returns the 7 promptly) <!-- R1 R6 R13 --> <!-- rework: review cycle 1 must-fix 1 and 2 -->
+- [x] T013 Make the empty attached short values behave as the long forms (R1). Keep it in one place and generic over the command's own shorthands rather than a hard-coded second flag list where practical (for example: before cobra parses, for the command cobra will run, a token `-X=` whose `X` is a shorthand of a value-taking flag of that command becomes `--<name>=`, skipping values of value-taking flags and everything after `--`). Commands without these shorthands keep their current errors <!-- R1 --> <!-- rework: review cycle 1 must-fix 1 -->
+- [x] T014 In `src/internal/launch/exec_unix.go` make `stdin`-mode delivery of a given prompt end when the agent exits (R6): no copy that `cmd.Wait` must wait on after the process is gone, the agent's exit status preserved, nothing written to disk (for example an `os.Pipe` whose read end is the child's stdin and whose write side gig feeds and abandons once `Wait` returns) <!-- R6 --> <!-- rework: review cycle 1 must-fix 2 -->
+- [x] T015 Correct the comment on `TestStartRun_UsageErrors` in `src/cmd/gig/launch_test.go` (`run` accepts a role and a prompt, `start` one role); run `gofmt -l src`, `cd src && go vet ./...` and `cd src && go test ./...`; all clean and green; commit the implementation (not `fab/`) after the T012 `test:` commit <!-- R13 --> <!-- rework: review cycle 1 nice-to-have -->
+
 ## Execution Order
 
+- T012's `test:` commit precedes the T013 to T015 commit(s).
 - T001 to T004 are written before any non-test source changes; T005 commits them alone.
 - T007 blocks T008 (`run.go` uses the launch API).
 - T010's `just sync-skill` runs after the last edit to `docs/site/skill.md`.
@@ -279,51 +312,57 @@ prompt and the passthrough arguments; `start` passes 1 and `run` passes 2.
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `who`, `start` and `run` accept `-p`, `-c`, `-m`, `-e` in the spaced, attached and `=` spellings with results identical to the long forms, registered in `addFlags` only
-- [ ] A-002 R2: `gig who --all` refuses `-c`, `-m`, `-e` with the existing usage error and accepts `-p`
-- [ ] A-003 R3: `valueFlags` holds the four short tokens; `jsonRequested` and `unknownCommand` skip the token after an exact short token and do not skip after an attached spelling
-- [ ] A-004 R4: `gig review -c codex -- --resume` and `gig -c codex review -- --resume` start Codex for `review` with `--resume`
-- [ ] A-005 R5: `run` allows two positionals before `--`, `start` one; the usage messages carry each command's limit
-- [ ] A-006 R6: a prompt argument is delivered per the table, as given, with gig's stdin never read; the logic lives in `src/internal/launch`
-- [ ] A-007 R9: the hint text, stream, position (after pre-launch checks, before reading or starting) and conditions match the requirement
-- [ ] A-008 R10: the detector is in `src/internal/launch`, standard library only, excludes the null device, and has a unit test; `src/go.mod` is unchanged
-- [ ] A-009 R11: help for `who`, `start` and `run` shows the shorthands and a short-flag example; `run` help has the new `Use`, `Short`, `Long` content and examples
-- [ ] A-010 R12: skill page (canonical and embedded, identical, at most 150 lines) and README describe the prompt argument and the short forms
+- [x] A-001 R1: `who`, `start` and `run` accept `-p`, `-c`, `-m`, `-e` in the spaced, attached and `=` spellings with results identical to the long forms, registered in `addFlags` only
+- [x] A-002 R2: `gig who --all` refuses `-c`, `-m`, `-e` with the existing usage error and accepts `-p`
+- [x] A-003 R3: `valueFlags` holds the four short tokens; `jsonRequested` and `unknownCommand` skip the token after an exact short token and do not skip after an attached spelling
+- [x] A-004 R4: `gig review -c codex -- --resume` and `gig -c codex review -- --resume` start Codex for `review` with `--resume`
+- [x] A-005 R5: `run` allows two positionals before `--`, `start` one; the usage messages carry each command's limit
+- [x] A-006 R6: a prompt argument is delivered per the table, as given, with gig's stdin never read; the logic lives in `src/internal/launch`
+- [x] A-007 R9: the hint text, stream, position (after pre-launch checks, before reading or starting) and conditions match the requirement
+- [x] A-008 R10: the detector is in `src/internal/launch`, standard library only, excludes the null device, and has a unit test; `src/go.mod` is unchanged
+- [x] A-009 R11: help for `who`, `start` and `run` shows the shorthands and a short-flag example; `run` help has the new `Use`, `Short`, `Long` content and examples
+- [x] A-010 R12: skill page (canonical and embedded, identical, at most 150 lines) and README describe the prompt argument and the short forms
 
 ### Behavioral Correctness
 
-- [ ] A-011 R5: `gig run a b` is no longer a usage error; `TestStartRun_UsageErrors` uses three positionals for the `run` half of the two affected cases and still covers `start` with two
-- [ ] A-012 R8: without a prompt argument and with non-terminal stdin, `gig run` output and delivery are byte for byte what they were (existing `TestRun_PromptModes` and `TestRun_PromptNewlines` pass unmodified)
-- [ ] A-013 R3: `gig who -c --json` prints no envelope and reports `unknown CLI "--json"`
+- [x] A-011 R5: `gig run a b` is no longer a usage error; `TestStartRun_UsageErrors` uses three positionals for the `run` half of the two affected cases and still covers `start` with two
+- [x] A-012 R8: without a prompt argument and with non-terminal stdin, `gig run` output and delivery are byte for byte what they were (existing `TestRun_PromptModes` and `TestRun_PromptNewlines` pass unmodified)
+- [x] A-013 R3: `gig who -c --json` prints no envelope and reports `unknown CLI "--json"`
 
 ### Scenario Coverage
 
-- [ ] A-014 R1: a binary test compares short-flag and long-flag output for `who` (human and JSON) and argv for `start` and `run`
-- [ ] A-015 R6: a binary test covers the three prompt modes with an open pipe as gig's stdin and asserts argv, agent stdin and exit code
-- [ ] A-016 R7: binary tests cover a near-miss role and a CLI with no `run` command with a prompt argument, plain and with `--json`
-- [ ] A-017 R9: a unit test asserts the hint is written when the terminal check is true and not written with a given prompt or a false check
-- [ ] A-018 R11: tests assert the `run` usage line in `-h` and in the help-dump
+- [x] A-014 R1: a binary test compares short-flag and long-flag output for `who` (human and JSON) and argv for `start` and `run`
+- [x] A-015 R6: a binary test covers the three prompt modes with an open pipe as gig's stdin and asserts argv, agent stdin and exit code
+- [x] A-016 R7: binary tests cover a near-miss role and a CLI with no `run` command with a prompt argument, plain and with `--json`
+- [x] A-017 R9: a unit test asserts the hint is written when the terminal check is true and not written with a given prompt or a false check
+- [x] A-018 R11: tests assert the `run` usage line in `-h` and in the help-dump
 
 ### Edge Cases & Error Handling
 
-- [ ] A-019 R6: an empty prompt argument is one empty argument in `argument` mode; trailing newlines in a prompt argument are kept
-- [ ] A-020 R5: `gig run quick "a" "b"` exits 2 without reading an open stdin and without starting an agent; `gig quick "a"` stays a usage error
-- [ ] A-021 R8: stdin from a regular file and from `/dev/null` prints no hint
-- [ ] A-022 R3: `gig who -c=--json`, `gig who -c--json` and `gig who -ccodex --json --bogus` behave as specified
+- [x] A-019 R6: an empty prompt argument is one empty argument in `argument` mode; trailing newlines in a prompt argument are kept
+- [x] A-020 R5: `gig run quick "a" "b"` exits 2 without reading an open stdin and without starting an agent; `gig quick "a"` stays a usage error
+- [x] A-021 R8: stdin from a regular file and from `/dev/null` prints no hint
+- [x] A-022 R3: `gig who -c=--json`, `gig who -c--json` and `gig who -ccodex --json --bogus` behave as specified
+- [x] A-028 R1: `-p=`, `-c=`, `-m=` and `-e=` behave as `--preset=`, `--cli=`, `--model=` and `--effort=` on `who` (incl. `--all -p=`), `start` and `run`, covered by binary tests; a token that is the value of a preceding value-taking flag, or after `--`, is left alone
+- [x] A-029 R6: in `stdin` mode a large prompt argument does not keep gig waiting after the agent has exited while another process holds its stdin; the exit status is the agent's; covered by a test; no prompt is written to disk
 
 ### Code Quality
 
-- [ ] A-023 Pattern consistency: new code follows the naming, error (`envelope.Usage`), comment and test-helper patterns of the surrounding files
-- [ ] A-024 No unnecessary duplication: `RunArgv`, `launchArgs`, `roleOf`, `addFlags` and the fake-agent helpers are reused; no second `--` split or flag registration exists
-- [ ] A-025 Readability: `Launch.Run` stays focused (the source choice is easy to follow; no function grows past ~50 lines without reason)
-- [ ] A-026 No magic strings: the hint text is one named constant used by code and tests' expectations are literal
-- [ ] A-027 R13: the `test:` commit precedes the implementation commits and contains only test files
+- [x] A-023 Pattern consistency: new code follows the naming, error (`envelope.Usage`), comment and test-helper patterns of the surrounding files
+- [x] A-024 No unnecessary duplication: `RunArgv`, `launchArgs`, `roleOf`, `addFlags` and the fake-agent helpers are reused; no second `--` split or flag registration exists
+- [x] A-025 Readability: `Launch.Run` stays focused (the source choice is easy to follow; no function grows past ~50 lines without reason)
+- [x] A-026 No magic strings: the hint text is one named constant used by code and tests' expectations are literal
+- [x] A-027 R13: the `test:` commit precedes the implementation commits and contains only test files
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant.
 
 ## Assumptions
 
