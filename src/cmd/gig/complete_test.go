@@ -334,3 +334,56 @@ func TestComplete_DashPrefixedOverrideValue(t *testing.T) {
 	checkCompletion(t, o, want, ":4", "who", "-c", "local", "-m", "-p")
 	checkCompletionRequest(t, o, "__completeNoDesc", want, ":4", "who", "-clocal", "-m", "-")
 }
+
+func TestComplete_ReservedShorthandRole(t *testing.T) {
+	m := newModelsEnv(t)
+	o := m.opts("PATH=" + m.tools)
+	writeRoles(t, m.home, "test", "roles: {models: {}}\n")
+
+	checkCompletion(t, o, nil, ":4", "-c", "codex", "mod")
+	for _, command := range []string{"start", "who", "run"} {
+		checkCompletion(t, o, []string{"models"}, ":4", command, "-c", "codex", "mod")
+	}
+}
+
+func TestComplete_LiteralSeparator(t *testing.T) {
+	m := newModelsEnv(t)
+	o := m.opts("PATH=" + m.tools)
+	for _, args := range [][]string{
+		{"--", "re"},
+		{"--", "mo"},
+		{"--", "-"},
+		{"-c", "codex", "--", "re"},
+		{"who", "--", "--model", ""},
+		{"who", "--", "review", ""},
+		{"who", "--", "--cli=re"},
+		{"who", "review", "--", "re"},
+	} {
+		checkCompletion(t, o, nil, ":4", args...)
+	}
+	checkCompletion(t, o, []string{"review"}, ":4", "who", "--", "re")
+	checkCompletion(t, o, []string{"review"}, ":4", "who", "--model", "--", "re")
+	for _, command := range []string{"start", "run", "review"} {
+		checkCompletion(t, o, nil, ":0", command, "--", "--cli=re")
+	}
+}
+
+func TestComplete_SkipsCandidateDelimiters(t *testing.T) {
+	m := newModelsEnv(t)
+	o := m.opts("PATH=" + m.tools)
+	writeCLI(t, m.home, "local", `start: [local]
+roles:
+  session: {model: "m-tab\tdescription"}
+  worker: {model: "m-lf\nextra"}
+  quick: {model: "m-cr\rextra"}
+  review: {model: ordinary-model}
+can: {effort: ["e-tab\tdescription", low, "e-lf\nextra", "e-cr\rextra", high]}
+discover: {reader: codex}
+`)
+	writeFile(t, m.cacheFile("local"), `{"schema":1,"cli":"local","fetched_at":"2020-01-01T00:00:00Z","discover":{"reader":"codex"},"models":[{"id":"cached-model","source":"tool"},{"id":"cached-tab\tdescription","source":"tool"}]}`)
+
+	for _, request := range []string{"__complete", "__completeNoDesc"} {
+		checkCompletionRequest(t, o, request, []string{"cached-model", "ordinary-model"}, ":4", "who", "--cli", "local", "--model", "")
+		checkCompletionRequest(t, o, request, []string{"low", "high"}, ":4", "who", "--cli", "local", "--effort", "")
+	}
+}
