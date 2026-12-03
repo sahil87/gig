@@ -18,25 +18,34 @@ type Vars struct {
 
 // StartForInstallCheck uses the definition's session defaults to find the
 // executable, including when an empty placeholder drops an argument. If cwd
-// is empty, read it only when {dir} can affect the installed check.
+// is empty, read it only if the executable depends on {dir}. If it does not,
+// the executable alone is sufficient for the check.
 func (d *Definition) StartForInstallCheck(cwd string) ([]string, error) {
 	session := d.RoleEntry(roles.Session)
 	vars := Vars{Role: roles.Session, Model: session.Model, Effort: session.Effort}
-	if HasPlaceholder(d.Start, PlaceholderDir) {
-		// Substitution and argument dropping leave a literal non-flag
-		// executable in place regardless of the directory value.
-		first := d.Start[0]
-		if cwd == "" && (placeholderRE.MatchString(first) || strings.HasPrefix(first, "-")) {
-			var err error
-			cwd, err = os.Getwd()
-			if err != nil {
-				return nil, err
-			}
+	if !HasPlaceholder(d.Start, PlaceholderDir) {
+		return Substitute(d.Start, vars), nil
+	}
+	if cwd == "" {
+		// Nonempty stand-ins keep the same arguments as a real directory
+		// name. Comparing two results avoids mistaking literal text for a
+		// substituted directory name.
+		vars.Dir = "."
+		start := Substitute(d.Start, vars)
+		if len(start) == 0 {
+			return start, nil
 		}
-		if cwd != "" {
-			vars.Dir = filepath.Base(cwd)
+		vars.Dir = "/"
+		if start[0] == Substitute(d.Start, vars)[0] {
+			return start[:1], nil
+		}
+		var err error
+		cwd, err = os.Getwd()
+		if err != nil {
+			return nil, err
 		}
 	}
+	vars.Dir = filepath.Base(cwd)
 	return Substitute(d.Start, vars), nil
 }
 

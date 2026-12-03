@@ -5,12 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"os"
 	"path/filepath"
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/sahil87/gig/internal/config"
 	"github.com/sahil87/gig/internal/roles"
 )
 
@@ -39,31 +39,26 @@ type RepoFile struct {
 // resolve path stays fast (Constitution III). Outside a git repository only cwd
 // itself is checked. It returns "" when there is none.
 func FindRepoFile(cwd string) string {
-	path, _ := findRepoFile(cwd)
-	return path
+	for path := range RepoFileCandidates(cwd) {
+		if isFile(path) {
+			return path
+		}
+	}
+	return ""
 }
 
-// findRepoFile also retains diagnostics about paths skipped on the way to
-// the nearest regular file.
-func findRepoFile(cwd string) (string, []string) {
-	top := gitTopLevel(cwd)
-	if top == "" {
-		top = cwd // not in a repository: only the working directory counts
-	}
-	var warnings []string
-	for dir := cwd; ; dir = filepath.Dir(dir) {
-		path := filepath.Join(dir, RepoFileName)
-		info, err := os.Stat(path)
-		switch {
-		case err == nil && info.Mode().IsRegular():
-			return path, warnings
-		case err == nil:
-			warnings = append(warnings, fmt.Sprintf("skipping %s: expected a regular file", path))
-		case !config.PathAbsent(path, err):
-			warnings = append(warnings, err.Error())
+// RepoFileCandidates yields gig.yaml paths in lookup order through the git
+// top level. Outside a repository, only the working directory is considered.
+func RepoFileCandidates(cwd string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		top := gitTopLevel(cwd)
+		if top == "" {
+			top = cwd
 		}
-		if dir == top || dir == filepath.Dir(dir) {
-			return "", warnings
+		for dir := cwd; ; dir = filepath.Dir(dir) {
+			if !yield(filepath.Join(dir, RepoFileName)) || dir == top || dir == filepath.Dir(dir) {
+				return
+			}
 		}
 	}
 }
@@ -90,8 +85,7 @@ func isFile(path string) bool {
 // defines. Problems become warnings; the file never fails the load.
 func (s *Set) loadRepo(cwd string) map[string]*entry {
 	out := map[string]*entry{}
-	path, warnings := findRepoFile(cwd)
-	s.RepoWarnings = append(s.RepoWarnings, warnings...)
+	path := FindRepoFile(cwd)
 	if path == "" {
 		return out
 	}

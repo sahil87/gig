@@ -8,6 +8,7 @@ import (
 	"syscall"
 
 	"github.com/sahil87/gig/internal/config"
+	"github.com/sahil87/gig/internal/presets"
 )
 
 // Access modes for the Unix directory permission checks.
@@ -55,4 +56,31 @@ func directoryCheck(name, path string, severity Status, mode uint32) Check {
 		return Check{name, severity, fmt.Sprintf("cannot access %s: %v", path, err)}
 	}
 	return Check{name, OK, path}
+}
+
+// pathAbsent distinguishes a missing entry from a link with a missing target.
+func pathAbsent(err error) bool {
+	var pathErr *fs.PathError
+	if !errors.Is(err, fs.ErrNotExist) || !errors.As(err, &pathErr) {
+		return false
+	}
+	_, err = os.Lstat(pathErr.Path)
+	return errors.Is(err, fs.ErrNotExist)
+}
+
+func repoPathWarnings(cwd, selected string) []string {
+	var warnings []string
+	for path := range presets.RepoFileCandidates(cwd) {
+		if path == selected {
+			break
+		}
+		info, err := os.Stat(path)
+		switch {
+		case err != nil && !pathAbsent(err):
+			warnings = append(warnings, err.Error())
+		case err == nil && !info.Mode().IsRegular():
+			warnings = append(warnings, fmt.Sprintf("skipping %s: expected a regular file", path))
+		}
+	}
+	return warnings
 }

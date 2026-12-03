@@ -109,15 +109,16 @@ func Build(root, cwd string, defs *clis.Set, ps *presets.Set, registry *roles.Re
 	report.Checks = appendFileChecks(report.Checks, checkRoleFiles, registry.Warnings, registry.DirError)
 	report.Checks = appendFileChecks(report.Checks, checkHookFiles, hookSet.Warnings, hookSet.DirError)
 	machineWarnings := ps.Machine.Warnings
-	if ps.Machine.PathWarning != "" {
-		machineWarnings = append(slices.Clone(machineWarnings), ps.Machine.PathWarning)
+	if err := ps.Machine.ReadError; errors.Is(err, os.ErrNotExist) && !pathAbsent(err) {
+		machineWarnings = append(slices.Clone(machineWarnings), err.Error())
 	}
 	report.Checks = appendPresetCheck(report.Checks, config.MachineFile, ps.Machine.Preset, outcomeNoPreset, ps, machineWarnings)
 	repoEmpty := outcomeNoPreset
 	if ps.Repo.Path == "" {
 		repoEmpty = outcomeNotFound
 	}
-	report.Checks = appendPresetCheck(report.Checks, presets.RepoFileName, ps.Repo.Preset, repoEmpty, ps, ps.RepoWarnings)
+	repoWarnings := append(repoPathWarnings(cwd, ps.Repo.Path), ps.RepoWarnings...)
+	report.Checks = appendPresetCheck(report.Checks, presets.RepoFileName, ps.Repo.Preset, repoEmpty, ps, repoWarnings)
 	for _, hook := range hookSet.Hooks {
 		report.Checks = append(report.Checks, hookCheck(hook))
 	}
@@ -210,7 +211,7 @@ func appendWarnings(checks []Check, name, okDetail string, warnings []string) []
 }
 
 func appendFileChecks(checks []Check, name string, warnings []string, dirError error) []Check {
-	if dirError != nil {
+	if dirError != nil && !pathAbsent(dirError) {
 		return append(checks, Check{name, Warn, dirError.Error()})
 	}
 	return appendWarnings(checks, name, detailFilesRead, warnings)

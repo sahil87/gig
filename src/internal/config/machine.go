@@ -20,10 +20,10 @@ const KeyPreset = "preset"
 
 // Machine is the machine default read from <root>/config.yaml.
 type Machine struct {
-	Preset      string   // the preset named, "" when none
-	Path        string   // the file's path, set even when it does not exist
-	Warnings    []string // problems found while reading, without "warning:"
-	PathWarning string   // read error presented only by doctor
+	Preset    string   // the preset named, "" when none
+	Path      string   // the file's path, set even when it does not exist
+	Warnings  []string // problems found while reading, without "warning:"
+	ReadError error    // original read error, including a missing file
 }
 
 // MachinePath returns where the machine default lives under root.
@@ -37,11 +37,8 @@ func ReadMachine(root string) Machine {
 	m := Machine{Path: MachinePath(root)}
 	data, err := os.ReadFile(m.Path)
 	if err != nil {
-		switch {
-		case PathAbsent(m.Path, err):
-		case errors.Is(err, os.ErrNotExist):
-			m.PathWarning = err.Error()
-		default:
+		m.ReadError = err
+		if !errors.Is(err, os.ErrNotExist) {
 			m.Warnings = append(m.Warnings, fmt.Sprintf("skipping %s: %v", m.Path, err))
 		}
 		return m

@@ -33,7 +33,7 @@ type Hook struct {
 type Set struct {
 	Hooks    []Hook
 	Warnings []string // problems found while loading, without "warning:"
-	DirError error    // directory read failure, reported by doctor
+	DirError error    // directory read error, including a missing directory
 }
 
 // Load reads every file under <root>/hooks.d. Reading is fail-open
@@ -43,7 +43,7 @@ type Set struct {
 func Load(root string) *Set {
 	s := &Set{}
 	dir := filepath.Join(root, dirName)
-	files, err := config.ReadOptionalDir(dir)
+	files, err := os.ReadDir(dir)
 	if err != nil {
 		s.DirError = err
 		return s

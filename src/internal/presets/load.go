@@ -37,8 +37,8 @@ type entry struct {
 type Set struct {
 	Warnings     []string       // all loading problems in report order, without "warning:"
 	UserWarnings []string       // problems from presets/
-	RepoWarnings []string       // report diagnostics for gig.yaml, including paths skipped during search
-	DirError     error          // presets/ read failure, reported by doctor
+	RepoWarnings []string       // problems from the selected gig.yaml
+	DirError     error          // directory read error, including a missing directory
 	Machine      config.Machine // config.yaml
 	Repo         RepoFile       // the nearest gig.yaml
 
@@ -123,7 +123,7 @@ func isShippedName(name string) bool { return shippedNames[name] }
 // loadUser reads every valid preset under dir; a missing dir is empty.
 func (s *Set) loadUser(dir string) map[string]*entry {
 	out := map[string]*entry{}
-	files, err := config.ReadOptionalDir(dir)
+	files, err := os.ReadDir(dir)
 	if err != nil {
 		s.DirError = err
 		return out
