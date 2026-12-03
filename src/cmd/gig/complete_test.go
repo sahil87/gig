@@ -1,0 +1,281 @@
+package main
+
+import (
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// completion runs Cobra's request command and reads the final directive line.
+func completion(t *testing.T, o opts, request string, args ...string) ([]string, string, result) {
+	t.Helper()
+	r := runEnv(t, o, append([]string{request}, args...)...)
+	lines := strings.Split(strings.TrimSuffix(r.stdout, "\n"), "\n")
+	directive := lines[len(lines)-1]
+	if !strings.HasPrefix(directive, ":") {
+		t.Fatalf("%s %q: missing directive in stdout %q (exit %d, stderr %q)", request, args, r.stdout, r.exit, r.stderr)
+	}
+	return lines[:len(lines)-1], directive, r
+}
+
+func checkCompletion(t *testing.T, o opts, want []string, directive string, args ...string) {
+	t.Helper()
+	checkCompletionRequest(t, o, "__complete", want, directive, args...)
+}
+
+func checkCompletionRequest(t *testing.T, o opts, request string, want []string, directive string, args ...string) {
+	t.Helper()
+	names, gotDirective, r := completion(t, o, request, args...)
+	if !slices.Equal(names, want) || gotDirective != directive || r.exit != 0 {
+		t.Errorf("%s %q: got %q %s (exit %d, stderr %q), want %q %s (exit 0)", request, args, names, gotDirective, r.exit, r.stderr, want, directive)
+	}
+	checkCompletionStderr(t, r)
+}
+
+func checkCompletionStderr(t *testing.T, r result) {
+	t.Helper()
+	if stderr := r.stderr; stderr != "" && (!strings.HasPrefix(stderr, "Completion ended with directive: ") || strings.Count(stderr, "\n") != 1) {
+		t.Errorf("unexpected completion stderr: %q", stderr)
+	}
+}
+
+var completionRootCommands = []string{"clis", "completion", "help", "hook", "models", "preset", "role", "run", "skill", "start", "update", "who"}
+
+func checkRootCompletion(t *testing.T, o opts, roles []string) {
+	t.Helper()
+	lines, directive, r := completion(t, o, "__complete", "")
+	if directive != ":4" || r.exit != 0 {
+		t.Errorf("root completion: directive %q, exit %d, stderr %q", directive, r.exit, r.stderr)
+	}
+	checkCompletionStderr(t, r)
+	var commands, bareNames []string
+	for _, line := range lines {
+		name, _, described := strings.Cut(line, "\t")
+		if described {
+			if len(bareNames) != 0 {
+				t.Errorf("command %q appeared after roles", name)
+			}
+			commands = append(commands, name)
+		} else {
+			bareNames = append(bareNames, name)
+		}
+	}
+	if !slices.Equal(commands, completionRootCommands) || !slices.Equal(bareNames, roles) {
+		t.Errorf("root completion: commands %q, roles %q, want %q then %q", commands, bareNames, completionRootCommands, roles)
+	}
+}
+
+func TestComplete_Positions(t *testing.T) {
+	hook := newHookFixture(t)
+	discovery := newModelsEnv(t)
+	o := hook.opts("XDG_STATE_HOME="+discovery.state, "PATH="+discovery.tools)
+	o.dir = filepath.Join(gitRepo(t), "nested")
+	mkdir(t, o.dir)
+	writeFile(t, filepath.Join(filepath.Dir(o.dir), "gig.yaml"), "presets: {repo-one: {extends: codex}}\n")
+	writePreset(t, o.home, "mine", "extends: codex\n")
+	writePreset(t, o.home, "unusable", "extends: missing\n")
+	writeRoles(t, o.home, "test", "roles: {triage: {}, models: {}}\n")
+	writeCLI(t, o.home, "mycli", "start: [mycli]\nroles: {worker: {model: opus}}\ncan: {effort: [tiny, medium]}\n")
+	hook.answering("hexo", `{"preset":"mine"}`)
+	hook.answering("first", `{}`)
+
+	cache := writeFile(t, discovery.cacheFile("codex"), oldCodexCache)
+	configRoot := filepath.Join(o.home, ".config", "gig")
+	configBefore := snapshotCompletionFiles(t, configRoot)
+	stateBefore := snapshotCompletionFiles(t, discovery.state)
+
+	checkRootCompletion(t, o, append(slices.Clone(shippedRoleNames), "triage"))
+	roles := append(slices.Clone(shippedRoleNames), "models", "triage")
+	allPresets := []string{"claude", "claude-codex", "claude-kimi", "codex", "mine", "repo-one"}
+	userPresets := []string{"mine"}
+	clis := []string{"agy", "claude", "codex", "kimi", "mycli"}
+	fields := []string{"description", "extends"}
+	for _, role := range roles {
+		fields = append(fields, role+".cli", role+".model", role+".effort")
+	}
+
+	for _, command := range []string{"who", "start", "run"} {
+		t.Run(command, func(t *testing.T) {
+			checkCompletion(t, o, roles, ":4", command, "")
+			for _, flag := range []string{"--preset", "-p"} {
+				checkCompletion(t, o, allPresets, ":4", command, flag, "")
+			}
+			for _, flag := range []string{"--cli", "-c"} {
+				checkCompletion(t, o, clis, ":4", command, flag, "")
+			}
+			checkCompletion(t, o, clis, ":4", command, "--cli=")
+			checkCompletion(t, o, []string{"codex"}, ":4", command, "--cli=co")
+		})
+	}
+
+	for _, tc := range []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"who", "--all", ""}, nil},
+		{[]string{"who", "--cli", "codex", "--model", ""}, []string{"fake-codex", "gpt-5.6-luna", "gpt-5.6-sol", "gpt-6-astra"}},
+		{[]string{"who", "--cli", "codex", "--effort", ""}, []string{"low", "medium", "high", "xhigh"}},
+		{[]string{"start", "-c=codex", "quick", "-e", ""}, []string{"low", "medium", "high", "xhigh"}},
+		{[]string{"run", "-e", ""}, []string{"low", "medium", "high", "xhigh", "max", "tiny"}},
+		{[]string{"who", "--cli=kimi", "--effort", ""}, nil},
+		{[]string{"who", "--cli", "nope", "--effort", ""}, nil},
+		{[]string{"who", "--cli=mycli", "--effort", ""}, []string{"tiny", "medium"}},
+		{[]string{"clis", "show", ""}, clis},
+		{[]string{"models", ""}, clis},
+		{[]string{"preset", "show", ""}, allPresets},
+		{[]string{"preset", "use", ""}, allPresets},
+		{[]string{"preset", "cp", ""}, allPresets},
+		{[]string{"preset", "set", ""}, userPresets},
+		{[]string{"preset", "unset", ""}, userPresets},
+		{[]string{"preset", "mv", ""}, userPresets},
+		{[]string{"preset", "rm", ""}, userPresets},
+		{[]string{"preset", "set", "mine", ""}, fields},
+		{[]string{"preset", "unset", "mine", ""}, fields},
+		{[]string{"hook", "rm", ""}, []string{"first", "hexo"}},
+		{[]string{"role", "rm", ""}, []string{"models", "triage"}},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			checkCompletion(t, o, tc.want, ":4", tc.args...)
+		})
+	}
+	if hook.ran("first") || hook.ran("hexo") {
+		t.Error("completion ran a registered hook")
+	}
+	if got := discovery.runs("codex"); got != 0 {
+		t.Errorf("completion ran discovery %d times", got)
+	}
+	if !maps.Equal(configBefore, snapshotCompletionFiles(t, configRoot)) {
+		t.Error("completion changed the config root")
+	}
+	if !maps.Equal(stateBefore, snapshotCompletionFiles(t, discovery.state)) {
+		t.Errorf("completion changed the state directory containing %s", cache)
+	}
+}
+
+func snapshotCompletionFiles(t *testing.T, root string) map[string]string {
+	t.Helper()
+	snapshot := map[string]string{}
+	err := fs.WalkDir(os.DirFS(root), ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			snapshot[path+"/"] = ""
+		} else {
+			snapshot[path] = readFile(t, filepath.Join(root, path))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return snapshot
+}
+
+const oldCodexCache = `{"schema":1,"cli":"codex","fetched_at":"2020-01-01T00:00:00Z","discover":{"reader":"codex"},"default":"","models":[{"id":"fake-codex","source":"tool"}]}`
+
+func TestComplete_Models(t *testing.T) {
+	m := newModelsEnv(t)
+	o := m.opts("PATH=" + m.tools)
+	definition := []string{"gpt-5.6-luna", "gpt-5.6-sol", "gpt-6-astra"}
+	cached := append([]string{"fake-codex"}, definition...)
+	checkCompletion(t, o, definition, ":4", "who", "--cli", "codex", "--model", "")
+	if exists(m.cacheFile("codex")) {
+		t.Error("completion created the missing cache entry")
+	}
+
+	writeFile(t, m.cacheFile("codex"), oldCodexCache)
+	checkCompletion(t, o, cached, ":4", "who", "-c", "codex", "-m", "")
+	checkCompletion(t, o, cached, ":4", "start", "quick", "--cli=codex", "--model=")
+	checkCompletion(t, o, cached, ":4", "run", "-ccodex", "-m", "")
+	checkCompletion(t, o, nil, ":4", "who", "--cli", "nope", "--model", "")
+
+	writeCLI(t, m.home, "mycli", "start: [mycli]\nroles: {worker: {model: opus}, quick: {model: openrouter/moonshotai/kimi-k3.1-pro}}\n")
+	allModels := append([]string{"gemini-3.1-pro-high", "gemini-3.6-flash-low", "opus", "sonnet"}, cached...)
+	allModels = append(allModels, "openrouter/moonshotai/kimi-k3.1-pro")
+	checkCompletion(t, o, allModels, ":4", "who", "--model", "")
+	checkCompletion(t, o, []string{"openrouter/moonshotai/kimi-k3.1-pro"}, ":4", "who", "--model", "openrouter/moon")
+	if got := readFile(t, m.cacheFile("codex")); got != oldCodexCache {
+		t.Errorf("completion changed the stale cache to %q", got)
+	}
+
+	writeFile(t, m.cacheFile("codex"), "corrupt JSON")
+	checkCompletion(t, o, definition, ":4", "who", "--cli", "codex", "--model", "")
+	if got := readFile(t, m.cacheFile("codex")); got != "corrupt JSON" {
+		t.Errorf("completion changed the corrupt cache to %q", got)
+	}
+	if got := m.runs("codex"); got != 0 {
+		t.Errorf("completion ran discovery %d times", got)
+	}
+}
+
+func TestComplete_PrefixesAndWarnings(t *testing.T) {
+	m := newModelsEnv(t)
+	o := m.opts("PATH=" + m.tools)
+	checkCompletion(t, o, []string{"review"}, ":4", "who", "re")
+	checkCompletion(t, o, []string{"claude", "claude-codex", "claude-kimi"}, ":4", "who", "--preset", "cl")
+	writeRoles(t, o.home, "test", "roles: {reviews: {}}\n")
+	checkCompletion(t, o, []string{"review", "reviews"}, ":4", "who", "re")
+	writePreset(t, o.home, "mine", "extends: codex\n")
+	writePreset(t, o.home, "broken", "roles: [\n")
+	checkCompletion(t, o, []string{"mine"}, ":4", "preset", "show", "m")
+	checkCompletion(t, o, []string{"review.model"}, ":4", "preset", "set", "mine", "review.mo")
+}
+
+func TestComplete_WithoutHome(t *testing.T) {
+	o := opts{noHome: true, env: []string{"XDG_STATE_HOME=" + t.TempDir(), "PATH=" + t.TempDir()}}
+	checkRootCompletion(t, o, nil)
+	checkCompletion(t, o, nil, ":4", "who", "")
+	checkCompletion(t, o, nil, ":4", "who", "--preset", "")
+	checkCompletion(t, o, nil, ":4", "preset", "show", "")
+	checkCompletion(t, o, nil, ":4", "review", "-c", "")
+}
+
+func TestComplete_OtherPositions(t *testing.T) {
+	m := newModelsEnv(t)
+	o := m.opts("PATH=" + m.tools)
+	for _, args := range [][]string{
+		{"who", "review", ""},
+		{"start", "worker", ""},
+		{"run", "quick", ""},
+		{"clis", "show", "codex", ""},
+		{"models", "codex", ""},
+		{"preset", "show", "codex", ""},
+		{"preset", "use", "codex", ""},
+		{"preset", "cp", "claude", ""},
+		{"preset", "set", "mine", "worker.cli", ""},
+		{"preset", "unset", "mine", "worker.cli", ""},
+		{"preset", "mv", "mine", ""},
+		{"preset", "rm", "mine", ""},
+		{"hook", "rm", "hexo", ""},
+		{"role", "rm", "triage", ""},
+		{"bogus", ""},
+	} {
+		checkCompletion(t, o, nil, ":4", args...)
+	}
+	for _, command := range []string{"start", "run"} {
+		checkCompletion(t, o, nil, ":0", command, "worker", "--", "")
+		checkCompletion(t, o, nil, ":0", command, "worker", "--", "--cli", "")
+	}
+}
+
+func TestComplete_RoleShorthand(t *testing.T) {
+	m := newModelsEnv(t)
+	o := m.opts("PATH=" + m.tools)
+	clis := []string{"agy", "claude", "codex", "kimi"}
+	checkCompletion(t, o, clis, ":4", "review", "-c", "")
+	checkCompletion(t, o, nil, ":4", "review", "")
+	checkCompletion(t, o, []string{"review"}, ":4", "rev")
+	checkCompletion(t, o, []string{"review"}, ":4", "review")
+	checkCompletion(t, o, nil, ":4", "sesion", "-c", "")
+	checkCompletion(t, o, []string{"gpt-5.6-luna", "gpt-5.6-sol", "gpt-6-astra"}, ":4", "--cli=codex", "review", "--model", "")
+	checkCompletionRequest(t, o, "__completeNoDesc", clis, ":4", "review", "-c", "")
+	checkCompletionRequest(t, o, "__completeNoDesc", []string{"--cli", "--effort", "--help", "--json", "--model", "--preset"}, ":4", "review", "--")
+	writeRoles(t, m.home, "test", "roles: {models: {}, triage: {}}\n")
+	checkCompletion(t, o, clis, ":4", "models", "")
+	checkCompletion(t, o, clis, ":4", "triage", "-c", "")
+}

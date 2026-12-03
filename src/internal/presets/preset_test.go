@@ -1,6 +1,7 @@
 package presets
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -127,5 +128,22 @@ func TestField_ApplyAndClear(t *testing.T) {
 	}
 	if p.Description != "" || p.Extends != "" || len(p.Roles) != 0 {
 		t.Errorf("after clear: %+v; an empty role must be removed", p)
+	}
+}
+
+func TestFieldPaths(t *testing.T) {
+	want := []string{
+		"description", "extends",
+		"worker.cli", "worker.model", "worker.effort",
+		"triage.cli", "triage.model", "triage.effort",
+	}
+	got := FieldPaths([]string{"worker", "triage"})
+	if !slices.Equal(got, want) {
+		t.Errorf("FieldPaths = %q, want %q", got, want)
+	}
+	for _, path := range got {
+		if _, err := ParseField(path); err != nil {
+			t.Errorf("ParseField(%q): %v", path, err)
+		}
 	}
 }

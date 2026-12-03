@@ -677,3 +677,59 @@ func TestReadme_DescribesPromptArgumentAndShortFlags(t *testing.T) {
 		}
 	}
 }
+
+func TestRootHelp_DescribesCompletion(t *testing.T) {
+	o := opts{home: t.TempDir(), env: []string{"XDG_STATE_HOME=" + t.TempDir(), "PATH=" + t.TempDir()}}
+	r := runEnv(t, o, "-h")
+	if r.exit != 0 || r.stderr != "" {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	help := strings.Join(strings.Fields(r.stdout), " ")
+	for _, want := range []string{"gig completion <shell>", "commands, roles, presets, CLIs, models and efforts"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("root help does not include %q:\n%s", want, r.stdout)
+		}
+	}
+
+	dump := runEnv(t, o, "help-dump")
+	if dump.exit != 0 || dump.stderr != "" {
+		t.Fatalf("help-dump: exit %d, stderr %q", dump.exit, dump.stderr)
+	}
+	var doc struct {
+		Root struct {
+			Text string `json:"text"`
+		} `json:"root"`
+	}
+	if err := json.Unmarshal([]byte(dump.stdout), &doc); err != nil {
+		t.Fatalf("help-dump is not valid JSON: %v", err)
+	}
+	if !strings.Contains(doc.Root.Text, "gig completion <shell>") {
+		t.Error("help-dump root text does not mention completion")
+	}
+}
+
+func TestDocs_DescribeCompletion(t *testing.T) {
+	repo := filepath.Join("..", "..", "..")
+	for _, tc := range []struct {
+		path string
+		want []string
+	}{
+		{"docs/site/install.md", []string{
+			"## Shell completion",
+			"source <(gig completion zsh)",
+			"source <(gig completion bash)",
+			"gig completion fish > ~/.config/fish/completions/gig.fish",
+		}},
+		{"README.md", []string{"docs/site/install.md#shell-completion"}},
+		{"docs/site/skill.md", []string{"gig completion <shell>"}},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			doc := readFile(t, filepath.Join(repo, tc.path))
+			for _, want := range tc.want {
+				if !strings.Contains(doc, want) {
+					t.Errorf("missing %q", want)
+				}
+			}
+		})
+	}
+}
