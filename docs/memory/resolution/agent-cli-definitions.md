@@ -21,7 +21,7 @@ A definition SHALL be a YAML file whose keys are `description`, `start`, `run`, 
 | `start` | Argument list that starts an interactive session. Required, non-empty after flattening |
 | `run` | Argument list for a headless run. Optional |
 | `prompt` | How a prompt is delivered: `stdin` (default), `argument`, or `flag:<name>` such as `flag:-p` |
-| `roles` | Map of role name to `{model, effort}`; each field optional, empty means the CLI's own default |
+| `roles` | Map of role name to `{model, effort}`, with both fields optional |
 | `can` | `{run, effort, resume, native}`: `run` bool, `effort` list of supported levels, `resume` bool, `native` bool |
 | `skill_prefix` | Character the CLI uses to invoke a skill, `$` for codex and `/` for the rest |
 | `extends` | Name of one parent definition |
@@ -29,6 +29,8 @@ A definition SHALL be a YAML file whose keys are `description`, `start`, `run`, 
 | `discover` | How the CLI's models are discovered: `{reader: claude\|codex\|kimi}` or `{argv: [...]}`; `{}` means none. Optional |
 
 The CLI name is the file stem and SHALL match `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`; role names under `roles` and the `extends` target follow the same rule.
+
+After flattening, a definition with no `orchestrator` entry supplies its `session` defaults. An explicit `orchestrator` entry supplies only the fields it sets. Empty fields that the resolver cannot fill from flags or the preset use the CLI's own defaults. See [roles-and-resolver](/resolution/roles-and-resolver.md).
 
 #### Scenario: Bad prompt mode
 - **GIVEN** a user file `clis/x.yaml` with `prompt: carrier-pigeon`
@@ -116,14 +118,14 @@ A chain longer than 5 definitions, a cycle, or an unknown parent is a validation
 - **THEN** `command.start` is claude's argument list with `kimi-k3`, `env` is `{"ANTHROPIC_API_KEY": "$MOONSHOT_API_KEY"}`, and `gig who session --cli claude-moonshot` still resolves claude's `opus`
 
 ### Requirement: Shipped definitions
-gig SHALL ship `claude`, `codex`, `agy` and `kimi`. Argument lists, models and efforts are ported from fab 2.31.1 `defaults.yaml` (fab's `default`, `doing`, `review`, `fast` rows map to `session`, `worker`, `review`, `quick`). Each `description` records its provenance.
+gig SHALL ship `claude`, `codex`, `agy` and `kimi`. The definitions record their provenance in `description`.
 
-| CLI | session | worker | review | quick | prompt | `can.effort` | `skill_prefix` |
-|-----|---------|--------|--------|-------|--------|--------------|----------------|
-| claude | opus / high | sonnet / high | opus / high | sonnet / medium | stdin | low…max | `/` |
-| codex | gpt-6-astra / high | gpt-6-astra / high | gpt-5.6-sol / xhigh | gpt-5.6-luna / low | stdin | low…xhigh | `$` |
-| agy | gemini-3.1-pro-high | gemini-3.1-pro-high | gemini-3.1-pro-high | gemini-3.6-flash-low | `flag:-p` | none | `/` |
-| kimi | none | none | none | none | `flag:-p` | none | `/` |
+| CLI | session | orchestrator | worker | review | quick | prompt | `can.effort` | `skill_prefix` |
+|-----|---------|--------------|--------|--------|-------|--------|--------------|----------------|
+| claude | opus / high | sonnet / medium | sonnet / high | opus / high | sonnet / medium | stdin | low…max | `/` |
+| codex | gpt-6-astra / high | gpt-6-astra / medium | gpt-6-astra / high | gpt-5.6-sol / xhigh | gpt-5.6-luna / low | stdin | low…xhigh | `$` |
+| agy | gemini-3.1-pro-high | gemini-3.1-pro-high | gemini-3.1-pro-high | gemini-3.1-pro-high | gemini-3.6-flash-low | `flag:-p` | none | `/` |
+| kimi | none | no entry | none | none | none | `flag:-p` | none | `/` |
 
 - claude `start` is `claude --permission-mode bypassPermissions -n {dir} --model {model} --effort {effort}`; `run` swaps `-n {dir}` for `-p`. Native is `true`.
 - codex `start` is `codex --dangerously-bypass-approvals-and-sandbox -m {model} -c model_reasoning_effort={effort}`; `run` inserts `exec` after `codex`.
@@ -131,7 +133,7 @@ gig SHALL ship `claude`, `codex`, `agy` and `kimi`. Argument lists, models and e
 - kimi ships no model for any role, so `-m` drops and kimi uses the user's own default model. Its `run` carries no approval flag because `-p` rejects them.
 - `resume` is `false` and, except for claude, `native` is `false`, for all four.
 - Discovery: claude, codex and kimi carry `discover: { reader: claude }`, `{ reader: codex }` and `{ reader: kimi }`; agy has none (fab had no agy adapter).
-- Provenance: claude is checked against claude 2.1.325, codex against codex-cli 0.172.0, kimi against kimi 2.7.3; agy is recorded as not checked because it was not installed.
+- Provenance: fab 2.31.1 `defaults.yaml` supplies the argument lists and the `session`, `worker`, `review` and `quick` defaults. The descriptions record checks against claude 2.1.325, codex-cli 0.172.0 and kimi 2.7.3, and mark agy as unchecked.
 
 A shipped definition that fails to parse or validate is a build defect and fails the load.
 

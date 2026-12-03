@@ -26,14 +26,14 @@ A success SHALL print `{ "schema": 1, "result": …, "sources": […], "warnings
 - `registered` is `true` for a shipped or registered role and `false` for an unknown one.
 
 ### Requirement: Sources
-`sources` SHALL list the layers that took part in the decision in precedence order: `flag`, `hook`, `config`, `repo`, `preset`, `cli`. Each entry is `{layer, name?, path?, detail?, set}`. The first layer that sets a field wins and shadowed values stay visible in lower layers.
+`sources` SHALL list the layers in precedence order: `flag`, `hook`, `config`, `repo`, `preset`, `cli`. Each entry is `{layer, name?, path?, detail?, set}`. Shadowed values stay visible in lower layers. The resolver applies field precedence and the `--cli` override rule to produce `result`.
 
 - `flag`: no name; `set` holds the `preset`, `cli`, `model` and `effort` given as flags, `{}` when none were.
 - `hook`: `name` is the hook whose answer won or, when none won, the first hook that named an undefined preset, and is omitted when neither happened; `detail` is that answer's `source` text, omitted when empty; `set` is `{preset: <name it gave>}`, else `{}`. With `--preset` no hook runs and the layer is `{layer: hook, set: {}}`. See [context-hooks](/resolution/context-hooks.md).
 - `config`: no name; `set` is `{preset: <name>}` when `config.yaml` names a preset, else `{}`.
 - `repo`: `path` is the nearest `gig.yaml` and is omitted when none was found; `set` is `{preset: <name>}` when it names one, else `{}`.
-- `preset`: `name` is the selected preset; `set` holds its `cli` for the role (via the worker entry for a non-session role without its own) plus the `model` and `effort` of the preset's own `roles.<role>` when it sets them.
-- `cli`: `name` is the resolved CLI; `set` holds the model and effort its definition supplied for the role, including the worker-entry fallback for non-session roles.
+- `preset` names the selected preset. Its `set` holds the preset's CLI selection for the role when it supplies one, plus any model and effort from the preset's `roles.<role>` entry. The CLI can come from the session or worker fallback. The preset's model and effort stay visible if `--cli` changes the CLI.
+- `cli` names the resolved CLI. Its `set` holds the model and effort from the role's definition entry or its fallback entry. Both layers use the fallback rules in [roles-and-resolver](/resolution/roles-and-resolver.md).
 
 A layer appears even when its `set` is empty. `hook`, `config` and `repo` are shown even when a higher source shadows them, and a source whose name was skipped as undefined still shows the name it holds (the warning says why it did not win).
 
