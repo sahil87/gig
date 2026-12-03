@@ -20,8 +20,8 @@ dropped exactly as a launch does it (the same `clis.Substitute`), and the first 
 left is looked up, which is not always the first one written. `gig clis` uses only values
 it knows without a lookup: `{dir}` is the working directory's base name, `{role}` is `session`, and
 `{model}` and `{effort}` are the definition's own `session` entry. `gig clis` MUST NOT load
-presets, run a hook or resolve a role for this, and reads the working directory only when a
-definition's `start` holds `{dir}`; when that read fails, that definition is `installed: false`
+presets, run a hook or resolve a role for this, and reads the working directory only when the
+executable that survives substitution depends on `{dir}`; when that read fails, that definition is `installed: false`
 and the command still succeeds. Doctor's `cli:<name>` check for a CLI that a role resolves to uses
 that role's resolved `start` command; for a CLI no role uses it applies the `gig clis` rule.
 Every field an entry carried before (`name`, `source`, `path?`, `description`, `extends?`, `can`)
@@ -83,7 +83,9 @@ is a `warn` with the read error. The same holds for `config.yaml`: a path that e
 is "names none". A config root that is a dangling symbolic link is a
 `config-root` `fail`, and a model cache directory that is one is a `model-cache` `warn`: neither
 is "absent". These directory findings are doctor's alone; a lookup (`who`, `start`, `run`, the
-roster) prints nothing new for them. A value of an environment variable MUST
+roster) prints nothing new for them. A lookup also makes no filesystem call it did not make before
+this change: telling a dangling link or an unreadable path from an absent one is extra probing
+that only doctor does. A value of an environment variable MUST
 NOT appear in any output. The model cache probe MUST NOT create a file.
 
 - **GIVEN** `config.yaml` naming a user preset whose `worker` uses `codex`, and no `codex` on `PATH`
@@ -324,6 +326,15 @@ error envelope would hide the checks.
 - [x] T030 Carry `launch.Find`'s reason into the `cli:<name>` detail next to the affected roles in `src/internal/doctor/report.go` <!-- R4 -->
 - [x] T031 Run `gofmt -l src`, `cd src && go vet ./...` and `just test` until clean; commit the fixes after the T027 `test:` commit <!-- R12 -->
 
+### Phase 8: Manual rework after the review stopped
+
+<!-- rework: the fourth review failed with two must-fix findings; the user chose "fix code, both" on 2026-12-03 -->
+
+- [x] T032 Failing tests first, in their own `test:` commit before any fix: from a removed working directory, `start: ['agent-{dir}-{model}', 'actual']` with an empty session model and `actual` on an absolute `PATH` is `installed: true` in `gig clis --json`, while a definition whose surviving executable does hold `{dir}` is still `installed: false` there and the command exits 0; a unit test proves a lookup's loaders (`ReadOptionalDir` and the `config.yaml` and `gig.yaml` readers) make no `os.Lstat` probe on an ordinary missing path, for example by having the loaders take the probe only through a doctor-only entry point that the test can see is not called; doctor still warns for dangling `clis/`, `presets/`, `roles.d/`, `hooks.d/` and `config.yaml` (the existing tests keep passing) <!-- rework: review 4 findings 1 and 2 --> <!-- R1 --> <!-- R4 --> <!-- R12 -->
+- [x] T033 Move the dangling-link and unreadable-path probes out of the shared loaders (`src/internal/config/dir.go`, `src/internal/config/machine.go`, `src/internal/presets/`, and the `clis`, `roles` and `hooks` loaders) into `src/internal/doctor`, so `who`, `start`, `run` and the roster make exactly the filesystem calls they made before this change and doctor does its own extra checks on the same paths <!-- rework: review 4 finding 2, src/internal/config/dir.go:24 --> <!-- R4 -->
+- [x] T034 In `StartForInstallCheck` (`src/internal/clis/substitute.go`), decide whether the working directory matters from the substitution itself: substitute with a stand-in value for `{dir}` (a real directory name is never empty, so `{dir}` never drops an argument), take the first surviving argument, and read the working directory only if that argument holds the stand-in; a failed read then means `installed: false` for that definition only <!-- rework: review 4 finding 1, src/internal/clis/substitute.go:29 --> <!-- R1 -->
+- [x] T035 Run `gofmt -l src`, `cd src && go vet ./...` and `just test` until clean; commit the fixes after the T032 `test:` commit <!-- R12 -->
+
 ## Execution Order
 
 - T001 to T005 come before every Phase 2 task (tests first; T005 is the `test:` commit)
@@ -332,6 +343,7 @@ error envelope would hide the checks.
 - T016 (its `test:` commit) comes before T017 to T021; T022 is last
 - T023 (its `test:` commit) comes before T024 and T025; T026 is last
 - T027 (its `test:` commit) comes before T028 to T030; T031 is last
+- T032 (its `test:` commit) comes before T033 and T034; T035 is last
 
 ## Acceptance
 
@@ -387,6 +399,10 @@ error envelope would hide the checks.
 - [x] A-039 R4: A `config.yaml` that exists but cannot be opened is a `config.yaml` `warn` with the path and read error; an absent one is `ok`; a lookup prints nothing new
 - [x] A-040 R12: The cycle-3 rework tests were committed in a `test:` commit before the fixes they cover
 
+- [ ] A-041 R1: The working directory is read only when the executable that survives substitution depends on `{dir}`; from a removed directory every other definition is checked normally
+- [ ] A-042 R4: A lookup makes no filesystem call it did not make before this change; the dangling-link and unreadable-path probes run in doctor only, and doctor still reports every such path
+- [ ] A-043 R12: The manual-rework tests were committed in a `test:` commit before the fixes they cover
+
 ### Code Quality
 
 - [x] A-024 Pattern consistency: New code follows the naming and structure of the surrounding code (`xxxCmd()` constructors, `RunE` returning errors, renderers in `internal/render`, exit codes from `internal/toolkit`)
@@ -405,10 +421,13 @@ error envelope would hide the checks.
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
 - **Merged early, continued as a follow-on.** The user merged PR #20 on 2026-12-03 while rework cycle 3 was running. That merge (`8465f07` on `main`) holds the first apply output only: the commits `7079daa`, `4ded3a6`, `06e8412` and the first fab commit. The user asked for the rest to go in a follow-on pull request. From here the change continues on the branch `261203-nmel-doctor-clis-installed-plain-descriptions-followup`, rebased onto that merge, so the diff against `main` is the three rework cycles plus hydrate. Review still judges the whole U7 change as it stands in the tree.
+- **Manual rework (2026-12-03).** After the review stopped, the user chose "fix code, both" for the two open findings below; Phase 8 (T032 to T035) carries them.
 - **Review stopped after three rework cycles (2026-12-03).** The fourth review failed with two must-fix findings, and the rework budget (`fab/project/code-review.md`, 3 cycles) is spent, so nothing below was fixed: (1) `src/internal/clis/substitute.go:29` — from a removed working directory, `gig clis` reports `installed: false` for `start: ['agent-{dir}-{model}', 'actual']` with an empty session model, although the launch drops the first argument and runs `actual`; the directory should be read only when it can affect the surviving executable. (2) `src/internal/config/dir.go:24` — an ordinary lookup now calls `os.Lstat` after each missing-path error (eight extra calls for one `gig who session --json` in the reviewer's case) only so doctor can tell a dangling link from an absent path; the Brief requires the resolve path to keep its cost, so those probes belong in doctor.
 - **A-019, recorded as it happened.** The `test:` commit `7079daa` holds the tests for every behavior in the U7 Brief's list. The `feat:` commit `4ded3a6` also added 111 lines of tests with the code they cover: `src/internal/doctor/report_test.go` (78 lines), a `Doctor` case in `src/internal/render/render_test.go` (22 lines) and 11 lines of extra loader-warning assertions in `src/cmd/gig/doctor_test.go`. That breaks operator plan Rule 4 for those tests. The history has not been rewritten: moving them into an earlier commit after the fact would show an order that did not happen. **The user accepted this deviation on 2026-12-03** (asked during rework cycle 1; they chose "accept and record" over splitting the commit or stopping at review). Review treats A-019 as accepted for commit `4ded3a6` and still checks that no test touches the real `~/.config/gig/` or `~/.local/state/gig/`. The rework (Phase 5) commits its tests first; A-034 checks that.
 
 - **Resolve-path cost.** A coverage-instrumented `gig who session --json` from `repo/a/b` with an empty home and no `gig.yaml` executed the additional `os.Lstat` at `src/internal/config/dir.go:24` eight times. Four calls checked optional directories, one checked `config.yaml`, and three checked for `gig.yaml`. The pre-U7 loaders used the original read or stat result for each of those paths. The operator’s U7 Brief requires preserving lookup cost.
+
+- **Manual rework verification.** Both regression tests failed before commit `e4ae574` and passed with the fixes in `b952cb8`. In the same nested-repository fixture, the coverage-instrumented lookup made zero dangling-path probes and three git marker checks. Doctor made eight dangling-path probes and retained its warnings for dangling and unreadable paths.
 
 ## Deletion Candidates
 
@@ -435,7 +454,9 @@ error envelope would hide the checks.
 | 14 | Confident | Doctor fails a used CLI check if any distinct executable is missing, grouping affected roles by executable | A single check per definition can identify exactly which launches would fail | S:70 R:85 A:85 D:70 |
 | 15 | Confident | `gig clis` substitutes the entire `start` using the working directory, the `session` role and the definition's own session entry | The amended R1 specifies definition-only input, and full substitution determines which argument becomes the executable | S:60 R:85 A:80 D:70 |
 | 16 | Confident | When substituting an executable template, an empty model or effort follows the existing empty-argument drop rule | The shared substitution can expose a later literal executable, as in the existing listing fixture | S:60 R:85 A:85 D:70 |
-
 | 17 | Confident | Report each unusable `gig.yaml` path encountered before the nearest regular file | The existing search can still load a regular ancestor, and the doctor check can identify the skipped paths without changing ordinary lookup output or preset precedence | S:65 R:90 A:85 D:70 |
+| 18 | Confident | Use a Go source-structure test to check for additional link probes in the lookup loaders | The test allows the existing git marker probe and runs without syscall tracing or injectable I/O | S:65 R:90 A:85 D:70 |
+| 19 | Confident | Keep original directory and machine read errors and reuse the repository candidate walk in doctor | Doctor can distinguish missing paths from dangling links and inspect skipped repository paths with the same search boundary | S:80 R:80 A:85 D:70 |
+| 20 | Certain | Compare the first surviving argument with two different nonempty directory values | Both substitutions apply the launch argument drop rules, and literal text matching either value cannot trigger a directory read | S:90 R:85 A:85 D:80 |
 
-17 assumptions (4 certain, 13 confident, 0 tentative).
+20 assumptions (5 certain, 15 confident, 0 tentative).
