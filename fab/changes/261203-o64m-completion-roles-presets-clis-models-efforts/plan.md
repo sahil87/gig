@@ -242,6 +242,11 @@ Completion SHALL agree with how the real command reads the same line:
   the model cache. The same filter SHALL skip a candidate cobra would alter before printing it: one
   with leading or trailing whitespace (cobra trims each candidate, so ` padded ` would be offered as
   `padded`, a different string that also loses the typed prefix), and the empty string.
+  It SHALL also skip a candidate with whitespace anywhere inside it (`model alpha`, any Unicode
+  space): cobra's generated Bash script hands candidates to `compgen -W`, which splits them at
+  whitespace, so Tab would insert `model ` and gig would receive a different name. One rule covers
+  all of these: a candidate is offered only when it is non-empty and contains no whitespace. Such a
+  name can still be typed in quotes; the install guide says so.
 - **`preset use --clear` takes no name.** With `--clear` on the line, `preset use` offers nothing
   with `:4` (a name together with `--clear` is a usage error).
 
@@ -269,6 +274,12 @@ Completion SHALL agree with how the real command reads the same line:
 - **THEN** neither `padded` nor `normal` (in any trimmed or untrimmed form) is offered and the
   ordinary names are
 - **AND** `gig __complete preset use --clear co` prints only `:4`
+
+- **GIVEN** a user CLI `local` naming the models `model alpha` and `ordinary-model`, the efforts
+  `normal speed` and `high`, and a cache entry holding `cached model` and `cached-model`
+- **WHEN** `--model ""`, `--model mo` and `--effort ""` are completed for it, with `__complete` and
+  with `__completeNoDesc`
+- **THEN** only `cached-model`, `ordinary-model` and `high` are offered; `--model mo` offers nothing
 
 ### Docs: Help, install guide, skill page and README
 
@@ -318,6 +329,11 @@ The failing tests SHALL be committed before the code, alone, in a commit whose s
   (`gig --json -p models review` with a preset called `models`), the real command dispatches
   `models` and fails on `-p`. Completion of such a line follows the real command (no role offered).
   Making the shorthand immune to that belongs to the role-shorthand dispatch (U3), not to U5.
+
+- Preserving a name that contains whitespace through the generated shell scripts (patching or
+  replacing cobra's Bash handler). Decided by the user after review cycle 4: such names are skipped.
+  Names containing other shell-special characters (`$`, backquote, backslash, quotes) are not
+  filtered; none exists in a shipped definition.
 
 ### Design Decisions
 
@@ -409,6 +425,12 @@ be composed without a shll release.
 - [x] T023 In the one shared candidate filter of `src/cmd/gig/complete.go` also skip the empty string and any candidate with leading or trailing whitespace (what cobra would trim); in `src/cmd/gig/preset.go` make `preset use` offer nothing when `--clear` is set <!-- R15 -->
 - [x] T024 Run `gofmt -l src`, `cd src && go vet ./...` and `cd src && go test ./...`; all clean and green; commit the implementation (not `fab/`) after the T022 `test:` commit <!-- R13 -->
 
+### Phase 8: Rework after review cycle 4 (user decision: skip names containing whitespace)
+
+- [x] T025 Add a failing binary test in `src/cmd/gig/complete_test.go` (`TestComplete_SkipsCandidatesWithInnerWhitespace`: models `model alpha`, a cached `cached model`, efforts `normal speed` and one with a non-breaking space, under both request commands) and commit it alone with a subject starting `test:` <!-- R15 -->
+- [x] T026 In the one shared candidate filter (`completeNames`, `src/cmd/gig/complete.go`) offer a name only when it is non-empty and contains no whitespace (`unicode.IsSpace`), replacing the separate trim and tab/newline checks; add the sentence about quoted names to the "Shell completion" section of `docs/site/install.md` <!-- R15 -->
+- [x] T027 Run `gofmt -l src`, `cd src && go vet ./...` and `cd src && go test ./...`; all clean and green; commit the implementation (not `fab/`) after the T025 `test:` commit <!-- R13 -->
+
 ## Execution Order
 
 - T001 to T004 precede T005; T005 (the `test:` commit) precedes every Phase 2 task
@@ -419,11 +441,11 @@ be composed without a shll release.
 
 ### Functional Completeness
 
-- [x] A-001 R1: every added completion returns bare names filtered by the typed prefix and ends with `:4`. Both request commands omit the padded model for the prefix `" p"`.
+- [x] A-001 R1: every added completion returns bare names filtered by the typed prefix and ends with `:4`. The prefix and whitespace cases pass under both request commands.
 - [x] A-002 R4: the root's first word offers commands then known roles (reserved names left out); `who`, `start` and `run` offer known roles at the first positional.
 - [x] A-003 R5: `--preset`/`-p` offer the effective presets and `--cli`/`-c` the CLI names on `who`, `start` and `run`; the four functions are registered in `addFlags` only
-- [x] A-004 R6: `internal/models` exports one read-only function and `--model`/`-m` offers its ids per CLI or across every CLI. The request returns an internally spaced ID such as `model alpha` on one line.
-- [x] A-005 R7: `--effort`/`-e` offers `can.effort` of the `--cli` CLI, else the ordered union. The request returns an internally spaced effort such as `normal speed` on one line.
+- [x] A-004 R6: `internal/models` exports one read-only function and `--model`/`-m` offers its ids per CLI or across every CLI. Both request commands skip definition and cache IDs containing whitespace, per R15.
+- [x] A-005 R7: `--effort`/`-e` offers `can.effort` of the `--cli` CLI, else the ordered union. Both request commands skip efforts containing whitespace, per R15.
 - [x] A-006 R8: `preset show|use|cp` offer effective names, `preset set|unset|mv|rm` user names, and the second argument of `set`/`unset` the field list built in `internal/presets`
 - [x] A-007 R9: `clis show`, `models`, `hook rm` and `role rm` offer the names the requirement lists
 - [x] A-008 R11: a completion request for `gig <role> …` is completed as `gig start <role> …`.
@@ -458,6 +480,7 @@ be composed without a shll release.
 - [x] A-033 R15: candidates containing a tab, newline or carriage return are skipped in one shared filter, under `__complete` and `__completeNoDesc`, covered by a binary test
 - [x] A-034 R15: a candidate cobra would trim (leading or trailing whitespace) or an empty one is skipped in the shared filter under both request commands, covered by a binary test
 - [x] A-035 R15: `preset use --clear <TAB>` offers nothing with `:4`; `preset use <TAB>` is unchanged
+- [x] A-036 R15: a candidate with whitespace anywhere inside it is skipped by the one shared filter under both request commands, covered by a binary test; the install guide says such a name is typed in quotes
 
 ### Code Quality
 
@@ -465,7 +488,7 @@ be composed without a shll release.
 - [x] A-023 No unnecessary duplication: the prefix filter, the empty return and the positional guard exist once; existing loaders, `reservedCommandNames`, `unknownCommand` and the preset field constants are reused.
 - [x] A-024 Readability: completion functions are small and focused; no function passes ~50 lines without reason
 - [x] A-025 No magic strings: flag names and field names used for completion come from named constants or the existing registrations.
-- [x] A-026 R13: the `test:` commit precedes the implementation commits and contains only test files
+- [x] A-026 R13: the initial implementation and all four reworks have separate preceding test-only commits (`bd2ef5a`, `350845d`, `9e05ce3`, `eefe59e`, `71524a3`).
 
 ## Notes
 
@@ -475,7 +498,7 @@ be composed without a shll release.
 
 ## Deletion Candidates
 
-- `completeAgentArgs` (`src/cmd/gig/complete.go:67`) — setting `cmd.ValidArgsFunction = nil` at `src/cmd/gig/lookup.go:108` lets Cobra return the same empty candidate list and default directive after the launch command's `--`.
+- `completeAgentArgs` (`src/cmd/gig/complete.go:71–73`) — clearing the callback at `src/cmd/gig/lookup.go:108` uses Cobra's default empty result and `:0` directive for arguments passed through to the agent.
 
 ## Assumptions
 
