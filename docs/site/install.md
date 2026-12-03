@@ -1,10 +1,34 @@
 # Installing gig
 
 `gig` ships as a single self-contained Go binary with no runtime dependencies.
+It starts agent CLIs (`claude`, `codex`, `agy`, `kimi`) but installs none of
+them: install the ones your presets name yourself.
 
-**Status: scaffold.** There is no release yet, so the Homebrew and shll.ai
-install paths do not work until the first version is tagged. Build from source
-for now.
+## With the toolkit installer (preferred)
+
+```bash
+curl -fsSL https://hexokit.com/install | sh -s -- gig
+```
+
+Installs gig (plus the `shll` toolkit manager) through Homebrew, handling tap
+trust for you. To install the whole [HexoKit toolkit](https://hexokit.com)
+instead, drop the `-s -- gig` suffix. If you already have `shll`,
+`shll install gig` does the same.
+
+Check the install:
+
+```bash
+gig --version
+```
+
+## Updating
+
+```bash
+gig update
+```
+
+Upgrades a Homebrew-installed gig to the latest release. `shll update` does the
+same for every toolkit tool at once.
 
 ## From source (requires Go and `just`)
 
@@ -14,16 +38,6 @@ cd gig
 just local-install   # builds bin/gig and copies it to ~/.local/bin/gig
 ```
 
-Make sure `~/.local/bin` is on your `PATH`, then check the install:
-
-```bash
-gig --version
-```
-
-## After the first release
-
-```bash
-curl -fsSL https://shll.ai/install | sh -s -- gig
-```
-
-`gig update` will then self-update through Homebrew.
+Make sure `~/.local/bin` is on your `PATH`. A binary installed this way is not
+managed by Homebrew, so `gig update` tells you to update it manually: pull and
+run `just local-install` again.
