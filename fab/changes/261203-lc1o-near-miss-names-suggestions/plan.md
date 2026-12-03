@@ -94,7 +94,7 @@ an undefined `--preset` beside a near-miss role reports the role.
 - **THEN** the error is the `unknown role` usage error (exit 2), not `unknown preset`
 
 #### R6: Candidates, and what does not change
-The candidates for R4 are the known roles: the shipped roles in alphabetical order (`quick`,
+The candidates for R4 are the known roles: the shipped roles in alphabetical order (`orchestrator`, `quick`,
 `review`, `session`, `worker`), then the registered roles in alphabetical order. A known role MUST
 resolve exactly as before, even when it is one edit from another known role. An unknown role that is
 not a near miss MUST keep today's behavior: the warning

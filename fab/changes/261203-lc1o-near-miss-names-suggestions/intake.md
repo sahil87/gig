@@ -136,7 +136,7 @@ The plan's table:
   return `envelope.Usage("unknown role %q; did you mean %q?", role, name)`. `envelope.Usage` makes it
   exit 2 and gives the `usage` code in the `--json` error envelope through the existing `report()`
   path in `main.go`. On stderr it reads `gig: unknown role "sesion"; did you mean "session"?`.
-- **Candidates.** The known roles: the shipped four in alphabetical order (`quick`, `review`,
+- **Candidates.** The known roles: the shipped roles in alphabetical order (`orchestrator`, `quick`, `review`,
   `session`, `worker`), then the registered roles alphabetically (`Registry.RegisteredNames()` is
   already sorted). This is the plan's tie-break order restricted to roles.
 - **Nothing else runs.** No context hook is started (hooks run inside `resolve.Resolve`, which is not
