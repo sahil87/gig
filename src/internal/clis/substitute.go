@@ -18,22 +18,24 @@ type Vars struct {
 
 // StartForInstallCheck uses the definition's session defaults to find the
 // executable, including when an empty placeholder drops an argument. If cwd
-// is empty, read it only when the executable template needs {dir}.
+// is empty, read it only when {dir} can affect the installed check.
 func (d *Definition) StartForInstallCheck(cwd string) ([]string, error) {
-	if len(d.Start) == 0 || !placeholderRE.MatchString(d.Start[0]) {
-		return d.Start, nil
-	}
 	session := d.RoleEntry(roles.Session)
 	vars := Vars{Role: roles.Session, Model: session.Model, Effort: session.Effort}
-	if strings.Contains(d.Start[0], PlaceholderDir) {
-		if cwd == "" {
+	if HasPlaceholder(d.Start, PlaceholderDir) {
+		// Substitution and argument dropping leave a literal non-flag
+		// executable in place regardless of the directory value.
+		first := d.Start[0]
+		if cwd == "" && (placeholderRE.MatchString(first) || strings.HasPrefix(first, "-")) {
 			var err error
 			cwd, err = os.Getwd()
 			if err != nil {
 				return nil, err
 			}
 		}
-		vars.Dir = filepath.Base(cwd)
+		if cwd != "" {
+			vars.Dir = filepath.Base(cwd)
+		}
 	}
 	return Substitute(d.Start, vars), nil
 }

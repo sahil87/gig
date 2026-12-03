@@ -37,7 +37,7 @@ type entry struct {
 type Set struct {
 	Warnings     []string       // all loading problems in report order, without "warning:"
 	UserWarnings []string       // problems from presets/
-	RepoWarnings []string       // problems from gig.yaml
+	RepoWarnings []string       // report diagnostics for gig.yaml, including paths skipped during search
 	DirError     error          // presets/ read failure, reported by doctor
 	Machine      config.Machine // config.yaml
 	Repo         RepoFile       // the nearest gig.yaml

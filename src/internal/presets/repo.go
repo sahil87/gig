@@ -10,6 +10,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/sahil87/gig/internal/config"
 	"github.com/sahil87/gig/internal/roles"
 )
 
@@ -38,16 +39,31 @@ type RepoFile struct {
 // resolve path stays fast (Constitution III). Outside a git repository only cwd
 // itself is checked. It returns "" when there is none.
 func FindRepoFile(cwd string) string {
+	path, _ := findRepoFile(cwd)
+	return path
+}
+
+// findRepoFile also retains diagnostics about paths skipped on the way to
+// the nearest regular file.
+func findRepoFile(cwd string) (string, []string) {
 	top := gitTopLevel(cwd)
 	if top == "" {
 		top = cwd // not in a repository: only the working directory counts
 	}
+	var warnings []string
 	for dir := cwd; ; dir = filepath.Dir(dir) {
-		if isFile(filepath.Join(dir, RepoFileName)) {
-			return filepath.Join(dir, RepoFileName)
+		path := filepath.Join(dir, RepoFileName)
+		info, err := os.Stat(path)
+		switch {
+		case err == nil && info.Mode().IsRegular():
+			return path, warnings
+		case err == nil:
+			warnings = append(warnings, fmt.Sprintf("skipping %s: expected a regular file", path))
+		case !config.PathAbsent(path, err):
+			warnings = append(warnings, err.Error())
 		}
 		if dir == top || dir == filepath.Dir(dir) {
-			return ""
+			return "", warnings
 		}
 	}
 }
@@ -74,7 +90,8 @@ func isFile(path string) bool {
 // defines. Problems become warnings; the file never fails the load.
 func (s *Set) loadRepo(cwd string) map[string]*entry {
 	out := map[string]*entry{}
-	path := FindRepoFile(cwd)
+	path, warnings := findRepoFile(cwd)
+	s.RepoWarnings = append(s.RepoWarnings, warnings...)
 	if path == "" {
 		return out
 	}

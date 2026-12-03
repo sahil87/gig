@@ -108,7 +108,11 @@ func Build(root, cwd string, defs *clis.Set, ps *presets.Set, registry *roles.Re
 	report.Checks = appendFileChecks(report.Checks, checkPresetFiles, ps.UserWarnings, ps.DirError)
 	report.Checks = appendFileChecks(report.Checks, checkRoleFiles, registry.Warnings, registry.DirError)
 	report.Checks = appendFileChecks(report.Checks, checkHookFiles, hookSet.Warnings, hookSet.DirError)
-	report.Checks = appendPresetCheck(report.Checks, config.MachineFile, ps.Machine.Preset, outcomeNoPreset, ps, ps.Machine.Warnings)
+	machineWarnings := ps.Machine.Warnings
+	if ps.Machine.PathWarning != "" {
+		machineWarnings = append(slices.Clone(machineWarnings), ps.Machine.PathWarning)
+	}
+	report.Checks = appendPresetCheck(report.Checks, config.MachineFile, ps.Machine.Preset, outcomeNoPreset, ps, machineWarnings)
 	repoEmpty := outcomeNoPreset
 	if ps.Repo.Path == "" {
 		repoEmpty = outcomeNotFound
@@ -142,11 +146,7 @@ func cliCheck(cli string, used []resolve.Decision, fallback []string) Check {
 		path, err := launch.Find(cli, []string{binary})
 		if err != nil {
 			_, scope := usage(executableRoles[binary])
-			problem := fmt.Sprintf("%q is unavailable for launch", binary)
-			if binary == "" {
-				problem = "Start has no executable"
-			}
-			missing = append(missing, problem+". "+scope)
+			missing = append(missing, err.Error()+". "+scope)
 		} else if !slices.Contains(paths, path) {
 			paths = append(paths, path)
 		}
