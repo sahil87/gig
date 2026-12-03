@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "The five shipped roles and registered roles, unknown-role handling, preset selection and flattening, session and worker fallbacks for CLI selection and definition defaults, one-lookup overrides, command construction, and the fixed config root at $HOME/.config/gig."
+description: "The five shipped roles and registered roles, near-miss refusal and worker fallback for unknown roles, preset selection and flattening, session and worker fallbacks for CLI selection and definition defaults, one-lookup overrides, command construction, and the fixed config root at $HOME/.config/gig."
 ---
 # Roles and Resolver
 
@@ -16,11 +16,18 @@ A role is a name for a job an agent does. The resolver turns a role plus optiona
 gig SHALL ship five roles in this order: `session` (who you talk to), `orchestrator` (who coordinates the work), `worker` (who does the work), `review` (who checks the work), `quick` (who does the small stuff). `orchestrator` is a kind of session. `review` and `quick` are kinds of worker. gig assigns the roles meaning only for resolution. Roles have no configurable parent field or strength scale. Tools may register further roles ([role-registration](/resolution/role-registration.md)). A role is *known* when it is shipped or registered by at least one tool. Role, CLI, preset, tool and hook names share one rule, `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$` (`roles.ValidName`).
 
 ### Requirement: Unknown roles
-A role that passes the name rule but is neither shipped nor registered SHALL use the worker fallbacks. The resolver warns `role "<R>" is not registered; resolving it as a worker` (stderr as `warning: …`, and in `warnings`) and reports `registered: false`. Registered names use the same fallbacks. Every known role reports `registered: true` without an unknown-role warning. A role failing the name rule is a usage error (exit 2) raised by the command before resolving.
+`who`, `start` and `run` validate the role name before loading the lookup context. After loading, they SHALL refuse a well-formed unknown role that is a [near miss](/cli/commands.md#requirement-near-miss-suggestions) of a known role with exit 2 and `unknown role "<typed>"; did you mean "<known>"?`. Candidates are `orchestrator`, `quick`, `review`, `session` and `worker` in that order, followed by registered names alphabetically. The check runs before the resolver selects a preset or starts a context hook.
 
-#### Scenario: Unknown role
-- **GIVEN** `gig who foo --json` and no registration of `foo`
-- **WHEN** the command runs
+Every other well-formed unknown role reaches the resolver and uses the worker fallbacks, as registered names do. The resolver warns `role "<R>" is not registered; resolving it as a worker` (stderr as `warning: …`, and in `warnings`) and reports `registered: false`. Known roles resolve directly and report `registered: true` without an unknown-role warning.
+
+#### Scenario: Near miss of a known role
+- **GIVEN** only the shipped roles
+- **WHEN** `gig who sessni --json` runs
+- **THEN** exit 2, stderr reports `gig: unknown role "sessni"; did you mean "session"?`, and stdout carries the `usage` error envelope
+
+#### Scenario: Unknown role with no nearby name
+- **GIVEN** only the shipped configuration and roles
+- **WHEN** `gig who foo --json` runs
 - **THEN** exit 0, stderr carries the warning, `result.registered` is `false`, and cli, model and effort are `claude`, `sonnet`, `high` (the worker's entry)
 
 #### Scenario: Registered role
@@ -31,7 +38,7 @@ A role that passes the name rule but is neither shipped nor registered SHALL use
 ### Requirement: Preset selection
 Step 2 SHALL pick the first of: `--preset P`; the preset a context hook names ([context-hooks](/resolution/context-hooks.md)); the `preset` named in `~/.config/gig/config.yaml`; the `preset` named in the nearest repo `gig.yaml`; the shipped `claude`. The result is reported as `preset` in the decision. With `--preset`, no hook is started.
 
-- An invalid `--preset` name is a usage error (exit 2) raised before the lookup. A `--preset` name that is not defined, or defined but unusable (missing parent, cycle, chain longer than 5), is an operational error (exit 1): `unknown preset "P" (known: <sorted usable names>)`; the read warning saying why an unusable preset was dropped is printed to stderr.
+- An invalid `--preset` name is a usage error (exit 2) at preset selection. An undefined or unusable name is an operational error (exit 1) with `unknown preset "P" (known: <sorted usable names>)`. When a usable preset name is a near miss, the message inserts `; did you mean "<name>"?` before the list. The candidate list and command coverage are in [presets](/resolution/presets.md#requirement-unknown-preset-names). When a preset is unusable, the loader's warning gives the reason on stderr.
 - A name in `config.yaml` or `gig.yaml` that is not a usable preset is skipped with `config.yaml names preset "x", which is not defined; skipped` (for the repo file the path replaces `config.yaml`), and the next source is tried. A hook that names such a preset is skipped the same way (`hook "h" names preset "x", which is not defined; skipped`) and the next hook is tried. Warnings are emitted only for sources actually tried: a `--preset` that wins hides the others, and a hook that wins hides `config.yaml` and `gig.yaml`.
 
 #### Scenario: Lookup order
@@ -132,10 +139,10 @@ The config root SHALL be `$HOME/.config/gig`. `$XDG_CONFIG_HOME` is never read a
 *Introduced by*: 261201-s9gn-presets-extends-preset-commands
 
 ### Unknown roles resolve as workers
-**Decision**: A well-formed role that is neither shipped nor registered resolves with worker rules and a warning rather than failing; registering it only removes the warning and sets `registered: true`.
-**Why**: A caller that names a role gig has not heard of must still be able to start an agent (Constitution III); the warning and `registered: false` let it notice.
-**Rejected**: Exit 1 on an unknown role — a typo or a not-yet-registered role would stop an agent from starting.
-*Introduced by*: 261201-k9eh-cli-definitions-roles-who
+**Decision**: The CLI refuses an unknown role that is a near miss of a known role with a suggestion and exit 2. Every other well-formed unknown role resolves with worker rules and a warning (k9eh).
+**Why**: Refusing typos avoids starting the wrong agent. The worker fallback lets tools use role names before registering them (Constitution III).
+**Rejected**: Refusing every unknown role blocks tools that use unregistered names. Warning on a near miss while keeping the fallback lets the wrong agent start.
+*Introduced by*: 261203-lc1o-near-miss-names-suggestions
 
 ### Fixed config root
 **Decision**: The config root is computed from `$HOME` alone.

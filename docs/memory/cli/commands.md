@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Gig commands and their contracts. Covers the bare gig roster, gig who and who --all, agent launch with start and run, clis and models, preset, hook and role subcommands, plus arguments, flags, human and JSON output, exit codes and help."
+description: "Gig commands and their contracts. Covers the bare gig roster, gig who and who --all, agent launch with start and run, clis and models, preset, hook and role subcommands, near-miss suggestions, arguments, flags, human and JSON output, exit codes and help."
 ---
 # CLI Commands
 
@@ -19,7 +19,9 @@ The other `preset` subcommands write user presets or the machine default. `hook 
 ### Requirement: `gig who [role]`
 In single-role mode, `gig who` SHALL print the decision for one role without launching an agent. The optional positional `role` defaults to `session`. It accepts `--preset P`, `--cli C`, `--model M` and `--effort E` as unsaved lookup overrides, plus `--json`. A non-empty `--preset` value picks the preset ahead of hooks, `config.yaml` and `gig.yaml` and skips hook execution. An undefined or unusable preset is exit 1 and an invalid name is exit 2. An omitted or empty `--preset=` value lets the lookup run registered context hooks. See [context-hooks](/resolution/context-hooks.md).
 
-Hook, registry and hook-file warnings go to stderr and `warnings`. A role name failing `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$` or more than one positional argument is a usage error. Flag values pass through verbatim without validation against the CLI's `can.effort`. `who`, `start` and `run` share role and flag parsing in `src/cmd/gig/lookup.go` and use the same resolver.
+Hook, registry and hook-file warnings go to stderr and the success envelope's `warnings`. A role name failing `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$` or more than one positional argument is a usage error. Once the registry has loaded, the shared lookup in `src/cmd/gig/lookup.go` refuses an unknown role that is a near miss of a known role. It prints any loading warnings to stderr before `gig: unknown role "<typed>"; did you mean "<known>"?` and exits 2. Stdout is empty unless `--json` requests the schema-1 error envelope with code `usage`. Refusal occurs before preset selection or hook execution. Other unknown roles reach the resolver and take the worker fallback with a warning.
+
+Flag values pass through verbatim without validation against the CLI's `can.effort`. `who`, `start` and `run` share role and flag parsing, the near-miss check and the resolver.
 
 Resolution rules are in [roles-and-resolver](/resolution/roles-and-resolver.md); the definitions it reads are in [agent-cli-definitions](/resolution/agent-cli-definitions.md).
 
@@ -63,6 +65,8 @@ If the roster fails, `gig` reports the roster error and exit code and skips the 
 
 ### Requirement: `gig start [role] [-- args...]` and `gig run [role] [-- args...]`
 `gig start` and `gig run` SHALL launch the agent that a single-role `gig who` lookup would name. They accept the same optional `role` (default `session`) and the flags `--preset`, `--cli`, `--model`, `--effort` and `--json`. They share its preset and CLI selection, hook stage, model and effort precedence, and warnings. At most one positional argument may precede `--`; more is a usage error, as are an invalid role name and an unknown flag before `--`. Every argument after `--` is appended verbatim after the resolved argument list; `--` with nothing after it is allowed, and gig never interprets a token after it, `--json` included.
+
+An unknown role that is a near miss of a known role produces the same exit 2 and suggestion as `gig who`, with loading warnings printed first. Both commands return before preset selection, hook execution or agent preparation, and `run` returns before reading stdin.
 
 gig runs the resolved argument list directly, never through a shell, finding `argv[0]` on the caller's `PATH` (a name containing `/` is checked as a path) and keeping the caller's working directory. A caller that launches from a non-interactive context and needs the user's rc exports runs gig under `$SHELL -i -c` itself. On every path that launches the agent gig writes nothing to stdout: warnings go to stderr as `warning: <text>` before launch.
 
@@ -210,13 +214,20 @@ Exit codes follow the toolkit convention from `src/internal/toolkit/exit.go`:
 |------|---------|-------|
 | 0 | success | |
 | 1 | operational failure | unknown CLI (including `gig models <cli>`), unknown preset, unknown `clis show` name, a refused preset write (shipped name, unknown CLI, role or parent, effort not offered, cycle, chain too long, existing target, still extended), `hook rm` of a missing hook, `gig models` when no requested CLI answered, `role add` of a shipped role, `role rm` of a role the tool did not register, a role file that cannot be safely rewritten, `$HOME` unset or empty, and for `start`/`run` before the agent starts: no headless form, binary not on `PATH`, unset env reference, a failed `Exec` or child start |
-| 2 | usage error | bad or unknown flag, wrong argument count, invalid role or preset name, `who --all` with a role or any of `--cli`, `--model` or `--effort`, bad preset field path, malformed `put` input, `use` with a name and `--clear` or neither, `hook add` without exactly one name and an argv after `--`, an invalid hook, role or tool name, `role add`/`rm` without `--by`, an over-long or multi-line `--about`, unknown subcommand |
+| 2 | usage error | bad or unknown flag, wrong argument count, invalid role or preset name, an unknown role that is a near miss of a known role in `who`, `start` or `run`, `who --all` with a role or any of `--cli`, `--model` or `--effort`, bad preset field path, malformed `put` input, `use` with a name and `--clear` or neither, `hook add` without exactly one name and an argv after `--`, an invalid hook, role or tool name, `role add`/`rm` without `--by`, an over-long or multi-line `--about`, unknown subcommand |
 | agent's | `gig run` after the agent started | the agent's own exit code (`128 + N` when signal `N` killed it); `gig start` has the agent's exit code too, since the agent is the process |
 
 A usage error is any `*envelope.Error` with code `usage`; every other error is operational. Stdout stays empty on failure unless `--json` is on. Once `gig run` has started the agent, a non-zero agent exit is carried to `main` as an exit-code error that exits silently with that code, never as a gig failure.
 
 ### Requirement: Unknown subcommand
-A first positional token that names no subcommand SHALL be a usage error (exit 2) of the form `unknown command "bogus" for "gig"`, reported ahead of any flag error, so `gig bogus --json` and `gig bogus --cli x` both name `bogus`.
+A first positional token that names no root command SHALL be a usage error (exit 2), reported ahead of any root flag error. `gig wh`, `gig wh --json` and `gig wh --cli x` report `unknown command "wh" for "gig"; did you mean "who"?`. Without a near miss, the message is `unknown command "<name>" for "gig"`.
+
+Candidates are the non-hidden root commands in the live command tree, sorted by name, including `help` and `completion`. The `preset`, `hook` and `role` groups report their own unknown subcommands with the plain `unknown command "<name>" for "gig <group>"` message and exit 2.
+
+### Requirement: Near-miss suggestions
+The shared helper in `src/internal/suggest` uses unrestricted Damerau-Levenshtein distance. It compares runes case-sensitively and counts an insertion, deletion, substitution or adjacent swap as one edit. Edits can overlap, so `sessni` is two edits from `session`.
+
+A near miss has distance 1, or distance 2 when the typed name contains six or more runes. The smallest positive distance wins, with ties going to the earliest candidate. The helper supplies `; did you mean "<name>"?` for unknown role, root command and preset errors.
 
 ### Requirement: `--json` detection
 On failure the root decides from the raw arguments whether `--json` is on, because cobra raises flag-parse and argument-count errors before any command runs. `--json` is on for a bare `--json` or `--json=<bool>` with a true value (`strconv.ParseBool`), anywhere before a `--` terminator. It is not on when `--json` is the separate value of a preceding `--cli`, `--model`, `--effort` or `--preset`. Because tokens after `--` are never looked at, `gig start worker -- --json` hands `--json` to the agent. The error envelope itself is in [json-envelope](/cli/json-envelope.md).
@@ -231,7 +242,7 @@ Command help puts a short summary first and usage examples after the flags (the 
 
 `gig who` help lists `--all` under Flags, describes in `Long` that it lists every known role and accepts only `--preset` and `--json` as lookup options, and shows `gig who --all` in Examples. The command's `Use` string is `who [role]`. Help and `help-dump` display its usage as `gig who [role] [flags]`, with `help-dump` carrying the same root and `who` help text as `-h`.
 
-`gig who`, `start` and `run` help document `--preset` and the lookup order, hook included. `gig start` and `gig run` help state the default role, that the lookup is `gig who`'s, the `--` passthrough, the prompt modes (`run`), the exit codes, and that gig execs the CLI directly with no shell (a non-interactive caller runs gig under `$SHELL -i -c`), with `Example:` blocks after the flags. `gig models` help puts the summary first, then the cache location (`$XDG_STATE_HOME/gig/`, default `~/.local/state/gig/`), the 24 h lifetime, `--refresh`, that definition models are always listed, that `who`, `start` and `run` never discover or read the cache, and the exit codes, with examples after the flags. `gig preset`, `gig hook`, `gig role` and each subcommand carry a short summary first, examples after the flags, and exit codes in `Long`. `gig hook` help also states the hook contract (stdin, stdout, 300 ms, silent on empty).
+`gig who`, `start` and `run` help document `--preset` and the lookup order, hook included. Their shared role paragraph describes the near-miss threshold, the exit 2 suggestion and the worker fallback with a warning for other unknown roles. `gig start` and `gig run` help state the default role, that the lookup is `gig who`'s, the `--` passthrough, the prompt modes (`run`), the exit codes, and that gig execs the CLI directly with no shell (a non-interactive caller runs gig under `$SHELL -i -c`), with `Example:` blocks after the flags. `gig models` help puts the summary first, then the cache location (`$XDG_STATE_HOME/gig/`, default `~/.local/state/gig/`), the 24 h lifetime, `--refresh`, that definition models are always listed, that `who`, `start` and `run` never discover or read the cache, and the exit codes, with examples after the flags. `gig preset`, `gig hook`, `gig role` and each subcommand carry a short summary first, examples after the flags, and exit codes in `Long`. `gig hook` help also states the hook contract (stdin, stdout, 300 ms, silent on empty).
 
 ## Design Decisions
 
@@ -242,10 +253,16 @@ Command help puts a short summary first and usage examples after the flags (the 
 *Introduced by*: 261201-k9eh-cli-definitions-roles-who
 
 ### Unknown subcommand is a usage error
-**Decision**: The root runs `RunE` with `cobra.ArbitraryArgs` and turns any stray positional into a usage error; a flag error on the root first checks the raw arguments for an unknown command name.
+**Decision**: The root runs `RunE` with `cobra.ArbitraryArgs` and turns any stray positional into a usage error. The root flag-error handler first checks the raw arguments for an unknown command name. Both paths use `unknownCommandError` to add the nearest root command when one qualifies (lc1o).
 **Why**: Cobra reports an unknown command as a plain error, which would exit 1; a misspelt command is a usage mistake (exit 2) and the message must name the command even when flags follow it.
 **Rejected**: Letting cobra's default handling stand — exit 1 would claim an operational failure and `gig bogus --json` would report the unrelated unknown flag.
 *Introduced by*: 261201-k9eh-cli-definitions-roles-who
+
+### One near-miss helper serves roles, commands and presets
+**Decision**: `internal/suggest` owns the distance, threshold and suggestion wording. Each caller supplies its ordered candidate list.
+**Why**: The same typo rule and wording apply to all three kinds of name.
+**Rejected**: Cobra's built-in suggestions use plain Levenshtein distance and prefix matching, apply a fixed distance limit and only cover commands.
+*Introduced by*: 261203-lc1o-near-miss-names-suggestions
 
 ### Every preset subcommand takes `--json`
 **Decision**: Each `gig preset` subcommand, writes included, accepts `--json`; the bare `gig preset` group carries a hidden `--json` so `gig preset bogus --json` reports the unknown command rather than an unknown flag.
@@ -270,6 +287,12 @@ Command help puts a short summary first and usage examples after the flags (the 
 **Why**: A launch must pick the agent `gig who` shows for the same arguments, and a second copy of the parsing could drift.
 **Rejected**: Copying `who`'s flag handling into each launch command.
 *Introduced by*: 261201-az12-gig-start-run
+
+### Role near misses are checked before resolution
+**Decision**: The command-layer `lookupRequest.resolve` checks unknown roles after loading the registry and before calling `resolve.Resolve`.
+**Why**: The check needs the registry and can refuse the typo before a hook starts. The shared lookup gives `who`, `start` and `run` the same outcome.
+**Rejected**: The argument parser runs before the registry loads. Checking inside the internal resolver would couple core resolution to a CLI input rule.
+*Introduced by*: 261203-lc1o-near-miss-names-suggestions
 
 ### `gig hook` and `gig role` are thin groups over their packages
 **Decision**: `hook.go` and `role.go` parse arguments and flags and call `internal/hooks` and `internal/roles`; every subcommand takes `--json`, and each bare group carries a hidden `--json` like `gig preset`.

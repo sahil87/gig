@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Preset file format, the four shipped presets and their five-role defaults, user/repo/shipped locations and name precedence, extends flattening, config.yaml and gig.yaml discovery, write validation and atomic writes, and how mv, rm and use treat references."
+description: "Preset file format, the four shipped presets and their five-role defaults, user/repo/shipped locations and name precedence, extends flattening, config.yaml and gig.yaml discovery, write validation and atomic writes, unknown-preset suggestions, and how mv, rm and use treat references."
 ---
 # Presets
 
@@ -110,6 +110,16 @@ A refused write changes no file.
 
 ### Requirement: Exit-code split
 Malformed input — a bad name, a bad field path, bad JSON, an unknown JSON key, an over-long or multi-line model, a wrong argument count — SHALL be a usage error (exit 2). A well-formed value that refers to something missing or forbidden — a shipped name, an unknown CLI, role or preset, an effort not offered, a cycle, a chain too long, an existing target, a preset still extended — SHALL be an operational error (exit 1).
+
+### Requirement: Unknown preset names
+`presets.Set.UnknownError` returns an operational error (exit 1) with the message `unknown preset "P" (known: <sorted usable names>)`. When the name has a [near miss](/cli/commands.md#requirement-near-miss-suggestions), it inserts `; did you mean "<name>"?` immediately before the list. The candidates are all usable preset names from `Set.Names()` in alphabetical order, including shipped, user and repo presets.
+
+This error applies to `--preset` on `who`, `who --all`, `start` and `run`, to `gig preset show` and `use`, to a missing source in `cp` and `mv`, and to a missing target in `rm`. `gig preset set` and `unset` create a user preset when the supplied name is missing.
+
+#### Scenario: Near miss of a usable preset
+- **GIVEN** only the shipped presets
+- **WHEN** `gig who --all --preset claude-codx` runs
+- **THEN** exit 1 and stderr reports `gig: unknown preset "claude-codx"; did you mean "claude-codex"? (known: claude, claude-codex, claude-kimi, codex)`
 
 ### Requirement: Atomic writes and stable format
 Every file gig writes is replaced atomically: a temp file in the same directory, then `rename` over the target, creating `presets/` and the root as needed (`config.AtomicWrite`). Preset files are YAML in a stable key order: `description`, `extends`, `roles` (shipped roles in shipped order, then the rest alphabetically), and `cli`, `model`, `effort` within a role. Hand-written comments in a user preset are not preserved by a write. Writes go only under `~/.config/gig/`; the name rule keeps `<name>` from traversing out of `presets/`.

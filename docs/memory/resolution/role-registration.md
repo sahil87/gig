@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Role registration — roles.d/<tool>.yaml format, fail-open reading, known roles as shipped plus registered, multi-owner semantics, shipped names refused, add and rm refusing a file the reader skipped parts of, and the effect on preset write validation and on the registered flag of a lookup."
+description: "Role registration — roles.d/<tool>.yaml format, fail-open reading, known roles as shipped plus registered, multiple owners, shipped names refused, add and rm refusing files the reader skipped parts of, and the effects on preset validation, the registered flag and near-miss refusal."
 ---
 # Role Registration
 
@@ -32,15 +32,21 @@ Reading registrations SHALL never fail a lookup (Constitution III), and a missin
 - **THEN** exit 0, `roles.d/fab.yaml: "orchestrator" is a shipped role; ignored` is reported as a warning, and `triage` resolves as registered
 
 ### Requirement: Known roles
-A role SHALL be known when it is shipped or registered by at least one tool. A role stays registered until every tool that registered it has removed it. Registered and unknown names both use the worker fallback for CLI selection and definition defaults.
+A role SHALL be known when it is shipped or registered by at least one tool. A role stays registered until every tool that registered it has removed it. A registered role resolves normally even when its name resembles another known role. Registered names, and unknown names that are not near misses of a known role, use the worker fallback for CLI selection and definition defaults.
 
 - A lookup of a known role reports `registered: true` and no unknown-role warning; the `who` role row reads `shipped` or `registered`.
+- For `who`, `start` and `run`, an unknown name that is a near miss of any known role is a usage error (exit 2). Other unknown roles take the worker fallback with a warning and `registered: false`. See [unknown roles](/resolution/roles-and-resolver.md#requirement-unknown-roles).
 - A preset write accepts known role keys. For an unknown role it exits 1 and writes nothing. The diagnostic lists `session, orchestrator, worker, review, quick` followed by any registered names in alphabetical order. Read-time preset loading stays structural.
 
 #### Scenario: A preset can assign a registered role
 - **GIVEN** no registrations
 - **WHEN** `gig preset set p triage.cli codex` runs
 - **THEN** exit 1 and `presets/p.yaml` does not exist; after `gig role add triage --by fab` the same command exits 0 and writes the file, and `gig who triage --json` has `registered: true`, no warning, and the worker's claude/sonnet/high
+
+#### Scenario: The last owner removes a role whose name is a near miss
+- **GIVEN** `reviewer` is registered by one tool and assigned in a user preset `p`
+- **WHEN** the tool removes its registration and `gig who reviewer --preset p` runs
+- **THEN** `p` retains the assignment and the lookup exits 2 with `unknown role "reviewer"; did you mean "review"?`
 
 ### Requirement: One entry per role
 The role list SHALL hold one entry per role. Shipped roles appear first, each with `by: ["gig"]` and its built-in description.
@@ -87,7 +93,7 @@ Registered roles follow in alphabetical order, with `by` listing the owning tool
 
 ### Removing a role never edits presets
 **Decision**: `Remove` succeeds while user presets still assign the role; the command layer warns which presets do.
-**Why**: Presets belong to the user, not to the registering tool; a tool's removal must not rewrite or be blocked by them, and a preset that still names the role keeps resolving (as an unregistered worker).
+**Why**: Presets belong to the user. Registration changes affect whether a role is known at lookup time, while the user retains control of each saved assignment.
 **Rejected**: Refusing the removal, or rewriting the presets.
 *Introduced by*: 261201-0sb9-context-hooks-role-registration
 
