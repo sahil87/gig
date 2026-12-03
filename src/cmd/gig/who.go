@@ -16,11 +16,15 @@ import (
 
 func whoCmd() *cobra.Command {
 	var req lookupRequest
+	var all bool
 	cmd := &cobra.Command{
-		Use:   "who [role]",
+		Use:   "who [role | --all]",
 		Short: "Print which agent CLI, model and effort plays a role here",
 		Long: `Print which agent CLI, model and effort plays a role here, with where each
 value came from. The role defaults to session. Nothing is started.
+
+Use --all to list every known role. The only lookup options it accepts are
+--preset and --json.
 
 The preset is the first of: --preset; the preset a context hook names (gig
 hook; none runs with --preset); the preset named in ~/.config/gig/config.yaml;
@@ -30,12 +34,20 @@ gig.yaml) is skipped with a warning.
 
 Exit codes: 0 success, 1 unknown preset or CLI, or no $HOME, 2 usage error.`,
 		Example: `  gig who
+  gig who --all
   gig who review
   gig who worker --cli codex
   gig who worker --preset claude-codex
   gig who quick --model sonnet --effort low --json`,
 		Args: usageArgs(cobra.MaximumNArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if all {
+				flags := cmd.Flags()
+				if len(args) > 0 || flags.Changed("cli") || flags.Changed("model") || flags.Changed("effort") {
+					return envelope.Usage("--all cannot be combined with a role, --cli, --model or --effort")
+				}
+				return runRoster(cmd, req)
+			}
 			role, err := roleOf(args)
 			if err != nil {
 				return err
@@ -51,7 +63,8 @@ Exit codes: 0 success, 1 unknown preset or CLI, or no $HOME, 2 usage error.`,
 			return err
 		},
 	}
-	req.addFlags(cmd, "lookup", "print the decision as a schema-1 JSON envelope")
+	req.addFlags(cmd, "lookup", "print the decision or roster as a schema-1 JSON envelope")
+	cmd.Flags().BoolVar(&all, "all", false, "list every known role")
 	return cmd
 }
 

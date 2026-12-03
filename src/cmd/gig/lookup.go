@@ -40,23 +40,45 @@ func roleOf(positional []string) (string, error) {
 	return role, nil
 }
 
+// loadedLookup holds the context and hook registrations shared by every
+// role resolved in one invocation.
+type loadedLookup struct {
+	*lookupContext
+	deps            resolve.Deps
+	loadingWarnings []string
+}
+
+func loadLookup() (*loadedLookup, error) {
+	ctx, err := loadContext()
+	if err != nil {
+		return nil, err
+	}
+	hookSet := hooks.Load(ctx.root)
+	return &loadedLookup{
+		lookupContext:   ctx,
+		deps:            resolve.Deps{Known: ctx.roles.Known, Hooks: hookSet},
+		loadingWarnings: append(ctx.warnings(), hookSet.Warnings...),
+	}, nil
+}
+
+func (l *loadedLookup) resolve(role string, flags resolve.Flags) (*resolve.Outcome, error) {
+	return resolve.Resolve(role, flags, l.defs, l.presets, l.cwd, l.deps)
+}
+
 // resolve runs the lookup for role. Warnings (skipped files, unknown role,
 // ignored flags) go to stderr, also when the lookup fails, since they may say
 // why; they are returned too, for output that carries them.
 func (r *lookupRequest) resolve(cmd *cobra.Command, role string) (*resolve.Outcome, []string, error) {
-	ctx, err := loadContext()
+	lookup, err := loadLookup()
 	if err != nil {
 		return nil, nil, err
 	}
-	hookSet := hooks.Load(ctx.root) // only lookups read hooks.d/ and run hooks
-	loaded := append(ctx.warnings(), hookSet.Warnings...)
-	deps := resolve.Deps{Known: ctx.roles.Known, Hooks: hookSet}
-	out, err := resolve.Resolve(role, r.flags, ctx.defs, ctx.presets, ctx.cwd, deps)
+	out, err := lookup.resolve(role, r.flags)
 	if err != nil {
-		printWarnings(cmd, loaded)
+		printWarnings(cmd, lookup.loadingWarnings)
 		return nil, nil, err
 	}
-	warnings := append(loaded, out.Warnings...)
+	warnings := append(lookup.loadingWarnings, out.Warnings...)
 	printWarnings(cmd, warnings)
 	return out, warnings, nil
 }

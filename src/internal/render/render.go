@@ -85,6 +85,15 @@ func Who(d resolve.Decision) string {
 	return b.String()
 }
 
+// Roster renders one row per decision in the given order.
+func Roster(decisions []resolve.Decision) string {
+	rows := make([][]string, len(decisions))
+	for i, d := range decisions {
+		rows[i] = []string{d.Role, d.CLI, orDash(d.Model), orDash(d.Effort), d.Preset, presetLabel(d.Origin)}
+	}
+	return columns([]string{"ROLE", "CLI", "MODEL", "EFFORT", "PRESET", "SOURCE"}, rows)
+}
+
 // roleLabel says whether the role is shipped, registered by a tool, or
 // neither.
 func roleLabel(d resolve.Decision) string {
