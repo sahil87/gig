@@ -24,12 +24,7 @@ func (l *loadedLookup) roster(flags resolve.Flags) iter.Seq[resolve.RoleOutcome]
 
 // runRoster resolves the roles in registry order before printing any rows.
 func runRoster(cmd *cobra.Command, req lookupRequest) error {
-	lookup, err := loadLookup()
-	if err != nil {
-		return err
-	}
-	entries, warnings, err := lookup.roster(req.flags)
-	printWarnings(cmd, warnings)
+	_, entries, warnings, err := loadRoster(cmd, req.flags)
 	if err != nil {
 		return err
 	}
@@ -37,6 +32,18 @@ func runRoster(cmd *cobra.Command, req lookupRequest) error {
 		return writeEnvelope(cmd, entries, nil, warnings)
 	}
 	return printRoster(cmd, entries)
+}
+
+// loadRoster shares the initial lookup and diagnostics between the root and
+// who --all. The caller can reuse the context or include warnings in JSON.
+func loadRoster(cmd *cobra.Command, flags resolve.Flags) (*loadedLookup, []resolve.RosterEntry, []string, error) {
+	lookup, err := loadLookup()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	entries, warnings, err := lookup.roster(flags)
+	printWarnings(cmd, warnings)
+	return lookup, entries, warnings, err
 }
 
 // roster resolves all rows before the caller prints the table or opens a menu.

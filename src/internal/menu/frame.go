@@ -9,25 +9,29 @@ import (
 )
 
 const (
-	minWidth       = 80
-	fixedRows      = 13
-	visibleModels  = 9
-	rowPrefix      = "   "
-	typedPrefix    = " typed    "
-	runsPrefix     = " runs     "
-	tableKeys      = " ↑↓ role   ←→ preset   m model   e effort   x reset   enter start   q quit"
-	pickerKeys     = " ↑↓ pick   type to filter   enter choose   esc back"
-	highlightStyle = "\x1b[7m"
-	accentStyle    = "\x1b[32m"
-	warningStyle   = "\x1b[33m"
-	resetStyle     = "\x1b[0m"
+	minWidth              = 80
+	fixedRows             = 13
+	visibleModels         = 9
+	pickerRowsBeforeCount = 13
+	minModelIDWidth       = 12
+	maxModelIDWidth       = 44
+	minModelLabelWidth    = 12
+	maxModelLabelWidth    = 26
+	rowPrefix             = "   "
+	typedPrefix           = " typed    "
+	runsPrefix            = " runs     "
+	tableKeys             = " ↑↓ role   ←→ preset   m model   e effort   x reset   enter start   q quit"
+	pickerKeys            = " ↑↓ pick   type to filter   enter choose   esc back"
+	highlightStyle        = "\x1b[7m"
+	accentStyle           = "\x1b[32m"
+	warningStyle          = "\x1b[33m"
+	resetStyle            = "\x1b[0m"
 )
 
 var tableHeaders = []string{"ROLE", "CLI", "MODEL", "EFFORT"}
 
-// Frame returns the logical lines of the current view. Only the complete typed
-// command can wrap naturally in the terminal. startArgv is the resolver's
-// preview for an override, or nil to use the unmodified row's argv.
+// Frame returns explicitly broken lines for the current view. startArgv is
+// the resolver's preview for an override, or nil to use the unmodified row's argv.
 func (s *State) Frame(width int, color bool, startArgv []string) []string {
 	var lines []string
 	if s.picker != nil {
@@ -36,16 +40,6 @@ func (s *State) Frame(width int, color bool, startArgv []string) []string {
 		lines = s.tableFrame(width-1, color, startArgv)
 	}
 	return append(lines, make([]string, max(0, fixedRows+len(s.tabs[0].rows)-len(lines)))...)
-}
-
-func frameHeight(lines []string, width int) int {
-	height := len(lines)
-	for _, line := range lines {
-		if strings.HasPrefix(line, typedPrefix) {
-			height += render.WrappedHeight(line, width) - 1
-		}
-	}
-	return height
 }
 
 func (s *State) tableFrame(width int, color bool, startArgv []string) []string {
@@ -74,14 +68,13 @@ func (s *State) tableFrame(width int, color bool, startArgv []string) []string {
 	if second != "" {
 		continuation = strings.Repeat(" ", len(runsPrefix)) + second
 	}
-	return append(lines, "",
-		render.ClipCell(" preset   "+render.EscapeCell(row.Preset+"   "+source), width),
-		typedPrefix+typedCommand(row, sel),
-		runsPrefix+first, continuation, "", tableKeys,
+	lines = append(lines, "", render.ClipCell(" preset   "+render.EscapeCell(row.Preset+"   "+source), width))
+	lines = append(lines, typedLines(row, sel, width)...)
+	return append(lines, runsPrefix+first, continuation, "", tableKeys,
 		style(color, warningStyle, render.ClipCell(render.EscapeCell(s.message), width)))
 }
 
-func typedCommand(row Row, sel Selection) string {
+func typedArgs(row Row, sel Selection) []string {
 	args := []string{"gig"}
 	if row.ExplicitStart {
 		args = append(args, "start")
@@ -92,31 +85,71 @@ func typedCommand(row Row, sel Selection) string {
 			args = append(args, flag[0], flag[1])
 		}
 	}
-	for i, arg := range args {
-		args[i] = render.QuoteTerminalArg(arg)
-	}
-	return strings.Join(args, " ")
+	return args
 }
 
-// commandLines wraps between the original argv tokens, preserving whitespace
-// inside each quoted argument.
+// typedLines wraps the runnable command with shell line continuations.
+// Terminals can then resize without collapsing soft-wrapped menu rows.
+func typedLines(row Row, sel Selection, width int) []string {
+	const splice = "\\"
+	args := typedArgs(row, sel)
+	lines := []string{}
+	line := typedPrefix
+	for i, arg := range args {
+		separator := " "
+		if i == 0 {
+			separator = ""
+		}
+		budget := width
+		if i < len(args)-1 {
+			budget -= len(splice)
+		}
+		word := render.QuoteTerminalArg(arg)
+		if render.DisplayWidth(line+separator+word) > budget {
+			lines = append(lines, line+splice)
+			line = ""
+			for render.DisplayWidth(separator+word) > budget {
+				head, rest := splitQuotedArg(arg, width-len(splice)-len(separator))
+				lines = append(lines, separator+head+splice)
+				separator, arg = "", rest
+				word = render.QuoteTerminalArg(arg)
+			}
+		}
+		line += separator + word
+	}
+	return append(lines, line)
+}
+
+// splitQuotedArg quotes each fragment independently so a continuation inside
+// a single argument does not introduce a space or a newline into its value.
+func splitQuotedArg(arg string, width int) (quotedHead, tail string) {
+	end := 0
+	for next := range arg {
+		if render.DisplayWidth(render.QuoteTerminalArg(arg[:next])) > width {
+			break
+		}
+		end = next
+	}
+	return render.QuoteTerminalArg(arg[:end]), arg[end:]
+}
+
+// commandLines prefers wrapping between quoted arguments. An overlong quoted
+// token can span both lines, with an ellipsis only when the preview overflows.
 func commandLines(argv []string, width int) (first, second string) {
 	tokens := make([]string, len(argv))
 	for i, arg := range argv {
-		tokens[i] = render.EscapeCell(render.Quote(arg))
+		tokens[i] = render.QuoteTerminalArg(arg)
 	}
-	var used int
+	used := -1 // no separator before the first argument
 	for i, token := range tokens {
-		space := 0
-		if i > 0 {
-			space = 1
-		}
-		used += space + render.DisplayWidth(token)
+		used += 1 + render.DisplayWidth(token)
 		if used > width {
-			if i == 0 {
-				return render.ClipCell(token, width), render.ClipCell(strings.Join(tokens[1:], " "), width)
+			tail := strings.Join(tokens[i:], " ")
+			if i > 0 && render.DisplayWidth(tail) <= width {
+				return strings.Join(tokens[:i], " "), tail
 			}
-			return strings.Join(tokens[:i], " "), render.ClipCell(strings.Join(tokens[i:], " "), width)
+			head, tail := render.SplitCell(strings.Join(tokens, " "), width)
+			return head, render.ClipCell(tail, width)
 		}
 	}
 	return strings.Join(tokens, " "), ""
@@ -282,7 +315,7 @@ func (s *State) modelFrame(width int, color bool) []string {
 	if start == end {
 		lines = append(lines, "   nothing matches")
 	}
-	lines = append(lines, make([]string, 13-len(lines))...)
+	lines = append(lines, make([]string, pickerRowsBeforeCount-len(lines))...)
 	below := ""
 	if rest := len(p.matches) - end; rest > 0 {
 		below = fmt.Sprintf("   %d more below", rest)
@@ -291,19 +324,18 @@ func (s *State) modelFrame(width int, color bool) []string {
 }
 
 func (p *picker) modelRows(start, end, width int, current string, color bool) []string {
-	idWidth := 12
+	idWidth := minModelIDWidth
 	for _, model := range p.matches {
 		idWidth = max(idWidth, render.DisplayWidth(render.EscapeCell(model.ID)))
 	}
-	idWidth = min(idWidth, 44)
+	idWidth = min(idWidth, maxModelIDWidth)
 	markerWidth := 0
 	for _, model := range p.matches[start:end] {
 		markerWidth = max(markerWidth, render.DisplayWidth(modelMarker(model, current, false)))
 	}
-	const minLabelWidth = 12
 	budget := width - len(rowPrefix) - render.ColumnGap - markerWidth
-	idWidth = min(idWidth, budget-minLabelWidth)
-	labelWidth := min(26, budget-idWidth)
+	idWidth = min(idWidth, budget-minModelLabelWidth)
+	labelWidth := min(maxModelLabelWidth, budget-idWidth)
 	var lines []string
 	for i, model := range p.matches[start:end] {
 		prefix := rowPrefix

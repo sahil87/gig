@@ -26,6 +26,7 @@ const (
 	showCursor  = "\x1b[?25h"
 	eraseLine   = "\x1b[2K"
 	cursorDown  = "\x1b[B"
+	cursorUpFmt = "\x1b[%dA"
 )
 
 // Services supplies the effects requested by the menu. Preview uses the
@@ -48,7 +49,7 @@ type Terminal struct {
 	minHeight     int
 	width, height int
 	color         bool
-	painted       int // physical screen rows occupied by the frame
+	painted       int // explicitly broken rows occupied by the frame
 }
 
 // OpenTerminal checks the streams without changing their state.
@@ -167,13 +168,15 @@ func (t *Terminal) draw(s *State, services Services) (bool, error) {
 		preview = services.Preview(row, sel)
 	}
 	lines := s.Frame(t.width, t.color, preview)
-	height := frameHeight(lines, t.width)
-	if height > t.height {
+	if len(lines) > t.height {
 		return false, nil
 	}
-	reset := t.erase()
-	t.painted = height
-	_, err := io.WriteString(t.output, reset+"\r"+hideCursor+strings.Join(lines, "\r\n"))
+	prefix := "\r\n" // move past any unterminated output before taking ownership
+	if t.painted > 0 {
+		prefix = t.erase()
+	}
+	t.painted = len(lines)
+	_, err := io.WriteString(t.output, prefix+hideCursor+strings.Join(lines, "\r\n"))
 	return true, err
 }
 
@@ -184,7 +187,7 @@ func (t *Terminal) erase() string {
 	}
 	up := ""
 	if t.painted > 1 {
-		up = fmt.Sprintf("\x1b[%dA", t.painted-1)
+		up = fmt.Sprintf(cursorUpFmt, t.painted-1)
 	}
 	return "\r" + up + strings.Repeat(eraseLine+cursorDown, t.painted-1) + eraseLine + up
 }

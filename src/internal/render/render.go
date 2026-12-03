@@ -414,14 +414,20 @@ func ClipCell(cell string, width int) string {
 	if DisplayWidth(cell) <= width {
 		return cell
 	}
+	head, _ := SplitCell(cell, width-1)
+	return head + "…"
+}
+
+// SplitCell splits an unstyled line at a display-width boundary.
+func SplitCell(cell string, width int) (head, tail string) {
 	used := 0
 	for i, r := range cell {
 		used += runeWidth(r)
-		if used >= width {
-			return cell[:i] + "…"
+		if used > width {
+			return cell[:i], cell[i:]
 		}
 	}
-	return cell
+	return cell, ""
 }
 
 // DisplayWidth applies the roster's bounded per-rune width rule.
@@ -431,20 +437,6 @@ func DisplayWidth(s string) int {
 		width += runeWidth(r)
 	}
 	return width
-}
-
-// WrappedHeight counts the terminal rows occupied by a single unstyled line.
-func WrappedHeight(line string, width int) int {
-	rows, used := 1, 0
-	for _, r := range line {
-		cells := runeWidth(r)
-		if used+cells > width {
-			rows++
-			used = 0
-		}
-		used += cells
-	}
-	return rows
 }
 
 func runeWidth(r rune) int {

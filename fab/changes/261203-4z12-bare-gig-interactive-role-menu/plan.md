@@ -62,13 +62,13 @@
 
 ### Phase 2: Core implementation
 
-- [x] T002 Implement the pure menu state and key actions in `src/internal/menu/state.go`. <!-- R2 -->
-- [x] T003 Implement table and model frames in `src/internal/menu/frame.go` using shared widths and escaping in `src/internal/render/render.go`. <!-- R3 -->
-- [x] T004 Implement terminal eligibility, key decoding and inline cleanup in `src/internal/menu/terminal_unix.go` and `src/internal/menu/keys.go`, with x/term in `src/go.mod`. <!-- R4 -->
+- [x] T002 Implement the pure menu state and key actions in `src/internal/menu/state.go`. <!-- R2 --> <!-- rework: cycleEffort sticks on a duplicated effort value (state.go:194) -->
+- [x] T003 Implement table and model frames in `src/internal/menu/frame.go` using shared widths and escaping in `src/internal/render/render.go`. <!-- R3 --> <!-- rework: runs preview quoting of control characters (frame.go:106); long executable path clipped across the two runs lines (frame.go:117); unnamed layout dimensions (frame.go:285-306); color test for override vs differs-from-here styles (frame_test.go:66) -->
+- [x] T004 Implement terminal eligibility, key decoding and inline cleanup in `src/internal/menu/terminal_unix.go` and `src/internal/menu/keys.go`, with x/term in `src/go.mod`. <!-- R4 --> <!-- rework: resize makes erase() wipe shell output above the menu (terminal_unix.go:174); first draw overwrites an unterminated line (terminal_unix.go:176); cursor-up escape unnamed (terminal_unix.go:187) -->
 
 ### Phase 3: Integration
 
-- [x] T005 Wire bare root, roster, preview and launch through `src/cmd/gig/main.go`, `src/cmd/gig/menu.go`, `src/cmd/gig/roster.go` and `src/cmd/gig/start.go`. Exercise the PTY contracts. <!-- R5 -->
+- [x] T005 Wire bare root, roster, preview and launch through `src/cmd/gig/main.go`, `src/cmd/gig/menu.go`, `src/cmd/gig/roster.go` and `src/cmd/gig/start.go`. Exercise the PTY contracts. <!-- R5 --> <!-- rework: runBare duplicates the roster load/warn/error sequence of roster.go:14-22 (menu.go:16-24) -->
 
 ### Phase 4: Documentation and verification
 
@@ -78,43 +78,43 @@
 
 ### Functional Completeness
 
-- [ ] A-001 R1: Only an eligible, error-free bare invocation enters the menu.
-- [ ] A-002 R2: Table navigation and model and effort choices obey the specified keys and lifetimes.
-- [ ] A-003 R3: Frames show the required cues and command previews within the terminal width.
-- [ ] A-004 R4: Inline drawing preserves preceding output and the terminal is restored on exit.
-- [ ] A-005 R5: The menu uses the shared roster, start, and on-demand model paths.
-- [ ] A-006 R6: Help, the synchronized skill, the README and design references describe the shipped behavior.
+- [x] A-001 R1: Only an eligible, error-free bare invocation enters the menu.
+- [ ] A-002 R2: Table navigation and model and effort choices obey the specified keys and lifetimes. With a valid effort list of `[low, low, high]`, pressing `e` repeatedly leaves the selection at `low`.
+- [ ] A-003 R3: Frames show the required cues and command previews within the terminal width. The `runs` preview can lose part of an executable path that fits across two lines and can show the wrong shell argument for a literal tab.
+- [ ] A-004 R4: Inline drawing preserves preceding output and the terminal is restored on exit. Widening the terminal can erase a preceding line after the `typed` command reflows. Opening the menu mid-line also overwrites existing output.
+- [x] A-005 R5: The menu uses the shared roster, start, and on-demand model paths.
+- [x] A-006 R6: Help, the synchronized skill, the README and design references describe the shipped behavior.
 
 ### Behavioral Correctness
 
-- [ ] A-007 R1: Plain bare and explicit roster output, warnings, exit codes and JSON match the existing contract.
-- [ ] A-008 R5: A here launch uses normal hook resolution and a preset launch bypasses it.
+- [x] A-007 R1: Plain bare and explicit roster output, warnings, exit codes and JSON match the existing contract.
+- [x] A-008 R5: A here launch uses normal hook resolution and a preset launch bypasses it.
 
 ### Scenario Coverage
 
-- [ ] A-009 R1: PTY tests distinguish stdout and stderr and exercise each independent pipe fallback.
-- [ ] A-010 R2: Unit tests cover state transitions and override persistence and reset.
-- [ ] A-011 R3: Frame tests cover scrolling, source and mark rendering, picker states and command previews.
-- [ ] A-012 R4: PTY tests cover cleanup, output and exit codes before launch and on cancel, signal and resize.
-- [ ] A-013 R5: Binary tests verify argv and PID, and model cache isolation until the picker opens.
+- [x] A-009 R1: PTY tests distinguish stdout and stderr and exercise each independent pipe fallback.
+- [x] A-010 R2: Unit tests cover state transitions and override persistence and reset.
+- [x] A-011 R3: Frame tests cover scrolling, source and mark rendering, picker states and command previews.
+- [ ] A-012 R4: PTY tests cover cleanup, output and exit codes before launch and on cancel, signal and resize. The PTY resize test checks the roster, hint, exit code and terminal mode. It passes when redraw erases the line above the menu, because it never checks the resulting screen contents.
+- [x] A-013 R5: Binary tests verify argv and PID, and model cache isolation until the picker opens.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-014 R2: Tab errors and empty model results remain navigable.
-- [ ] A-015 R4: Split input and a bare Escape are distinguished, and undersized terminals receive plain output.
-- [ ] A-016 R5: Discovery and launch failures retain their existing fallback or diagnostic behavior.
+- [x] A-014 R2: Tab errors and empty model results remain navigable.
+- [x] A-015 R4: Split input and a bare Escape are distinguished, and undersized terminals receive plain output.
+- [x] A-016 R5: Discovery and launch failures retain their existing fallback or diagnostic behavior.
 
 ### Security
 
-- [ ] A-017 R3: Menu data does not inject terminal controls and the preview includes the actual start flags.
+- [ ] A-017 R3: Menu data does not inject terminal controls and the preview includes the actual start flags. The `runs` preview renders a literal tab in a flag value as a backslash and `t` inside single quotes. That spelling passes a different flag value to the shell.
 
 ### Code Quality
 
-- [ ] A-018: State, rendering and terminal handling follow the repository's clear package boundaries.
-- [ ] A-019: Short, focused functions favor composition and existing helpers.
-- [ ] A-020: Shared column and launch logic has a single implementation.
-- [ ] A-021: Frame dimensions, timeouts and control sequences have named definitions.
-- [ ] A-022: The local test commit precedes the implementation.
+- [x] A-018: State, rendering and terminal handling follow the repository's clear package boundaries.
+- [ ] A-019: Short, focused functions favor composition and existing helpers. `runBare` and `runRoster` each implement the same sequence for loading the roster and reporting its warnings and errors.
+- [x] A-020: Shared column and launch logic has a single implementation.
+- [ ] A-021: Frame dimensions, timeouts and control sequences have named definitions. Picker layout dimensions and the cursor-up control sequence are still inline literals in `frame.go` and `terminal_unix.go`.
+- [x] A-022: The local test commit precedes the implementation.
 
 ## Assumptions
 
@@ -130,3 +130,8 @@
 | 8 | Confident | Use shell dollar quoting for typed arguments containing terminal control bytes | Displaying the raw bytes would let them affect the terminal and ordinary cell escapes would change the argument | S:60 R:90 A:80 D:65 |
 
 8 assumptions (0 certain, 7 confident, 1 tentative, 0 unresolved).
+
+## Deletion Candidates
+
+- `src/cmd/gig/roster.go:14` — Once both commands share roster loading and warning handling, remove the duplicate setup block from this command and its counterpart in `runBare`.
+- `src/internal/render/render.go:175` — Every production caller of `presetLabel` now goes through this one-line adapter. Exposing the existing origin-based formatter directly would remove the adapter and let its existing tests exercise the public function.

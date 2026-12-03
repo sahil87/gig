@@ -13,12 +13,7 @@ import (
 )
 
 func runBare(cmd *cobra.Command, bare bool) error {
-	lookup, err := loadLookup()
-	if err != nil {
-		return err
-	}
-	entries, warnings, err := lookup.roster(resolve.Flags{})
-	printWarnings(cmd, warnings)
+	lookup, entries, _, err := loadRoster(cmd, resolve.Flags{})
 	if err != nil {
 		return err
 	}
