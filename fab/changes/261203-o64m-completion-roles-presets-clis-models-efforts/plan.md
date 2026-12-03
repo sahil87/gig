@@ -355,6 +355,12 @@ The failing tests SHALL be committed before the code, alone, in a commit whose s
   that drives the generated Bash script is not added: it needs the bash-completion package, and
   with the allowlist nothing expandable reaches that script.
 
+- Completion on a line that carries an explicitly false help flag (`--help=false`, `-h=false`).
+  cobra 1.8.1 stops a completion request as soon as the help flag was set, whatever its value, so
+  such a line offers nothing and ends `:4` (also after `--` on `start` and `run`). It fails closed:
+  no wrong candidate is offered. The sixth review raised it as a must-fix; the user accepted it as a
+  known limitation on 2026-12-03 rather than add another rewrite to the request normalization.
+
 ### Design Decisions
 
 #### Flag completion is registered where the flags are
@@ -468,12 +474,12 @@ be composed without a shll release.
 ### Functional Completeness
 
 - [x] A-001 R1: every added completion returns bare names filtered by the typed prefix and ends with `:4`. The prefix and whitespace cases pass under both request commands.
-- [ ] A-002 R4: the root's first word offers commands then known roles (reserved names left out); `who`, `start` and `run` offer known roles at the first positional. With `--help=false`, `gig __complete who --help=false re` omits `review` even though the real command resolves it.
-- [ ] A-003 R5: `--preset`/`-p` offer the effective presets and `--cli`/`-c` the CLI names on `who`, `start` and `run`; the four functions are registered in `addFlags` only. With `--help=false`, both `start -p co` and `who -c co` lose the `codex` candidate.
-- [ ] A-004 R6: `internal/models` exports one read-only function and `--model`/`-m` offers its ids per CLI or across every CLI. Both request commands skip definition and cache IDs containing whitespace, per R15. With `--help=false`, `who --cli=codex -m gpt` loses all three shipped Codex model IDs.
-- [ ] A-005 R7: `--effort`/`-e` offers `can.effort` of the `--cli` CLI, else the ordered union. Both request commands skip efforts containing whitespace, per R15. With `--help=false`, `run --cli=codex -e me` omits `medium`.
-- [ ] A-006 R8: `preset show|use|cp` offer effective names, `preset set|unset|mv|rm` user names, and the second argument of `set`/`unset` the field list built in `internal/presets`. `gig __complete preset show --help=false co` omits `codex`.
-- [ ] A-007 R9: `clis show`, `models`, `hook rm` and `role rm` offer the names the requirement lists. `gig __complete clis show --help=false co` omits `codex`.
+- [x] A-002 R4: the root's first word offers commands then known roles (reserved names left out); `who`, `start` and `run` offer known roles at the first positional. With `--help=false`, `gig __complete who --help=false re` omits `review` even though the real command resolves it. **Accepted by the user (2026-12-03)**: the `--help=false` case is a recorded non-goal; every other check of this item passed in review.
+- [x] A-003 R5: `--preset`/`-p` offer the effective presets and `--cli`/`-c` the CLI names on `who`, `start` and `run`; the four functions are registered in `addFlags` only. With `--help=false`, both `start -p co` and `who -c co` lose the `codex` candidate. **Accepted by the user (2026-12-03)**: the `--help=false` case is a recorded non-goal; every other check of this item passed in review.
+- [x] A-004 R6: `internal/models` exports one read-only function and `--model`/`-m` offers its ids per CLI or across every CLI. Both request commands skip definition and cache IDs containing whitespace, per R15. With `--help=false`, `who --cli=codex -m gpt` loses all three shipped Codex model IDs. **Accepted by the user (2026-12-03)**: the `--help=false` case is a recorded non-goal; every other check of this item passed in review.
+- [x] A-005 R7: `--effort`/`-e` offers `can.effort` of the `--cli` CLI, else the ordered union. Both request commands skip efforts containing whitespace, per R15. With `--help=false`, `run --cli=codex -e me` omits `medium`. **Accepted by the user (2026-12-03)**: the `--help=false` case is a recorded non-goal; every other check of this item passed in review.
+- [x] A-006 R8: `preset show|use|cp` offer effective names, `preset set|unset|mv|rm` user names, and the second argument of `set`/`unset` the field list built in `internal/presets`. `gig __complete preset show --help=false co` omits `codex`. **Accepted by the user (2026-12-03)**: the `--help=false` case is a recorded non-goal; every other check of this item passed in review.
+- [x] A-007 R9: `clis show`, `models`, `hook rm` and `role rm` offer the names the requirement lists. `gig __complete clis show --help=false co` omits `codex`. **Accepted by the user (2026-12-03)**: the `--help=false` case is a recorded non-goal; every other check of this item passed in review.
 - [x] A-008 R11: a completion request for `gig <role> …` is completed as `gig start <role> …`.
 - [x] A-009 R12: root help, the install guide, the README and the skill page (canonical and embedded, identical, at most 150 lines) describe completion
 
@@ -495,14 +501,14 @@ be composed without a shll release.
 - [x] A-017 R2: with `$HOME` unset, name positions print only `:4`, exit 0, and stderr has no `gig:` or `warning:` text; the root still lists commands and no role
 - [x] A-018 R2: a broken user file does not print a warning during completion and the valid entries still complete
 - [x] A-019 R6: a corrupt or other-spec cache entry and an unknown `--cli` are silent; the first two leave the definition's models, the last offers nothing
-- [ ] A-020 R10: unlisted positionals offer nothing with `:4`; after `--` on `start` and `run` the directive is `:0`. `gig __complete start --help=false worker -- ""` and its `run` equivalent return `:4`, disabling file completion for the agent.
+- [x] A-020 R10: unlisted positionals offer nothing with `:4`; after `--` on `start` and `run` the directive is `:0`. `gig __complete start --help=false worker -- ""` and its `run` equivalent return `:4`, disabling file completion for the agent. **Accepted by the user (2026-12-03)**: the `--help=false` case is a recorded non-goal; every other check of this item passed in review.
 - [x] A-021 R8: `preset rm` offers no shipped and no repo-only name
 - [x] A-027 R14: an already-typed attached short override (`-pclaude`, `-ccodex`) before a role or prompt position leaves that position's candidates and `:4` directive intact, covered by binary tests
 - [x] A-028 R14: `-c=` before `-m`/`-e` gives the same candidates as `--cli=`, covered by binary tests
 - [x] A-029 R14: a dash-prefixed value after a separate `--model`/`-m` completes as a value (same as the `=` form), while `gig __complete who -` still completes flag names
 - [x] A-030 R14: `gig __complete -c codex re` offers `review` with `:4` and no diagnostic; the normalization exists once and ordinary invocations are unchanged (existing tests pass unmodified)
 - [x] A-031 R15: a role named like a command is not offered where the request is treated as the shorthand (root first word, root after leading launch flags) and is offered under explicit `start`/`who`/`run`
-- [ ] A-032 R15: a literal `--` is honoured: nothing after a root `--` is a role; `who` counts positionals after `--` and treats a flag-looking word there as a literal prefix; `start`/`run` after `--` still end `:0`. The `--help=false` passthrough case in A-020 also violates this directive requirement.
+- [x] A-032 R15: a literal `--` is honoured: nothing after a root `--` is a role; `who` counts positionals after `--` and treats a flag-looking word there as a literal prefix; `start`/`run` after `--` still end `:0`. The `--help=false` passthrough case in A-020 also violates this directive requirement. **Accepted by the user (2026-12-03)**: the `--help=false` case is a recorded non-goal; every other check of this item passed in review.
 - [x] A-033 R15: candidates containing a tab, newline or carriage return are skipped in one shared filter, under `__complete` and `__completeNoDesc`, covered by a binary test
 - [x] A-034 R15: a candidate cobra would trim (leading or trailing whitespace) or an empty one is skipped in the shared filter under both request commands, covered by a binary test
 - [x] A-035 R15: `preset use --clear <TAB>` offers nothing with `:4`; `preset use <TAB>` is unchanged
