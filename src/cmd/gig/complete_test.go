@@ -405,6 +405,28 @@ can: {effort: [" normal", "", "trailing ", "wide\u2003", high]}
 	}
 }
 
+// A name with whitespace inside is split by the generated Bash script
+// (compgen -W), so accepting it would insert a different string.
+func TestComplete_SkipsCandidatesWithInnerWhitespace(t *testing.T) {
+	m := newModelsEnv(t)
+	o := m.opts("PATH=" + m.tools)
+	writeCLI(t, m.home, "local", `start: [local]
+roles:
+  session: {model: "model alpha"}
+  worker: {model: ordinary-model}
+  quick: {model: "wide\u2003gap"}
+can: {effort: ["normal speed", high, "no\u00a0break"]}
+discover: {reader: codex}
+`)
+	writeFile(t, m.cacheFile("local"), `{"schema":1,"cli":"local","fetched_at":"2020-01-01T00:00:00Z","discover":{"reader":"codex"},"models":[{"id":"cached-model","source":"tool"},{"id":"cached model","source":"tool"}]}`)
+
+	for _, request := range []string{"__complete", "__completeNoDesc"} {
+		checkCompletionRequest(t, o, request, []string{"cached-model", "ordinary-model"}, ":4", "who", "--cli", "local", "--model", "")
+		checkCompletionRequest(t, o, request, nil, ":4", "who", "--cli", "local", "--model", "mo")
+		checkCompletionRequest(t, o, request, []string{"high"}, ":4", "who", "--cli", "local", "--effort", "")
+	}
+}
+
 func TestComplete_PresetUseClear(t *testing.T) {
 	m := newModelsEnv(t)
 	o := m.opts("PATH=" + m.tools)
