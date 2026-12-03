@@ -11,7 +11,7 @@ People and tools such as `fab` and `hexokit` use the same commands. Generate she
   with shipped roles first and registered roles by name. Bare `gig` prints the same table.
 - `gig start [role]` starts the agent. `gig run [role] [prompt]` takes a prompt argument or stdin.
   Both take lookup flags and `[-- args…]`. For a known role, `gig <role>` is `gig start <role>`. Commands win.
-- `gig clis` lists CLI definitions. `INSTALLED` checks the executable for `gig start --cli <name>`.
+- `gig clis` lists CLI definitions. `INSTALLED` checks the executable using the definition's session defaults.
   JSON includes boolean `installed`. `gig clis show <name>` prints the flattened definition.
 - `gig doctor [--json]` checks the local setup and shows how gig picked the session preset.
   The read-only report includes every check. Exit 1 if any check fails, 0 otherwise.
