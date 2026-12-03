@@ -142,6 +142,16 @@ func TestLoad_UnusablePresetsAreUndefinedWithAWarning(t *testing.T) {
 	}
 }
 
+func TestSet_UnknownErrorSuggestsUsablePreset(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "presets", "claude-cod.yaml"), "extends: missing\n")
+	s := load(t, root, t.TempDir())
+	const want = `unknown preset "claude-codx"; did you mean "claude-codex"? (known: claude, claude-codex, claude-kimi, codex)`
+	if got := s.UnknownError("claude-codx").Error(); got != want {
+		t.Errorf("UnknownError = %q, want %q", got, want)
+	}
+}
+
 func TestLoad_FileNameRules(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "presets")

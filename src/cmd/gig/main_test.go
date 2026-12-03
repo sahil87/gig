@@ -491,3 +491,45 @@ func TestReadme_ListsRoster(t *testing.T) {
 		}
 	}
 }
+
+func TestLookupHelp_DescribesNearMissRoles(t *testing.T) {
+	for _, command := range []string{"who", "start", "run"} {
+		t.Run(command, func(t *testing.T) {
+			r := run(t, command, "-h")
+			if r.exit != 0 || r.stderr != "" {
+				t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+			}
+			for _, text := range []string{"did you mean", "exit 2", "worker", "warning"} {
+				if !strings.Contains(r.stdout, text) {
+					t.Errorf("help is missing %q:\n%s", text, r.stdout)
+				}
+			}
+		})
+	}
+}
+
+func TestSkillPage_DescribesNameSuggestions(t *testing.T) {
+	page := readFile(t, filepath.Join("..", "..", "..", "docs", "site", "skill.md"))
+	_, roles, _ := strings.Cut(page, "## Roles and how they resolve\n")
+	roles, _, _ = strings.Cut(roles, "\n## ")
+	if !strings.Contains(roles, "near miss") || !strings.Contains(roles, "suggestion") || !strings.Contains(roles, "`worker`") {
+		t.Error("skill page must explain near-miss refusal and worker fallback in the roles section")
+	}
+	_, errors, _ := strings.Cut(page, "## Errors and exit codes\n")
+	errors, _, _ = strings.Cut(errors, "\n## ")
+	if !strings.Contains(errors, "near-miss role") || !strings.Contains(errors, "command or preset") {
+		t.Error("skill page must cover near-miss role errors and suggestions for commands and presets")
+	}
+	if strings.Contains(page, "gig <role>") {
+		t.Error("skill page must omit the role shorthand")
+	}
+}
+
+func TestReadme_DescribesNearMissRoles(t *testing.T) {
+	readme := readFile(t, filepath.Join("..", "..", "..", "README.md"))
+	_, roles, _ := strings.Cut(readme, "- **Roles:**")
+	roles, _, _ = strings.Cut(roles, "\n- ")
+	if !strings.Contains(roles, "near miss") || !strings.Contains(roles, "suggestion") || !strings.Contains(roles, "`worker`") {
+		t.Error("README Roles bullet must explain near-miss refusal and worker fallback")
+	}
+}
