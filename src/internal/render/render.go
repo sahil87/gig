@@ -298,13 +298,15 @@ func columns(header []string, rows [][]string) string {
 	return b.String()
 }
 
-// displayWidth counts combining marks as zero cells and common East Asian wide
-// runes as two. Ambiguous-width characters use one cell.
+// displayWidth applies the roster's bounded per-rune width rule.
 func displayWidth(s string) int {
 	width := 0
 	for _, r := range s {
 		switch {
-		case unicode.IsMark(r):
+		case unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf),
+			r >= 0x1160 && r <= 0x11ff, // Hangul medial and final jamo
+			r >= 0xd7b0 && r <= 0xd7ff: // Hangul medial and final jamo extension
+			continue
 		case isWideRune(r):
 			width += 2
 		default:
@@ -327,6 +329,8 @@ func isWideRune(r rune) bool {
 		r >= 0xff01 && r <= 0xff60, r >= 0xffe0 && r <= 0xffe6, // Fullwidth forms
 		r >= 0x16fe0 && r <= 0x18dff, // Historic East Asian ideographs
 		r >= 0x1aff0 && r <= 0x1b2ff, // Supplementary kana
+		r >= 0x1f200 && r <= 0x1f2ff, // Enclosed ideographic supplement
+		r >= 0x1f300 && r <= 0x1faff, // Emoji blocks
 		r >= 0x20000 && r <= 0x3fffd: // Supplementary CJK ideographs
 		return true
 	}

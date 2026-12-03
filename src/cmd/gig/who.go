@@ -18,7 +18,7 @@ func whoCmd() *cobra.Command {
 	var req lookupRequest
 	var all bool
 	cmd := &cobra.Command{
-		Use:   "who [role | --all]",
+		Use:   "who [role]",
 		Short: "Print which agent CLI, model and effort plays a role here",
 		Long: `Print which agent CLI, model and effort plays a role here, with where each
 value came from. The role defaults to session. Nothing is started.
