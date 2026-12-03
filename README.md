@@ -36,9 +36,11 @@ Built so far:
   each with model and effort defaults per CLI. By default, `orchestrator` follows
   the session's CLI, while `review` and `quick` follow the worker's CLI. A tool
   can register more roles with `gig role add <name> --by <tool>` (stored in
-  `~/.config/gig/roles.d/<tool>.yaml`). Presets can assign registered roles and
-  lookups resolve them without a warning. A near miss of a known role is a usage
-  error with a suggestion. Other unknown roles warn and resolve as a `worker`.
+  `~/.config/gig/roles.d/<tool>.yaml`). Shipped role names and gig command names
+  cannot be registered. Presets can assign registered roles and lookups resolve
+  them without a warning. In `who`, `start` and `run`, a near miss of a known
+  role is a usage error with a suggestion. Other unknown roles warn and resolve
+  as a `worker`.
 - **Presets, the only saved choice:** a preset assigns a CLI, model and effort
   to roles and may `extends` another. Four ship (`claude`, `codex`,
   `claude-codex`, `claude-kimi`); yours live in `~/.config/gig/presets/`. A scope
@@ -57,8 +59,9 @@ Built so far:
   versioned JSON envelope with the CLI, model, effort, the start and run
   commands, and where each value came from. Bare `gig` and `gig who --all`
   print the roster for the current directory.
-- **Launching:** `gig start [role]` replaces the gig process with the agent's
-  interactive command, in the current directory. `gig run [role]` reads a prompt
+- **Launching:** `gig <role>` is shorthand for `gig start <role>` when the role
+  is known. `gig start [role]` replaces the gig process with the agent's
+  interactive command in the current directory. `gig run [role]` reads a prompt
   from stdin, runs the headless command and passes its output and exit code
   through. Both resolve exactly as `gig who` does, take the same flags, and
   append everything after `--` to the agent's arguments. gig runs the CLI
@@ -105,6 +108,7 @@ gig who review --cli codex   # one-launch override; nothing is saved
 gig who worker --preset claude-codex   # resolve against a preset for this lookup
 gig who worker --json        # schema-1 JSON envelope for tools
 gig start                    # replace gig with the session agent, interactive
+gig review                   # shorthand for gig start review
 gig start worker --preset claude-codex -- --resume   # extra args after -- go to the agent
 echo "fix the typo" | gig run quick   # headless: prompt on stdin, the agent's output and exit code out
 gig clis                     # every agent CLI definition, shipped and user
