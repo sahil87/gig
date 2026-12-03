@@ -86,7 +86,7 @@ The design study SHALL retain its structure and two themes, add a 2026-12-03 dec
 
 ### Phase 1: Tests first
 
-- [x] T001 Write and run the red contract tests in `src/cmd/gig/{role,who,preset,preset_resolve}_test.go`, and update the shipped expectations in `src/internal/roles/{roles,registry}_test.go` and `src/internal/presets/{flatten,write}_test.go`. Commit them together before implementation. <!-- R5 --> <!-- rework: the "different CLI flag" case in preset_resolve_test.go asserts that --cli claude drops the orchestrator pins when claude is already the CLI the role resolves to; assert the pins are KEPT there and add a genuinely different --cli (codex) that drops them -->
+- [x] T001 Write and run the red contract tests in `src/cmd/gig/{role,who,preset,preset_resolve}_test.go`, and update the shipped expectations in `src/internal/roles/{roles,registry}_test.go` and `src/internal/presets/{flatten,write}_test.go`. Commit them together before implementation. <!-- R5 --> <!-- rework: add a fixture whose orchestrator pins sit on the implicit default CLI and assert that --cli claude keeps them, plus a genuinely different --cli that drops them (the existing tuned fixture inherits codex, so its --cli claude case was already correct) -->
 
 ### Phase 2: Implementation
 
@@ -108,7 +108,7 @@ The design study SHALL retain its structure and two themes, add a 2026-12-03 dec
 
 - [x] A-001 R1: The CLI lists five shipped roles in the specified order, reserves `orchestrator`, and accepts its preset fields.
 - [x] A-002 R2: One shared rule makes `orchestrator` follow `session` for preset CLI selection.
-- [ ] A-003 R3: Definition fallback applies only when the role's entry is absent. Flags and exact-role preset values take precedence independently per field. An explicit `--cli claude` drops the orchestrator's model and effort pins when Claude is the implicit fallback (`src/internal/resolve/resolve.go:145`).
+- [x] A-003 R3: Definition fallback applies only when the role's entry is absent. Flags and exact-role preset values take precedence independently per field. An explicit `--cli` that names the CLI the role already resolves to (including the implicit default, claude) keeps the role's preset model and effort: `haiku` / `low` in the binary test.
 - [x] A-004 R4: Defaults match the intake's preset and CLI tables. Both hybrid preset descriptions match the requested text.
 - [x] A-005 R5: A single failing test commit precedes the feature commit, and the full test and vet commands pass at completion.
 - [x] A-006 R6: CLI help and the skill helper comment use the specified wording.
@@ -118,7 +118,7 @@ The design study SHALL retain its structure and two themes, add a 2026-12-03 dec
 ### Behavioral Correctness
 
 - [x] A-009 R2: The session CLI wins over a different worker CLI, and an explicit role assignment wins over both.
-- [ ] A-010 R3: Pins on session and worker remain local to those roles. A different `--cli` suppresses the role's preset model and effort. The resolver also suppresses these pins when the flag names the same implicit Claude CLI (`src/internal/resolve/resolve.go:145`).
+- [x] A-010 R3: Pins on session and worker remain local to those roles. A genuinely different `--cli` suppresses the role's preset model and effort (switching to codex gives `gpt-6-astra` / `medium`); naming the same CLI, explicit or implicit, does not.
 - [x] A-011 R5: Schema 1, existing roles, the no-argument default and the unknown-role warning retain their contracts.
 
 ### Scenario Coverage
