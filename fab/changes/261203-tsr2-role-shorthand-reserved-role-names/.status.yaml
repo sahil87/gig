@@ -1,0 +1,54 @@
+id: tsr2
+name: 261203-tsr2-role-shorthand-reserved-role-names
+created: 2026-12-03T08:09:27Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 11
+    acceptance_count: 33
+    acceptance_completed: 0
+confidence:
+    certain: 13
+    confident: 8
+    tentative: 0
+    unresolved: 0
+    score: 4.2
+    fuzzy: true
+    dimensions:
+        signal: 78.8
+        reversibility: 86.7
+        competence: 84.5
+        disambiguation: 79.8
+stage_metrics:
+    intake: {started_at: "2026-12-03T08:09:27Z", driver: fab-new, iterations: 1, completed_at: "2026-12-03T08:41:12Z"}
+    apply: {started_at: "2026-12-03T08:41:12Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T08:53:17Z"}
+    review: {started_at: "2026-12-03T08:53:17Z", driver: fab-fff, iterations: 1}
+prs: []
+base_branch: 261203-lc1o-near-miss-names-suggestions
+change_type_source: explicit
+true_impact:
+    added: 495
+    deleted: 67
+    net: 428
+    excluding:
+        added: 485
+        deleted: 57
+        net: 428
+    tests:
+        added: 362
+        deleted: 14
+        net: 348
+    computed_at: "2026-12-03T08:53:17Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-03T08:53:17Z
