@@ -89,6 +89,37 @@ func TestRoster_AlignsByDisplayWidth(t *testing.T) {
 	}
 }
 
+func TestRoster_AlignsUnicodeModelWidths(t *testing.T) {
+	cases := []struct {
+		name  string
+		model string
+		cells int
+	}{
+		{"enclosed ideograph", "\U0001f200", 2},
+		{"decomposed Hangul", "\u1112\u1161\u11ab\u1100\u1173\u11af", 4},
+		{"extended Hangul jamo", "\u1100\ud7b0\ud7cb", 2},
+		{"nonspacing mark", "e\u0301", 1},
+		{"enclosing mark", "e\u20dd", 1},
+		{"spacing mark", "\u0915\u093e", 2},
+		{"zero-width joiner", "\u200d", 0},
+		{"emoji", "\U0001f600", 2},
+	}
+	const header = "ROLE      CLI      MODEL   EFFORT   PRESET   SOURCE\n"
+	const modelWidthWithGap = 8
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			decisions := []resolve.Decision{
+				{Role: "session", CLI: "claude", Model: c.model, Effort: "high", Preset: "base"},
+			}
+			padding := strings.Repeat(" ", modelWidthWithGap-c.cells)
+			want := header + "session   claude   " + c.model + padding + "high     base     built-in\n"
+			if got := Roster(decisions); got != want {
+				t.Errorf("Roster = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestRoster_EscapesControlCharactersWithinCells(t *testing.T) {
 	decisions := []resolve.Decision{
 		{Role: "session", CLI: "claude", Model: "m\t1", Effort: "high", Preset: "base",

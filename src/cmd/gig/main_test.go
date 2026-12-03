@@ -239,6 +239,7 @@ func TestHelpDump_Envelope(t *testing.T) {
 			Name     string `json:"name"`
 			Commands []struct {
 				Name     string `json:"name"`
+				Usage    string `json:"usage"`
 				Commands []struct {
 					Name string `json:"name"`
 				} `json:"commands"`
@@ -255,6 +256,9 @@ func TestHelpDump_Envelope(t *testing.T) {
 	children := map[string][]string{}
 	for _, c := range doc.Root.Commands {
 		names[c.Name] = true
+		if c.Name == "who" && c.Usage != "gig who [role] [flags]" {
+			t.Errorf("who usage = %q, want %q", c.Usage, "gig who [role] [flags]")
+		}
 		for _, sub := range c.Commands {
 			children[c.Name] = append(children[c.Name], sub.Name)
 		}
