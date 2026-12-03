@@ -30,7 +30,18 @@ func reservedCommandNames(root *cobra.Command) map[string]struct{} {
 func rewriteRoleArgs(root *cobra.Command, args []string, startName string) ([]string, *roles.Registry) {
 	registry := &roles.Registry{}
 	reserved := reservedCommandNames(root)
+
+	// Match Cobra's completion-command search before Execute installs the real command.
+	completionRequest := &cobra.Command{
+		Use:     cobra.ShellCompRequestCmd,
+		Aliases: []string{cobra.ShellCompNoDescRequestCmd},
+		Hidden:  true,
+		Args:    cobra.ArbitraryArgs,
+	}
+	root.AddCommand(completionRequest)
 	name := unknownCommand(root, args)
+	root.RemoveCommand(completionRequest)
+
 	if name == "" {
 		return args, registry
 	}

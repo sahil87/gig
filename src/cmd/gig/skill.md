@@ -120,7 +120,7 @@ Exit 0 if any CLI answered, else 1. `who`, `start`, `run` never discover.
 role name, no CLI answering `gig models`, `$HOME` unset). `2` usage error (bad flag,
 argument count, field path, stdin JSON, invalid name or near-miss role).
 An unknown top-level command or preset can get a near-miss suggestion. Command
-suggestions include known roles. An unknown first word is always a usage error.
+suggestions include known roles. An unknown first word is a usage error with no worker fallback.
 Names use 1–64 letters, digits, `_` or `-` and start with a letter, digit or `_`.
 `start` and `run` return the agent's code. Errors go to stderr. With `--json`
 as a flag before `--`, failures also print `{ "schema": 1, "error": {

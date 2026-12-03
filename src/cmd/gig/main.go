@@ -163,16 +163,12 @@ func commandSuggestionCandidates(root *cobra.Command, registry *roles.Registry) 
 	return names
 }
 
-// unknownCommand returns the first positional token of rawArgs when it does
-// not name a subcommand of root, or "" when there is none.
-func unknownCommand(root *cobra.Command, rawArgs []string) string {
-	if found, _, _ := root.Find(rawArgs); found != root {
+// unknownCommand returns the first positional token when Cobra finds no
+// subcommand. An empty result means there is no unknown command to report.
+func unknownCommand(root *cobra.Command, args []string) string {
+	if found, _, _ := root.Find(args); found != root {
 		return ""
 	}
-	return firstPositionalArg(rawArgs)
-}
-
-func firstPositionalArg(args []string) string {
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; {
 		case a == "--":
