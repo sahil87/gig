@@ -63,7 +63,7 @@ func TestPresetFrameMarksAndEscapes(t *testing.T) {
 	s.SetModels(answer)
 	s.Handle(KeyUp)
 	s.Handle(KeyEnter)
-	argv := []string{"codex", "--force", "two' words", strings.Repeat("x", 70), "last-token"}
+	argv := []string{"codex", "--force", "two' words", strings.Repeat("x", 120), "last-token"}
 	colored := s.Frame(80, true, argv)
 	mustContain(t, colored, "\x1b[32mcodex\x1b[0m", "\x1b[33mtwo' words*\x1b[0m", "\x1b[33mmax*\x1b[0m")
 	plain := s.Frame(80, false, argv)
