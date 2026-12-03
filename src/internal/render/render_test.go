@@ -99,8 +99,11 @@ func TestRoster_AlignsUnicodeModelWidths(t *testing.T) {
 		{"decomposed Hangul", "\u1112\u1161\u11ab\u1100\u1173\u11af", 4},
 		{"extended Hangul jamo", "\u1100\ud7b0\ud7cb", 2},
 		{"nonspacing mark", "e\u0301", 1},
+		{"nonspacing mark in wide range", "\u3099", 0},
 		{"enclosing mark", "e\u20dd", 1},
 		{"spacing mark", "\u0915\u093e", 2},
+		{"spacing mark in wide range", "A\u302e", 3},
+		{"spacing mark outside wide ranges", "\u0903", 1},
 		{"zero-width joiner", "\u200d", 0},
 		{"emoji", "\U0001f600", 2},
 	}
