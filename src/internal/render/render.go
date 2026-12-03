@@ -11,6 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/sahil87/gig/internal/clis"
+	"github.com/sahil87/gig/internal/doctor"
 	"github.com/sahil87/gig/internal/hooks"
 	"github.com/sahil87/gig/internal/presets"
 	"github.com/sahil87/gig/internal/resolve"
@@ -93,15 +94,15 @@ func Roster(decisions []resolve.Decision) string {
 	for i, d := range decisions {
 		row := []string{d.Role, d.CLI, orDash(d.Model), orDash(d.Effort), d.Preset, presetLabel(d.Origin)}
 		for col, cell := range row {
-			row[col] = escapeRosterCell(cell)
+			row[col] = escapeCell(cell)
 		}
 		rows[i] = row
 	}
 	return columns([]string{"ROLE", "CLI", "MODEL", "EFFORT", "PRESET", "SOURCE"}, rows)
 }
 
-// escapeRosterCell keeps line breaks and terminal controls visible on one line.
-func escapeRosterCell(cell string) string {
+// escapeCell keeps line breaks and terminal controls visible on one line.
+func escapeCell(cell string) string {
 	var escaped strings.Builder
 	start := 0
 	for i, r := range cell {
@@ -182,20 +183,73 @@ func originLabel(layer, preset, cliName, flag string) string {
 	return labelCLIDefault
 }
 
-// CLIList renders `gig clis` as aligned NAME / SOURCE / DESCRIPTION columns.
-func CLIList(defs []*clis.Definition) string {
-	nameW, srcW := len("NAME"), len("SOURCE")
-	for _, d := range defs {
-		nameW, srcW = max(nameW, len(d.Name)), max(srcW, len(d.Source))
+// CLIList renders `gig clis` as aligned columns with installation status.
+func CLIList(defs []clis.Summary) string {
+	rows := make([][]string, len(defs))
+	for i, d := range defs {
+		installed := "no"
+		if d.Installed {
+			installed = "yes"
+		}
+		rows[i] = []string{d.Name, d.Source, installed, d.Description}
 	}
-	nameW += columnGap
-	srcW += columnGap
+	return columns([]string{"NAME", "SOURCE", "INSTALLED", "DESCRIPTION"}, rows)
+}
+
+// Doctor renders the checks, their totals and the session preset selection.
+func Doctor(report doctor.Report) string {
+	rows := make([][]string, 0, len(report.Checks))
+	counts := make(map[doctor.Status]int)
+	for _, c := range report.Checks {
+		rows = append(rows, []string{strings.ToUpper(string(c.Status)), doctorCheckLabel(c.Name), escapeCell(c.Detail)})
+		counts[c.Status]++
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%-*s%-*s%s\n", nameW, "NAME", srcW, "SOURCE", "DESCRIPTION")
-	for _, d := range defs {
-		fmt.Fprintf(&b, "%-*s%-*s%s\n", nameW, d.Name, srcW, d.Source, d.Description)
+	b.WriteString(columns(nil, rows))
+	fmt.Fprintf(&b, "%d checks: %d ok, %d warn, %d fail\n", len(rows), counts[doctor.OK], counts[doctor.Warn], counts[doctor.Fail])
+	if report.Here != nil {
+		b.WriteString("\nHere\n")
+		rows = rows[:0]
+		for _, source := range report.Here.Sources {
+			mark := ""
+			if source.Used {
+				mark = defaultMark
+			}
+			rows = append(rows, []string{mark, escapeCell(doctorSourceLabel(source)), escapeCell(source.Outcome)})
+		}
+		b.WriteString(columns(nil, rows))
 	}
 	return b.String()
+}
+
+func doctorCheckLabel(name string) string {
+	switch name {
+	case "config-root":
+		return "config root"
+	case "model-cache":
+		return "model cache"
+	}
+	group, item, ok := strings.Cut(name, ":")
+	if !ok {
+		return name
+	}
+	if group == "files" {
+		return item + "/"
+	}
+	return group + " " + item
+}
+
+func doctorSourceLabel(source doctor.HereSource) string {
+	switch source.Source {
+	case resolve.OriginHook:
+		return presetLabel(resolve.Origin{Preset: resolve.OriginHook, PresetHook: source.Name, PresetDetail: source.Detail})
+	case resolve.OriginConfig:
+		return "config.yaml"
+	case resolve.OriginRepo:
+		return presets.RepoFileName
+	default:
+		return labelBuiltIn
+	}
 }
 
 // CLIShow renders `gig clis show`: a comment naming the definition and where
@@ -277,15 +331,20 @@ func HookList(list []hooks.Hook) string {
 // columns lays out a header and rows, padding each column except the last to
 // its widest display width plus columnGap.
 func columns(header []string, rows [][]string) string {
-	table := append([][]string{header}, rows...)
-	widths := make([]int, len(header))
-	for _, r := range table {
+	if header != nil {
+		rows = append([][]string{header}, rows...)
+	}
+	if len(rows) == 0 {
+		return ""
+	}
+	widths := make([]int, len(rows[0]))
+	for _, r := range rows {
 		for i, cell := range r[:len(r)-1] {
 			widths[i] = max(widths[i], displayWidth(cell))
 		}
 	}
 	var b strings.Builder
-	for _, r := range table {
+	for _, r := range rows {
 		var line strings.Builder
 		for i, cell := range r[:len(r)-1] {
 			line.WriteString(cell)

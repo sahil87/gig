@@ -1,0 +1,65 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/spf13/cobra"
+
+	"github.com/sahil87/gig/internal/config"
+	"github.com/sahil87/gig/internal/doctor"
+	"github.com/sahil87/gig/internal/render"
+	"github.com/sahil87/gig/internal/resolve"
+	"github.com/sahil87/gig/internal/toolkit"
+)
+
+func doctorCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "doctor",
+		Short: "Check the local gig setup and explain which preset applies",
+		Long: `Run read-only checks on agent executables, environment references and gig
+configuration. The Here section shows how gig selected the session preset in
+this directory.
+
+Exit codes: 0 when no check fails, 1 when any check fails, 2 for a usage error.
+Both text and JSON include the full report when a check fails.`,
+		Example: `  gig doctor
+  gig doctor --json`,
+		Args:              usageArgs(cobra.NoArgs),
+		ValidArgsFunction: cobra.NoFileCompletions,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			report, err := doctorReport()
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				err = writeEnvelope(cmd, report, nil, nil)
+			} else {
+				_, err = fmt.Fprint(cmd.OutOrStdout(), render.Doctor(report))
+			}
+			if err != nil {
+				return err
+			}
+			if report.Failed() {
+				return &exitCodeError{toolkit.ExitGeneralError}
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the report as a schema-1 JSON envelope")
+	return cmd
+}
+
+func doctorReport() (doctor.Report, error) {
+	lookup, err := loadLookup()
+	if errors.Is(err, config.ErrHomeNotSet) {
+		return doctor.Report{Checks: []doctor.Check{doctor.ConfigRoot("", err)}}, nil
+	}
+	if err != nil {
+		return doctor.Report{}, err
+	}
+	roster := slices.Collect(lookup.roster(resolve.Flags{}))
+	return doctor.Build(lookup.root, lookup.defs, lookup.presets, lookup.roles, lookup.hooks, roster), nil
+}

@@ -41,7 +41,11 @@ func checkCompletionStderr(t *testing.T, r result) {
 	}
 }
 
-var completionRootCommands = []string{"clis", "completion", "help", "hook", "models", "preset", "role", "run", "skill", "start", "update", "who"}
+var completionRootCommands = []string{"clis", "completion", "doctor", "help", "hook", "models", "preset", "role", "run", "skill", "start", "update", "who"}
+
+func TestComplete_DoctorTakesNoArguments(t *testing.T) {
+	checkCompletion(t, opts{env: []string{"PATH=" + t.TempDir()}}, nil, ":4", "doctor", "")
+}
 
 func checkRootCompletion(t *testing.T, o opts, roles []string) {
 	t.Helper()

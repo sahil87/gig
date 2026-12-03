@@ -18,6 +18,7 @@ type cliEntry struct {
 	Description string         `json:"description"`
 	Extends     string         `json:"extends"`
 	Can         map[string]any `json:"can"`
+	Installed   *bool          `json:"installed"`
 }
 
 type clisEnvelope struct {
@@ -106,16 +107,17 @@ func TestClis_ListsShippedDefinitions(t *testing.T) {
 	if got := names(env.Result); !reflect.DeepEqual(got, []string{"agy", "claude", "codex", "kimi"}) {
 		t.Errorf("names = %v, want agy claude codex kimi (sorted)", got)
 	}
+	descriptions := map[string]string{
+		"agy": "agy (Gemini)", "claude": "Claude Code", "codex": "OpenAI Codex CLI",
+		"kimi": "Kimi CLI; uses your default_model unless a preset names a model",
+	}
 	for _, e := range env.Result {
 		if e.Source != "shipped" || e.Path != "" {
 			t.Errorf("%s: source %q path %q, want shipped with no path", e.Name, e.Source, e.Path)
 		}
-		if e.Description == "" || e.Can == nil {
+		if e.Description != descriptions[e.Name] || e.Can == nil {
 			t.Errorf("%s: description %q can %v", e.Name, e.Description, e.Can)
 		}
-	}
-	if d := find(env.Result, "claude").Description; !strings.Contains(d, "2.31.1") {
-		t.Errorf("claude description %q must record its fab 2.31.1 provenance", d)
 	}
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(r.stdout), &raw); err != nil {
@@ -126,6 +128,52 @@ func TestClis_ListsShippedDefinitions(t *testing.T) {
 	}
 	if string(raw["warnings"]) != "[]" {
 		t.Errorf("warnings = %s, want []", raw["warnings"])
+	}
+}
+
+func TestClis_ShippedYAMLKeepsProvenance(t *testing.T) {
+	for name, facts := range map[string][]string{
+		"agy":    {"not checked", "not installed on the authoring machine"},
+		"claude": {"claude 2.1.325"},
+		"codex":  {"codex-cli 0.172.0"},
+		"kimi":   {"kimi 2.7.3", "ships no model", "default_model"},
+	} {
+		content := readFile(t, filepath.Join("..", "..", "internal", "clis", "shipped", name+".yaml"))
+		var comments []string
+		for _, line := range strings.Split(content, "\n") {
+			if !strings.HasPrefix(line, "#") {
+				break
+			}
+			comments = append(comments, line)
+		}
+		for _, fact := range append(facts, "fab 2.31.1 defaults.yaml (clis."+name+")") {
+			if !strings.Contains(strings.Join(comments, " "), fact) {
+				t.Errorf("%s leading comments lack %q", name, fact)
+			}
+		}
+	}
+}
+
+func TestClis_JSONInstalledAndExistingFields(t *testing.T) {
+	f := newFake(t)
+	f.agent("claude")
+	path := writeCLI(t, f.home, "moonshot", moonshotDef)
+	env, r := clisJSON(t, f.opts("PATH="+f.bin))
+	if r.stderr != "" {
+		t.Errorf("stderr = %q", r.stderr)
+	}
+	for _, e := range env.Result {
+		want := e.Name == "claude" || e.Name == "moonshot"
+		if e.Installed == nil || *e.Installed != want {
+			t.Errorf("%s: want installed: %t, got %s", e.Name, want, r.stdout)
+		}
+	}
+	user := find(env.Result, "moonshot")
+	claude := find(env.Result, "claude")
+	if user == nil || claude == nil || user.Source != "user" || user.Path != path ||
+		user.Description != "Claude Code against Moonshot" || user.Extends != "claude" ||
+		!reflect.DeepEqual(user.Can, claude.Can) {
+		t.Errorf("user definition lost existing fields: %+v", user)
 	}
 }
 
@@ -435,9 +483,10 @@ func TestClis_ListsExtendsAndUserSource(t *testing.T) {
 // --- gig clis (human) and gig clis show (R13) ---
 
 func TestClis_HumanColumns(t *testing.T) {
-	home := t.TempDir()
-	writeCLI(t, home, "mine", "description: my own\nstart: [mine]\n")
-	r := runEnv(t, opts{home: home}, "clis")
+	f := newFake(t)
+	f.agent("claude")
+	writeCLI(t, f.home, "mine", "description: my own\nstart: [mine]\n")
+	r := runEnv(t, f.opts("PATH="+f.bin), "clis")
 	if r.exit != 0 || r.stderr != "" {
 		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
 	}
@@ -445,13 +494,21 @@ func TestClis_HumanColumns(t *testing.T) {
 	if len(lines) != 6 {
 		t.Fatalf("want a header plus 5 CLIs, got %d lines:\n%s", len(lines), r.stdout)
 	}
-	if f := strings.Fields(lines[0]); len(f) != 3 || f[0] != "NAME" || f[1] != "SOURCE" || f[2] != "DESCRIPTION" {
-		t.Errorf("header = %q, want NAME SOURCE DESCRIPTION", lines[0])
+	if !reflect.DeepEqual(strings.Fields(lines[0]), []string{"NAME", "SOURCE", "INSTALLED", "DESCRIPTION"}) {
+		t.Fatalf("header = %q, want NAME SOURCE INSTALLED DESCRIPTION", lines[0])
 	}
 	srcCol, descCol := strings.Index(lines[0], "SOURCE"), strings.Index(lines[0], "DESCRIPTION")
 	var order []string
 	for _, l := range lines[1:] {
-		order = append(order, strings.Fields(l)[0])
+		fields := strings.Fields(l)
+		order = append(order, fields[0])
+		want := "no"
+		if fields[0] == "claude" {
+			want = "yes"
+		}
+		if fields[2] != want {
+			t.Errorf("row %q: want %q in INSTALLED", l, want)
+		}
 		if len(l) <= descCol || l[srcCol-1] != ' ' || l[descCol-1] != ' ' || l[srcCol] == ' ' || l[descCol] == ' ' {
 			t.Errorf("columns not aligned with the header: %q", l)
 		}
@@ -500,6 +557,9 @@ func TestClisShow_JSONShape(t *testing.T) {
 	}
 	if _, ok := env.Result["path"]; ok {
 		t.Error("shipped definitions carry no path")
+	}
+	if _, ok := env.Result["installed"]; ok {
+		t.Error("clis show must omit installed")
 	}
 }
 

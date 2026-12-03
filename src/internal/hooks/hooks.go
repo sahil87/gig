@@ -41,13 +41,33 @@ type Answer struct {
 	Source string
 }
 
+// RecordKind describes the result of asking one hook.
+type RecordKind string
+
+const (
+	RecordSilent    RecordKind = "silent"
+	RecordNamed     RecordKind = "named"
+	RecordUndefined RecordKind = "undefined"
+	RecordFailed    RecordKind = "failed"
+	RecordTimedOut  RecordKind = "timed-out"
+)
+
+// Record names the hook and keeps its answer or failure reason when present.
+type Record struct {
+	Answer
+	Kind   RecordKind
+	Reason string
+}
+
 // Outcome is what the hook stage decided. Winner is the first answer naming a
 // usable preset; Undefined is the first answer naming a preset that is not
-// defined, kept so `sources` can still show it. Warnings are in run order.
+// defined, kept so `sources` can still show it. Warnings and Records are in
+// run order.
 type Outcome struct {
 	Winner    *Answer
 	Undefined *Answer
 	Warnings  []string
+	Records   []Record
 }
 
 // request is the one JSON object a hook reads on stdin.
@@ -70,43 +90,52 @@ func (s *Set) Run(role, cwd string, usable func(preset string) bool) Outcome {
 	}
 	stdin = append(stdin, '\n')
 	for _, h := range s.Hooks {
-		answer, warning := h.ask(stdin)
-		if warning != "" {
-			out.Warnings = append(out.Warnings, warning)
+		record := h.ask(stdin)
+		if record.Kind == RecordNamed && !usable(record.Preset) {
+			record.Kind = RecordUndefined
 		}
-		if answer == nil {
-			continue
-		}
-		if usable(answer.Preset) {
-			out.Winner = answer
+		out.Records = append(out.Records, record)
+		switch record.Kind {
+		case RecordNamed:
+			out.Winner = &record.Answer
 			return out
+		case RecordUndefined:
+			if out.Undefined == nil {
+				out.Undefined = &record.Answer
+			}
+			out.Warnings = append(out.Warnings, fmt.Sprintf("hook %q names preset %q, which is not defined; skipped", h.Name, record.Preset))
+		case RecordFailed:
+			out.Warnings = append(out.Warnings, fmt.Sprintf("hook %q %s; skipped", h.Name, record.Reason))
+		case RecordTimedOut:
+			out.Warnings = append(out.Warnings, fmt.Sprintf("hook %q took longer than %v; skipped", h.Name, Timeout))
 		}
-		if out.Undefined == nil {
-			out.Undefined = answer
-		}
-		out.Warnings = append(out.Warnings, fmt.Sprintf("hook %q names preset %q, which is not defined; skipped", h.Name, answer.Preset))
 	}
 	return out
 }
 
-// ask runs the hook and classifies what came back: an answer naming a preset
-// (which may turn out not to be usable), or nothing, with a warning when the
-// hook misbehaved.
-func (h Hook) ask(stdin []byte) (*Answer, string) {
+// ask runs the hook once and classifies the result before checking preset usability.
+func (h Hook) ask(stdin []byte) Record {
 	res := h.exec(stdin)
+	record := Record{Answer: Answer{Hook: h.Name}, Kind: RecordFailed}
 	switch {
 	case res.startErr != nil:
-		return nil, fmt.Sprintf("hook %q could not start: %v; skipped", h.Name, res.startErr)
+		record.Reason = fmt.Sprintf("could not start: %v", res.startErr)
 	case res.timedOut:
-		return nil, fmt.Sprintf("hook %q took longer than %v; skipped", h.Name, Timeout)
+		record.Kind = RecordTimedOut
 	case res.status != 0:
-		return nil, fmt.Sprintf("hook %q exited with status %d; skipped", h.Name, res.status)
+		record.Reason = fmt.Sprintf("exited with status %d", res.status)
+	default:
+		answer, verdict := parseAnswer(h.Name, res.stdout, res.overflow)
+		switch {
+		case answer != nil:
+			record.Kind, record.Answer = RecordNamed, *answer
+		case verdict == "":
+			record.Kind = RecordSilent
+		default:
+			record.Reason = verdict
+		}
 	}
-	answer, verdict := parseAnswer(h.Name, res.stdout, res.overflow)
-	if verdict != "" {
-		return nil, fmt.Sprintf("hook %q %s; skipped", h.Name, verdict)
-	}
-	return answer, ""
+	return record
 }
 
 // Verdicts that make a hook's output unusable.

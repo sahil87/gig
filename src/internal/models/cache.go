@@ -19,30 +19,17 @@ const CacheTTL = 24 * time.Hour
 
 const (
 	cacheSchema = 1
-	stateName   = "gig"
-	modelsDir   = "models"
 	entryExt    = ".json"
 )
 
-// StateDir is where gig keeps droppable state: $XDG_STATE_HOME/gig when that
-// variable is set to an absolute path, else $HOME/.local/state/gig. This is
-// the one XDG variable gig reads, and only for the model cache, which can be
-// deleted at any time at the cost of one re-discovery (toolkit config-home
-// standard). The config root is not affected.
+// StateDir returns the state directory used by model discovery.
 func StateDir() (string, error) {
-	if xdg := os.Getenv("XDG_STATE_HOME"); xdg != "" && filepath.IsAbs(xdg) {
-		return filepath.Join(xdg, stateName), nil
-	}
-	home := os.Getenv("HOME")
-	if home == "" {
-		return "", errors.New("$HOME is not set; cannot locate the model cache (~/.local/state/gig)")
-	}
-	return filepath.Join(home, ".local", "state", stateName), nil
+	return config.StateDir()
 }
 
 // entryPath is the cache file of one CLI under the state dir.
 func entryPath(stateDir, cli string) string {
-	return filepath.Join(stateDir, modelsDir, cli+entryExt)
+	return filepath.Join(config.ModelCacheDir(stateDir), cli+entryExt)
 }
 
 // Known returns the definition's models and any cached models for its current

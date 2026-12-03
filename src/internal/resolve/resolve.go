@@ -88,11 +88,21 @@ type RosterEntry struct {
 	Sources []Source `json:"sources"`
 }
 
-// Outcome is a Decision with the evidence behind it.
+// Outcome is a Decision with the evidence behind it. If Resolve finds a
+// preset but fails the CLI lookup, it returns the preset decision and hook
+// evidence alongside the error.
 type Outcome struct {
 	Decision Decision
 	Sources  []Source
 	Warnings []string // without the "warning:" prefix
+	Hooks    []hooks.Record
+}
+
+// RoleOutcome is one attempt to resolve a role in the roster.
+type RoleOutcome struct {
+	Name    string
+	Outcome *Outcome
+	Err     error
 }
 
 // HookRunner asks the registered context hooks which preset applies. usable
@@ -147,9 +157,15 @@ func Resolve(role string, flags Flags, defs *clis.Set, ps *presets.Set, cwd stri
 	if flags.CLI != "" {
 		cliName, cliLayer = flags.CLI, LayerFlag
 	}
+	origin := Origin{Preset: sel.origin, PresetPath: sel.path, PresetHook: sel.hook, PresetDetail: sel.detail}
+	out := &Outcome{
+		Decision: Decision{Role: role, Registered: registered, Preset: sel.name, Origin: origin},
+		Warnings: warnings,
+		Hooks:    hook.Records,
+	}
 	def, err := defs.Lookup(cliName)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
 
 	entry := def.RoleEntry(role)
@@ -169,21 +185,17 @@ func Resolve(role string, flags Flags, defs *clis.Set, ps *presets.Set, cwd stri
 	}
 
 	vars := clis.Vars{Model: model, Effort: effort, Dir: filepath.Base(cwd), Role: role}
-	d := Decision{
-		Role: role, Registered: registered, Preset: sel.name,
-		CLI: cliName, Model: model, Effort: effort,
-		Command:     Command{Start: clis.Substitute(def.Start, vars), Prompt: def.Prompt},
-		Env:         copyEnv(def.Env),
-		Can:         def.Can,
-		SkillPrefix: def.SkillPrefix,
-		Origin: Origin{CLI: cliLayer, Model: modelLayer, Effort: effortLayer, Preset: sel.origin,
-			PresetPath: sel.path, PresetHook: sel.hook, PresetDetail: sel.detail},
-	}
+	d := &out.Decision
+	d.CLI, d.Model, d.Effort = cliName, model, effort
+	d.Origin.CLI, d.Origin.Model, d.Origin.Effort = cliLayer, modelLayer, effortLayer
+	d.Command = Command{Start: clis.Substitute(def.Start, vars), Prompt: def.Prompt}
+	d.Env, d.Can, d.SkillPrefix = copyEnv(def.Env), def.Can, def.SkillPrefix
 	if len(def.Run) > 0 {
 		d.Command.Run = clis.Substitute(def.Run, vars)
 	}
-	layers := sources(flags, ps, sel, hook, presetPick{presetCLI, own}, cliName, entry)
-	return &Outcome{Decision: d, Sources: layers, Warnings: warnings}, nil
+	out.Sources = sources(flags, ps, sel, hook, presetPick{presetCLI, own}, cliName, entry)
+	out.Warnings = warnings
+	return out, nil
 }
 
 // effortFlagWarning checks the override against the definition alone.

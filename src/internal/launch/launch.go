@@ -163,6 +163,12 @@ func Find(cli string, argv []string) (string, error) {
 	return path, nil
 }
 
+// Installed reports whether the flattened definition's start executable is available.
+func Installed(def *clis.Definition) bool {
+	_, err := Find(def.Name, def.Start)
+	return err == nil
+}
+
 // appendCopy returns a new slice holding base then more.
 func appendCopy(base []string, more ...string) []string {
 	out := make([]string, 0, len(base)+len(more))
