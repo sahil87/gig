@@ -57,7 +57,8 @@ unsubstituted, preceded by where it came from.
 Exit codes: 0 success, 1 unknown name or no $HOME, 2 usage error.`,
 		Example: `  gig clis show claude
   gig clis show codex --json`,
-		Args: usageArgs(cobra.ExactArgs(1)),
+		Args:              usageArgs(cobra.ExactArgs(1)),
+		ValidArgsFunction: firstArgCompletion(completeCLIs),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			defs, err := loadDefinitions()
 			if err != nil {

@@ -25,7 +25,8 @@ type lookupRequest struct {
 	asJSON bool
 }
 
-// addFlags registers the four override flags with shorthands and adds --json.
+// addFlags registers the four override flags with shorthands and completion,
+// and adds --json.
 // scope names what the overrides apply to ("lookup" or "launch"). jsonUsage
 // is the command's own description of --json.
 func (r *lookupRequest) addFlags(cmd *cobra.Command, scope, jsonUsage string) {
@@ -34,6 +35,13 @@ func (r *lookupRequest) addFlags(cmd *cobra.Command, scope, jsonUsage string) {
 	cmd.Flags().StringVarP(&r.flags.Effort, "effort", "e", "", "use this effort level for this "+scope+" (not saved)")
 	cmd.Flags().StringVarP(&r.flags.Preset, "preset", "p", "", "use this preset for this "+scope+" (not saved)")
 	cmd.Flags().BoolVar(&r.asJSON, "json", false, jsonUsage)
+	for name, complete := range map[string]completionFunc{
+		"cli": completeCLIs, "model": completeModels, "effort": completeEfforts, "preset": completePresets,
+	} {
+		if err := cmd.RegisterFlagCompletionFunc(name, complete); err != nil {
+			panic(err) // these flags are defined and registered together
+		}
+	}
 }
 
 // normalizeEmptyShortValues expands -x= to --name= for a value-taking flag.

@@ -42,6 +42,12 @@ Exit codes: 0 success, 1 unknown preset or CLI, or no $HOME, 2 usage error.`,
   gig who worker --preset claude-codex
   gig who quick --model sonnet --effort low --json`,
 		Args: usageArgs(cobra.MaximumNArgs(1)),
+		ValidArgsFunction: func(cmd *cobra.Command, args []string, prefix string) ([]string, cobra.ShellCompDirective) {
+			if all {
+				return cobra.NoFileCompletions(cmd, args, prefix)
+			}
+			return completeFirstRole(cmd, args, prefix)
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if all {
 				flags := cmd.Flags()

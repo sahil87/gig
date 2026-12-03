@@ -172,7 +172,8 @@ Exit codes: 0 success, 1 the tool did not register the role, a shipped role
 name or no $HOME, 2 usage error (no --by, an invalid name).`,
 		Example: `  gig role rm triage --by fab
   gig role rm triage --by fab --json`,
-		Args: usageArgs(cobra.ExactArgs(1)),
+		Args:              usageArgs(cobra.ExactArgs(1)),
+		ValidArgsFunction: firstArgCompletion(completeRegisteredRoles),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			t, err := parseRoleTarget(args, by)
 			if err != nil {

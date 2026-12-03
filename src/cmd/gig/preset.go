@@ -107,7 +107,8 @@ it comes from. To see what a role gets from it, run gig who <role> --preset <nam
 Exit codes: 0 success, 1 unknown preset or no $HOME, 2 usage error.`,
 		Example: `  gig preset show claude-codex
   gig preset show mine --json`,
-		Args: usageArgs(cobra.ExactArgs(1)),
+		Args:              usageArgs(cobra.ExactArgs(1)),
+		ValidArgsFunction: firstArgCompletion(completePresets),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, err := loadContext()
 			if err != nil {
@@ -149,7 +150,8 @@ Exit codes: 0 success, 1 unknown or repo-only preset or no $HOME, 2 usage error
 (a name together with --clear, or neither).`,
 		Example: `  gig preset use codex
   gig preset use --clear`,
-		Args: usageArgs(cobra.MaximumNArgs(1)),
+		Args:              usageArgs(cobra.MaximumNArgs(1)),
+		ValidArgsFunction: firstArgCompletion(completePresets),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if (len(args) == 1) == clearDefault {
 				return envelope.Usage("give a preset name or --clear, not both and not neither")
@@ -242,7 +244,7 @@ effort not offered, cycle, chain too long) or no $HOME, 2 malformed input.`,
 }
 
 func presetSetCmd() *cobra.Command {
-	return presetWriteCmd("set <name> <field> <value>",
+	cmd := presetWriteCmd("set <name> <field> <value>",
 		"Set one field of a preset, creating the preset when missing",
 		`Set one field of one of your presets, creating it when missing. The field is
 description, extends, or <role>.<cli|model|effort>. A shipped preset cannot be
@@ -259,10 +261,12 @@ Exit codes: 0 saved, 1 refused or no $HOME, 2 malformed field or value.`,
 		func(ed *presets.Editor, _ *cobra.Command, args []string) (presets.Written, error) {
 			return ed.SetField(args[0], args[1], args[2])
 		}, saved)
+	cmd.ValidArgsFunction = completePresetField
+	return cmd
 }
 
 func presetUnsetCmd() *cobra.Command {
-	return presetWriteCmd("unset <name> <field>",
+	cmd := presetWriteCmd("unset <name> <field>",
 		"Remove one field of a preset, creating the preset when missing",
 		`Remove one field of one of your presets, creating it when missing. The field is
 description, extends, or <role>.<cli|model|effort>. A role left with no fields
@@ -277,10 +281,12 @@ Exit codes: 0 saved, 1 refused or no $HOME, 2 malformed field.`,
 		func(ed *presets.Editor, _ *cobra.Command, args []string) (presets.Written, error) {
 			return ed.UnsetField(args[0], args[1])
 		}, saved)
+	cmd.ValidArgsFunction = completePresetField
+	return cmd
 }
 
 func presetCpCmd() *cobra.Command {
-	return presetWriteCmd("cp <from> <to>",
+	cmd := presetWriteCmd("cp <from> <to>",
 		"Copy a preset into a new user preset of your own",
 		`Copy any preset (shipped, the repo's or yours) as it is defined into a new
 preset of yours, so a shipped preset becomes editable. extends is kept. The new
@@ -294,10 +300,12 @@ Exit codes: 0 saved, 1 refused or unknown preset or no $HOME, 2 invalid name.`,
 		func(ed *presets.Editor, _ *cobra.Command, args []string) (presets.Written, error) {
 			return ed.Copy(args[0], args[1])
 		}, saved)
+	cmd.ValidArgsFunction = firstArgCompletion(completePresets)
+	return cmd
 }
 
 func presetMvCmd() *cobra.Command {
-	return presetWriteCmd("mv <from> <to>",
+	cmd := presetWriteCmd("mv <from> <to>",
 		"Rename one of your presets",
 		`Rename one of your presets. The machine default and the extends of your other
 presets are repointed when they named it; a repo's gig.yaml is never touched.
@@ -315,6 +323,8 @@ Exit codes: 0 renamed, 1 refused or unknown preset or no $HOME, 2 invalid name.`
 		func(w presets.Written, args []string) string {
 			return fmt.Sprintf("renamed preset %q to %q (%s)\n", args[0], args[1], w.View.Path)
 		})
+	cmd.ValidArgsFunction = firstArgCompletion(completeUserPresets)
+	return cmd
 }
 
 // removeResult is the `result` of `gig preset rm`.
@@ -333,8 +343,9 @@ preset that another of yours extends is refused (the message names them). When
 the machine default named it, the default is cleared and a warning says so.
 
 Exit codes: 0 removed, 1 refused or unknown preset or no $HOME, 2 invalid name.`,
-		Example: `  gig preset rm mine`,
-		Args:    usageArgs(cobra.ExactArgs(1)),
+		Example:           `  gig preset rm mine`,
+		Args:              usageArgs(cobra.ExactArgs(1)),
+		ValidArgsFunction: firstArgCompletion(completeUserPresets),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ed, ctx, err := loadEditor()
 			if err != nil {

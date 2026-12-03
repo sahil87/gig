@@ -98,6 +98,9 @@ trust for you. If you already have `shll`, `shll install gig` does the same, and
 for building from source, and [hexokit.com](https://hexokit.com) for the whole
 toolkit.
 
+The [shell completion guide](docs/site/install.md#shell-completion) covers zsh,
+bash and fish.
+
 ## Commands
 
 ```bash
@@ -123,6 +126,7 @@ gig role ls                  # shipped roles, then the ones tools registered
 gig role add triage --by fab # register a role for a tool (rm removes it)
 gig hook add hexokit -- xk gig-context   # a context hook: argv after --
 gig hook ls                  # hooks in the order they run (also: rm)
+gig completion zsh           # print the zsh completion script
 ```
 
 Also `gig --version`, `gig skill` and `gig update`. Exit codes: `0` success, `1`

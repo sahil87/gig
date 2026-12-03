@@ -33,7 +33,8 @@ or no $HOME, 2 usage error.`,
 		Example: `  gig models
   gig models codex --json
   gig models --refresh`,
-		Args: usageArgs(cobra.MaximumNArgs(1)),
+		Args:              usageArgs(cobra.MaximumNArgs(1)),
+		ValidArgsFunction: firstArgCompletion(completeCLIs),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			defs, err := loadDefinitions()
 			if err != nil {

@@ -41,3 +41,21 @@ just local-install   # builds bin/gig and copies it to ~/.local/bin/gig
 Make sure `~/.local/bin` is on your `PATH`. A binary installed this way is not
 managed by Homebrew, so `gig update` tells you to update it manually: pull and
 run `just local-install` again.
+
+## Shell completion
+
+Enable tab completion for commands, roles, presets, CLIs, models, efforts, and
+preset fields in your shell.
+
+```bash
+# zsh, in ~/.zshrc after compinit
+source <(gig completion zsh)
+# bash, in ~/.bashrc (needs the bash-completion package)
+source <(gig completion bash)
+# fish
+mkdir -p ~/.config/fish/completions
+gig completion fish > ~/.config/fish/completions/gig.fish
+```
+
+Completion reads gig's configuration and the model cache populated by
+`gig models`. It skips hook execution and model discovery.
