@@ -130,6 +130,42 @@ func TestShorthand_CommandsWinOverRegisteredRoles(t *testing.T) {
 	}
 }
 
+func TestShorthand_LeavesCompletionRequestsAlone(t *testing.T) {
+	for _, command := range []string{"__complete", "__completeNoDesc"} {
+		t.Run(command, func(t *testing.T) {
+			f := newFake(t)
+			f.agent("claude")
+			got := runEnv(t, f.opts(), "--version", "review", command, "")
+			if got.exit != 0 || !strings.HasSuffix("\n"+got.stdout, "\n:4\n") {
+				t.Errorf("gig --version review %s returned %+v, want exit 0 and completion directive :4", command, got)
+			}
+			f.wantNotRun()
+		})
+	}
+}
+
+func TestShorthand_HelpAndVersion(t *testing.T) {
+	for _, tc := range []struct{ args, equivalent []string }{
+		{[]string{"sesion", "--help"}, []string{"--help"}},
+		{[]string{"sesion", "--version"}, []string{"--version"}},
+		{[]string{"review", "--help"}, []string{"start", "--help"}},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			f := newFake(t)
+			f.agent("claude")
+			o := f.opts()
+			want := runEnv(t, o, tc.equivalent...)
+			if want.exit != 0 || want.stderr != "" || want.stdout == "" {
+				t.Fatalf("gig %v returned %+v, want help or version output and exit 0", tc.equivalent, want)
+			}
+			if got := runEnv(t, o, tc.args...); got != want {
+				t.Errorf("gig %v returned %+v, want the same result as gig %v: %+v", tc.args, got, tc.equivalent, want)
+			}
+			f.wantNotRun()
+		})
+	}
+}
+
 func TestShorthand_LeavesCommandFlagValuesAlone(t *testing.T) {
 	for _, tc := range []struct {
 		args        []string
