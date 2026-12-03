@@ -1,0 +1,54 @@
+id: nmel
+name: 261203-nmel-doctor-clis-installed-plain-descriptions
+created: 2026-12-03T14:53:33Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 15
+    acceptance_count: 29
+    acceptance_completed: 0
+confidence:
+    certain: 9
+    confident: 12
+    tentative: 0
+    unresolved: 0
+    score: 3.1
+    fuzzy: true
+    dimensions:
+        signal: 68.3
+        reversibility: 86.2
+        competence: 79.5
+        disambiguation: 74.3
+stage_metrics:
+    intake: {started_at: "2026-12-03T14:53:33Z", driver: fab-new, iterations: 1, completed_at: "2026-12-03T14:59:39Z"}
+    apply: {started_at: "2026-12-03T14:59:39Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T15:17:49Z"}
+    review: {started_at: "2026-12-03T15:17:49Z", driver: fab-fff, iterations: 1}
+prs: []
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 1238
+    deleted: 145
+    net: 1093
+    excluding:
+        added: 1230
+        deleted: 137
+        net: 1093
+    tests:
+        added: 590
+        deleted: 14
+        net: 576
+    computed_at: "2026-12-03T15:17:49Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-03T15:19:17Z

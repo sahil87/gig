@@ -1,0 +1,7 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-03T14:53:33Z"}
+{"args":"Execute step U7 (`gig doctor`; `INSTALLED` in `gig clis`; plain CLI descriptions) of the plan at /home/sahil/code/sahil87/gig/fab/plans/sahil/26-12-03-gig-quality-of-life.md. Read the whole plan first (Decisions and Rules bind you), then implement only the U7 Brief.","cmd":"fab-new","event":"command","ts":"2026-12-03T14:53:33Z"}
+{"delta":"+0.0","event":"confidence","score":2.4,"trigger":"calc-score","ts":"2026-12-03T14:56:23Z"}
+{"delta":"+0.7","event":"confidence","score":3.1,"trigger":"calc-score","ts":"2026-12-03T14:57:52Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-03T14:59:33Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-03T14:59:39Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-03T15:17:49Z"}
