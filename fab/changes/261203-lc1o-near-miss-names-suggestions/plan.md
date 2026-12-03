@@ -14,9 +14,11 @@
 
 #### R1: Edit distance
 A new dependency-free package under `src/internal/` (proposed `src/internal/suggest`) SHALL provide
-the Damerau-Levenshtein distance between two strings in its optimal-string-alignment form: an
-insertion, a deletion, a substitution and a swap of two adjacent characters each cost 1, and no
-substring is edited twice. Comparison MUST be case-sensitive and by character (rune), not by byte.
+the Damerau-Levenshtein distance between two strings in its unrestricted form: an insertion, a
+deletion, a substitution and a swap of two adjacent characters each cost 1, and edits may overlap (a
+swapped pair may be edited again, so `sessni` → `sessin` → `session` is 2). The
+optimal-string-alignment restriction, which forbids editing a substring twice and makes that pair 3,
+MUST NOT be used. Comparison MUST be case-sensitive and by character (rune), not by byte.
 The package MUST NOT import cobra or any other gig package.
 
 - **GIVEN** the strings `quikc` and `quick`
@@ -24,6 +26,11 @@ The package MUST NOT import cobra or any other gig package.
 - **THEN** it is 1 (one adjacent swap)
 - **AND** `sesion`/`session` is 1, `quibs`/`quick` is 2, `workrs`/`worker` is 2, `Session`/`session`
   is 1, and equal strings are 0
+
+- **GIVEN** pairs where a swap and another edit overlap
+- **WHEN** the distance is computed
+- **THEN** `sessni`/`session`, `completni`/`completion`, `claude-coxd`/`claude-codex` and `ca`/`abc`
+  are each 2
 
 #### R2: Nearest near miss
 The package SHALL provide a lookup that, given a typed name and an ordered candidate list, returns
@@ -75,7 +82,7 @@ a skipped `roles.d` file can be why the role is unknown. The check comes before 
 an undefined `--preset` beside a near-miss role reports the role.
 
 - **GIVEN** a fake agent on `PATH`, a registered recording hook, and a writer left open on gig's stdin
-- **WHEN** `gig run sesion` runs
+- **WHEN** `gig who sesion`, `gig start sesion` or `gig run sesion` runs, in human or `--json` form
 - **THEN** it returns with exit 2, the agent recorded no run and the hook recorded no run
 
 - **GIVEN** a `roles.d` file that the loader skips with a warning
@@ -144,7 +151,7 @@ before the `(known: …)` list when the name is a near miss (R2) of a usable pre
 `unknown preset "claude-codx"; did you mean "claude-codex"? (known: claude, claude-codex,
 claude-kimi, codex)`. The candidates are `Set.Names()` in its sorted order. Every caller of
 `UnknownError` gets it (`--preset` on `who`, `who --all`, `start` and `run`; `gig preset show`,
-`use`, `cp`, `set`, `unset`, `mv`, `rm`). When nothing is near, the message is byte-for-byte
+`use`, `cp`, `mv`, `rm`; `set` and `unset` create a missing preset and never report one). When nothing is near, the message is byte-for-byte
 today's. It stays an operational error, exit 1.
 
 - **GIVEN** an empty config root
@@ -278,65 +285,72 @@ would run after nothing useful.
 - [x] T015 [P] Update `README.md`'s "Roles" bullet per R11; leave the release sentences alone <!-- R11 -->
 - [x] T016 Run `gofmt -l src` (must print nothing) and `cd src && go vet ./... && go test ./...` until clean; build with `just build` and run `bin/gig who sesion`, `bin/gig wh` and `bin/gig who --preset claude-codx` once with `HOME` set to a fresh temporary directory, reporting the three stderr lines and exit codes in the result; commit the implementation and the docs in commits that follow the `test:` commit (for example `feat:` then `docs:`), with no fab artifacts in them <!-- R12 -->
 
+### Phase 4: Rework after review cycle 1
+
+- [x] T017 Tests first. In `src/internal/suggest/suggest_test.go`, replace any expectation that encodes the optimal-string-alignment restriction with the unrestricted distance and add the overlapping cases of R1 (`sessni`/`session`, `completni`/`completion`, `claude-coxd`/`claude-codex`, `ca`/`abc`, each 2) plus `Nearest` finding `session` for `sessni`. In `src/cmd/gig/names_test.go`: give **all three** commands (`who`, `start`, `run`) an open stdin pipe (`openPipe(t)`) in the existing text and JSON refusal cases; add binary cases that `who sessni`, `start sessni` and `run sessni` exit 2 with `unknown role "sessni"; did you mean "session"?` and start no agent, that `gig completni` suggests `completion`, and that `who --preset claude-coxd` suggests `claude-codex`. Run the tests, confirm the new cases fail, and commit only test files with a message starting `test:` <!-- R1 --> <!-- R5 --> <!-- R12 --> <!-- rework: cycle 1: review found the distance was the restricted (OSA) form, so two-edit typos with an overlapping swap fell through to the worker; and only `run` was tested with stdin left open -->
+- [x] T018 In `src/internal/suggest/suggest.go`, replace the optimal-string-alignment loop with the unrestricted Damerau-Levenshtein distance (the standard dynamic program that tracks each rune's last row, keyed by a map so any rune works), keep it a plain commented loop under about 50 lines, and update the doc comments that name the variant. Check that no help text, skill page or README sentence describes the restricted form <!-- R1 --> <!-- rework: cycle 1: use the operator plan's Damerau-Levenshtein definition -->
+- [x] T019 Run `gofmt -l src` (must print nothing) and `cd src && go vet ./... && go test ./...` until clean, then commit the fix in a commit after the `test:` commit (for example `fix:`), with no fab artifacts in it <!-- R12 -->
+
 ## Execution Order
 
 - T001 to T008 (tests, committed) come before T009 to T016: review rejects tests that land with the
   code.
 - T009 blocks T010, T011 and T012.
 - T014 depends on the wording settled in T013.
+- Rework: T017's `test:` commit comes before T018's fix.
 
 ## Acceptance
 
 ### Functional Completeness
 
-- [ ] A-001 R1: A dependency-free package under `src/internal/` computes the optimal-string-alignment Damerau-Levenshtein distance by rune, case-sensitively, and imports nothing outside the standard library
-- [ ] A-002 R2: The nearest lookup applies distance 1, or 2 when the typed name has six or more runes; the smallest distance wins, ties go to the earliest candidate, and a candidate equal to the typed name is never returned
-- [ ] A-003 R3: The clause `; did you mean "<name>"?` is produced in one place and used by the role, command and preset errors
-- [ ] A-004 R4: `gig who|start|run sesion` exits 2 with `unknown role "sesion"; did you mean "session"?` on stderr, empty stdout, and the `usage` error envelope under `--json`; the check lives in the shared lookup in `lookup.go`
-- [ ] A-005 R5: A refused role starts no hook and no agent, selects no preset, and `gig run` does not read stdin; loading warnings are still printed before the error
-- [ ] A-006 R6: Role candidates are the shipped roles sorted, then the registered roles sorted; known roles and far unknown roles behave exactly as before
-- [ ] A-007 R7: `unknownCommandError` suggests the nearest non-hidden root command read from the command tree, from both callers, with commands as the only candidates
-- [ ] A-008 R8: `Set.UnknownError` inserts the clause before `(known: …)` for a near name, for every caller, and stays exit 1
-- [ ] A-009 R10: `gig who`, `gig start` and `gig run` help state the near-miss refusal and the worker fallback
-- [ ] A-010 R11: `docs/site/skill.md` and `README.md` describe the near-miss rule; `src/cmd/gig/skill.md` is byte-identical to the canonical page
+- [x] A-001 R1: A dependency-free package under `src/internal/` computes the unrestricted Damerau-Levenshtein distance by rune, case-sensitively (`sessni`/`session` is 2), and imports nothing outside the standard library
+- [x] A-002 R2: The nearest lookup applies distance 1, or 2 when the typed name has six or more runes; the smallest distance wins, ties go to the earliest candidate, and a candidate equal to the typed name is never returned
+- [x] A-003 R3: The clause `; did you mean "<name>"?` is produced in one place and used by the role, command and preset errors
+- [x] A-004 R4: `gig who|start|run sesion` exits 2 with `unknown role "sesion"; did you mean "session"?` on stderr, empty stdout, and the `usage` error envelope under `--json`; the check lives in the shared lookup in `lookup.go`
+- [x] A-005 R5: A refused role starts no hook and no agent, selects no preset, and `gig run` does not read stdin; loading warnings are still printed before the error
+- [x] A-006 R6: Role candidates are the shipped roles sorted, then the registered roles sorted; known roles and far unknown roles behave exactly as before
+- [x] A-007 R7: `unknownCommandError` suggests the nearest non-hidden root command read from the command tree, from both callers, with commands as the only candidates
+- [x] A-008 R8: `Set.UnknownError` inserts the clause before `(known: …)` for a near name, for every caller, and stays exit 1
+- [x] A-009 R10: `gig who`, `gig start` and `gig run` help state the near-miss refusal and the worker fallback
+- [x] A-010 R11: `docs/site/skill.md` and `README.md` describe the near-miss rule; `src/cmd/gig/skill.md` is byte-identical to the canonical page
 
 ### Behavioral Correctness
 
-- [ ] A-011 R6: `gig who triage` and `gig who quibs` (nothing registered) still exit 0 with the not-registered warning and `registered: false`
-- [ ] A-012 R7: `gig bogus` prints exactly `gig: unknown command "bogus" for "gig"` and exits 2
-- [ ] A-013 R8: `gig who --preset nope` prints exactly `gig: unknown preset "nope" (known: claude, claude-codex, claude-kimi, codex)` and exits 1
-- [ ] A-014 R9: No schema-1 envelope field changed; `resolve.Resolve` is untouched; the pre-existing envelope-shape, unknown-role, unknown-command and unknown-preset tests pass without edits to their expectations
+- [x] A-011 R6: `gig who triage` and `gig who quibs` (nothing registered) still exit 0 with the not-registered warning and `registered: false`
+- [x] A-012 R7: `gig bogus` prints exactly `gig: unknown command "bogus" for "gig"` and exits 2
+- [x] A-013 R8: `gig who --preset nope` prints exactly `gig: unknown preset "nope" (known: claude, claude-codex, claude-kimi, codex)` and exits 1
+- [x] A-014 R9: No schema-1 envelope field changed; `resolve.Resolve` is untouched; the pre-existing envelope-shape, unknown-role, unknown-command and unknown-preset tests pass without edits to their expectations
 
 ### Scenario Coverage
 
-- [ ] A-015 R4: Binary tests cover `who`, `start` and `run` with `sesion`, in human and `--json` form
-- [ ] A-016 R5: Binary tests show the fake agent and a recording hook are not run and that `gig run sesion` returns with a writer left open on stdin
-- [ ] A-017 R6: Binary tests cover a registered `reviews` resolving normally and an unregistered `triag` refused with a registered `triage` suggested
-- [ ] A-018 R2: Tests cover the six-character threshold both ways (`quikc` refused at distance 1, a five-character distance-2 name not refused, a six-character distance-2 name refused)
-- [ ] A-019 R7: Binary tests cover `gig wh` (plain, `--json`, followed by a flag), `gig bogus`, `gig sesion`, a hidden-command near miss and `gig hlep`
-- [ ] A-020 R8: Binary tests cover a near and a far `--preset`, `who --all --preset`, and one `gig preset` subcommand; a unit test covers `UnknownError`
+- [x] A-015 R4: Binary tests cover `who`, `start` and `run` with `sesion`, in human and `--json` form
+- [x] A-016 R5: Binary tests show the fake agent and a recording hook are not run and that each of `gig who sesion`, `gig start sesion` and `gig run sesion` returns with a writer left open on stdin, in human and `--json` form
+- [x] A-017 R6: Binary tests cover a registered `reviews` resolving normally and an unregistered `triag` refused with a registered `triage` suggested
+- [x] A-018 R2: Tests cover the six-character threshold both ways (`quikc` refused at distance 1, a five-character distance-2 name not refused, a six-character distance-2 name refused) and a two-edit name whose swap overlaps another edit (`sessni` refused with `session`)
+- [x] A-019 R7: Binary tests cover `gig wh` (plain, `--json`, followed by a flag), `gig bogus`, `gig sesion`, a hidden-command near miss and `gig hlep`
+- [x] A-020 R8: Binary tests cover a near and a far `--preset`, `who --all --preset`, and one `gig preset` subcommand; a unit test covers `UnknownError`
 
 ### Edge Cases & Error Handling
 
-- [ ] A-021 R5: `gig who sesion --preset nope` reports the role (exit 2), not the preset
-- [ ] A-022 R5: With a skipped `roles.d` file, the loader's warning appears on stderr before the `unknown role` error
-- [ ] A-023 R2: An empty candidate list, a far name and a case-only difference (`Session`) behave per R2 (none, none, near miss)
-- [ ] A-024 R7: A hidden command (`help-dump`) is never suggested and unknown subcommands of `preset`, `hook` and `role` print what they printed before
+- [x] A-021 R5: `gig who sesion --preset nope` reports the role (exit 2), not the preset
+- [x] A-022 R5: With a skipped `roles.d` file, the loader's warning appears on stderr before the `unknown role` error
+- [x] A-023 R2: An empty candidate list, a far name and a case-only difference (`Session`) behave per R2 (none, none, near miss)
+- [x] A-024 R7: A hidden command (`help-dump`) is never suggested and unknown subcommands of `preset`, `hook` and `role` print what they printed before
 
 ### Code Quality
 
-- [ ] A-025 Pattern consistency: New code follows the naming, error (`envelope.Usage`, `fmt.Errorf`) and comment style of the surrounding files; commands stay thin and logic lives in `src/internal/`
-- [ ] A-026 No unnecessary duplication: The distance, the threshold and the clause exist once; candidate lists are each built in one function
-- [ ] A-027 Readability over cleverness: The distance function is a plain, commented dynamic-programming loop
-- [ ] A-028 No god functions: No new or changed function exceeds about 50 lines without a clear reason
-- [ ] A-029 No magic strings or numbers: The distance thresholds and the six-character length are named constants; the clause wording is defined once
-- [ ] A-030 R12: The branch history shows a `test:` commit containing only test files before the implementation commits
+- [x] A-025 Pattern consistency: New code follows the naming, error (`envelope.Usage`, `fmt.Errorf`) and comment style of the surrounding files; commands stay thin and logic lives in `src/internal/`
+- [x] A-026 No unnecessary duplication: The distance, the threshold and the clause exist once; candidate lists are each built in one function
+- [x] A-027 Readability over cleverness: The distance function is a plain, commented dynamic-programming loop
+- [x] A-028 No god functions: No new or changed function exceeds about 50 lines without a clear reason
+- [x] A-029 No magic strings or numbers: The distance thresholds and the six-character length are named constants; the clause wording is defined once
+- [x] A-030 R12: The branch history shows a `test:` commit containing only test files before the implementation commits, and the rework's `test:` commit precedes its fix
 
 ### Process and docs
 
-- [ ] A-031 R11: `docs/site/skill.md` is at or under 150 lines and does not present `gig <role>` as a command
-- [ ] A-032 R10: `gig help-dump` still exits 0 with the same command tree shape (no command or flag added); its test passes
-- [ ] A-033 R12: No test reads or writes the real `~/.config/gig/` or `~/.local/state/gig/`; command tests run the built binary with a temporary `$HOME`
+- [x] A-031 R11: `docs/site/skill.md` is at or under 150 lines and does not present `gig <role>` as a command
+- [x] A-032 R10: `gig help-dump` still exits 0 with the same command tree shape (no command or flag added); its test passes
+- [x] A-033 R12: No test reads or writes the real `~/.config/gig/` or `~/.local/state/gig/`; command tests run the built binary with a temporary `$HOME`
 
 ## Notes
 
@@ -344,16 +358,20 @@ would run after nothing useful.
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
 
+## Deletion Candidates
+
+- `src/cmd/gig/names_test.go:58–63` — `TestNearMissRoleRefused` already checks that the recording hook stays idle for `who sesion`. The separate `--preset nope` precedence assertion can use the standard `run` helper.
+
 ## Assumptions
 
 | # | Grade | Decision | Rationale | Scores |
 |---|-------|----------|-----------|--------|
 | 1 | Confident | The package is `src/internal/suggest`; exported names are the apply stage's, with one distance function, one nearest lookup and one clause renderer | The Brief asks for "one edit-distance helper in `src/internal/`"; a leaf package lets `internal/presets` and `cmd/gig` import it | S:60 R:95 A:80 D:65 |
-| 2 | Confident | The optimal-string-alignment form of Damerau-Levenshtein, by rune, case-sensitive | The operator plan names no variant; the two agree at distance 1 and differ at distance 2 only when a swap and another edit overlap | S:55 R:90 A:75 D:60 |
+| 2 | Certain | The unrestricted Damerau-Levenshtein distance, by rune, case-sensitive | The operator plan says "Damerau-Levenshtein distance", which is the unrestricted form; review cycle 1 showed the restricted form lets two-edit typos such as `sessni` start a worker | S:85 R:90 A:85 D:80 |
 | 3 | Certain | The "six or more characters" threshold counts runes of the typed name | Operator plan: "distance 2 when the typed name has six or more characters"; names are ASCII by the name rule, command tokens may not be | S:85 R:90 A:85 D:85 |
 | 4 | Confident | Command candidates exclude commands with `Hidden` set and include cobra's `help` and `completion` | Reading the tree means no list to maintain; `IsAvailableCommand` would wrongly drop `help`; a hidden maintainer command is noise to a person | S:60 R:90 A:80 D:65 |
 | 5 | Certain | The loading warnings are printed before the near-miss error, as the lookup already does when resolution fails | `lookupRequest.resolve` prints them on a failed lookup "since they may say why"; a skipped `roles.d` file is such a why | S:75 R:90 A:85 D:80 |
 | 6 | Confident | The role candidate order is shipped roles sorted alphabetically, then registered roles sorted | Operator plan "Names": "shipped roles, registered roles, each alphabetical" | S:80 R:90 A:80 D:70 |
 | 7 | Confident | Help tests assert on the phrase `did you mean` in `who`, `start` and `run` help | A stable phrase the help needs anyway to show the error; exact sentences stay free for the docs pass | S:55 R:95 A:75 D:65 |
 
-7 assumptions (2 certain, 5 confident, 0 tentative).
+7 assumptions (3 certain, 4 confident, 0 tentative).

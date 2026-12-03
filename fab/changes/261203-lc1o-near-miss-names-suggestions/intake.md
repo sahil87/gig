@@ -95,9 +95,9 @@ Rules, all from the plan's "Near miss, defined" and "Names":
   miss of it.
 - **Known names are never near misses.** The helper is only consulted for a name that is not known,
   and it never returns a candidate identical to the typed name.
-- Variant: the optimal-string-alignment form of Damerau-Levenshtein (the usual dynamic-programming
-  one, where a swap of two adjacent characters costs 1 and no substring is edited twice). See
-  Assumption 5.
+- Variant: the unrestricted Damerau-Levenshtein distance, where a swap of two adjacent characters
+  costs 1 and edits may overlap (`sessni` → `sessin` → `session` is 2). The restricted
+  optimal-string-alignment form, which makes that pair 3, is not used. See Assumption 5.
 
 Distances for the names used below, computed while writing this intake:
 
@@ -227,7 +227,7 @@ exemption is built (Assumption 7).
 - Candidates are `s.Names()` in its sorted order, so ties go to the alphabetically first name.
 - Every caller gets it because they all call `UnknownError`: `--preset` on `who`, `start`, `run` and
   `who --all` (`src/internal/resolve/select.go`), `gig preset show` (`src/cmd/gig/preset.go`), and
-  `Copy`, `Use` and `userSource` (behind `set`, `unset`, `mv`, `rm`) in
+  `Copy`, `Use` and `userSource` (behind `mv` and `rm`; `set` and `unset` create a missing preset) in
   `src/internal/presets/write.go`.
 - It stays an operational error, exit 1: the plan's table says so, and the name passed the name rule.
 - The suggestion draws on every usable name, shipped ones included, also for the write commands
@@ -406,7 +406,7 @@ No caller depends on the old behavior, so the step proceeds.
   typo … would stop an agent from starting" now reads that a near-miss typo is refused (exit 2) and
   only names near nothing fall back.
 - `resolution/presets`: (modify) wherever the `unknown preset "P" (known: …)` message is the stated
-  outcome of a preset command (`show`, `use`, `cp`, `set`, `unset`, `mv`, `rm`), note the suggestion
+  outcome of a preset command (`show`, `use`, `cp`, `mv`, `rm`), note the suggestion
   clause and that it draws on every usable name.
 - `resolution/role-registration`: (modify) `### Requirement: Known roles` says a registered role
   "resolves exactly like an unregistered one … only the warning and the `registered` flag differ";
@@ -449,7 +449,7 @@ Assumptions 5 to 12.
 | 2 | Certain | Near miss = Damerau-Levenshtein distance 1, or distance 2 when the typed name has six or more characters; one shared helper in `src/internal/` used by roles, commands and presets | Plan "Near miss, defined" and the U2 Brief's first line | S:95 R:85 A:95 D:90 |
 | 3 | Certain | The nearest candidate wins; ties go to the first in the order commands, shipped roles, registered roles, each alphabetical; known names are never near misses | Plan "Names", last paragraph, and the Brief's `reviews` test | S:90 R:85 A:90 D:85 |
 | 4 | Certain | `unknown command` and `unknown preset` keep their exit codes (2 and 1) and today's exact text when nothing is near; with a near name they gain `; did you mean "<name>"?` (for presets, before the `(known: …)` list) | Plan "Names" table rows for `gig wh` and `--preset fable-codex-kim`; Brief: "`gig bogus` … keeps today's message", "one near nothing keeps today's text" | S:95 R:85 A:95 D:95 |
-| 5 | Confident | The distance is the optimal-string-alignment form of Damerau-Levenshtein (adjacent swap costs 1; no substring edited twice), compared case-sensitively by rune | The plan says "Damerau-Levenshtein" without naming a variant. The two variants agree at distance 1 and differ at distance 2 only when a swap and another edit overlap, which is rare in a typed name; the restricted form is the common, simpler implementation | S:55 R:90 A:75 D:60 |
+| 5 | Certain | The distance is the unrestricted Damerau-Levenshtein distance (adjacent swap costs 1; edits may overlap), compared case-sensitively by rune | The plan says "Damerau-Levenshtein distance". The restricted optimal-string-alignment form was assumed first and corrected at review: it lets two-edit typos with an overlapping swap (`sessni`) through to the worker fallback | S:85 R:90 A:85 D:80 |
 | 6 | Certain | The role check runs in `lookupRequest.resolve` right after `loadLookup()` and before `resolve.Resolve`: no hook starts, loading warnings are still printed, and it precedes preset selection, so `gig who sesion --preset nope` reports the role | Brief: "in the shared lookup path (`roleOf` or `resolve` in `lookup.go`) … runs after the context loads"; `roleOf` has no registry. Refusing before hooks follows "start no agent" and avoids running a process for a command that will fail | S:75 R:90 A:85 D:75 |
 | 7 | Confident | No exemption for an unregistered role that a preset still assigns: if its name is a near miss of a known role (`reviewer` vs `review`) it is refused like any other | The plan defines "unknown" as neither shipped nor registered and makes no exception; registering the role restores it. Flagged in section 2 and to the operator because it changes a case the first cut kept working | S:65 R:80 A:65 D:60 |
 | 8 | Certain | In U2 command suggestions draw on commands only; `gig sesion` keeps today's message until U3 adds known roles to the candidates | The plan marks the `gig sesion` row "(after U3)", the U2 Brief tests only `wh` and `bogus`, and U3's Brief owns "`gig sesion` … suggesting `session`". Suggesting `session` before `gig session` works would point at an unknown command | S:80 R:90 A:85 D:75 |
@@ -464,4 +464,4 @@ Assumptions 5 to 12.
 | 17 | Certain | Tests are written first and committed separately with a `test:` message, run the binary, and use a temporary `$HOME` and fake agents on a temporary `PATH`; `code-quality.md`'s `test-alongside` is overridden | Constitution IX and VIII, plan Rules 4 and 5; D1 corrects the stale line | S:95 R:85 A:95 D:95 |
 | 18 | Certain | The change's base branch is `261203-x93w-roster-who-all-bare-gig` (U1), and the PR targets it | The operator's instruction for this step; plan Rule 3: U1 to U9 are a chain, each depending on the one before | S:95 R:90 A:90 D:95 |
 
-18 assumptions (13 certain, 5 confident, 0 tentative, 0 unresolved).
+18 assumptions (14 certain, 4 confident, 0 tentative, 0 unresolved).
