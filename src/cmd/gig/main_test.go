@@ -228,7 +228,9 @@ func TestVersion_Shape(t *testing.T) {
 // The help-dump standard: hidden, valid JSON envelope naming the tool, and a
 // tree that lists the visible commands but never help-dump itself.
 func TestHelpDump_Envelope(t *testing.T) {
-	r := run(t, "help-dump")
+	o := opts{home: t.TempDir()}
+	writeRoles(t, o.home, "fab", "roles: {triage: {}}\n")
+	r := runEnv(t, o, "help-dump")
 	if r.exit != 0 || r.stderr != "" {
 		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
 	}
@@ -277,6 +279,11 @@ func TestHelpDump_Envelope(t *testing.T) {
 	}
 	if names["help-dump"] || names["completion"] || names["help"] {
 		t.Errorf("tree must not list plumbing commands: %v", names)
+	}
+	for _, role := range append(shippedRoleNames, "triage") {
+		if names[role] {
+			t.Errorf("role shorthand %q appeared in the command tree", role)
+		}
 	}
 	if strings.Contains(run(t, "--help").stdout, "help-dump") {
 		t.Error("help-dump must stay hidden from --help")
@@ -478,8 +485,8 @@ func TestWhoHelp_DescribesRoster(t *testing.T) {
 
 func TestSkillPage_DescribesRoster(t *testing.T) {
 	page := readFile(t, filepath.Join("..", "..", "..", "docs", "site", "skill.md"))
-	if !strings.Contains(page, "gig who --all") || strings.Contains(page, "gig <role>") {
-		t.Error("skill page must describe gig who --all and omit the role shorthand")
+	if !strings.Contains(page, "gig who --all") {
+		t.Error("skill page must describe gig who --all")
 	}
 }
 
@@ -520,9 +527,6 @@ func TestSkillPage_DescribesNameSuggestions(t *testing.T) {
 	if !strings.Contains(errors, "near-miss role") || !strings.Contains(errors, "command or preset") {
 		t.Error("skill page must cover near-miss role errors and suggestions for commands and presets")
 	}
-	if strings.Contains(page, "gig <role>") {
-		t.Error("skill page must omit the role shorthand")
-	}
 }
 
 func TestReadme_DescribesNearMissRoles(t *testing.T) {
@@ -531,5 +535,70 @@ func TestReadme_DescribesNearMissRoles(t *testing.T) {
 	roles, _, _ = strings.Cut(roles, "\n- ")
 	if !strings.Contains(roles, "near miss") || !strings.Contains(roles, "suggestion") || !strings.Contains(roles, "`worker`") {
 		t.Error("README shipped-roles bullet must explain near-miss refusal and worker fallback")
+	}
+}
+
+func TestRootHelp_DescribesRoleShorthand(t *testing.T) {
+	r := run(t, "-h")
+	if r.exit != 0 || r.stderr != "" {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	for _, want := range []string{"gig <role>", "gig start <role>", "known role"} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("root help omits %q:\n%s", want, r.stdout)
+		}
+	}
+	flags := strings.Index(r.stdout, "\nFlags:\n")
+	examples := strings.Index(r.stdout, "\nExamples:\n")
+	if flags < 0 || examples <= flags || !strings.Contains(r.stdout[examples:], "\n  gig review\n") {
+		t.Errorf("root help should show gig review as an example after Flags:\n%s", r.stdout)
+	}
+}
+
+func TestCommandHelp_DescribesShorthandAndReservedNames(t *testing.T) {
+	for _, tc := range []struct{ args, want []string }{
+		{[]string{"start", "-h"}, []string{"gig <role>", "shorthand"}},
+		{[]string{"role", "-h"}, []string{"gig command names cannot be registered"}},
+		{[]string{"role", "add", "-h"}, []string{"gig command names cannot be registered", "1 a shipped role name, a gig command name"}},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			r := run(t, tc.args...)
+			if r.exit != 0 || r.stderr != "" {
+				t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+			}
+			flat := strings.Join(strings.Fields(r.stdout), " ")
+			for _, want := range tc.want {
+				if !strings.Contains(flat, want) {
+					t.Errorf("help omits %q:\n%s", want, r.stdout)
+				}
+			}
+		})
+	}
+}
+
+func TestSkillPage_DescribesShorthandAndReservedNames(t *testing.T) {
+	page := readFile(t, filepath.Join("..", "..", "..", "docs", "site", "skill.md"))
+	flat := strings.Join(strings.Fields(page), " ")
+	for _, want := range []string{"`gig <role>`", "`gig start <role>`", "Commands win", "gig command name", "unknown first word"} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("skill page omits %q", want)
+		}
+	}
+}
+
+func TestReadme_DescribesShorthandAndReservedNames(t *testing.T) {
+	readme := readFile(t, filepath.Join("..", "..", "..", "README.md"))
+	if !regexp.MustCompile(`(?m)^gig review[ \t]+#`).MatchString(readme) {
+		t.Error("README commands should show gig review")
+	}
+	_, launching, _ := strings.Cut(readme, "- **Launching:**")
+	launching, _, _ = strings.Cut(launching, "\n- ")
+	if !strings.Contains(launching, "`gig <role>`") {
+		t.Error("README launching bullet should describe the shorthand")
+	}
+	_, roles, _ := strings.Cut(readme, "- **Shipped roles**")
+	roles, _, _ = strings.Cut(roles, "\n- ")
+	if !strings.Contains(strings.Join(strings.Fields(roles), " "), "gig command names cannot be registered") {
+		t.Error("README roles bullet should describe the command-name refusal")
 	}
 }

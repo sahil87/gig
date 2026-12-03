@@ -126,6 +126,7 @@ func TestNearMissRoleUsesRegisteredNames(t *testing.T) {
 
 func TestCommandNameSuggestions(t *testing.T) {
 	const wh = `unknown command "wh" for "gig"; did you mean "who"?`
+	const session = `unknown command "sesion" for "gig"; did you mean "session"?`
 	for _, tc := range []struct {
 		args          []string
 		code, message string
@@ -134,7 +135,8 @@ func TestCommandNameSuggestions(t *testing.T) {
 		{[]string{"wh", "--json"}, "usage", wh},
 		{[]string{"wh", "--cli", "x"}, "", wh},
 		{[]string{"bogus"}, "", `unknown command "bogus" for "gig"`},
-		{[]string{"sesion"}, "", `unknown command "sesion" for "gig"`},
+		{[]string{"sesion"}, "", session},
+		{[]string{"sesion", "--json"}, "usage", session},
 		{[]string{"help-dum"}, "", `unknown command "help-dum" for "gig"`},
 		{[]string{"hlep"}, "", `unknown command "hlep" for "gig"; did you mean "help"?`},
 		{[]string{"completino"}, "", `unknown command "completino" for "gig"; did you mean "completion"?`},
