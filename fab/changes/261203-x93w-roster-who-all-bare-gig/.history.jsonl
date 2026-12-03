@@ -1,0 +1,6 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-03T05:37:01Z"}
+{"args":"Execute step U1 (The roster: `gig who --all`, and bare `gig` prints it) of the plan at /home/sahil/code/sahil87/gig/fab/plans/sahil/26-12-03-gig-quality-of-life.md. Read the whole plan first (Decisions and Rules bind you), then implement only the U1 Brief.","cmd":"fab-new","event":"command","ts":"2026-12-03T05:37:01Z"}
+{"delta":"+4.4","event":"confidence","score":4.4,"trigger":"calc-score","ts":"2026-12-03T05:39:14Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-03T06:07:17Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-03T06:09:38Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-03T06:19:22Z"}
