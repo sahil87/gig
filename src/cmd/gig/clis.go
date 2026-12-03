@@ -8,8 +8,6 @@ import (
 	"github.com/sahil87/gig/internal/clis"
 	"github.com/sahil87/gig/internal/launch"
 	"github.com/sahil87/gig/internal/render"
-	"github.com/sahil87/gig/internal/resolve"
-	"github.com/sahil87/gig/internal/roles"
 )
 
 func clisCmd() *cobra.Command {
@@ -22,8 +20,8 @@ in ~/.config/gig/clis/ override a shipped definition of the same name or add a
 new CLI. An invalid user file is skipped with a warning.
 
 INSTALLED is yes when the launch lookup finds the definition's start executable
-on PATH or at its explicit path. Placeholders use the same session settings
-as gig start --cli <name>.
+on PATH or at its explicit path. Placeholders use the working directory name,
+the session role and the definition's session model and effort.
 
 Exit codes: 0 success, 1 no $HOME, 2 usage error.`,
 		Example: `  gig clis
@@ -31,17 +29,19 @@ Exit codes: 0 success, 1 no $HOME, 2 usage error.`,
   gig clis show codex`,
 		Args: usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			lookup, err := loadLookup()
+			defs, err := loadDefinitions()
 			if err != nil {
 				return err
 			}
-			printWarnings(cmd, lookup.defs.Warnings)
-			summaries, err := cliSummaries(lookup)
-			if err != nil {
-				return err
+			printWarnings(cmd, defs.Warnings)
+			list := defs.List()
+			summaries := make([]clis.Summary, len(list))
+			for i, def := range list {
+				summaries[i] = def.Summary()
+				summaries[i].Installed = launch.Installed(def)
 			}
 			if asJSON {
-				return writeEnvelope(cmd, summaries, nil, lookup.defs.Warnings)
+				return writeEnvelope(cmd, summaries, nil, defs.Warnings)
 			}
 			_, err = fmt.Fprint(cmd.OutOrStdout(), render.CLIList(summaries))
 			return err
@@ -50,30 +50,6 @@ Exit codes: 0 success, 1 no $HOME, 2 usage error.`,
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the list as a schema-1 JSON envelope")
 	cmd.AddCommand(clisShowCmd())
 	return cmd
-}
-
-func cliSummaries(lookup *loadedLookup) ([]clis.Summary, error) {
-	list := lookup.defs.List()
-	summaries := make([]clis.Summary, len(list))
-	var preset string
-	for i, def := range list {
-		if preset == "" && def.StartNeedsResolution() {
-			session, err := lookup.resolve(roles.Session, resolve.Flags{})
-			if session == nil {
-				return nil, err
-			}
-			// Preset selection survives a missing default CLI. Each check
-			// overrides that CLI with the definition it is reporting.
-			preset = session.Decision.Preset
-		}
-		start, err := resolve.SessionStart(def, lookup.defs, lookup.presets, lookup.cwd, preset)
-		if err != nil {
-			return nil, err
-		}
-		summaries[i] = def.Summary()
-		summaries[i].Installed = launch.Installed(def.Name, start)
-	}
-	return summaries, nil
 }
 
 func clisShowCmd() *cobra.Command {

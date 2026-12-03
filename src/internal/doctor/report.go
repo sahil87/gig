@@ -70,13 +70,9 @@ func Build(root, cwd string, defs *clis.Set, ps *presets.Set, registry *roles.Re
 	report := Report{Checks: []Check{ConfigRoot(root, nil)}}
 	used := make(map[string][]resolve.Decision)
 	var failedRoles []Check
-	var sessionPreset string
 	for _, role := range roster {
 		if role.Name == roles.Session {
 			report.Here = buildHere(role.Outcome, ps, hookSet.Hooks)
-			if report.Here != nil {
-				sessionPreset = report.Here.Preset
-			}
 		}
 		if role.Err != nil {
 			failedRoles = append(failedRoles, Check{checkRolePrefix + role.Name, Fail, role.Err.Error()})
@@ -91,7 +87,7 @@ func Build(root, cwd string, defs *clis.Set, ps *presets.Set, registry *roles.Re
 		var fallback []string
 		if len(used[def.Name]) == 0 {
 			var err error
-			fallback, err = resolve.SessionStart(def, defs, ps, cwd, sessionPreset)
+			fallback, err = def.StartForInstallCheck(cwd)
 			if err != nil {
 				report.Checks = append(report.Checks, Check{checkCLIPrefix + def.Name, Warn, err.Error()})
 				continue

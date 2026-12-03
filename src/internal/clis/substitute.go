@@ -1,6 +1,12 @@
 package clis
 
-import "strings"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/sahil87/gig/internal/roles"
+)
 
 // Vars are the values substituted into `start` and `run`.
 type Vars struct {
@@ -10,16 +16,26 @@ type Vars struct {
 	Role   string
 }
 
-// StartNeedsResolution reports whether substitution can change the executable.
-func (d *Definition) StartNeedsResolution() bool {
-	if len(d.Start) == 0 {
-		return false
+// StartForInstallCheck uses the definition's session defaults to find the
+// executable, including when an empty placeholder drops an argument. If cwd
+// is empty, read it only when the executable template needs {dir}.
+func (d *Definition) StartForInstallCheck(cwd string) ([]string, error) {
+	if len(d.Start) == 0 || !placeholderRE.MatchString(d.Start[0]) {
+		return d.Start, nil
 	}
-	if placeholderRE.MatchString(d.Start[0]) {
-		return true
+	session := d.RoleEntry(roles.Session)
+	vars := Vars{Role: roles.Session, Model: session.Model, Effort: session.Effort}
+	if strings.Contains(d.Start[0], PlaceholderDir) {
+		if cwd == "" {
+			var err error
+			cwd, err = os.Getwd()
+			if err != nil {
+				return nil, err
+			}
+		}
+		vars.Dir = filepath.Base(cwd)
 	}
-	// Dropping an empty placeholder argument can also drop its preceding flag.
-	return len(d.Start) > 1 && strings.HasPrefix(d.Start[0], "-") && placeholderRE.MatchString(d.Start[1])
+	return Substitute(d.Start, vars), nil
 }
 
 // Substitute fills the placeholders in argv. An argument holding a placeholder

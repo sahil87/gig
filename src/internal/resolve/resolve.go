@@ -198,20 +198,6 @@ func Resolve(role string, flags Flags, defs *clis.Set, ps *presets.Set, cwd stri
 	return out, nil
 }
 
-// SessionStart returns the start argv for an explicit CLI override under the
-// already selected session preset. The caller obtains that preset once, with
-// its normal hook lookup.
-func SessionStart(def *clis.Definition, defs *clis.Set, ps *presets.Set, cwd, preset string) ([]string, error) {
-	if !def.StartNeedsResolution() {
-		return def.Start, nil
-	}
-	out, err := Resolve(roles.Session, Flags{CLI: def.Name, Preset: preset}, defs, ps, cwd, Deps{})
-	if err != nil {
-		return nil, err
-	}
-	return out.Decision.Command.Start, nil
-}
-
 // effortFlagWarning checks the override against the definition alone.
 func effortFlagWarning(def *clis.Definition, effort string) (warning string, ignored bool) {
 	if effort == "" {

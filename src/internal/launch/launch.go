@@ -163,9 +163,13 @@ func Find(cli string, argv []string) (string, error) {
 	return path, nil
 }
 
-// Installed reports whether launch can find the executable in resolved start argv.
-func Installed(cli string, start []string) bool {
-	_, err := Find(cli, start)
+// Installed checks a definition's executable using its own session defaults.
+func Installed(def *clis.Definition) bool {
+	start, err := def.StartForInstallCheck("")
+	if err != nil {
+		return false
+	}
+	_, err = Find(def.Name, start)
 	return err == nil
 }
 

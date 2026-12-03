@@ -10,7 +10,11 @@ import (
 func ReadOptionalDir(path string) ([]os.DirEntry, error) {
 	files, err := os.ReadDir(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		// ReadDir follows a symbolic link. Check the entry itself before
+		// treating a missing target as an absent directory.
+		if _, linkErr := os.Lstat(path); errors.Is(linkErr, os.ErrNotExist) {
+			return nil, nil
+		}
 	}
 	return files, err
 }
