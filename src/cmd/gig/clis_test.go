@@ -177,6 +177,37 @@ func TestClis_JSONInstalledAndExistingFields(t *testing.T) {
 	}
 }
 
+func TestClis_InstalledUsesSessionLaunchArguments(t *testing.T) {
+	f := newFake(t)
+	h := newHookFixture(t)
+	h.home = f.home
+	cwd := filepath.Join(f.dir, "sample")
+	mkdir(t, cwd)
+	f.agent("agent-sample")
+	f.agent("agent-session-from-hook-high")
+	f.agent("agent-fallback")
+	writeCLI(t, f.home, "directory", "start: ['agent-{dir}']\n")
+	writeCLI(t, f.home, "preset-model", "start: ['agent-{role}-{model}-{effort}']\n")
+	writeCLI(t, f.home, "empty-model", "start: ['agent-{model}', agent-fallback]\n")
+	writePreset(t, f.home, "mine", "roles: {session: {cli: preset-model, model: from-hook, effort: high}}\n")
+	h.answering("context", `{"preset":"mine"}`)
+	o := h.opts("PATH="+f.bin+":/usr/bin:/bin", "GIG_FAKE_REC="+f.rec)
+	o.dir = cwd
+	env, r := clisJSON(t, o)
+	if r.stderr != "" {
+		t.Errorf("clis stderr = %q", r.stderr)
+	}
+	for _, name := range []string{"directory", "preset-model", "empty-model"} {
+		if r := runEnv(t, o, "start", "--cli", name); r.exit != 0 || r.stderr != "err" || r.stdout != "out" {
+			t.Errorf("start --cli %s = %+v", name, r)
+		}
+		entry := find(env.Result, name)
+		if entry == nil || entry.Installed == nil || !*entry.Installed {
+			t.Errorf("%s: want installed: true, got %+v", name, entry)
+		}
+	}
+}
+
 func TestClis_UserFileOverridesShippedAndAdds(t *testing.T) {
 	home := t.TempDir()
 	path := writeCLI(t, home, "codex", `description: my codex

@@ -364,6 +364,13 @@ func TestDocs_DescribeDoctorAndInstalledCLIs(t *testing.T) {
 	}
 }
 
+func TestSkillPage_DocumentsDoctorCheckExit(t *testing.T) {
+	page := readFile(t, filepath.Join("..", "..", "..", "docs", "site", "skill.md"))
+	if !strings.Contains(strings.Join(strings.Fields(page), " "), "exit 1 with the normal result envelope and empty stderr") {
+		t.Error("skill page must describe the JSON and stderr contract when a doctor check fails")
+	}
+}
+
 // The skill standard: `gig skill` prints the canonical docs/site/skill.md
 // byte for byte, and the embedded copy has not drifted from it.
 func TestSkill_MatchesCanonical(t *testing.T) {
