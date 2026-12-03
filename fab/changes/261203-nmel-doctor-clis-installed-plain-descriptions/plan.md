@@ -338,11 +338,10 @@ error envelope would hide the checks.
 ### Functional Completeness
 
 - [ ] A-001 R1: `gig clis` prints `INSTALLED` between `SOURCE` and `DESCRIPTION` with `yes`/`no`, and `gig clis --json` entries carry boolean `installed` computed through `launch.Find`
-  - In a directory named `sample`, with an empty session model and `start: ['{model}', 'agent-{dir}']`, `gig clis --json` reports `installed: false`. With the same definition defaults, `gig start --cli templated` successfully runs `agent-sample` from the temporary PATH (src/internal/clis/substitute.go:28).
+  - In a removed working directory, an unnecessary call to `os.Getwd` returns before `launch.Find` can check an installed executable. See A-035.
 - [x] A-002 R2: The four shipped descriptions are the exact plain strings and each shipped YAML keeps its provenance in comments
 - [x] A-003 R3: `gig doctor [--json]` exists as a visible root command, takes no positional argument and exits 0, 1 or 2 as specified
-- [ ] A-004 R4: Every check in the R4 table is reported, in order, with the specified status rule and JSON name
-  - A dangling `config.yaml` with all four shipped binaries installed produces `OK config.yaml names no preset` and twelve OK checks. R4 calls for a warning when the file cannot be read (src/internal/doctor/report.go:111). Doctor also warns that the unused CLI in A-001 has no executable.
+- [x] A-004 R4: Every check in the R4 table is reported, in order, with the specified status rule and JSON name
 - [x] A-005 R5: The human form is header-less check lines, the `N checks: X ok, Y warn, Z fail` summary, a blank line and `Here`
 - [x] A-006 R6: `Here` lists every hook, `config.yaml`, `gig.yaml` and the built-in in lookup order with the specified outcome texts and exactly one `*`
 - [x] A-007 R7: `gig doctor --json` prints the `{checks, here}` result in a schema-1 success envelope with `warnings: []` and no top-level `sources`
@@ -373,20 +372,20 @@ error envelope would hide the checks.
 - [x] A-023 R4: A set-but-empty environment variable counts as unset, matching `launch.Env`
 
 - [x] A-030 R4: An existing, unreadable user directory is a `warn` on its `files:<dir>` check with the read error, an absent one is `ok`, and a lookup prints no new warning for it
-- [ ] A-031 R1: With `start[0]` holding a placeholder, `gig clis` substitutes `{dir}`, `{role}` (`session`) and the definition's own `session` model and effort, and doctor's check for a used CLI uses the role's resolved `start` command
-  - The empty model in A-001 exposes a second argument containing `{dir}`. The installation check leaves the directory value empty and drops that executable, even when doctor supplies the working directory (src/internal/clis/substitute.go:28).
+- [x] A-031 R1: With `start[0]` holding a placeholder, `gig clis` substitutes `{dir}`, `{role}` (`session`) and the definition's own `session` model and effort, and doctor's check for a used CLI uses the role's resolved `start` command
 - [x] A-032 R4: A dangling symlink is a `config-root` `fail` at the config root and a `model-cache` `warn` at the model cache directory
 - [x] A-033 R7: The JSON tests check key presence on the raw envelope: `used` on every source, no `name` on non-hook sources, `here: null` with no `$HOME`
 - [x] A-034 R12: The rework tests were committed in a `test:` commit before the fixes they cover
 
 - [ ] A-035 R1: `gig clis` loads no preset, starts no hook and resolves no role; from a removed working directory it exits 0, and only a definition needing `{dir}` is `installed: false`
-  - From a removed working directory, listing exits 0 but reports `installed: false` for `start: ['-optional', '{model}', actual]` with an empty model and `actual` on an absolute PATH. This definition needs no directory. Launch substitution drops both the empty model and its preceding flag, leaving `actual` as the executable. The installation check returns the original arguments (src/internal/clis/substitute.go:23).
+  - With an empty session model, `start: ['agent-{dir}-{model}', 'actual']` resolves to `['actual']` for every directory name. I verified the launch and the listing with `actual` on an absolute PATH. Removing the working directory changes the listing to `installed: false`, although the executable still exists. The directory probe runs before substitution at `src/internal/clis/substitute.go:29`.
 - [x] A-036 R4: A user directory that is a dangling symlink is a `warn` on its `files:<dir>` check, and a lookup prints no new warning for it
 - [x] A-037 R12: The cycle-2 rework tests were committed in a `test:` commit before the fixes they cover
 
 - [ ] A-038 R1: The installed check looks up the first argument that survives the launch's own substitution, for `gig clis` and for doctor, and agrees with what `gig start` runs
-- [ ] A-039 R4: A `config.yaml` that exists but cannot be opened is a `config.yaml` `warn` with the path and read error; an absent one is `ok`; a lookup prints nothing new
-- [ ] A-040 R12: The cycle-3 rework tests were committed in a `test:` commit before the fixes they cover
+  - For the definition in A-035, the listing returns before looking up the first surviving argument, `actual`. Both forms in T027 pass from a live working directory.
+- [x] A-039 R4: A `config.yaml` that exists but cannot be opened is a `config.yaml` `warn` with the path and read error; an absent one is `ok`; a lookup prints nothing new
+- [x] A-040 R12: The cycle-3 rework tests were committed in a `test:` commit before the fixes they cover
 
 ### Code Quality
 
@@ -406,11 +405,15 @@ error envelope would hide the checks.
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
 - **Merged early, continued as a follow-on.** The user merged PR #20 on 2026-12-03 while rework cycle 3 was running. That merge (`8465f07` on `main`) holds the first apply output only: the commits `7079daa`, `4ded3a6`, `06e8412` and the first fab commit. The user asked for the rest to go in a follow-on pull request. From here the change continues on the branch `261203-nmel-doctor-clis-installed-plain-descriptions-followup`, rebased onto that merge, so the diff against `main` is the three rework cycles plus hydrate. Review still judges the whole U7 change as it stands in the tree.
+- **Review stopped after three rework cycles (2026-12-03).** The fourth review failed with two must-fix findings, and the rework budget (`fab/project/code-review.md`, 3 cycles) is spent, so nothing below was fixed: (1) `src/internal/clis/substitute.go:29` — from a removed working directory, `gig clis` reports `installed: false` for `start: ['agent-{dir}-{model}', 'actual']` with an empty session model, although the launch drops the first argument and runs `actual`; the directory should be read only when it can affect the surviving executable. (2) `src/internal/config/dir.go:24` — an ordinary lookup now calls `os.Lstat` after each missing-path error (eight extra calls for one `gig who session --json` in the reviewer's case) only so doctor can tell a dangling link from an absent path; the Brief requires the resolve path to keep its cost, so those probes belong in doctor.
 - **A-019, recorded as it happened.** The `test:` commit `7079daa` holds the tests for every behavior in the U7 Brief's list. The `feat:` commit `4ded3a6` also added 111 lines of tests with the code they cover: `src/internal/doctor/report_test.go` (78 lines), a `Doctor` case in `src/internal/render/render_test.go` (22 lines) and 11 lines of extra loader-warning assertions in `src/cmd/gig/doctor_test.go`. That breaks operator plan Rule 4 for those tests. The history has not been rewritten: moving them into an earlier commit after the fact would show an order that did not happen. **The user accepted this deviation on 2026-12-03** (asked during rework cycle 1; they chose "accept and record" over splitting the commit or stopping at review). Review treats A-019 as accepted for commit `4ded3a6` and still checks that no test touches the real `~/.config/gig/` or `~/.local/state/gig/`. The rework (Phase 5) commits its tests first; A-034 checks that.
+
+- **Resolve-path cost.** A coverage-instrumented `gig who session --json` from `repo/a/b` with an empty home and no `gig.yaml` executed the additional `os.Lstat` at `src/internal/config/dir.go:24` eight times. Four calls checked optional directories, one checked `config.yaml`, and three checked for `gig.yaml`. The pre-U7 loaders used the original read or stat result for each of those paths. The operator’s U7 Brief requires preserving lookup cost.
 
 ## Deletion Candidates
 
 - `src/internal/models/cache.go:26` — The remaining callers in `internal/models` and its tests can call `config.StateDir` directly. The wrapper only forwards the call.
+- `src/internal/presets/repo.go:41` — Only tests call the path-only `FindRepoFile` wrapper after `loadRepo` switched to `findRepoFile`. Those tests can verify the path from the implementation directly.
 
 ## Assumptions
 

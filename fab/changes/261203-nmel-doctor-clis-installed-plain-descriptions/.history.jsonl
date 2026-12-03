@@ -14,3 +14,4 @@
 {"event":"review","result":"failed","ts":"2026-12-03T15:49:16Z"}
 {"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-03T15:49:16Z"}
 {"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-03T15:55:57Z"}
+{"event":"review","result":"failed","ts":"2026-12-03T16:01:13Z"}
