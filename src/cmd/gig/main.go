@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/sahil87/gig/internal/envelope"
+	"github.com/sahil87/gig/internal/suggest"
 	"github.com/spf13/cobra"
 )
 
@@ -60,7 +61,7 @@ that assign them to roles (preset), let a tool register the roles it uses
 	root.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
 		if c == root {
 			if name := unknownCommand(root, rawArgs); name != "" {
-				return unknownCommandError(name, root.CommandPath())
+				return unknownCommandError(root, name)
 			}
 		}
 		return envelope.Usage("%v", err)
@@ -114,7 +115,7 @@ const rosterHint = "gig <role> starts one; gig preset use <name> changes the def
 // an unknown command as a usage error.
 func runRoot(cmd *cobra.Command, args []string) error {
 	if len(args) > 0 {
-		return unknownCommandError(args[0], cmd.CommandPath())
+		return unknownCommandError(cmd, args[0])
 	}
 	if err := runRoster(cmd, lookupRequest{}); err != nil {
 		return err
@@ -123,8 +124,24 @@ func runRoot(cmd *cobra.Command, args []string) error {
 	return err
 }
 
-func unknownCommandError(name, path string) error {
-	return envelope.Usage("unknown command %q for %q", name, path)
+func unknownCommandError(root *cobra.Command, name string) error {
+	clause := ""
+	if nearest, ok := suggest.Nearest(name, commandSuggestionCandidates(root)); ok {
+		clause = suggest.Clause(nearest)
+	}
+	return envelope.Usage("unknown command %q for %q%s", name, root.CommandPath(), clause)
+}
+
+// commandSuggestionCandidates lists visible root commands in Cobra's name
+// order. Role shorthand can append known roles here after the commands.
+func commandSuggestionCandidates(root *cobra.Command) []string {
+	var names []string
+	for _, cmd := range root.Commands() {
+		if !cmd.Hidden {
+			names = append(names, cmd.Name())
+		}
+	}
+	return names
 }
 
 // unknownCommand returns the first positional token of rawArgs when it does

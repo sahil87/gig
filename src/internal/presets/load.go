@@ -10,6 +10,7 @@ import (
 
 	"github.com/sahil87/gig/internal/config"
 	"github.com/sahil87/gig/internal/roles"
+	"github.com/sahil87/gig/internal/suggest"
 )
 
 //go:embed shipped/*.yaml
@@ -199,7 +200,12 @@ func (s *Set) Names() []string { return sortedNames(s.flat) }
 
 // UnknownError is the error for a name that is not a usable preset.
 func (s *Set) UnknownError(name string) error {
-	return fmt.Errorf("unknown preset %q (known: %s)", name, strings.Join(s.Names(), ", "))
+	names := s.Names()
+	clause := ""
+	if nearest, ok := suggest.Nearest(name, names); ok {
+		clause = suggest.Clause(nearest)
+	}
+	return fmt.Errorf("unknown preset %q%s (known: %s)", name, clause, strings.Join(names, ", "))
 }
 
 // Entry is one usable preset as defined, with where it came from.

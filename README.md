@@ -37,7 +37,8 @@ Built so far:
   the session's CLI, while `review` and `quick` follow the worker's CLI. A tool
   can register more roles with `gig role add <name> --by <tool>` (stored in
   `~/.config/gig/roles.d/<tool>.yaml`). Presets can assign registered roles and
-  lookups resolve them without a warning.
+  lookups resolve them without a warning. A near miss of a known role is a usage
+  error with a suggestion. Other unknown roles warn and resolve as a `worker`.
 - **Presets, the only saved choice:** a preset assigns a CLI, model and effort
   to roles and may `extends` another. Four ship (`claude`, `codex`,
   `claude-codex`, `claude-kimi`); yours live in `~/.config/gig/presets/`. A scope
