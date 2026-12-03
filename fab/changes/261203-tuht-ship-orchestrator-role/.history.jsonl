@@ -1,0 +1,6 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-03T07:12:50Z"}
+{"args":"Ship a fifth gig role, orchestrator: a kind of session (follows the session's CLI, own cheaper model entry per CLI definition) for conversational coordinators such as hexokit's operator chat; stop using the word orchestrator for gig's callers","cmd":"fab-new","event":"command","ts":"2026-12-03T07:12:50Z"}
+{"delta":"+4.1","event":"confidence","score":4.1,"trigger":"calc-score","ts":"2026-12-03T07:14:38Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-03T07:15:05Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-03T07:15:41Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-03T07:17:15Z"}

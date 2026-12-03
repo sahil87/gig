@@ -38,7 +38,7 @@ func newRootCmd(rawArgs []string) *cobra.Command {
 		Long: `Agent CLI roster — which agent plays which role, and how to start it.
 
 gig is the one place that answers "which agent CLI, model and effort for this
-role, here?" so that orchestrators (fab, hexokit) and people ask the same
+role, here?" so that tools (fab, hexokit) and people ask the same
 question the same way. This build can answer the question (who), start the
 agent for a role (start) or run it headless on a prompt (run), list the agent
 CLIs it knows (clis) and the models each offers (models), keep the presets

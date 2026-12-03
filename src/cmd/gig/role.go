@@ -22,10 +22,9 @@ func roleCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "role",
 		Short: "List, register and remove the roles tools define",
-		Long: `List, register and remove roles. gig ships four roles (session, worker, review,
-quick) and assigns them no meaning beyond resolution; a tool that plays others
-(fab's stages, hexokit's operator) registers them here so that presets may
-assign them and a lookup of them does not warn.
+		Long: `List, register and remove roles. gig ships five roles (session, orchestrator,
+worker, review, quick) for resolution. A tool can register more here so presets
+can assign them and lookups resolve without a warning.
 
 A tool's registrations live in ~/.config/gig/roles.d/<tool>.yaml, one file per
 tool, written only by gig role add and rm. A role stays registered until every
@@ -120,7 +119,7 @@ it takes the worker's CLI settings unless a preset or CLI says otherwise.
 Exit codes: 0 success, 1 a shipped role name or no $HOME, 2 usage error (no
 --by, an invalid name, a bad --about).`,
 		Example: `  gig role add triage --by fab
-  gig role add operator --by hexokit --about "the operator chat" --json`,
+  gig role add hydrate --by fab --about "writes the docs after a change" --json`,
 		Args: usageArgs(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			t, err := parseRoleTarget(args, by)

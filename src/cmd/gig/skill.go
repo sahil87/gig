@@ -27,7 +27,7 @@ var skillBundle []byte
 // Hidden) so it appears in `gig -h` and the help-dump tree.
 //
 // Per Constitution V this stays in cmd/: writing embedded bytes to stdout is
-// trivial orchestration with no non-trivial logic to push into
+// trivial wiring with no non-trivial logic to push into
 // internal/toolkit. SilenceUsage/SilenceErrors are set on the root command,
 // so no per-command override is needed.
 func skillCmd() *cobra.Command {

@@ -12,7 +12,7 @@ Other tools consume `gig` only through its commands and their machine-readable o
 Answering "who plays this role here" MUST NOT touch the network or block on a slow lookup. A missing or failing optional source (a context provider, a cache, a discovery result) SHALL be skipped with a warning, never turned into a hard failure. Rationale: a broken lookup must never stop an agent from starting.
 
 ### IV. Neutral About Its Callers
-`gig` MUST NOT know about tmux, HexoKit, fab stages or any single orchestrator. Callers supply their context through documented, generic inputs: flags and the context hook. `gig` ships four roles (`session`, `worker`, `review`, `quick`) and lets callers register more; it assigns no meaning to a role beyond resolution. Rationale: the reason this tool exists is that the question was trapped inside two orchestrators.
+`gig` MUST NOT know about tmux, HexoKit, fab stages or any single calling tool. Callers supply their context through documented, generic inputs: flags and the context hook. `gig` ships five roles (`session`, `orchestrator`, `worker`, `review`, `quick`) and lets callers register more. It assigns no meaning to a role beyond resolution. Rationale: the reason this tool exists is that the question was trapped inside two tools.
 
 ### V. Agent CLIs Are Data
 How to start an agent CLI, and how it takes a model and an effort level, SHALL be described in data that ships with the binary and that users can extend or override, not in per-CLI code paths. Rationale: new CLIs and changed flags should not need a code change.
@@ -43,4 +43,4 @@ This tool is part of the shll toolkit and MUST conform to the toolkit's publishe
 
 ## Governance
 
-**Version**: 1.1.0 | **Ratified**: 2026-12-01 | **Last Amended**: 2026-12-01
+**Version**: 1.2.0 | **Ratified**: 2026-12-01 | **Last Amended**: 2026-12-03

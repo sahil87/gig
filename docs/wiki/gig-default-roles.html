@@ -73,18 +73,19 @@ a { color: var(--accent); overflow-wrap: anywhere; }
 <main>
   <header>
     <h1>gig default roles</h1>
-    <p class="lede">Which roles gig ships, decided on 1 December 2026 after a survey of what twenty coding tools and orchestrators call their roles, slots and modes. fab and hexokit derive their roles from this set.</p>
+    <p class="lede">Which roles gig ships, decided on 1 December 2026 after a survey of what twenty coding tools and agent frameworks call their roles, slots and modes. fab and hexokit derive their roles from this set.</p>
   </header>
 
   <section class="block">
     <div class="pad">
-      <h2>The four roles</h2>
-      <p class="why">Each agent CLI's definition gives one model and effort for each of these four. There is no separate strength scale.</p>
+      <h2>The five roles</h2>
+      <p class="why">Agent CLI definitions can set separate model and effort defaults for each role.</p>
     </div>
     <div class="tw"><table>
       <thead><tr><th>Role</th><th>In one line</th><th>Kind of</th><th>Others call it</th></tr></thead>
       <tbody>
         <tr><td class="r">session</td><td>Who you talk to. Used when no role is given.</td><td>—</td><td>main, default, build, Agent, chat</td></tr>
+        <tr><td class="r">orchestrator</td><td>Who coordinates the work.</td><td class="r">session</td><td>orchestrator, lead</td></tr>
         <tr><td class="r">worker</td><td>Who does the work.</td><td>—</td><td>worker, editor, Act, dev, task</td></tr>
         <tr><td class="r">review</td><td>Who checks the work.</td><td class="r">worker</td><td>reviewer, code-review, qa, oracle</td></tr>
         <tr><td class="r">quick</td><td>Who does the small stuff: commit and PR text, summaries, names, unattended checks.</td><td class="r">worker</td><td>weak, small_model, commit_message_model</td></tr>
@@ -93,8 +94,8 @@ a { color: var(--accent); overflow-wrap: anywhere; }
     <div class="pad">
       <ul>
         <li><b>Session and worker are the two kinds of agent.</b> They are not "interactive" and "headless": the verb decides that. <code>gig start worker</code> gives a worker you can talk to; <code>gig run worker</code> runs the same worker headless.</li>
-        <li><b>review and quick are kinds of worker.</b> A preset that only says <code>worker: codex</code> moves all three, and either can be set on its own.</li>
-        <li><b>Consumers can register finer roles</b>, for example fab registering <code>hydrate</code>. A registered role has no parent to choose: every role other than <code>session</code> uses <code>worker</code>'s assignment when it has none of its own. An unregistered name is treated the same way, with a warning.</li>
+        <li><b>orchestrator follows the session's CLI.</b> <code>review</code> and <code>quick</code> follow the worker's CLI. Presets can set each role independently.</li>
+        <li><b>Tools can register finer roles</b>, for example fab registering <code>hydrate</code>. A registered role follows the worker's CLI by default. An unregistered name follows the same rule with a warning.</li>
       </ul>
     </div>
   </section>
@@ -111,11 +112,14 @@ a { color: var(--accent); overflow-wrap: anywhere; }
         <tr><td class="r">hydrate</td><td>fab</td><td class="r">worker</td><td>fab can register it under worker if it needs tuning separately</td></tr>
         <tr><td class="r">review</td><td>fab</td><td class="r">review</td><td>Same name</td></tr>
         <tr><td class="r">fast</td><td>fab</td><td class="r">quick</td><td>Ship mechanics</td></tr>
-        <tr><td class="r">operator</td><td>hexokit</td><td class="r">quick and session</td><td>The unattended runs use quick; the operator chat you talk to uses session</td></tr>
+        <tr><td class="r">operator</td><td>hexokit</td><td class="r">quick and orchestrator</td><td>The unattended runs use quick. The operator chat uses orchestrator.</td></tr>
         <tr><td>tab auto-naming</td><td>hexokit</td><td class="r">quick</td><td>Has no role today</td></tr>
       </tbody>
     </table></div>
-    <div class="pad"><p class="why">Why four is enough: fab's six roles have only three distinct settings today. <code>default</code> and <code>review</code> are both the strongest model at high effort, <code>doing</code> and <code>hydrate</code> share the next, and <code>operator</code> and <code>fast</code> share the cheapest. review keeps its own role because it is the one most often moved to another vendor.</p></div>
+    <div class="pad">
+      <p class="why"><b>Why five is enough.</b> The five roles cover conversation, coordination, implementation, review and small tasks. Review keeps its own role because it is the one most often moved to another vendor.</p>
+      <p class="why"><time datetime="2026-12-03">2026-12-03</time> — The separate lead role set aside in the first design ships as <code>orchestrator</code>. The operator chat can use a cheaper model than <code>session</code>, and a registered role would follow the worker's CLI.</p>
+    </div>
   </section>
 
   <section class="block">
@@ -140,7 +144,7 @@ night-shift:
   <section class="block">
     <div class="pad">
       <h2>What other tools ship</h2>
-      <p class="why">Each bar counts the tools, out of 20 surveyed, that ship a named role, slot or mode for that job. Dark bars are the jobs gig's four roles cover.</p>
+      <p class="why">Each bar counts the tools, out of 20 surveyed, that ship a named role, slot or mode for that job. Dark bars are the jobs gig's five roles cover.</p>
       <div class="chart" id="chart" role="img" aria-label="Bar chart of how many of 20 tools ship each kind of role"></div>
       <div class="key"><span><i style="background:var(--bar-in)"></i>covered by a gig role</span><span><i style="background:var(--bar)"></i>not shipped; a consumer can register it</span></div>
       <p class="why">Planner and explorer are the most common roles elsewhere and are left out on purpose: planning happens in the session, exploring is something an agent does internally, and nothing in fab or hexokit starts an agent for either.</p>
@@ -152,9 +156,8 @@ night-shift:
       <h2>Considered and set aside</h2>
       <ul>
         <li><b>Seven roles</b> (main, plan, build, review, explore, quick, lead): too many to reason about.</li>
-        <li><b>A strength scale</b> (strong, standard, fast) that roles point at: a second vocabulary to learn on top of the roles. With four roles, the roles are the levels.</li>
-        <li><b>Only session and worker</b>, with everything else registered by consumers: review and quick are useful to anyone, with or without fab.</li>
-        <li><b>A separate lead role for the operator:</b> its unattended runs fit quick and its chat fits session.</li>
+        <li><b>A strength scale</b> (strong, standard, fast) would add a second vocabulary to the model and effort defaults already set by role.</li>
+        <li><b>Only session and worker</b> would require tools to register coordination, review and small-task roles that are useful across callers.</li>
       </ul>
     </div>
   </section>
@@ -186,7 +189,7 @@ night-shift:
 <script>
 const G = [
   ["Planner / architect", 12, 0], ["Main interactive", 11, 1], ["Explorer / read-only", 10, 0],
-  ["Implementer / worker", 8, 1], ["Cheap utility", 6, 1], ["Orchestrator", 6, 0],
+  ["Implementer / worker", 8, 1], ["Cheap utility", 6, 1], ["Orchestrator", 6, 1],
   ["Research / web", 6, 0], ["General subagent", 5, 0], ["Reviewer / critic", 4, 1],
   ["Debug", 3, 0], ["Docs helper", 3, 0], ["Second opinion", 2, 0], ["Fallback", 1, 0]
 ];

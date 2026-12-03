@@ -6,7 +6,7 @@
 
 The agent CLI roster. `gig` is the one place that answers "which agent CLI,
 model and effort plays this role, here?" and knows how to start that agent, so
-that orchestrators and people ask the same question the same way.
+that tools and people ask the same question the same way.
 
 **Status: lookup, presets, launching, hooks, roles and models.** `gig who`
 answers the question, `gig clis` lists the agent CLIs it knows, `gig models`
@@ -18,8 +18,8 @@ tool register the roles it uses. The design is in
 
 ## Why
 
-Agent orchestration keeps asking one question: which agent for what, and how do
-I start it. Today the answer is split. [fab-kit](https://github.com/sahil87/fab-kit)
+Running agents keeps raising one question about which agent to use for a role
+and how to start it. Today the answer is split. [fab-kit](https://github.com/sahil87/fab-kit)
 holds the launch table, roles and presets; [HexoKit](https://github.com/sahil87/hexokit)
 holds the per-group and per-workspace choices and has to reach into fab's
 config to use them. `gig` takes that question out of both.
@@ -32,10 +32,12 @@ Built so far:
   and how it takes a model and an effort level. Four ship in the binary
   (`claude`, `codex`, `agy`, `kimi`); files in `~/.config/gig/clis/` add more or
   replace a shipped one.
-- **Roles:** `session`, `worker`, `review` and `quick`, each with a default
-  model and effort per CLI. A tool registers more with `gig role add <name> --by
-  <tool>` (stored in `~/.config/gig/roles.d/<tool>.yaml`); a registered role may
-  be assigned in presets and resolves without a warning.
+- **Shipped roles** are `session`, `orchestrator`, `worker`, `review` and `quick`,
+  each with model and effort defaults per CLI. By default, `orchestrator` follows
+  the session's CLI, while `review` and `quick` follow the worker's CLI. A tool
+  can register more roles with `gig role add <name> --by <tool>` (stored in
+  `~/.config/gig/roles.d/<tool>.yaml`). Presets can assign registered roles and
+  lookups resolve them without a warning.
 - **Presets, the only saved choice:** a preset assigns a CLI, model and effort
   to roles and may `extends` another. Four ship (`claude`, `codex`,
   `claude-codex`, `claude-kimi`); yours live in `~/.config/gig/presets/`. A scope
