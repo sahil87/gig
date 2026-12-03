@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -246,6 +247,58 @@ func TestRoleAdd_RefusesShippedRole(t *testing.T) {
 				t.Error("a refused add must not write")
 			}
 		})
+	}
+}
+
+func TestRoleAdd_RefusesCommandNames(t *testing.T) {
+	for _, name := range []string{"run", "help-dump", "help", "completion", "__complete", "__completeNoDesc"} {
+		t.Run(name, func(t *testing.T) {
+			o := opts{home: t.TempDir()}
+			args := []string{"role", "add", name, "--by", "t"}
+			message := fmt.Sprintf("%q is a gig command and cannot be registered as a role", name)
+			assertNameError(t, runEnv(t, o, args...), 1, "", message)
+			if exists(filepath.Dir(roleFilePath(o.home, "t"))) {
+				t.Error("a refused add must not create roles.d")
+			}
+			assertNameError(t, runEnv(t, o, append(args, "--json")...), 1, "operational", message)
+			if exists(filepath.Dir(roleFilePath(o.home, "t"))) {
+				t.Error("a refused JSON add must not create roles.d")
+			}
+		})
+	}
+}
+
+func TestRole_PreexistingCommandName(t *testing.T) {
+	f := newFake(t)
+	f.agent("claude")
+	o := f.opts()
+	const initial = "roles: {models: {about: old registration}}\n"
+	path := writeRoles(t, o.home, "t", initial)
+	assertNameError(t, runEnv(t, o, "role", "add", "models", "--by", "t"), 1, "",
+		`"models" is a gig command and cannot be registered as a role`)
+	if got := readFile(t, path); got != initial {
+		t.Errorf("a refused add changed the file to %q, want %q", got, initial)
+	}
+
+	env, r := whoJSON(t, o, "models")
+	if !env.Result.Registered || r.stderr != "" || len(env.Warnings) != 0 {
+		t.Errorf("registered %v, stderr %q, warnings %v", env.Result.Registered, r.stderr, env.Warnings)
+	}
+	if list := roleNames(roleList(t, o)); !contains(list, "models") {
+		t.Errorf("role ls = %v, want it to list models", list)
+	}
+	if roster := runEnv(t, o, "who", "--all"); roster.exit != 0 || roster.stderr != "" ||
+		!regexp.MustCompile(`(?m)^models\s+claude\s+`).MatchString(roster.stdout) {
+		t.Errorf("gig who --all = %+v, want a models row with no warning", roster)
+	}
+	if got := runEnv(t, o, "run", "models"); got != (result{stdout: "out", stderr: "err"}) || !f.ran() {
+		t.Errorf("gig run models = %+v, want the agent's output and exit 0", got)
+	}
+
+	roleOK(t, o, "add", "triage", "--by", "t")
+	roleOK(t, o, "rm", "models", "--by", "t")
+	if got := roleNames(roleList(t, o)); !reflect.DeepEqual(got, append(shippedRoleNames, "triage")) {
+		t.Errorf("role ls = %v, want the shipped roles plus only triage", got)
 	}
 }
 

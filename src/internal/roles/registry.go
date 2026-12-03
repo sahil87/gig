@@ -240,13 +240,16 @@ func sortedKeys[V any](m map[string]V) []string {
 // Add registers role for tool in <root>/roles.d/<tool>.yaml and writes only
 // that file, atomically. It is idempotent: a role already registered with the
 // same about leaves the file alone, and a different about replaces the stored
-// one. A shipped role cannot be registered.
-func Add(root, role, tool, about string) error {
+// one. Shipped roles and names reserved by the caller cannot be registered.
+func Add(root, role, tool, about string, reserved map[string]struct{}) error {
 	if err := checkNames(role, tool); err != nil {
 		return err
 	}
 	if IsShipped(role) {
 		return fmt.Errorf("%q is a shipped role and cannot be registered", role)
+	}
+	if _, isReserved := reserved[role]; isReserved {
+		return fmt.Errorf("%q is a gig command and cannot be registered as a role", role)
 	}
 	path := Path(root, tool)
 	reg, err := readForUpdate(path)

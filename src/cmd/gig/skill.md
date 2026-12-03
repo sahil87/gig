@@ -5,8 +5,7 @@ People and tools such as `fab` and `hexokit` use the same commands.
 
 ## When to use
 
-Inspect a role and its launch argv with `gig who <role> --json`. Use `gig start`
-for an interactive agent or `gig run` for one headless prompt.
+Inspect a role and its launch argv with `gig who <role> --json`.
 
 ## Commands
 
@@ -15,7 +14,8 @@ for an interactive agent or `gig run` for one headless prompt.
 - `gig who --all [--preset P] [--json]` prints the roster for the current directory,
   with shipped roles first and registered roles by name. Bare `gig` prints the same table.
 - `gig start|run [role] [single-role lookup flags] [-- args…]` starts the agent or
-  runs it headless on a prompt from stdin. `gig clis [show <name>]` lists CLI definitions.
+  runs it headless on a prompt from stdin. `gig <role>` is `gig start <role>` for a
+  known role. Commands win. `gig clis [show <name>]` lists CLI definitions.
 - `gig preset ls|show <name>` — presets with source and the machine default; one
   as written. `use <name>` / `use --clear` set or clear the default. `put <name>`
   creates or replaces one from JSON on stdin; `set <name> <field> <value>`,
@@ -74,9 +74,8 @@ gets 300 ms, then its process group is killed. One with nothing to say is silent
 one that fails, times out, is missing or answers badly is skipped with a warning.
 
 `gig role add <name> --by <tool>` writes `~/.config/gig/roles.d/<tool>.yaml`
-(`roles: {<name>: {about?}}`). A role stays known until every tool removes it; a
-shipped name is refused (exit 1). Unreadable hook or role files are skipped with
-a warning.
+(`roles: {<name>: {about?}}`). A role stays known until every tool removes it. A shipped
+role name or gig command name is refused (exit 1). Unreadable files warn and are skipped.
 
 ## Model discovery
 
@@ -117,10 +116,11 @@ Exit 0 if any CLI answered, else 1. `who`, `start`, `run` never discover.
 
 ## Errors and exit codes
 
-`0` success. `1` operational failure (unknown CLI or preset, refused write,
-shipped role name, no CLI answering `gig models`, `$HOME` unset). `2` usage error
-(bad flag, argument count, field path, stdin JSON, invalid name or near-miss role).
-An unknown top-level command or preset suggests the closest near-miss name.
+`0` success. `1` operational failure (unknown CLI or preset, refused write, reserved
+role name, no CLI answering `gig models`, `$HOME` unset). `2` usage error (bad flag,
+argument count, field path, stdin JSON, invalid name or near-miss role).
+An unknown top-level command or preset can get a near-miss suggestion. Command
+suggestions include known roles. An unknown first word is a usage error with no worker fallback.
 Names use 1–64 letters, digits, `_` or `-` and start with a letter, digit or `_`.
 `start` and `run` return the agent's code. Errors go to stderr. With `--json`
 as a flag before `--`, failures also print `{ "schema": 1, "error": {

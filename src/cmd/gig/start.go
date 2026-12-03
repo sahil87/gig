@@ -21,6 +21,8 @@ is given), then replaces itself with the CLI's interactive start command, in
 the current directory, with the same PID, stdin, stdout and stderr. Everything
 after -- is appended to the agent's arguments unchanged.
 
+For a known role, gig <role> is shorthand for gig start <role>.
+
 ` + lookupRoleHelp + `
 
 gig runs the CLI directly, not through a shell, and from your PATH. From a

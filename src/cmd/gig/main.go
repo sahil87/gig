@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/sahil87/gig/internal/envelope"
+	"github.com/sahil87/gig/internal/roles"
 	"github.com/sahil87/gig/internal/suggest"
 	"github.com/spf13/cobra"
 )
@@ -41,6 +42,9 @@ func newRootCmd(rawArgs []string) *cobra.Command {
 With no command, gig prints the roster for the current directory, the same as
 gig who --all.
 
+For a known role, gig <role> starts its agent, the same as gig start <role>.
+Command names take precedence. An unknown first word is a usage error.
+
 gig is the one place that answers "which agent CLI, model and effort for this
 role, here?" so that tools (fab, hexokit) and people ask the same
 question the same way. This build can answer the question (who), start the
@@ -48,28 +52,20 @@ agent for a role (start) or run it headless on a prompt (run), list the agent
 CLIs it knows (clis) and the models each offers (models), keep the presets
 that assign them to roles (preset), let a tool register the roles it uses
 (role) and the context hooks that name a preset for where you are (hook).`,
+		Example: `  gig
+  gig review
+  gig review --cli codex -- --resume
+  gig who --all`,
 		Args:          cobra.ArbitraryArgs,
-		RunE:          runRoot,
 		Version:       version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
 	root.SetUsageTemplate(examplesAfterFlags(root.UsageTemplate()))
-	// Flag-parse errors are usage errors (exit 2), like argument-count errors.
-	// On the root, a misspelt command is reported as such even when flags
-	// follow it (`gig bogus --json`), since the root defines none of them.
-	root.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
-		if c == root {
-			if name := unknownCommand(root, rawArgs); name != "" {
-				return unknownCommandError(root, name)
-			}
-		}
-		return envelope.Usage("%v", err)
-	})
-
+	start := startCmd()
 	root.AddCommand(
 		whoCmd(),
-		startCmd(),
+		start,
 		runCmd(),
 		clisCmd(),
 		modelsCmd(),
@@ -80,6 +76,22 @@ that assign them to roles (preset), let a tool register the roles it uses
 		skillCmd(),
 		helpDumpCmd(),
 	)
+	args, registry := rewriteRoleArgs(root, rawArgs, start.Name())
+	root.SetArgs(args)
+	root.RunE = func(cmd *cobra.Command, args []string) error {
+		return runRoot(cmd, args, registry)
+	}
+	// Flag-parse errors are usage errors (exit 2), like argument-count errors.
+	// On the root, a misspelt command is reported as such even when flags
+	// follow it (`gig bogus --json`), since the root defines none of them.
+	root.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
+		if c == root {
+			if name := unknownCommand(root, rawArgs); name != "" {
+				return unknownCommandError(root, name, registry)
+			}
+		}
+		return envelope.Usage("%v", err)
+	})
 	return root
 }
 
@@ -113,9 +125,9 @@ const rosterHint = "gig <role> starts one; gig preset use <name> changes the def
 
 // runRoot prints the roster and a hint for a bare gig. Stray arguments report
 // an unknown command as a usage error.
-func runRoot(cmd *cobra.Command, args []string) error {
+func runRoot(cmd *cobra.Command, args []string, registry *roles.Registry) error {
 	if len(args) > 0 {
-		return unknownCommandError(cmd, args[0])
+		return unknownCommandError(cmd, args[0], registry)
 	}
 	if err := runRoster(cmd, lookupRequest{}); err != nil {
 		return err
@@ -124,34 +136,41 @@ func runRoot(cmd *cobra.Command, args []string) error {
 	return err
 }
 
-func unknownCommandError(root *cobra.Command, name string) error {
+func unknownCommandError(root *cobra.Command, name string, registry *roles.Registry) error {
+	printWarnings(root, registry.Warnings)
 	clause := ""
-	if nearest, ok := suggest.Nearest(name, commandSuggestionCandidates(root)); ok {
+	if nearest, ok := suggest.Nearest(name, commandSuggestionCandidates(root, registry)); ok {
 		clause = suggest.Clause(nearest)
 	}
 	return envelope.Usage("unknown command %q for %q%s", name, root.CommandPath(), clause)
 }
 
-// commandSuggestionCandidates lists visible root commands in Cobra's name
-// order. Role shorthand can append known roles here after the commands.
-func commandSuggestionCandidates(root *cobra.Command) []string {
+// commandSuggestionCandidates gives priority to visible commands, then shipped
+// roles, then registered roles. Each group is alphabetical.
+func commandSuggestionCandidates(root *cobra.Command, registry *roles.Registry) []string {
+	reserved := reservedCommandNames(root)
 	var names []string
 	for _, cmd := range root.Commands() {
 		if !cmd.Hidden {
 			names = append(names, cmd.Name())
 		}
 	}
+	for _, role := range roleSuggestionCandidates(registry) {
+		if _, isReserved := reserved[role]; !isReserved {
+			names = append(names, role)
+		}
+	}
 	return names
 }
 
-// unknownCommand returns the first positional token of rawArgs when it does
-// not name a subcommand of root, or "" when there is none.
-func unknownCommand(root *cobra.Command, rawArgs []string) string {
-	if found, _, _ := root.Find(rawArgs); found != root {
+// unknownCommand returns the first positional token when Cobra finds no
+// subcommand. An empty result means there is no unknown command to report.
+func unknownCommand(root *cobra.Command, args []string) string {
+	if found, _, _ := root.Find(args); found != root {
 		return ""
 	}
-	for i := 0; i < len(rawArgs); i++ {
-		switch a := rawArgs[i]; {
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
 		case a == "--":
 			return ""
 		case valueFlags[a]:

@@ -131,7 +131,7 @@ func TestAdd_IsIdempotentAndTouchesOnlyItsFile(t *testing.T) {
 	other := writeRoleFile(t, root, "hexokit", "roles:\n  operator: {}\n")
 	otherBefore, _ := os.ReadFile(other)
 
-	if err := Add(root, "triage", "fab", "sorts things"); err != nil {
+	if err := Add(root, "triage", "fab", "sorts things", nil); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(root, "roles.d", "fab.yaml")
@@ -139,7 +139,7 @@ func TestAdd_IsIdempotentAndTouchesOnlyItsFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Add(root, "triage", "fab", "sorts things"); err != nil {
+	if err := Add(root, "triage", "fab", "sorts things", nil); err != nil {
 		t.Fatal(err)
 	}
 	second, _ := os.ReadFile(path)
@@ -151,10 +151,10 @@ func TestAdd_IsIdempotentAndTouchesOnlyItsFile(t *testing.T) {
 	}
 
 	// A different about replaces the stored one; other roles in the file stay.
-	if err := Add(root, "plan", "fab", ""); err != nil {
+	if err := Add(root, "plan", "fab", "", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := Add(root, "triage", "fab", "new text"); err != nil {
+	if err := Add(root, "triage", "fab", "new text", nil); err != nil {
 		t.Fatal(err)
 	}
 	r := Load(root)
@@ -170,18 +170,30 @@ func TestAdd_IsIdempotentAndTouchesOnlyItsFile(t *testing.T) {
 
 func TestAdd_RefusesShippedAndMalformedFile(t *testing.T) {
 	root := t.TempDir()
-	if err := Add(root, "review", "fab", ""); err == nil || !strings.Contains(err.Error(), `"review" is a shipped role and cannot be registered`) {
+	if err := Add(root, "review", "fab", "", nil); err == nil || !strings.Contains(err.Error(), `"review" is a shipped role and cannot be registered`) {
 		t.Errorf("shipped: err = %v", err)
 	}
 	if exists(filepath.Join(root, "roles.d", "fab.yaml")) {
 		t.Error("a refused add must not write")
 	}
 	path := writeRoleFile(t, root, "fab", ": : :")
-	if err := Add(root, "triage", "fab", ""); err == nil {
+	if err := Add(root, "triage", "fab", "", nil); err == nil {
 		t.Error("add over a malformed file must fail rather than discard it")
 	}
 	if got, _ := os.ReadFile(path); string(got) != ": : :" {
 		t.Errorf("malformed file was rewritten: %q", got)
+	}
+}
+
+func TestAdd_RefusesReservedName(t *testing.T) {
+	root := t.TempDir()
+	reserved := map[string]struct{}{"run": {}}
+	const want = `"run" is a gig command and cannot be registered as a role`
+	if err := Add(root, "run", "fab", "", reserved); err == nil || err.Error() != want {
+		t.Errorf("Add returned %v, want %q", err, want)
+	}
+	if exists(filepath.Dir(Path(root, "fab"))) {
+		t.Error("a refused add must not create roles.d")
 	}
 }
 
@@ -232,7 +244,7 @@ func TestAddRemove_RefuseFilesTheReaderSkippedPartsOf(t *testing.T) {
 			root := t.TempDir()
 			path := writeRoleFile(t, root, "fab", c.body)
 			for op, err := range map[string]error{
-				"add": Add(root, "extra", "fab", ""),
+				"add": Add(root, "extra", "fab", "", nil),
 				"rm":  Remove(root, "triage", "fab"),
 			} {
 				if err == nil || !strings.Contains(err.Error(), "cannot update "+path) || !strings.Contains(err.Error(), "fix or remove the file first") {
