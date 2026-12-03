@@ -18,10 +18,13 @@ const signalExitBase = 128
 // plus the signal number when a signal killed it.
 func ExitStatus(state *os.ProcessState) int {
 	if ws, ok := state.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-		return signalExitBase + int(ws.Signal())
+		return SignalExitStatus(ws.Signal())
 	}
 	return state.ExitCode()
 }
+
+// SignalExitStatus gives the shell exit status for a signal.
+func SignalExitStatus(sig syscall.Signal) int { return signalExitBase + int(sig) }
 
 // Isolate starts cmd in its own process group and, when its context ends,
 // kills that whole group, so a child's children die with it instead of holding

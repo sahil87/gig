@@ -45,17 +45,22 @@ on PATH, an unset env reference or no $HOME; 2 usage error.`,
 			if err != nil {
 				return err
 			}
-			out, _, err := req.resolve(cmd, role)
-			if err != nil {
-				return err
-			}
-			l, err := launch.Prepare(out.Decision, launch.Start, extra, os.Environ())
-			if err != nil {
-				return err
-			}
-			return l.Exec()
+			return startRole(cmd, &req, role, extra)
 		},
 	}
 	req.addFlags(cmd, "launch", launchJSONUsage)
 	return cmd
+}
+
+// startRole is the launch path shared by start, shorthand and the menu.
+func startRole(cmd *cobra.Command, req *lookupRequest, role string, extra []string) error {
+	out, _, err := req.resolve(cmd, role)
+	if err != nil {
+		return err
+	}
+	l, err := launch.Prepare(out.Decision, launch.Start, extra, os.Environ())
+	if err != nil {
+		return err
+	}
+	return l.Exec()
 }

@@ -49,7 +49,7 @@ Nothing a tool parses changes shape. JSON gains optional fields only.
 
 | Decision | Choice |
 |---|---|
-| Bare `gig` | Prints the roster for the current directory, not help and not a launch. Help stays at `gig -h` and `gig help` |
+| Bare `gig` | Prints the roster for the current directory, not help and not a launch. Help stays at `gig -h` and `gig help`. The [3 December menu amendment](../../../docs/wiki/gig-menu-study.html) covers terminal invocations. |
 | The roster | `gig who --all`. One row per known role: the four shipped roles in shipped order, then registered roles by name. Bare `gig` prints exactly what `gig who --all` prints, plus one hint line on stderr |
 | Role shorthand | `gig <role>` means `gig start <role>` when `<role>` is a known role (shipped or registered). Start only; a pipe on stdin never turns it into `run` |
 | Shorthand never guesses | A first token that is neither a command nor a known role stays `unknown command`, exit 2. The worker fallback for unregistered roles is reachable only through `gig who|start|run <role>` |
@@ -522,6 +522,7 @@ roster and `gig doctor` exits 0 on this machine.
 - A resume or continue verb. `gig start -- --resume` works; a portable form needs each definition to
   describe resuming.
 - Colors, pagers, or any output that changes with the terminal, other than the one stdin hint in U4.
+  The [3 December menu amendment](../../../docs/wiki/gig-menu-study.html) adds the interactive bare command.
 - Any change to how a role resolves, to the lookup order, or to the hook contract.
 - Changes in fab-kit or hexokit. If the consumer check finds a caller that must change, that is a
   separate step and goes to the user.

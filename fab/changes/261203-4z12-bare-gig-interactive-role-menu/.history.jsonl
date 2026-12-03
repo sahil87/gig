@@ -1,0 +1,7 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-03T14:53:12Z"}
+{"args":"On a terminal, a bare gig shows an interactive menu for picking the role to start (preset tabs across, roles down, model and effort changeable for one launch), instead of printing the roster. Off a terminal nothing changes. Implements docs/wiki/gig-menu-study.html with all five recommendations taken.","cmd":"fab-new","event":"command","ts":"2026-12-03T14:53:12Z"}
+{"delta":"+3.0","event":"confidence","score":3,"trigger":"calc-score","ts":"2026-12-03T15:02:47Z"}
+{"cmd":"fab-switch","event":"command","ts":"2026-12-03T15:03:53Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-03T15:05:01Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-03T15:05:13Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-03T15:23:36Z"}

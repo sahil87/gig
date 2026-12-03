@@ -28,27 +28,40 @@ func runRoster(cmd *cobra.Command, req lookupRequest) error {
 	if err != nil {
 		return err
 	}
-	entries := []resolve.RosterEntry{}
-	warnings := lookup.loadingWarnings
-	for role := range lookup.roster(req.flags) {
-		if role.Err != nil {
-			printWarnings(cmd, uniqueWarnings(warnings))
-			return role.Err
+	entries, warnings, err := lookup.roster(req.flags)
+	printWarnings(cmd, warnings)
+	if err != nil {
+		return err
+	}
+	if req.asJSON {
+		return writeEnvelope(cmd, entries, nil, warnings)
+	}
+	return printRoster(cmd, entries)
+}
+
+// roster resolves all rows before the caller prints the table or opens a menu.
+func (lookup *loadedLookup) roster(flags resolve.Flags) ([]resolve.RosterEntry, []string, error) {
+	roles := lookup.roles.List()
+	entries := make([]resolve.RosterEntry, 0, len(roles))
+	warnings := append([]string{}, lookup.loadingWarnings...)
+	for _, role := range roles {
+		out, err := lookup.resolve(role.Name, flags)
+		if err != nil {
+			return nil, uniqueWarnings(warnings), err
 		}
 		out := role.Outcome
 		entries = append(entries, resolve.RosterEntry{Decision: out.Decision, Sources: out.Sources})
 		warnings = append(warnings, out.Warnings...)
 	}
-	warnings = uniqueWarnings(warnings)
-	printWarnings(cmd, warnings)
-	if req.asJSON {
-		return writeEnvelope(cmd, entries, nil, warnings)
-	}
+	return entries, uniqueWarnings(warnings), nil
+}
+
+func printRoster(cmd *cobra.Command, entries []resolve.RosterEntry) error {
 	decisions := make([]resolve.Decision, len(entries))
 	for i, entry := range entries {
 		decisions[i] = entry.Decision
 	}
-	_, err = fmt.Fprint(cmd.OutOrStdout(), render.Roster(decisions))
+	_, err := fmt.Fprint(cmd.OutOrStdout(), render.Roster(decisions))
 	return err
 }
 

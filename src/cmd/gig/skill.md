@@ -7,8 +7,8 @@ People and tools such as `fab` and `hexokit` use the same commands. Generate she
 
 - `gig who [role] [-p P] [-c C] [-m M] [-e E] [--json]` —
   the decision for a role (default `session`). Flags are one-launch, never saved.
-- `gig who --all [--preset P] [--json]` prints the roster for the current directory,
-  with shipped roles first and registered roles by name. Bare `gig` prints the same table.
+- Use `gig who --all [--preset P] [--json]` for the roster, with shipped roles first
+  and registered roles by name. Bare `gig` opens an interactive menu on a terminal.
 - `gig start [role]` starts the agent. `gig run [role] [prompt]` takes a prompt argument or stdin.
   Both take lookup flags and `[-- args…]`. For a known role, `gig <role>` is `gig start <role>`. Commands win.
 - `gig clis` lists CLI definitions. `INSTALLED` checks the executable using the definition's session defaults.
