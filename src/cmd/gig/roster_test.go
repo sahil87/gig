@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -16,6 +17,25 @@ func TestRoster_HumanTable(t *testing.T) {
 	r := runEnv(t, opts{}, "who", "--all")
 	if r.exit != 0 || r.stderr != "" || r.stdout != want {
 		t.Errorf("exit %d, stderr %q, stdout:\n%s\nwant:\n%s", r.exit, r.stderr, r.stdout, want)
+	}
+}
+
+func TestRoster_RepoPathWithNewlineKeepsOneLinePerRole(t *testing.T) {
+	dir := filepath.Join(gitRepo(t), "line\nbreak")
+	path := writeFile(t, filepath.Join(dir, "gig.yaml"), "preset: codex\n")
+	r := runEnv(t, opts{dir: dir}, "who", "--all")
+	if r.exit != 0 || r.stderr != "" {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	lines := strings.Split(strings.TrimSuffix(r.stdout, "\n"), "\n")
+	if len(lines) != 5 {
+		t.Fatalf("got %d lines, want a header and four roles: %q", len(lines), r.stdout)
+	}
+	wantSource := "repo " + strings.ReplaceAll(path, "\n", `\n`)
+	for _, line := range lines[1:] {
+		if !strings.HasSuffix(line, wantSource) {
+			t.Errorf("row %q does not end in source %q", line, wantSource)
+		}
 	}
 }
 
@@ -52,6 +72,36 @@ func TestRoster_ExplicitPresetSkipsHooks(t *testing.T) {
 	}
 	if h.ran("context") {
 		t.Error("hook ran despite --preset")
+	}
+}
+
+func TestRoster_EmptyPresetMatchesLookupWithoutPreset(t *testing.T) {
+	h := newHookFixture(t)
+	h.register("context", h.script("context", `
+printf 'run\n' >> "$rec/runs"
+printf '%s\n' '{"preset":"codex"}'`))
+	without := runEnv(t, h.opts(), "who", "--all")
+	if without.exit != 0 || without.stderr != "" || !strings.Contains(without.stdout, "hook context") {
+		t.Fatalf("without preset: exit %d, stdout %q, stderr %q", without.exit, without.stdout, without.stderr)
+	}
+	if runs := strings.Count(h.recorded("runs"), "run\n"); runs != 4 {
+		t.Fatalf("without preset: got %d hook runs, want 4", runs)
+	}
+
+	empty := runEnv(t, h.opts(), "who", "--all", "--preset=")
+	if empty != without {
+		t.Errorf("empty preset: got %+v, want %+v", empty, without)
+	}
+	if runs := strings.Count(h.recorded("runs"), "run\n"); runs != 8 {
+		t.Errorf("after an empty preset lookup: got %d cumulative hook runs, want 8", runs)
+	}
+
+	single, _ := h.who("review", "--preset=")
+	if single.Result.Preset != "codex" {
+		t.Errorf("single lookup selected %q, want codex from the hook", single.Result.Preset)
+	}
+	if runs := strings.Count(h.recorded("runs"), "run\n"); runs != 9 {
+		t.Errorf("after a single lookup: got %d cumulative hook runs, want 9", runs)
 	}
 }
 

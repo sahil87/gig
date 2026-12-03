@@ -72,6 +72,35 @@ func TestRoster_AlignsColumnsAndLabelsThePresetSource(t *testing.T) {
 	}
 }
 
+func TestRoster_AlignsByDisplayWidth(t *testing.T) {
+	decisions := []resolve.Decision{
+		{Role: "session", CLI: "claude", Model: "模型模型模型", Effort: "high", Preset: "base"},
+		{Role: "worker", CLI: "claude", Model: "Cafe\u0301", Effort: "medium", Preset: "base"},
+		{Role: "review", CLI: "claude", Model: "ＡＢ", Effort: "low", Preset: "base"},
+		{Role: "quick", CLI: "claude", Model: "sonnet", Effort: "low", Preset: "base"},
+	}
+	const want = "ROLE      CLI      MODEL          EFFORT   PRESET   SOURCE\n" +
+		"session   claude   模型模型模型   high     base     built-in\n" +
+		"worker    claude   Cafe\u0301           medium   base     built-in\n" +
+		"review    claude   ＡＢ           low      base     built-in\n" +
+		"quick     claude   sonnet         low      base     built-in\n"
+	if got := Roster(decisions); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestRoster_EscapesControlCharactersWithinCells(t *testing.T) {
+	decisions := []resolve.Decision{
+		{Role: "session", CLI: "claude", Model: "m\t1", Effort: "high", Preset: "base",
+			Origin: resolve.Origin{Preset: resolve.OriginRepo, PresetPath: "/r\n\r\t\x1b\u0085\u2028/gig.yaml"}},
+	}
+	const want = "ROLE      CLI      MODEL   EFFORT   PRESET   SOURCE\n" +
+		`session   claude   m\t1    high     base     repo /r\n\r\t\x1b\x85\u2028/gig.yaml` + "\n"
+	if got := Roster(decisions); got != want {
+		t.Errorf("Roster = %q, want %q", got, want)
+	}
+}
+
 func TestPresetList_AlignsColumnsAndMarksTheDefault(t *testing.T) {
 	out := PresetList([]presets.Listing{
 		{Name: "claude", Source: "shipped", Description: "one"},
