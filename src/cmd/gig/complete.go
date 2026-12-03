@@ -4,6 +4,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/spf13/cobra"
 
@@ -17,11 +18,14 @@ import (
 
 type completionFunc = func(cmd *cobra.Command, args []string, prefix string) ([]string, cobra.ShellCompDirective)
 
+// completeNames offers the names that start with prefix. It skips an empty
+// name and one with whitespace anywhere: Cobra ends a candidate at a tab or
+// newline and trims it, and the generated Bash script splits it at a space,
+// so accepting such a candidate would insert a different string.
 func completeNames(names []string, prefix string) ([]string, cobra.ShellCompDirective) {
 	var matches []string
 	for _, name := range names {
-		if name != "" && strings.HasPrefix(name, prefix) &&
-			strings.TrimSpace(name) == name && !strings.ContainsAny(name, "\t\n\r") {
+		if name != "" && strings.HasPrefix(name, prefix) && !strings.ContainsFunc(name, unicode.IsSpace) {
 			matches = append(matches, name)
 		}
 	}
