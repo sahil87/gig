@@ -14,8 +14,8 @@ for an interactive agent or `gig run` for one headless prompt.
   the decision for a role (default `session`). Flags are one-launch, never saved.
 - `gig who --all [--preset P] [--json]` prints the roster for the current directory,
   with shipped roles first and registered roles by name. Bare `gig` prints the same table.
-- `gig start|run [role] [same flags] [-- args…]` — start the agent for a role, or
-  run it headless on a prompt from stdin. `gig clis [show <name>]` — CLI definitions.
+- `gig start|run [role] [single-role lookup flags] [-- args…]` starts the agent or
+  runs it headless on a prompt from stdin. `gig clis [show <name>]` lists CLI definitions.
 - `gig preset ls|show <name>` — presets with source and the machine default; one
   as written. `use <name>` / `use --clear` set or clear the default. `put <name>`
   creates or replaces one from JSON on stdin; `set <name> <field> <value>`,
