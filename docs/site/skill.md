@@ -49,9 +49,9 @@ offers, `model` one line (≤128), `extends` a user or shipped preset; `use` too
 
 ## Roles and how they resolve
 
-gig ships `session` (you talk to it), `orchestrator` (coordinates the work),
-`worker` (does the work), `review` (checks it) and `quick` (small stuff). An
-unknown role resolves as a worker with a warning and `registered: false`.
+gig ships `session` (you talk to it), `orchestrator` (coordinates the work), `worker` (does
+the work), `review` (checks it) and `quick` (small stuff). A near miss of a known role is a
+usage error with a suggestion; others warn and resolve as a `worker` (`registered: false`).
 
 1. Use `--cli`, then the preset's `roles.<role>.cli`, then its parent role's
    CLI, then `claude`. `orchestrator` follows `session`, which has no parent.
@@ -117,14 +117,14 @@ Exit 0 if any CLI answered, else 1. `who`, `start`, `run` never discover.
 
 ## Errors and exit codes
 
-`0` success; `1` operational failure (unknown CLI or preset, a refused write or
-shipped role name, no CLI answering `gig models`, `$HOME` unset); `2` usage error
-(bad flag, argument count, field path, stdin JSON, or a role, preset, hook or tool
-name that is not letters, digits, `_`, `-`, ≤64, first not `-`). `start` and `run` exit
-with the agent's own code. With `--json` a failure also prints `{ "schema": 1,
-"error": { "code": "usage" | "operational", "message": "…" } }` on stdout; the
-message always goes to stderr. A `--json` that is another flag's value or follows
-`--` does not count.
+`0` success. `1` operational failure (unknown CLI or preset, refused write,
+shipped role name, no CLI answering `gig models`, `$HOME` unset). `2` usage error
+(bad flag, argument count, field path, stdin JSON, invalid name or near-miss role).
+Unknown command or preset errors suggest the closest name when it is a near miss.
+Names use 1–64 letters, digits, `_` or `-` and start with a letter, digit or `_`.
+`start` and `run` return the agent's code. Errors go to stderr. With `--json`
+as a flag before `--`, failures also print `{ "schema": 1, "error": {
+"code": "usage" | "operational", "message": "…" } }` on stdout.
 
 ## Starting an agent
 
