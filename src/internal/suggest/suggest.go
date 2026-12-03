@@ -12,8 +12,9 @@ const (
 	minLengthForTwoEdits = 6
 )
 
-// Distance returns the case-sensitive optimal-string-alignment distance in
-// runes. Insertions, deletions, substitutions and adjacent swaps each cost one.
+// Distance returns the unrestricted, case-sensitive Damerau-Levenshtein
+// distance in runes. Insertions, deletions, substitutions and adjacent swaps
+// each cost one, including overlapping edits.
 func Distance(a, b string) int {
 	left, right := []rune(a), []rune(b)
 	// Each cell holds the distance between two prefixes, including empty ones.
@@ -25,18 +26,27 @@ func Distance(a, b string) int {
 	for j := range distances[0] {
 		distances[0][j] = j
 	}
+	// Track one-based positions so zero marks a missing previous occurrence.
+	lastRow := make(map[rune]int)
 	for i, from := range left {
+		lastMatchCol := 0
 		for j, to := range right {
-			cost := 0
-			if from != to {
-				cost = 1
+			swapRow, swapCol := lastRow[to], lastMatchCol
+			cost := 1
+			if from == to {
+				cost = 0
+				lastMatchCol = j + 1
 			}
 			best := min(distances[i][j+1]+1, distances[i+1][j]+1, distances[i][j]+cost)
-			if i > 0 && j > 0 && from == right[j-1] && left[i-1] == to {
-				best = min(best, distances[i-1][j-1]+1)
+			if swapRow > 0 && swapCol > 0 {
+				// Delete intervening source runes, swap the pair, then insert
+				// the intervening target runes.
+				swap := distances[swapRow-1][swapCol-1] + (i - swapRow) + 1 + (j - swapCol)
+				best = min(best, swap)
 			}
 			distances[i+1][j+1] = best
 		}
+		lastRow[from] = i + 1
 	}
 	return distances[len(left)][len(right)]
 }
