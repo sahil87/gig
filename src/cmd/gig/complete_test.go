@@ -279,3 +279,58 @@ func TestComplete_RoleShorthand(t *testing.T) {
 	checkCompletion(t, o, clis, ":4", "models", "")
 	checkCompletion(t, o, clis, ":4", "triage", "-c", "")
 }
+
+func TestComplete_AlreadyTypedOverrides(t *testing.T) {
+	m := newModelsEnv(t)
+	o := m.opts("PATH=" + m.tools)
+	for _, tc := range []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"start", "-pclaude", ""}, shippedRoleNames},
+		{[]string{"who", "-ccodex", "re"}, []string{"review"}},
+		{[]string{"who", "-c=codex", "re"}, []string{"review"}},
+		{[]string{"who", "-mopus", "re"}, []string{"review"}},
+		{[]string{"who", "-ehigh", "re"}, []string{"review"}},
+		{[]string{"run", "quick", "-ccodex", ""}, nil},
+		{[]string{"-c", "codex", "re"}, []string{"review"}},
+		{[]string{"-ccodex", "re"}, []string{"review"}},
+		{[]string{"--cli=codex", "re"}, []string{"review"}},
+		{[]string{"--json", "re"}, []string{"review"}},
+		{[]string{"-c", "re"}, nil},
+		{[]string{"who", "--model", "-p", "re"}, []string{"review"}},
+	} {
+		checkCompletion(t, o, tc.want, ":4", tc.args...)
+	}
+	checkCompletion(t, o, nil, ":0", "run", "quick", "--", "-ccodex", "-m", "-p")
+	checkCompletion(t, o, nil, ":4", "-v", "-")
+	checkCompletionRequest(t, o, "__completeNoDesc",
+		[]string{"--all", "--cli", "-c", "--effort", "-e", "--help", "-h", "--json", "--model", "-m", "--preset", "-p"},
+		":4", "who", "-")
+}
+
+func TestComplete_EmptyShortCLI(t *testing.T) {
+	m := newModelsEnv(t)
+	o := m.opts("PATH=" + m.tools)
+	for _, tc := range []struct {
+		flag string
+		want []string
+	}{
+		{"-m", []string{"gemini-3.1-pro-high", "gemini-3.6-flash-low", "opus", "sonnet", "gpt-5.6-luna", "gpt-5.6-sol", "gpt-6-astra"}},
+		{"-e", []string{"low", "medium", "high", "xhigh", "max"}},
+	} {
+		checkCompletion(t, o, tc.want, ":4", "who", "--cli=", tc.flag, "")
+		checkCompletion(t, o, tc.want, ":4", "who", "-c=", tc.flag, "")
+	}
+}
+
+func TestComplete_DashPrefixedOverrideValue(t *testing.T) {
+	m := newModelsEnv(t)
+	o := m.opts("PATH=" + m.tools)
+	writeCLI(t, m.home, "local", "start: [local]\nroles: {worker: {model: '-preview'}}\n")
+	want := []string{"-preview"}
+	checkCompletion(t, o, want, ":4", "who", "--cli", "local", "--model=-p")
+	checkCompletion(t, o, want, ":4", "who", "--cli", "local", "--model", "-p")
+	checkCompletion(t, o, want, ":4", "who", "-c", "local", "-m", "-p")
+	checkCompletionRequest(t, o, "__completeNoDesc", want, ":4", "who", "-clocal", "-m", "-")
+}
