@@ -10,9 +10,8 @@ People and tools such as `fab` and `hexokit` use the same commands. Generate she
 - `gig who --all [--preset P] [--json]` prints the roster for the current directory,
   with shipped roles first and registered roles by name. Bare `gig` prints the same table.
 - `gig start [role]` starts the agent. `gig run [role] [prompt]` takes a prompt argument or stdin.
-  Both take lookup flags and `[-- args…]`. For a known role, `gig <role>` is `gig start <role>`.
-  Commands win.
-- `gig clis` lists CLI definitions. `INSTALLED` shows whether launch can find the start executable.
+  Both take lookup flags and `[-- args…]`. For a known role, `gig <role>` is `gig start <role>`. Commands win.
+- `gig clis` lists CLI definitions. `INSTALLED` checks the executable for `gig start --cli <name>`.
   JSON includes boolean `installed`. `gig clis show <name>` prints the flattened definition.
 - `gig doctor [--json]` checks the local setup and shows how gig picked the session preset.
   The read-only report includes every check. Exit 1 if any check fails, 0 otherwise.
@@ -122,9 +121,10 @@ argument count, field path, stdin JSON, invalid name or near-miss role).
 An unknown top-level command or preset can get a near-miss suggestion. Command
 suggestions include known roles. An unknown first word is a usage error with no worker fallback.
 Names use 1–64 letters, digits, `_` or `-` and start with a letter, digit or `_`.
-`start` and `run` return the agent's code. Errors go to stderr. With `--json`
-as a flag before `--`, failures also print `{ "schema": 1, "error": {
-"code": "usage" | "operational", "message": "…" } }` on stdout.
+`start` and `run` return the agent's code. Gig errors go to stderr. A `--json` flag before `--` also
+prints `{"schema":1,"error":{"code":"usage"|"operational","message":"…"}}` on stdout.
+Failed checks in `gig doctor --json` cause exit 1 with the normal result envelope and empty stderr,
+including when `$HOME` is unset.
 
 ## Starting an agent
 
