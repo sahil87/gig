@@ -77,6 +77,7 @@ func TestPresets_OrchestratorFollowsSessionCLI(t *testing.T) {
 	writePreset(t, home, "worker-only", "roles:\n  worker: { cli: kimi }\n")
 	writePreset(t, home, "own", "extends: split\nroles:\n  orchestrator: { cli: kimi, model: m }\n")
 	writePreset(t, home, "tuned", "extends: split\nroles:\n  orchestrator: { model: m, effort: low }\n")
+	writePreset(t, home, "implicit-claude", "roles:\n  worker: { cli: claude }\n  orchestrator: { model: haiku, effort: low }\n")
 	cases := []struct {
 		name string
 		args []string
@@ -88,7 +89,10 @@ func TestPresets_OrchestratorFollowsSessionCLI(t *testing.T) {
 		{"no session CLI", []string{"orchestrator", "--preset", "worker-only"}, pick{"claude", "sonnet", "medium"}},
 		{"own CLI and model", []string{"orchestrator", "--preset", "own"}, pick{"kimi", "m", ""}},
 		{"same CLI flag", []string{"orchestrator", "--preset", "tuned", "--cli", "codex"}, pick{"codex", "m", "low"}},
-		{"different CLI flag", []string{"orchestrator", "--preset", "tuned", "--cli", "claude"}, pick{"claude", "sonnet", "medium"}},
+		{"different inherited CLI flag", []string{"orchestrator", "--preset", "tuned", "--cli", "claude"}, pick{"claude", "sonnet", "medium"}},
+		{"implicit default CLI", []string{"orchestrator", "--preset", "implicit-claude"}, pick{"claude", "haiku", "low"}},
+		{"flag names implicit default CLI", []string{"orchestrator", "--preset", "implicit-claude", "--cli", "claude"}, pick{"claude", "haiku", "low"}},
+		{"flag changes implicit default CLI", []string{"orchestrator", "--preset", "implicit-claude", "--cli", "codex"}, pick{"codex", "gpt-6-astra", "medium"}},
 		{"model flag", []string{"orchestrator", "--preset", "tuned", "--model", "override"}, pick{"codex", "override", "low"}},
 		{"effort flag", []string{"orchestrator", "--preset", "tuned", "--effort", "high"}, pick{"codex", "m", "high"}},
 	}
