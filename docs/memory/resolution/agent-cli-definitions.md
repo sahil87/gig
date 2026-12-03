@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Agent CLI definitions covering YAML format, placeholders and the empty-argument drop rule, headless prompt delivery, env references, the discover key, extends flattening, the four shipped definitions, user overrides and additions, and fail-open validation."
+description: "Agent CLI definitions covering YAML format and shipped descriptions, placeholders, empty-argument dropping and executable lookup, headless prompt delivery, env references, model discovery, extends flattening, user overrides and fail-open validation."
 ---
 # Agent CLI Definitions
 
@@ -17,7 +17,7 @@ A definition SHALL be a YAML file whose keys are `description`, `start`, `run`, 
 
 | Key | Meaning |
 |-----|---------|
-| `description` | One line shown by `gig clis`; shipped ones record their provenance |
+| `description` | One plain line for display in `gig clis` |
 | `start` | Argument list that starts an interactive session. Required, non-empty after flattening |
 | `run` | Argument list for a headless run. Optional |
 | `prompt` | How a prompt is delivered: `stdin` (default), `argument`, or `flag:<name>` such as `flag:-p` |
@@ -53,6 +53,9 @@ After substitution, an argument containing a placeholder whose value is empty SH
 - **WHEN** `gig who --cli kimi` runs
 - **THEN** `start` is `["kimi","--auto"]` and `run` is `["kimi"]`
 
+### Requirement: Installed executable
+A definition is installed when the launch lookup finds the first surviving argument of its substituted, flattened `start`. `gig clis` and the unused-CLI check in doctor use the definition's `session` model and effort, the role `session` and the working directory basename where needed. For a CLI used by the roster, doctor checks the executable in each role's resolved `start`. See [commands](/cli/commands.md#requirement-gig-clis).
+
 ### Requirement: `discover`
 `discover` is an optional map with exactly one of:
 
@@ -70,7 +73,7 @@ After substitution, an argument containing a placeholder whose value is empty SH
 
 An unknown key under `discover` is a validation error (strict decode). An invalid user file is skipped with a warning like any other.
 
-`gig clis show` prints `discover` (human YAML and JSON) when the flattened definition has one and omits it otherwise; the `gig clis` list is unchanged.
+`gig clis show` prints `discover` in human YAML and JSON when the flattened definition has one and omits it otherwise.
 
 #### Scenario: Both keys
 - **GIVEN** a user file `clis/x.yaml` with `discover: { reader: codex, argv: [a] }`
@@ -81,7 +84,7 @@ An unknown key under `discover` is a validation error (strict decode). An invali
 When `run` is absent or empty after flattening, `can.run` SHALL be `false` whatever the file says, and `command.run` is omitted from JSON output. When `run` is present, `can.run` defaults to `true` and the file may set it `false`.
 
 ### Requirement: `env` references
-Each `env` value SHALL match `^\$[A-Za-z_][A-Za-z0-9_]*$`. A literal value is a validation error that names the key and never echoes the value (Constitution VII). `gig who`, `gig clis` and the JSON output report the references verbatim and never expand them; only `gig start` and `gig run` read the values, at launch (below).
+Each `env` value SHALL match `^\$[A-Za-z_][A-Za-z0-9_]*$`. A literal value is a validation error that names the key and never echoes the value (Constitution VII). `gig who --json` and `gig clis show` report the references verbatim. `gig doctor` checks whether each reference is set and nonempty and prints variable names only. `gig start` and `gig run` expand the values into the agent's environment at launch.
 
 ### Requirement: Launch applies `prompt` and `env`
 `gig start` and `gig run` SHALL apply a flattened definition as follows (command behavior is in [commands](/cli/commands.md)):
@@ -118,7 +121,7 @@ A chain longer than 5 definitions, a cycle, or an unknown parent is a validation
 - **THEN** `command.start` is claude's argument list with `kimi-k3`, `env` is `{"ANTHROPIC_API_KEY": "$MOONSHOT_API_KEY"}`, and `gig who session --cli claude-moonshot` still resolves claude's `opus`
 
 ### Requirement: Shipped definitions
-gig SHALL ship `claude`, `codex`, `agy` and `kimi`. The definitions record their provenance in `description`.
+gig SHALL ship `claude`, `codex`, `agy` and `kimi`. Their `description` values are `Claude Code`, `OpenAI Codex CLI`, `agy (Gemini)` and `Kimi CLI; uses your default_model unless a preset names a model`, respectively. The YAML comments in each shipped file carry provenance.
 
 | CLI | session | orchestrator | worker | review | quick | prompt | `can.effort` | `skill_prefix` |
 |-----|---------|--------------|--------|--------|-------|--------|--------------|----------------|
@@ -133,7 +136,7 @@ gig SHALL ship `claude`, `codex`, `agy` and `kimi`. The definitions record their
 - kimi ships no model for any role, so `-m` drops and kimi uses the user's own default model. Its `run` carries no approval flag because `-p` rejects them.
 - `resume` is `false` and, except for claude, `native` is `false`, for all four.
 - Discovery: claude, codex and kimi carry `discover: { reader: claude }`, `{ reader: codex }` and `{ reader: kimi }`; agy has none (fab had no agy adapter).
-- Provenance: fab 2.31.1 `defaults.yaml` supplies the argument lists and the `session`, `worker`, `review` and `quick` defaults. The descriptions record checks against claude 2.1.325, codex-cli 0.172.0 and kimi 2.7.3, and mark agy as unchecked.
+- The YAML comments cite the corresponding `clis.<name>` key in fab 2.31.1 `defaults.yaml` for the launch flags. They record checks against claude 2.1.325, codex-cli 0.172.0 and kimi 2.7.3, and record that agy was unavailable for checking. The kimi comment records that the definition ships no model and uses the user's `default_model`.
 
 A shipped definition that fails to parse or validate is a build defect and fails the load.
 
@@ -156,6 +159,12 @@ A CLI whose only definition is invalid is unknown: resolving it exits 1 with `un
 - **THEN** only `claude.yaml` is warned about, shipped `claude` keeps `source: shipped`, and `claude-moonshot` resolves against shipped `claude`
 
 ## Design Decisions
+
+### Installation status uses the launch lookup
+**Decision**: `gig clis` and doctor use `launch.Find` on the first surviving argument after launch substitution. The CLI list stores the boolean on `clis.Summary` and uses definition-only session inputs. Doctor checks resolved starts for used CLIs and uses the same definition inputs for unused CLIs.
+**Why**: A single executable lookup gives listing, diagnostics and launch the same search and error rules. Keeping the lookup in `launch` preserves the dependency from `launch` to `clis`.
+**Rejected**: A separate `exec.LookPath` in the list or doctor could diverge from launch. Checking the first written argument would miss the executable exposed by placeholder drops.
+*Introduced by*: 261203-nmel-doctor-clis-installed-plain-descriptions
 
 ### Invalid user definitions fail open
 **Decision**: A malformed `clis/*.yaml` is skipped with a warning and resolution continues with the remaining definitions.

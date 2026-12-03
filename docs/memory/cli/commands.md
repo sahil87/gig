@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "gig command contracts for the roster, role shorthand and dispatch, lookup flags and effort warnings, agent launches and prompt delivery, CLIs and models, presets, hooks and roles. Includes shell completion candidates and parsing, reserved names, near-miss suggestions, human and JSON output, exit codes and help."
+description: "gig command contracts for the roster, role shorthand, lookup flags and effort warnings, agent launches and prompt delivery, CLI installation status, doctor diagnostics and preset sources, models, presets, hooks and roles. Covers completion, reserved names, near-miss suggestions, human and JSON output, exit codes and help."
 ---
 # CLI Commands
 
@@ -11,6 +11,8 @@ description: "gig command contracts for the roster, role shorthand and dispatch,
 gig answers "which agent CLI, model and effort plays this role, here?" and keeps the presets that answer it. Each command is a thin `cobra.Command` constructor in `src/cmd/gig/` that parses flags and calls into `src/internal/`.
 
 A bare `gig` and `gig who --all` show the roster for the current directory. `who`, `clis`, `models`, `preset ls`/`show`, `hook ls` and `role ls` read configuration. `models` lists the models each CLI offers and maintains a droppable cache. See [model-discovery](/resolution/model-discovery.md).
+
+`gig doctor` checks the local setup and explains which preset applies to `session` in the current directory.
 
 The other `preset` subcommands write user presets or the machine default. `hook add`/`rm` write `hooks.d/` and `role add`/`rm` write `roles.d/`. `start` and `run` launch the agent a lookup names. The binary also carries the toolkit plumbing commands (`update`, `skill`, `help-dump`). Configuration details are in [presets](/resolution/presets.md), [context-hooks](/resolution/context-hooks.md) and [role-registration](/resolution/role-registration.md).
 
@@ -152,10 +154,56 @@ run      codex exec --dangerously-bypass-approvals-and-sandbox -m gpt-5.6-sol -c
 ```
 
 ### Requirement: `gig clis`
-`gig clis [--json]` SHALL list every definition, shipped and user after overrides, sorted by name. It takes no arguments. Human form is aligned `NAME`, `SOURCE`, `DESCRIPTION` columns under a header row. JSON `result` is an array of `{name, source: "shipped"|"user", path? (user only), description, extends?, can}` and the envelope omits `sources`; `warnings` lists the skipped invalid user files. Skipped-file warnings also go to stderr.
+`gig clis [--json]` SHALL list every definition, shipped and user after overrides, sorted by name. It takes no arguments. The human table has `NAME`, `SOURCE`, `INSTALLED` and `DESCRIPTION` columns, with `yes` or `no` under `INSTALLED`. The JSON list carries the boolean `installed` on every entry. Skipped-file warnings appear on stderr and in the JSON envelope. See [json-envelope](/cli/json-envelope.md).
+
+To determine `INSTALLED`, gig applies the launch's placeholder substitution and empty-argument drop rule to the flattened `start` and checks the first surviving argument. The values come from the definition's `session` model and effort, the literal role `session`, and the working directory's basename for `{dir}`. Gig loads only CLI definitions for this check. It reads the working directory only when `{dir}` affects the surviving executable. If that read fails, the affected definition reports `no` and the list still succeeds. `launch.Find` checks an explicit path when the argument contains `/` and otherwise searches the caller's `PATH`, rejecting a working-directory match reported as `exec.ErrDot`. An empty command also reports `no`. See [agent-cli-definitions](/resolution/agent-cli-definitions.md#requirement-empty-placeholder-drop).
 
 ### Requirement: `gig clis show <name>`
 `gig clis show <name> [--json]` SHALL show one definition flattened through `extends`, with placeholders left unsubstituted. Human form is a first line `# <name> (shipped)` or `# <name> (user: <path>)` followed by the definition as YAML. JSON `result` is `{name, source, path?, description, extends?, start, run?, prompt, roles, can, env, skill_prefix, discover?}`; `discover` is `{reader}` or `{argv}` and is omitted when the CLI has none. Human form prints it as a `discover:` block. Exactly one argument is required.
+
+### Requirement: `gig doctor [--json]`
+
+`gig doctor` SHALL report local setup checks and how the `session` preset was selected. It takes no positional arguments. Gig performs read-only checks of the configuration and state directories, probes executables without starting agents, and leaves the model cache contents untouched. It runs the normal context hooks for the roster. Gig itself writes no configuration or state files, performs no model discovery and makes no network calls.
+
+#### Checks
+
+The report lists checks in the following order. The roster comprises every known role resolved in registry order from the current directory through the same lookup as `gig who --all` with no flags. Only successfully resolved roles count toward CLI usage.
+
+| Human name | JSON `name` | Status rule |
+|---|---|---|
+| `config root` | `config-root` | `ok` for a readable, searchable `$HOME/.config/gig` directory or an absent path. `fail` if `$HOME` is unset or empty, or the path is inaccessible, is a dangling link or is something other than a directory. |
+| `working directory` | `working-directory` | Emitted only when the working directory cannot be read. `fail` with the read error. |
+| `cli <name>` | `cli:<name>` | One per definition in `gig clis` order. `ok` with the executable paths when lookup succeeds. An unused CLI uses the listing's definition-based check and reports `warn` on failure. For a used CLI, every distinct executable from its roles' resolved `start` commands must be found. Any miss gives `fail` with the lookup error and the roles that use that executable. |
+| `env <cli>` | `env:<cli>` | One per definition with `env` references, in CLI order. `ok` when every referenced variable is nonempty. Unset or empty variables give `fail` for a used CLI and `warn` for an unused one. Details show sorted, distinct `$NAME` references and never their values. |
+| `clis/`, `presets/`, `roles.d/`, `hooks.d/` | `files:clis`, `files:presets`, `files:roles.d`, `files:hooks.d` | `ok` with `all read` for an absent directory or a load without warnings. `warn` for each loader warning, using its text. An unreadable directory or dangling link gives `warn` with the directory read error. These rows cover user files. |
+| `config.yaml` | `config.yaml` | `ok` when it names a usable preset or names none, including an absent file. `warn` for loader warnings, a dangling link or a named but undefined or unusable preset. |
+| `gig.yaml` | `gig.yaml` | `ok` when the nearest file names a usable preset or names none, or when no file is found and there are no path warnings. `warn` for a named but undefined or unusable preset, repository loader warnings, or skipped candidate paths that cannot be accessed, are dangling links or are non-regular files. |
+| `hook <name>` | `hook:<name>` | One per registered hook, in name order. `ok` with the path when `exec.LookPath` finds its `argv[0]`, `warn` with the lookup failure otherwise. This check only tests the executable. |
+| `model cache` | `model-cache` | `ok` for a writable, searchable model cache directory or an absent path. A dangling link, non-directory or access error gives `warn`. The probe checks directory metadata and permissions and creates no files. The path is `$XDG_STATE_HOME/gig/models` for an absolute `$XDG_STATE_HOME`, otherwise `~/.local/state/gig/models`. |
+| `role <name>` | `role:<name>` | One `fail` per role that fails to resolve, with its resolution error, in registry order. The rest of the report still prints. |
+
+Doctor captures path diagnostics immediately after loading and before any context hook runs. This covers the config root, loader paths, hook executables, agent executables and the model cache directory. Doctor checks skipped `gig.yaml` candidates in lookup order before the selected file, using the same search boundary as the loader. It preserves the nearest regular file's preset selection when reporting skipped candidates. The extra path probes live in doctor and ordinary lookups keep their existing filesystem calls. (nmel)
+
+An unset or empty `$HOME` produces only the `config root` failure and summary. If `$HOME` is available and the working directory cannot be read, doctor adds `working directory` after `config root` and still reports the definition-based CLI checks, user directories, `config.yaml`, hook executable checks and model cache check. A definition whose executable needs `{dir}` gives a `warn` with the directory read error. The command skips roster resolution, hook execution, `env` checks, `gig.yaml` and `role <name>` checks in this case. Both degraded reports omit `Here` and exit 1.
+
+#### Human output and exit status
+
+The report goes to stdout. It has one line per check with no header, in three aligned columns for `OK`/`WARN`/`FAIL`, the display name and the detail. The shared column renderer separates columns by three spaces and escapes control characters in details. The summary is `N checks: X ok, Y warn, Z fail`, followed, when available, by a blank line and `Here`. Check warnings appear in the report and stderr is empty for a completed report.
+
+Doctor exits 0 when no check fails, 1 when any check fails and 2 for a usage error. Both human and JSON forms carry the full report at exit 1 when a check fails. The JSON form and usage errors follow [json-envelope](/cli/json-envelope.md#requirement-gig-doctor-result).
+
+#### Here
+
+`Here` shows the preset selection from the roster's `session` lookup, even if its CLI then fails to resolve. It lists registered hooks in run order, then `config.yaml`, `gig.yaml` and `built-in`. A `*` in the first column marks the winning source. Lower-priority config and repository sources still show their outcomes. A hook is labelled `hook <name>` or `hook <name> (<source text>)` when its answer supplies source text. The section uses the records from the normal roster lookup and starts no extra hooks. See [context-hooks](/resolution/context-hooks.md#requirement-per-hook-records).
+
+| Source | Outcome text |
+|---|---|
+| Hook | `named "x"`, `named "x" (not defined)`, `nothing to say`, `failed: <reason>`, `timed out` or `not asked` when an earlier hook won |
+| `config.yaml` | `named "x"`, `named "x" (not defined)` or `names no preset` |
+| `gig.yaml` | `named "x"`, `named "x" (not defined)`, `names no preset` or `none found` |
+| `built-in` | `named "claude"` |
+
+Hook failure reasons include `could not start: <error>`, `exited with status N`, `printed invalid output` and `answered an invalid preset name`.
 
 ### Requirement: `gig models [cli]`
 `gig models [cli] [--json] [--refresh]` SHALL list the models each agent CLI offers and the efforts each accepts. With no argument it covers every definition, shipped and user, sorted by name (the `gig clis` order); with `<cli>` only that one. An unknown CLI is exit 1 with the message `gig who --cli` uses; more than one positional argument or a bad flag is exit 2. `--refresh` skips cache freshness for the requested CLIs and runs discovery again. Discovery, merge and cache behavior, the `from` values and the answered rule are in [model-discovery](/resolution/model-discovery.md).
@@ -237,6 +285,8 @@ run      codex exec --dangerously-bypass-approvals-and-sandbox -m gpt-5.6-sol -c
 
 **`add`** requires `--by`. A missing `--by`, an invalid role or tool name, or an `--about` that spans lines or exceeds 256 characters is a usage error. A shipped role name, a reserved command name or a tool file the reader skipped parts of causes exit 1 and no write. The command-name error is `gig: "<name>" is a gig command and cannot be registered as a role` on stderr, including when the tool already has a registration for that name. With `--json`, the error envelope has code `operational` and the same message without the `gig:` prefix. Re-adding an allowed name is idempotent for the same `--about`. Success prints `registered role "<name>" for "<tool>" (<path>)`. The JSON `result` is the role's `ls` entry after the write. The help includes `gig role add hydrate --by fab --about "writes the docs after a change" --json`.
 
+The root command `doctor` is reserved by this rule. An existing `doctor` role remains accessible through `gig start doctor`, while `gig doctor` dispatches the diagnostic command.
+
 **`rm`**: `--by` is required (usage error when missing, as for an invalid name). A role the tool did not register is exit 1, `role "<name>" is not registered by "<tool>"`; a shipped role is exit 1. Removal succeeds while user presets still assign the role; when no tool registers it any more, it warns `role "<name>" is no longer known; user presets still assign it: <a, b>` (stderr and `warnings`) and edits no preset. Prints `removed role "<name>" for "<tool>"`; JSON `result` is `{name, by: "<tool>", removed: true}`.
 
 ### Requirement: Exit codes
@@ -244,12 +294,12 @@ Exit codes follow the toolkit convention from `src/internal/toolkit/exit.go`:
 
 | Code | Meaning | Cases |
 |------|---------|-------|
-| 0 | success | |
-| 1 | operational failure | unknown CLI (including `gig models <cli>`), unknown preset, unknown `clis show` name, a refused preset write (shipped name, unknown CLI, role or parent, effort not offered, cycle, chain too long, existing target, still extended), `hook rm` of a missing hook, `gig models` when no requested CLI answered, `role add` of a shipped role or gig command name, `role rm` of a role the tool did not register, a role file that cannot be safely rewritten, `$HOME` unset or empty, and before launch: no headless form (`run`), binary not on `PATH`, unset env reference, a failed `Exec` or child start |
+| 0 | success | `gig doctor` with no failed checks, including reports with warnings |
+| 1 | operational failure | any failed `gig doctor` check, unknown CLI (including `gig models <cli>`), unknown preset, unknown `clis show` name, a refused preset write (shipped name, unknown CLI, role or parent, effort not offered, cycle, chain too long, existing target, still extended), `hook rm` of a missing hook, `gig models` when no requested CLI answered, `role add` of a shipped role or gig command name, `role rm` of a role the tool did not register, a role file that cannot be safely rewritten, `$HOME` unset or empty, and before launch: no headless form (`run`), binary not on `PATH`, unset env reference, a failed `Exec` or child start |
 | 2 | usage error | bad or unknown flag, wrong argument count, invalid role or preset name, an unknown role that is a near miss of a known role in `who`, `start` or `run`, `who --all` with a role or any of `--cli`, `--model` or `--effort`, bad preset field path, malformed `put` input, `use` with a name and `--clear` or neither, `hook add` without exactly one name and an argv after `--`, an invalid hook, role or tool name, `role add`/`rm` without `--by`, an over-long or multi-line `--about`, unknown command at the root or in a command group |
 | agent's | after launch through `start`, `run` or role shorthand | `start` and shorthand replace gig with the agent process. `run` returns the child's exit code, or `128 + N` when signal `N` killed it. |
 
-A usage error is any `*envelope.Error` with code `usage`; every other error is operational. Stdout stays empty on failure unless `--json` is on. Once `gig run` has started the agent, a non-zero agent exit is carried to `main` as an exit-code error that exits silently with that code, never as a gig failure.
+A usage error is any `*envelope.Error` with code `usage`. Other errors handled by the command error reporter are operational. For those errors, stdout is empty in human mode and carries the error envelope with `--json`. A failed doctor check carries the full report on stdout in either form. The silent exit-code error carries doctor check failures and non-zero agent exits from `gig run` to `main`.
 
 ### Requirement: Unknown subcommand
 When Cobra finds no subcommand and the first positional token names neither a command nor a known role, gig SHALL report `unknown command "<name>" for "gig"` as a usage error (exit 2). Both the root argument handler and the root flag-error handler use `unknownCommandError`. An unknown command found in the raw arguments takes precedence over a root flag error. The handler writes any registry loading warnings to stderr as `warning: <text>` before the error and suggests a near miss when one qualifies. For example, `gig sesion` reports `gig: unknown command "sesion" for "gig"; did you mean "session"?`. With `--json`, stdout carries the `usage` error envelope. This path ends before preset selection, hooks or worker fallback. (tsr2)
@@ -277,7 +327,7 @@ The scripts from `gig completion <shell>` ask Cobra's hidden `gig __complete <wo
 
 | Position | Candidates in order |
 |---|---|
-| First word at the root | Cobra's visible commands, including `help` and `completion`, then eligible roles in registry order. |
+| First word at the root | Cobra's visible commands, including `doctor`, `help` and `completion`, then eligible roles in registry order. |
 | First positional after leading launch flags at the root | Eligible roles in registry order. |
 | First positional of `who`, `start` and `run` | All known roles in registry order, including roles with reserved command names. `who --all` offers no role. |
 | `--preset`, `-p`, or the first argument of `preset show`, `use` or `cp` | Effective user, repo and shipped presets for the working directory, sorted by name as in `gig preset ls`. `preset use --clear` offers no name. |
@@ -288,6 +338,7 @@ The scripts from `gig completion <shell>` ask Cobra's hidden `gig __complete <wo
 | Second argument of `preset set` or `unset` | `description`, `extends`, then `<role>.cli`, `<role>.model`, `<role>.effort` for each role in registry order. `presets.FieldPaths` shares the field constants with `ParseField`. |
 | `hook rm <name>` | Registered hook names in name order. |
 | `role rm <name>` | Registered role names, sorted, with shipped roles excluded. |
+| Positional after `doctor` | No candidates, with file completion suppressed (`:4`). |
 
 Registry order is `session`, `orchestrator`, `worker`, `review`, `quick`, then registered roles by name. The two root positions that offer shorthand roles exclude every name reserved by a command or alias. Both `--model` and `--effort` use the parsed `--cli` or `-c` override wherever it appears among the words already typed. An unknown CLI yields no candidates. An absent or empty override visits every CLI in name order and keeps each model ID or effort at its first appearance.
 
@@ -302,13 +353,15 @@ A literal `--` ends flag parsing and role shorthand. At the root, `gig __complet
 Unlisted positionals on the commands in the table offer nothing with `:4`. These include a second positional at the root or on `who` or `start`, the `run` prompt, the destinations of `preset cp` and `mv`, and the value of `preset set`. `role rm --by` has no value callback. Cobra 1.8.1 stops completion when the help flag is explicitly set, including `--help=false` or `-h=false`. An explicitly false help flag yields no candidates and `:4`, including after `--` on `start` and `run`.
 
 ### Requirement: Help text
-Command help puts a short summary first and usage examples after the flags (the toolkit help standard). The root `Long` text says that a bare `gig` prints the current directory's roster, the same as `gig who --all`. It describes `gig <role>` as shorthand for `gig start <role>` for a known role, gives commands precedence and calls an unknown first word a usage error. It says `gig completion <shell>` prints a script that completes commands, roles, presets, CLIs, models and efforts. Its Examples include `gig review` and `gig review --cli codex -- --resume`. It names `who`, `start`, `run`, `clis`, `models`, `preset`, `hook` and `role`, and refers to fab and hexokit as tools.
+Command help puts a short summary first and usage examples after the flags (the toolkit help standard). The root `Long` text says that a bare `gig` prints the current directory's roster, the same as `gig who --all`. It describes `gig <role>` as shorthand for `gig start <role>` for a known role, gives commands precedence and calls an unknown first word a usage error. It says `gig completion <shell>` prints a script that completes commands, roles, presets, CLIs, models and efforts. Its Examples include `gig review` and `gig review --cli codex -- --resume`. It names `who`, `start`, `run`, `clis`, `doctor`, `models`, `preset`, `hook` and `role`, and refers to fab and hexokit as tools.
 
 `gig who` help lists `--all` under Flags, describes in `Long` that it lists every known role and accepts only `--preset` and `--json` as lookup options, and shows `gig who --all` in Examples. The command's `Use` string is `who [role]`. Help and `help-dump` display its usage as `gig who [role] [flags]`, with `help-dump` carrying the same root and `who` help text as `-h`.
 
 `gig who`, `start` and `run` help list `-p, --preset`, `-c, --cli`, `-m, --model` and `-e, --effort`, show at least one short-flag example each, and describe the lookup order, hook included. Their shared role paragraph describes the near-miss threshold, the exit 2 suggestion and the worker fallback with a warning for other unknown roles. The shared help explains effort passthrough and the warning when a CLI takes no effort. Both that help and the `--effort` flag description say that unlisted values warn only if the CLI lists effort levels. The flag description marks the override `(not saved)`. `gig start` and `gig run` help state the default role, that the lookup is `gig who`'s, the `--` passthrough, the exit codes, and that gig launches the CLI directly with no shell (a non-interactive caller runs gig under `$SHELL -i -c`).
 
 `gig run` help summarizes a headless launch on a prompt. It gives both prompt sources, explains that an argument requires a role and is delivered as given while gig skips stdin, and describes delivery by mode, leading-`-` prompts on stdin, and the terminal hint. The first example is `gig run quick "summarise the diff"`, followed by a piped example. The `Use` string is `run [role] [prompt] [-- args...]`. Both `-h` and the `help-dump` run node give usage as `gig run [role] [prompt] [-- args...] [flags]`.
+
+`gig clis` help defines `INSTALLED` in terms of the launch executable lookup and names the directory and definition session values used for placeholders. `gig doctor` help summarizes the read-only checks, the `Here` explanation and the report when the working directory is unavailable. It lists exit codes 0, 1 and 2, and gives `gig doctor` and `gig doctor --json` as examples. The `doctor` node in `help-dump` carries the same help text.
 
 `gig models` help puts the summary first, then the cache location (`$XDG_STATE_HOME/gig/`, default `~/.local/state/gig/`), the 24 h lifetime, `--refresh`, that definition models are always listed, that `who`, `start` and `run` never discover or read the cache, and the exit codes, with examples after the flags. `gig preset`, `gig hook`, `gig role` and each subcommand carry a short summary first, examples after the flags, and exit codes in `Long`. `gig hook` help also states the hook contract (stdin, stdout, 300 ms, silent on empty).
 
@@ -318,11 +371,23 @@ The preset write help describes both the CLI's listed levels and the cached mode
 
 ## Design Decisions
 
-### Failures print on stderr always and on stdout as an envelope under `--json`
-**Decision**: `report` in `src/cmd/gig/main.go` writes `gig: <message>` to stderr for every failure and, when `--json` is detected in the raw arguments, also prints the error envelope on stdout.
+### Command errors print on stderr and produce an envelope under `--json`
+**Decision**: `report` in `src/cmd/gig/main.go` writes `gig: <message>` to stderr for usage and operational errors routed to it. When `--json` is detected in the raw arguments, it also prints the error envelope on stdout.
 **Why**: Callers parse stdout and read exit codes; cobra errors raised before `RunE` must be as machine-readable as operational ones (Constitution II).
 **Rejected**: Printing the envelope from each `RunE` only — flag-parse and argument-count errors never reach `RunE`, so `gig who --bogus --json` would emit nothing parsable.
 *Introduced by*: 261201-k9eh-cli-definitions-roles-who
+
+### Doctor checks live in `internal/doctor`
+**Decision**: `internal/doctor` owns the report types and builds checks from loaded inputs and roster results. The command uses the shared loaders and roster iterator and writes the report.
+**Why**: The roster and doctor apply the same role resolution, and check logic stays in `internal/` (Constitution VIII).
+**Rejected**: Giving the command the check logic or giving doctor its own configuration loader, either of which would duplicate responsibility.
+*Introduced by*: 261203-nmel-doctor-clis-installed-plain-descriptions
+
+### Doctor captures path results before roster hooks
+**Decision**: Immediately after loading, doctor probes configuration paths, the model cache directory and executable paths. When hooks are registered, the shared resolver supplies candidate start commands for every usable preset and doctor probes each distinct CLI and executable pair once. The report uses the captured results for the preset each role selects. The extra path probes belong to doctor.
+**Why**: A hook can select any usable preset and can change a path during execution. Capturing paths first makes the report reflect the setup at load time and keeps filesystem work off the ordinary lookup path.
+**Rejected**: Probing after hook execution would let a hook hide or create a path finding. Adding doctor-only missing-path probes to the loaders would add filesystem calls to ordinary lookups.
+*Introduced by*: 261203-nmel-doctor-clis-installed-plain-descriptions
 
 ### Unknown subcommand is a usage error
 **Decision**: The root runs `RunE` with `cobra.ArbitraryArgs` and turns a stray positional into a usage error. The root flag-error handler first checks the raw arguments for an unknown command name. Both paths use `unknownCommandError` to suggest the nearest candidate from visible commands and known roles eligible for shorthand. (lc1o) (tsr2)

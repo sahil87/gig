@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,14 +32,15 @@ stage_metrics:
     intake: {started_at: "2026-12-03T14:53:33Z", driver: fab-new, iterations: 1, completed_at: "2026-12-03T14:59:39Z"}
     apply: {started_at: "2026-12-03T16:48:36Z", driver: fab-continue, iterations: 7, completed_at: "2026-12-03T16:59:50Z"}
     review: {started_at: "2026-12-03T16:59:50Z", driver: fab-continue, iterations: 7, completed_at: "2026-12-03T16:59:50Z"}
-    hydrate: {started_at: "2026-12-03T16:59:50Z", driver: fab-continue, iterations: 1}
+    hydrate: {started_at: "2026-12-03T16:59:50Z", driver: fab-continue, iterations: 1, completed_at: "2026-12-03T17:06:56Z"}
+    ship: {started_at: "2026-12-03T17:06:56Z", driver: fab-continue, iterations: 1}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 1325
-    deleted: 171
-    net: 1154
+    added: 1365
+    deleted: 175
+    net: 1190
     excluding:
         added: 1118
         deleted: 112
@@ -48,8 +49,9 @@ true_impact:
         added: 686
         deleted: 4
         net: 682
-    computed_at: "2026-12-03T16:59:50Z"
-    computed_at_stage: apply
+    computed_at: "2026-12-03T17:06:56Z"
+    computed_at_stage: hydrate
+summary: Adds read-only gig doctor checks and preset diagnostics, reports installed agent CLIs, and gives shipped CLI definitions plain descriptions.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-03T16:59:50Z
+last_updated: 2026-12-03T17:06:56Z

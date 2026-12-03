@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Context hook registration and execution, including per-role hook lookups for a bare gig and gig who --all, preset overrides, hook ordering, process inputs, timeouts, outcomes and source reporting."
+description: "Context hook registration and execution, including per-role roster lookups, preset overrides, hook ordering, process inputs, timeouts, outcome records, lookup source reporting and the gig doctor Here section."
 ---
 # Context Hooks
 
@@ -19,7 +19,7 @@ A hook SHALL be a file `~/.config/gig/hooks.d/<name>.yaml`, one hook per file, t
 argv: [xk, gig-context]
 ```
 
-Any other key is ignored with `<path>: key "x" ignored`. A file that does not parse, has no usable `argv`, or whose stem is not a valid name is skipped whole with `skipping <path>: …`. Reading is fail-open (Constitution III) and a missing `hooks.d/` is treated as empty. Bare `gig`, `gig who` in either mode, `gig start`, `gig run` and `gig hook ls` load hook registrations. `gig hook add` and `gig hook rm` manage the named registration file.
+Any other key is ignored with `<path>: key "x" ignored`. A file that does not parse, has no usable `argv`, or whose stem is not a valid name is skipped whole with `skipping <path>: …`. Reading is fail-open (Constitution III) and a missing `hooks.d/` is treated as empty. Bare `gig`, `gig who` in either mode, `gig start`, `gig run`, `gig doctor` and `gig hook ls` load hook registrations. `gig hook add` and `gig hook rm` manage the named registration file.
 
 #### Scenario: Malformed hook file
 - **GIVEN** `hooks.d/x.yaml` containing `argv: []`
@@ -27,7 +27,7 @@ Any other key is ignored with `<path>: key "x" ignored`. A file that does not pa
 - **THEN** exit 0, a warning names the file, and resolution continues without that hook
 
 ### Requirement: When hooks run
-Hook execution SHALL be limited to single-role `gig who`, `gig start` and `gig run` lookups and the roster lookups from `gig who --all` and bare `gig`. A roster runs the hook stage once per role in order (`session`, `worker`, `review`, `quick`, then registered roles by name), with that role in the request. A non-empty `--preset` skips hook execution for every role. An omitted preset or `--preset=` enables it.
+Hook execution SHALL be limited to single-role `gig who`, `gig start` and `gig run` lookups and the roster lookups from `gig who --all`, bare `gig` and `gig doctor`. A roster runs the hook stage once per role in order (`session`, `orchestrator`, `worker`, `review`, `quick`, then registered roles by name), with that role in the request. A non-empty `--preset` skips hook execution for every role. An omitted preset or `--preset=` enables it. Doctor runs the roster's hooks when the working directory is available.
 
 For each role, hooks run sequentially in byte-wise name order, each at most once with its own time limit. The first answer naming a usable preset ends the hook stage for that role. Preset precedence is `--preset`, hooks, `config.yaml`, the nearest `gig.yaml`, then the shipped `claude`. Every eligible lookup asks the hooks afresh.
 
@@ -82,6 +82,11 @@ Unknown keys in the answer are ignored. The optional `source` is free text shown
 ### Requirement: Hook layer in the decision
 Each role's `sources` SHALL include a `hook` layer for the winning hook, the first hook that named an undefined preset when no hook wins, or an empty result when neither applies. The single-role preset line and the roster's `SOURCE` cell label a hook-selected preset `hook <name>` or `hook <name> (<source>)`. See [json-envelope](/cli/json-envelope.md).
 
+### Requirement: Per-hook records
+`hooks.Outcome.Records` SHALL carry one record per hook asked, in run order. A record identifies the hook and its outcome (`silent`, `named`, `undefined`, `failed` or `timed-out`). Usable and undefined answers carry the named preset and the optional normalized source text. A `failed` record carries the reason. `Set.Run` keeps `Winner`, the first `Undefined` answer and `Warnings` alongside the records and stops at the first usable answer.
+
+`selectPreset` owns preset selection and the resolver exposes the records on `resolve.Outcome.Hooks`. Doctor uses the `session` outcome to render `Here`. A hook past the winner has no record because it was never started, so its row reads `not asked`. The records leave the lookup's process count, ordering, time limits, warnings and JSON source layers unchanged. See [commands](/cli/commands.md#here).
+
 ## Design Decisions
 
 ### Empty hook output is silent
@@ -113,6 +118,12 @@ Each role's `sources` SHALL include a `hook` layer for the winning hook, the fir
 **Why**: Resolver unit tests need no processes, and process spawning stays out of the resolve package (Constitution VIII).
 **Rejected**: `resolve` calling `hooks` directly.
 *Introduced by*: 261201-0sb9-context-hooks-role-registration
+
+### Hook records come from the lookup's existing run
+**Decision**: `Set.Run` records each hook as it classifies the answer, and the resolver passes the records through for doctor to consume.
+**Why**: Doctor can explain the actual preset selection while preserving the lookup's behavior and cost in processes and waits.
+**Rejected**: A second diagnostic run would start extra processes and could give different answers or ask hooks that the lookup skips.
+*Introduced by*: 261203-nmel-doctor-clis-installed-plain-descriptions
 
 ### Hook and agent runners share one exit-status helper
 **Decision**: `src/internal/proc` holds `ExitStatus`, the exit code or `128 + N` for a signal, used by `launch` and `hooks`.
