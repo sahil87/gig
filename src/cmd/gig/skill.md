@@ -1,11 +1,7 @@
 # gig skill bundle
 
 `gig` resolves and starts the agent CLI for each role in the current directory.
-People and tools such as `fab` and `hexokit` use the same commands.
-
-## When to use
-
-Inspect a role and its launch argv with `gig who <role> --json`, or print a shell completion script with `gig completion <shell>`.
+People and tools such as `fab` and `hexokit` use the same commands. Generate shell completions with `gig completion <shell>`.
 
 ## Commands
 
@@ -15,7 +11,11 @@ Inspect a role and its launch argv with `gig who <role> --json`, or print a shel
   with shipped roles first and registered roles by name. Bare `gig` prints the same table.
 - `gig start [role]` starts the agent. `gig run [role] [prompt]` takes a prompt argument or stdin.
   Both take lookup flags and `[-- args…]`. For a known role, `gig <role>` is `gig start <role>`.
-  Commands win. `gig clis [show <name>]` lists CLI definitions.
+  Commands win.
+- `gig clis` lists CLI definitions. `INSTALLED` shows whether launch can find the start executable.
+  JSON includes boolean `installed`. `gig clis show <name>` prints the flattened definition.
+- `gig doctor [--json]` checks the local setup and shows how gig picked the session preset.
+  The read-only report includes every check. Exit 1 if any check fails, 0 otherwise.
 - `gig preset ls|show <name>` — presets with source and the machine default; one
   as written. `use <name>` / `use --clear` set or clear the default. `put <name>`
   creates or replaces one from JSON on stdin; `set <name> <field> <value>`,
@@ -111,8 +111,8 @@ Exit 0 if any CLI answered, else 1. `who`, `start`, `run` never discover.
 - `gig models --json` puts an array of `{cli, discovery, from: discovered|cache|
   stale-cache|definition, fetched_at?, models: [{id, label, efforts, default,
   source: tool|alias|definition}]}` in `result`; no `sources`.
-- `warnings` is always an array and also goes to stderr as `warning: …`. Without
-  `--json` commands print aligned text; a write prints one line.
+- `warnings` is an array and typically also goes to stderr as `warning: …`. Doctor reports warnings in its checks.
+- Without `--json`, commands print aligned text. A write prints one line.
 
 ## Errors and exit codes
 

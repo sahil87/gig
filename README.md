@@ -119,8 +119,9 @@ gig review                   # shorthand for gig start review
 gig start worker --preset claude-codex -- --resume   # extra args after -- go to the agent
 gig run quick "fix the typo"          # headless with a prompt argument
 echo "fix the typo" | gig run quick   # headless: prompt on stdin, the agent's output and exit code out
-gig clis                     # every agent CLI definition, shipped and user
+gig clis                     # every agent CLI definition with an INSTALLED column
 gig clis show codex          # one definition, flattened through extends
+gig doctor                   # check the local setup and see which preset applies here
 gig preset ls                # every preset, its source, and the machine default
 gig preset use codex         # make a preset the machine default (use --clear to unset)
 gig preset cp claude-codex mine && gig preset set mine review.cli claude
