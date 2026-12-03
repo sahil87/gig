@@ -24,14 +24,14 @@ type lookupRequest struct {
 	asJSON bool
 }
 
-// addFlags registers --preset, --cli, --model, --effort and --json on cmd.
-// scope names what the overrides apply to ("lookup" or "launch"); jsonUsage
+// addFlags registers the four override flags with shorthands and adds --json.
+// scope names what the overrides apply to ("lookup" or "launch"). jsonUsage
 // is the command's own description of --json.
 func (r *lookupRequest) addFlags(cmd *cobra.Command, scope, jsonUsage string) {
-	cmd.Flags().StringVar(&r.flags.CLI, "cli", "", "use this agent CLI for this "+scope+" (not saved)")
-	cmd.Flags().StringVar(&r.flags.Model, "model", "", "use this model for this "+scope+" (not saved)")
-	cmd.Flags().StringVar(&r.flags.Effort, "effort", "", "use this effort level for this "+scope+" (not saved)")
-	cmd.Flags().StringVar(&r.flags.Preset, "preset", "", "use this preset for this "+scope+" (not saved)")
+	cmd.Flags().StringVarP(&r.flags.CLI, "cli", "c", "", "use this agent CLI for this "+scope+" (not saved)")
+	cmd.Flags().StringVarP(&r.flags.Model, "model", "m", "", "use this model for this "+scope+" (not saved)")
+	cmd.Flags().StringVarP(&r.flags.Effort, "effort", "e", "", "use this effort level for this "+scope+" (not saved)")
+	cmd.Flags().StringVarP(&r.flags.Preset, "preset", "p", "", "use this preset for this "+scope+" (not saved)")
 	cmd.Flags().BoolVar(&r.asJSON, "json", false, jsonUsage)
 }
 
@@ -105,17 +105,20 @@ func roleSuggestionCandidates(registry *roles.Registry) []string {
 	return append(shipped, registry.RegisteredNames()...)
 }
 
-// launchArgs splits a `start`/`run` command line at `--`: at most one
-// positional argument (the role) may precede it, and everything after it is
-// for the agent, untouched.
-func launchArgs(cmd *cobra.Command, args []string) (role string, extra []string, err error) {
+// launchArgs splits a command line at --. Before it, start accepts a role
+// and run also accepts a prompt. Everything after -- goes to the agent.
+func launchArgs(cmd *cobra.Command, args []string, maxPositional int) (role string, prompt *string, extra []string, err error) {
 	positional := args
 	if dash := cmd.ArgsLenAtDash(); dash >= 0 {
 		positional, extra = args[:dash], args[dash:]
 	}
-	if len(positional) > 1 {
-		return "", nil, envelope.Usage("accepts at most 1 arg(s) before --, received %d", len(positional))
+	if len(positional) > maxPositional {
+		return "", nil, nil, envelope.Usage("accepts at most %d arg(s) before --, received %d", maxPositional, len(positional))
+	}
+	if len(positional) == 2 {
+		prompt = &positional[1]
+		positional = positional[:1]
 	}
 	role, err = roleOf(positional)
-	return role, extra, err
+	return role, prompt, extra, err
 }

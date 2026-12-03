@@ -36,11 +36,11 @@ Exit codes: the agent's own once it runs; 1 unknown preset or CLI, a binary not
 on PATH, an unset env reference or no $HOME; 2 usage error.`,
 		Example: `  gig start
   gig start worker --preset claude-codex
-  gig start review --cli codex --model gpt-5.6-sol --effort xhigh
+  gig start review -c codex -m gpt-5.6-sol -e xhigh
   gig start worker -- --resume`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			role, extra, err := launchArgs(cmd, args)
+			role, _, extra, err := launchArgs(cmd, args, 1)
 			if err != nil {
 				return err
 			}

@@ -164,7 +164,8 @@ func commandSuggestionCandidates(root *cobra.Command, registry *roles.Registry) 
 }
 
 // unknownCommand returns the first positional token when Cobra finds no
-// subcommand. An empty result means there is no unknown command to report.
+// subcommand, skipping flags and their separate values. An empty result
+// means there is no unknown command to report.
 func unknownCommand(root *cobra.Command, args []string) string {
 	if found, _, _ := root.Find(args); found != root {
 		return ""
@@ -183,13 +184,19 @@ func unknownCommand(root *cobra.Command, args []string) string {
 	return ""
 }
 
-// valueFlags are the flags that take a separate value argument, so the token
-// after one is that value even when it looks like --json.
-var valueFlags = map[string]bool{"--cli": true, "--model": true, "--effort": true, "--preset": true}
+// Exact tokens in valueFlags consume the next argument, even if it looks like
+// a flag. Tokens with attached values (such as -ccodex or --cli=codex) carry
+// their values themselves.
+var valueFlags = map[string]bool{
+	"--cli": true, "-c": true,
+	"--model": true, "-m": true,
+	"--effort": true, "-e": true,
+	"--preset": true, "-p": true,
+}
 
 // jsonRequested reports whether --json is on in the raw arguments: bare
-// `--json`, or `--json=<bool>` with a true value, before any "--" terminator
-// and not as the value of a preceding value-taking flag.
+// `--json`, or `--json=<bool>` with a true value, before any "--" terminator.
+// The scan skips separate values of both long and short override flags.
 func jsonRequested(args []string) bool {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
