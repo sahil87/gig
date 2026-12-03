@@ -441,6 +441,58 @@ func TestDoctor_DistinguishesDanglingMachineConfigFromAbsent(t *testing.T) {
 	}
 }
 
+func TestDoctor_KeepsPathWarningsWhenAHookRemovesLinks(t *testing.T) {
+	f := doctorAgents(t)
+	h := newHookFixture(t)
+	h.home = f.home
+	top := gitRepo(t)
+	writeFile(t, filepath.Join(top, "gig.yaml"), "preset: codex\n")
+	h.dir = filepath.Join(top, "nested")
+	mkdir(t, h.dir)
+	machine := configPath(h.home)
+	mkdir(t, filepath.Dir(machine))
+	clis := filepath.Join(filepath.Dir(machine), "clis")
+	repo := filepath.Join(h.dir, "gig.yaml")
+	for _, path := range []string{clis, machine, repo} {
+		if err := os.Symlink("missing", path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.register("change-paths", h.script("change-paths", `
+for path do
+    if [ -L "$path" ]; then unlink "$path" || exit; fi
+done`), clis, machine, repo)
+	report := doctorJSON(t, h.opts("PATH="+f.bin+":/usr/bin:/bin"), 0)
+	for check, path := range map[string]string{"files:clis": clis, "config.yaml": machine, "gig.yaml": repo} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Fatalf("hook did not remove %s: %v", path, err)
+		}
+		requireDoctorCheck(t, report, check, "warn", path+": no such file or directory")
+	}
+	if report.Here == nil || report.Here.Preset != "codex" {
+		t.Errorf("want the ancestor's preset, got %+v", report.Here)
+	}
+}
+
+func TestDoctor_KeepsAbsentPathResultsWhenAHookCreatesPaths(t *testing.T) {
+	f := doctorAgents(t)
+	h := newHookFixture(t)
+	h.home = f.home
+	machine := configPath(h.home)
+	clis := filepath.Join(filepath.Dir(machine), "clis")
+	h.register("change-paths", h.script("change-paths", `
+mkdir -p "$1" && printf '%s\n' 'preset: codex' > "$2"`), clis, machine)
+	report := doctorJSON(t, h.opts("PATH="+f.bin+":/usr/bin:/bin"), 0)
+	if info, err := os.Stat(clis); err != nil || !info.IsDir() {
+		t.Fatalf("hook did not create the clis directory: %v", err)
+	}
+	if got := readFile(t, machine); got != "preset: codex\n" {
+		t.Fatalf("hook wrote config.yaml = %q", got)
+	}
+	requireDoctorCheck(t, report, "files:clis", "ok", "all read")
+	requireDoctorCheck(t, report, "config.yaml", "ok", "names no preset")
+}
+
 func TestDoctor_ReportsSkippedRepoPathsAndKeepsTheAncestorPreset(t *testing.T) {
 	for _, variant := range []string{"dangling", "directory", "inaccessible target"} {
 		t.Run(variant, func(t *testing.T) {
