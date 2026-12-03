@@ -1,0 +1,7 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-03T12:27:31Z"}
+{"args":"Execute step U6 (Effort checks: --effort warning; preset writes agree with gig models) of the plan at /home/sahil/code/sahil87/gig/fab/plans/sahil/26-12-03-gig-quality-of-life.md. The U6 open decision (options a, b, c) is the user's to make: record it as an unresolved question with standards and hexokit findings, stop at intake.","cmd":"fab-new","event":"command","ts":"2026-12-03T12:27:31Z"}
+{"delta":"+1.9","event":"confidence","score":1.9,"trigger":"calc-score","ts":"2026-12-03T12:30:16Z"}
+{"delta":"+2.3","event":"confidence","score":4.2,"trigger":"calc-score","ts":"2026-12-03T14:09:33Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-03T14:12:07Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-03T14:12:24Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-03T14:24:11Z"}
