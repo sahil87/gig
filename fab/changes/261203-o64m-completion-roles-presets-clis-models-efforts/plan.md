@@ -186,6 +186,90 @@ name. The last word is the one being completed and MUST NOT be taken as the role
 - **AND** with a `roles.d` role named `models`, `gig __complete models ""` offers the CLI names
 - **AND** `gig __completeNoDesc review -c ""` offers the CLI names too
 
+#### R14: A completion request reads the words already typed as the command would
+Inside a completion request, the words before the one being completed SHALL be read with the same
+flag semantics the real command gives them, and a value being completed SHALL stay a value:
+
+- An already-typed attached short override (`-pclaude`, `-ccodex`, `-mopus`, `-ehigh`) is that flag
+  with that value. It MUST NOT make the next word a flag value and MUST NOT change the directive of
+  a later positional.
+- An already-typed empty attached short override (`-p=`, `-c=`, `-m=`, `-e=`) is the empty value, as
+  `--preset=`, `--cli=`, `--model=`, `--effort=` are (the rule `normalizeEmptyShortValues` gives the
+  real command).
+- When the word before the one being completed is exactly a value-taking override flag (`--preset`,
+  `-p`, `--cli`, `-c`, `--model`, `-m`, `--effort`, `-e`), the word being completed is that flag's
+  value even when it starts with `-`. Elsewhere a word starting with `-` still completes flag names.
+- After leading launch flags and no positional (`gig -c codex re<TAB>`), the only word that can
+  follow is a role, so the request is completed as `gig start -c codex re<TAB>`. A request whose
+  words before the last are only root flags (`-h`, `-v`) or nothing is not rewritten.
+
+The normalization SHALL live in one place, applied to the request before cobra chooses a callback,
+and SHALL reuse the existing scans (`valueFlags`, `unknownCommand`, `normalizeEmptyShortValues`'
+command-flag walk) rather than a second flag list. Ordinary invocations MUST be unaffected.
+
+- **GIVEN** an empty config root
+- **WHEN** `gig __complete start -pclaude ""` and `gig __complete who -ccodex re` run
+- **THEN** the first offers the known roles with `:4` and the second offers `review` with `:4`
+- **AND** `gig __complete run quick -ccodex ""` prints only `:4`
+- **AND** `gig __complete who -c= -m ""` equals `gig __complete who --cli= -m ""`, and
+  `gig __complete who -c= -e ""` equals `gig __complete who --cli= -e ""`
+- **AND** `gig __complete -c codex re` offers `review` with `:4` and no diagnostic on stderr
+- **AND** `gig __complete who -` still offers flag names
+
+- **GIVEN** a user CLI `local` whose definition names the model `-preview`
+- **WHEN** `gig __complete who --cli local --model -p` and `gig __complete who -c local -m -p` run
+- **THEN** each offers `-preview` with `:4`, as `gig __complete who --cli local --model=-p` does
+
+#### R15: Completion never offers what the real command would refuse, and never a mangled name
+Completion SHALL agree with how the real command reads the same line:
+
+- **Implicit role suggestions leave out command names.** Wherever a role is offered because the
+  request is treated as the shorthand (the root's first word, and the root after leading launch
+  flags per R14), a role whose name is in `reservedCommandNames(root)` is left out: accepting it
+  would run the command, not the role. Under an explicit `gig start|who|run` such a role is still
+  offered (R4).
+- **A literal `--` ends flags and the shorthand.** At the root, nothing after `--` is a role
+  (`gig -- review` is an unknown command), so `gig __complete -- re` offers nothing with `:4`. On
+  `who`, words after `--` are positionals: `gig __complete who -- re` offers `review`; a second
+  positional (`gig __complete who -- --model ""`, `gig __complete who -- review ""`) offers nothing
+  with `:4`; and a word after `--` that looks like a flag is a literal prefix
+  (`gig __complete who -- --cli=re` offers nothing with `:4`, since no role starts with
+  `--cli=re`). `start` and `run` keep R10's rule (default directive after `--`).
+- **One candidate is one bare name.** A candidate containing a tab, a newline or a carriage return
+  cannot be represented in cobra's completion protocol (a tab starts a description, a newline ends
+  the candidate) and SHALL be skipped, in `__complete` and `__completeNoDesc` alike. This applies in
+  the one shared candidate filter, so it covers model ids and efforts from user CLI definitions and
+  the model cache. The same filter SHALL skip a candidate cobra would alter before printing it: one
+  with leading or trailing whitespace (cobra trims each candidate, so ` padded ` would be offered as
+  `padded`, a different string that also loses the typed prefix), and the empty string.
+- **`preset use --clear` takes no name.** With `--clear` on the line, `preset use` offers nothing
+  with `:4` (a name together with `--clear` is a usage error).
+
+- **GIVEN** a `roles.d` role named `models`
+- **WHEN** `gig __complete -c codex mod` runs
+- **THEN** it offers nothing with `:4`; `gig __complete start -c codex mod` still offers `models`
+
+- **GIVEN** an empty config root
+- **WHEN** `gig __complete -- re`, `gig __complete who -- --model ""` and
+  `gig __complete who -- --cli=re` run
+- **THEN** each prints only `:4`
+- **AND** `gig __complete who -- re` offers `review`
+
+- **GIVEN** a user CLI whose definition lists an effort and a role model each containing a tab, and
+  another model id containing a newline, beside ordinary ones
+- **WHEN** `--effort ""` and `--model ""` are completed for that CLI with `__complete` and with
+  `__completeNoDesc`
+- **THEN** only the ordinary names are offered, each whole, and no candidate line carries a
+  description
+
+- **GIVEN** a user CLI `local` whose definition names the model ` padded ` and the effort ` normal`
+  beside ordinary ones
+- **WHEN** `gig __complete who --cli local --model ""`, `… --model " p"` and `… --effort ""` run,
+  with `__complete` and with `__completeNoDesc`
+- **THEN** neither `padded` nor `normal` (in any trimmed or untrimmed form) is offered and the
+  ordinary names are
+- **AND** `gig __complete preset use --clear co` prints only `:4`
+
 ### Docs: Help, install guide, skill page and README
 
 #### R12: Docs ship with the code
@@ -227,6 +311,13 @@ The failing tests SHALL be committed before the code, alone, in a commit whose s
 - Completion for `preset edit` (U9), the `--effort` warning (U6).
 - Any change to command output, exit codes, JSON, role resolution, the hook contract, `gig models`
   or its cache writes.
+
+- Changing how the real command dispatches. Completion mirrors it, including one known quirk that
+  predates this change: cobra's own command search runs before gig's token scan, so on a line where
+  an unknown-to-root flag is followed by a separate override whose value is a command name
+  (`gig --json -p models review` with a preset called `models`), the real command dispatches
+  `models` and fails on `-p`. Completion of such a line follows the real command (no role offered).
+  Making the shorthand immune to that belongs to the role-shorthand dispatch (U3), not to U5.
 
 ### Design Decisions
 
@@ -298,6 +389,26 @@ be composed without a shll release.
 
 - [x] T013 Run `gofmt -l src`, `cd src && go vet ./...` and `cd src && go test ./...`; all clean and green; commit the implementation and docs (not `fab/`) in one or more commits after the `test:` commit <!-- R13 -->
 
+### Phase 5: Rework after review cycle 1
+
+- [x] T014 Add failing binary tests in `src/cmd/gig/complete_test.go`, then commit them alone with a subject starting `test:`: the R14 scenarios — an already-typed attached short override before the role position (`start -pclaude ""`, `who -ccodex re`) and before the prompt position (`run quick -ccodex ""`); `-c=` before `-m ""` and `-e ""` equal to the `--cli=` forms; a dash-prefixed model value after a separate `--model` and `-m` (user CLI `local` with model `-preview`), equal to the `--model=-p` form; `gig __complete -c codex re`; and `gig __complete who -` still offering flag names <!-- R14 -->
+- [x] T015 Implement R14 in one place applied to a completion request before cobra chooses a callback (in `src/cmd/gig/shorthand.go` / `lookup.go` beside `rewriteRoleArgs` and `normalizeEmptyShortValues`): expand already-typed attached short overrides and empty `-x=` forms to their long `--name=value` form for the target command's value-taking shorthands; join a pending value-taking override flag with a dash-prefixed word being completed; insert `start` after leading launch flags with no positional. Reuse `valueFlags`, `unknownCommand` and the existing command-flag walk; ordinary invocations unchanged <!-- R14 -->
+- [x] T016 Remove the duplication the review named in `src/cmd/gig/complete.go`: compose the role callback with the existing first-positional guard instead of repeating the check (lines 62–66 vs 30–36), and route the loader and lookup error returns at 162–170 through the one "nothing, no files" return <!-- R1 R4 -->
+- [x] T017 Share the four override flag names between registration and completion: name them once (constants or one table in `src/cmd/gig/lookup.go`) and use those names for the pflag registration, the `RegisterFlagCompletionFunc` calls and the `--cli` lookup in `src/cmd/gig/complete.go`, so a rename cannot desynchronise them <!-- R5 -->
+- [x] T018 Run `gofmt -l src`, `cd src && go vet ./...` and `cd src && go test ./...`; all clean and green; commit the implementation (not `fab/`) after the T014 `test:` commit <!-- R13 -->
+
+### Phase 6: Rework after review cycle 2
+
+- [x] T019 Add failing binary tests in `src/cmd/gig/complete_test.go`, then commit them alone with a subject starting `test:`: the R15 scenarios — a `roles.d` role named `models` is not offered by `gig __complete -c codex mod` but is by `gig __complete start -c codex mod`; `gig __complete -- re`, `gig __complete who -- --model ""`, `gig __complete who -- review ""` and `gig __complete who -- --cli=re` print only `:4`; `gig __complete who -- re` offers `review`; `start`/`run` after `--` still end `:0`; a user CLI with tab- and newline-bearing effort and model values offers only the ordinary names under both `__complete` and `__completeNoDesc` <!-- R15 -->
+- [x] T020 Implement R15: apply the reserved-name exclusion wherever a role is offered through the shorthand (root first word and the leading-launch-flags path), keeping explicit `start`/`who`/`run` unrestricted; preserve a literal `--`, the literal word being completed and the positional count when a request is normalized, so nothing after a root `--` is a role and `who` counts positionals after `--`; skip candidates containing a tab, newline or carriage return in the one shared candidate filter of `src/cmd/gig/complete.go` <!-- R15 -->
+- [x] T021 Run `gofmt -l src`, `cd src && go vet ./...` and `cd src && go test ./...`; all clean and green; commit the implementation (not `fab/`) after the T019 `test:` commit <!-- R13 -->
+
+### Phase 7: Rework after review cycle 3
+
+- [x] T022 Add failing binary tests in `src/cmd/gig/complete_test.go`, then commit them alone with a subject starting `test:`: a user CLI `local` with model ` padded ` and effort ` normal` beside ordinary values offers only the ordinary ones for `--model ""`, `--model " p"` and `--effort ""` under both `__complete` and `__completeNoDesc`; `gig __complete preset use --clear co` prints only `:4` while `gig __complete preset use co` still offers `codex` <!-- R15 -->
+- [x] T023 In the one shared candidate filter of `src/cmd/gig/complete.go` also skip the empty string and any candidate with leading or trailing whitespace (what cobra would trim); in `src/cmd/gig/preset.go` make `preset use` offer nothing when `--clear` is set <!-- R15 -->
+- [x] T024 Run `gofmt -l src`, `cd src && go vet ./...` and `cd src && go test ./...`; all clean and green; commit the implementation (not `fab/`) after the T022 `test:` commit <!-- R13 -->
+
 ## Execution Order
 
 - T001 to T004 precede T005; T005 (the `test:` commit) precedes every Phase 2 task
@@ -308,50 +419,63 @@ be composed without a shll release.
 
 ### Functional Completeness
 
-- [ ] A-001 R1: every added completion returns bare names filtered by the typed prefix and ends with `:4`
-- [ ] A-002 R4: the root's first word offers commands then known roles (reserved names left out); `who`, `start` and `run` offer known roles at the first positional
-- [ ] A-003 R5: `--preset`/`-p` offer the effective presets and `--cli`/`-c` the CLI names on `who`, `start` and `run`; the four functions are registered in `addFlags` only
-- [ ] A-004 R6: `internal/models` exports one read-only function and `--model`/`-m` offers its ids per CLI or across every CLI
-- [ ] A-005 R7: `--effort`/`-e` offers `can.effort` of the `--cli` CLI, else the ordered union
-- [ ] A-006 R8: `preset show|use|cp` offer effective names, `preset set|unset|mv|rm` user names, and the second argument of `set`/`unset` the field list built in `internal/presets`
-- [ ] A-007 R9: `clis show`, `models`, `hook rm` and `role rm` offer the names the requirement lists
-- [ ] A-008 R11: a completion request for `gig <role> …` is completed as `gig start <role> …`
-- [ ] A-009 R12: root help, the install guide, the README and the skill page (canonical and embedded, identical, at most 150 lines) describe completion
+- [x] A-001 R1: every added completion returns bare names filtered by the typed prefix and ends with `:4`. Both request commands omit the padded model for the prefix `" p"`.
+- [x] A-002 R4: the root's first word offers commands then known roles (reserved names left out); `who`, `start` and `run` offer known roles at the first positional.
+- [x] A-003 R5: `--preset`/`-p` offer the effective presets and `--cli`/`-c` the CLI names on `who`, `start` and `run`; the four functions are registered in `addFlags` only
+- [x] A-004 R6: `internal/models` exports one read-only function and `--model`/`-m` offers its ids per CLI or across every CLI. The request returns an internally spaced ID such as `model alpha` on one line.
+- [x] A-005 R7: `--effort`/`-e` offers `can.effort` of the `--cli` CLI, else the ordered union. The request returns an internally spaced effort such as `normal speed` on one line.
+- [x] A-006 R8: `preset show|use|cp` offer effective names, `preset set|unset|mv|rm` user names, and the second argument of `set`/`unset` the field list built in `internal/presets`
+- [x] A-007 R9: `clis show`, `models`, `hook rm` and `role rm` offer the names the requirement lists
+- [x] A-008 R11: a completion request for `gig <role> …` is completed as `gig start <role> …`.
+- [x] A-009 R12: root help, the install guide, the README and the skill page (canonical and embedded, identical, at most 150 lines) describe completion
 
 ### Behavioral Correctness
 
-- [ ] A-010 R4: `gig __complete who ""` no longer ends with the default directive and no longer offers file names
-- [ ] A-011 R11: `gig review --cli codex -- --resume`, `gig sesion` and every existing shorthand test behave as before (existing `shorthand_test.go` passes unmodified)
-- [ ] A-012 R12: the help-dump tree has the same nodes as before; `completion` is absent
+- [x] A-010 R4: `gig __complete who ""` no longer ends with the default directive and no longer offers file names
+- [x] A-011 R11: `gig review --cli codex -- --resume`, `gig sesion` and every existing shorthand test behave as before (existing `shorthand_test.go` passes unmodified)
+- [x] A-012 R12: the help-dump tree has the same nodes as before; `completion` is absent
 
 ### Scenario Coverage
 
-- [ ] A-013 R4 R5 R7 R8 R9: a binary test asserts the exact candidate list and directive for every row of the plan's Completion table in one temporary config with a user preset, a registered role, a user CLI and a hook
-- [ ] A-014 R6: binary tests cover `--model` with and without a cache entry (including one older than 24 hours) and assert the fake discovery tool did not run and the cache file is unchanged; a unit test covers the new function
-- [ ] A-015 R3: a test asserts no registered hook ran and the config root and state directory are byte-for-byte unchanged after the completions
-- [ ] A-016 R11: binary tests cover the shorthand request cases, including the word being completed never being taken as the role
+- [x] A-013 R4 R5 R7 R8 R9: a binary test asserts the exact candidate list and directive for every row of the plan's Completion table in one temporary config with a user preset, a registered role, a user CLI and a hook
+- [x] A-014 R6: binary tests cover `--model` with and without a cache entry (including one older than 24 hours) and assert the fake discovery tool did not run and the cache file is unchanged; a unit test covers the new function
+- [x] A-015 R3: a test asserts no registered hook ran and the config root and state directory are byte-for-byte unchanged after the completions
+- [x] A-016 R11: binary tests cover the shorthand request cases, including the word being completed never being taken as the role
 
 ### Edge Cases & Error Handling
 
-- [ ] A-017 R2: with `$HOME` unset, name positions print only `:4`, exit 0, and stderr has no `gig:` or `warning:` text; the root still lists commands and no role
-- [ ] A-018 R2: a broken user file does not print a warning during completion and the valid entries still complete
-- [ ] A-019 R6: a corrupt or other-spec cache entry and an unknown `--cli` are silent; the first two leave the definition's models, the last offers nothing
-- [ ] A-020 R10: unlisted positionals offer nothing with `:4`; after `--` on `start` and `run` the directive is `:0`
-- [ ] A-021 R8: `preset rm` offers no shipped and no repo-only name
+- [x] A-017 R2: with `$HOME` unset, name positions print only `:4`, exit 0, and stderr has no `gig:` or `warning:` text; the root still lists commands and no role
+- [x] A-018 R2: a broken user file does not print a warning during completion and the valid entries still complete
+- [x] A-019 R6: a corrupt or other-spec cache entry and an unknown `--cli` are silent; the first two leave the definition's models, the last offers nothing
+- [x] A-020 R10: unlisted positionals offer nothing with `:4`; after `--` on `start` and `run` the directive is `:0`.
+- [x] A-021 R8: `preset rm` offers no shipped and no repo-only name
+- [x] A-027 R14: an already-typed attached short override (`-pclaude`, `-ccodex`) before a role or prompt position leaves that position's candidates and `:4` directive intact, covered by binary tests
+- [x] A-028 R14: `-c=` before `-m`/`-e` gives the same candidates as `--cli=`, covered by binary tests
+- [x] A-029 R14: a dash-prefixed value after a separate `--model`/`-m` completes as a value (same as the `=` form), while `gig __complete who -` still completes flag names
+- [x] A-030 R14: `gig __complete -c codex re` offers `review` with `:4` and no diagnostic; the normalization exists once and ordinary invocations are unchanged (existing tests pass unmodified)
+- [x] A-031 R15: a role named like a command is not offered where the request is treated as the shorthand (root first word, root after leading launch flags) and is offered under explicit `start`/`who`/`run`
+- [x] A-032 R15: a literal `--` is honoured: nothing after a root `--` is a role; `who` counts positionals after `--` and treats a flag-looking word there as a literal prefix; `start`/`run` after `--` still end `:0`
+- [x] A-033 R15: candidates containing a tab, newline or carriage return are skipped in one shared filter, under `__complete` and `__completeNoDesc`, covered by a binary test
+- [x] A-034 R15: a candidate cobra would trim (leading or trailing whitespace) or an empty one is skipped in the shared filter under both request commands, covered by a binary test
+- [x] A-035 R15: `preset use --clear <TAB>` offers nothing with `:4`; `preset use <TAB>` is unchanged
 
 ### Code Quality
 
-- [ ] A-022 Pattern consistency: new code follows the naming, comment, loader-use and test-helper patterns of the surrounding files; nothing in `internal/` imports cobra
-- [ ] A-023 No unnecessary duplication: the prefix filter, the empty return and the positional guard exist once; existing loaders, `reservedCommandNames`, `unknownCommand` and the preset field constants are reused
-- [ ] A-024 Readability: completion functions are small and focused; no function passes ~50 lines without reason
-- [ ] A-025 No magic strings: flag names and field names used for completion come from named constants or the existing registrations
-- [ ] A-026 R13: the `test:` commit precedes the implementation commits and contains only test files
+- [x] A-022 Pattern consistency: new code follows the naming, comment, loader-use and test-helper patterns of the surrounding files; nothing in `internal/` imports cobra. U5's changes to `internal/models` and `internal/presets` introduce no Cobra dependency. The existing toolkit help-dump builder uses Cobra.
+- [x] A-023 No unnecessary duplication: the prefix filter, the empty return and the positional guard exist once; existing loaders, `reservedCommandNames`, `unknownCommand` and the preset field constants are reused.
+- [x] A-024 Readability: completion functions are small and focused; no function passes ~50 lines without reason
+- [x] A-025 No magic strings: flag names and field names used for completion come from named constants or the existing registrations.
+- [x] A-026 R13: the `test:` commit precedes the implementation commits and contains only test files
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `completeAgentArgs` (`src/cmd/gig/complete.go:67`) — setting `cmd.ValidArgsFunction = nil` at `src/cmd/gig/lookup.go:108` lets Cobra return the same empty candidate list and default directive after the launch command's `--`.
 
 ## Assumptions
 
@@ -363,6 +487,8 @@ be composed without a shll release.
 | 4 | Confident | `__completeNoDesc` requests get the same shorthand treatment as `__complete` | Both are cobra's request commands and are already paired in `reservedCommandNames` | S:65 R:90 A:85 D:85 |
 | 5 | Confident | Name the new helpers `models.Known` and `presets.FieldPaths` | These match the package vocabulary and describe what each function returns | S:50 R:95 A:80 D:70 |
 | 6 | Confident | Explicitly empty long-form `--cli=` uses the same model and effort candidates as an omitted override | Empty lookup overrides already mean no selection | S:55 R:90 A:80 D:80 |
-| 7 | Confident | Detect the actual passthrough separator in the original launch completion request | Cobra's preliminary parse appends a synthetic separator and pflag retains that parse's delimiter position | S:70 R:90 A:85 D:95 |
+| 7 | Confident | Identify the actual separator in the shared command-flag walk | Cobra's preliminary parse appends a synthetic separator and may strip or split a word after a literal separator | S:70 R:90 A:85 D:95 |
+| 8 | Confident | Include `--json` when recognizing leading launch flags | It is registered on the launch command and participates in the ordinary role shorthand | S:65 R:90 A:85 D:85 |
+| 9 | Confident | After a root separator, suppress command and role suggestions even when launch flags precede it | Command lookup and shorthand both stop at the literal separator | S:75 R:90 A:85 D:90 |
 
-7 assumptions (1 certain, 6 confident, 0 tentative).
+9 assumptions (1 certain, 8 confident, 0 tentative).

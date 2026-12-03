@@ -4,3 +4,13 @@
 {"cmd":"fab-fff","event":"command","ts":"2026-12-03T10:56:40Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-03T10:56:47Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-03T11:10:03Z"}
+{"event":"review","result":"failed","ts":"2026-12-03T11:15:57Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-03T11:15:57Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-03T11:22:50Z"}
+{"event":"review","result":"failed","ts":"2026-12-03T11:31:42Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-03T11:31:42Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-03T11:36:53Z"}
+{"event":"review","result":"failed","ts":"2026-12-03T11:42:12Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-03T11:42:12Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-03T11:44:24Z"}
+{"event":"review","result":"failed","ts":"2026-12-03T11:51:02Z"}
