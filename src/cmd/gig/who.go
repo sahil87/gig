@@ -42,10 +42,16 @@ Exit codes: 0 success, 1 unknown preset or CLI, or no $HOME, 2 usage error.`,
   gig who worker --preset claude-codex
   gig who quick --model sonnet --effort low --json`,
 		Args: usageArgs(cobra.MaximumNArgs(1)),
+		ValidArgsFunction: firstArgCompletion(func(cmd *cobra.Command, args []string, prefix string) ([]string, cobra.ShellCompDirective) {
+			if all {
+				return cobra.NoFileCompletions(cmd, args, prefix)
+			}
+			return completeRoles(cmd, args, prefix)
+		}),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if all {
 				flags := cmd.Flags()
-				if len(args) > 0 || flags.Changed("cli") || flags.Changed("model") || flags.Changed("effort") {
+				if len(args) > 0 || flags.Changed(cliFlag) || flags.Changed(modelFlag) || flags.Changed(effortFlag) {
 					return envelope.Usage("--all cannot be combined with a role, --cli, --model or --effort")
 				}
 				return runRoster(cmd, req)

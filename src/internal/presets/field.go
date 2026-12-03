@@ -21,6 +21,15 @@ type Field struct {
 	name string // FieldCLI, FieldModel or FieldEffort
 }
 
+// FieldPaths lists editable fields, with the role fields in the given order.
+func FieldPaths(roles []string) []string {
+	paths := []string{fieldDescription, fieldExtends}
+	for _, role := range roles {
+		paths = append(paths, role+"."+FieldCLI, role+"."+FieldModel, role+"."+FieldEffort)
+	}
+	return paths
+}
+
 // ParseField parses the path `set` and `unset` take: `description`, `extends`
 // or `<role>.<cli|model|effort>`. Anything else is a usage error.
 func ParseField(path string) (Field, error) {

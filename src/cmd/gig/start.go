@@ -10,7 +10,7 @@ import (
 
 const launchJSONUsage = "print gig's own failures as a schema-1 JSON error envelope (the agent's output is never wrapped)"
 
-func startCmd() *cobra.Command {
+func startCmd(complete completionFunc) *cobra.Command {
 	var req lookupRequest
 	cmd := &cobra.Command{
 		Use:   "start [role] [-- args...]",
@@ -38,7 +38,8 @@ on PATH, an unset env reference or no $HOME; 2 usage error.`,
   gig start worker --preset claude-codex
   gig start review -c codex -m gpt-5.6-sol -e xhigh
   gig start worker -- --resume`,
-		Args: cobra.ArbitraryArgs,
+		Args:              cobra.ArbitraryArgs,
+		ValidArgsFunction: complete,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			role, _, extra, err := launchArgs(cmd, args, 1)
 			if err != nil {

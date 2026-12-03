@@ -18,6 +18,17 @@ suggestion. One edit qualifies, or two if the typed name has at least six
 characters. An adjacent swap counts as one edit. Other unknown roles resolve
 as a worker with a warning.`
 
+const (
+	cliFlag     = "cli"
+	modelFlag   = "model"
+	effortFlag  = "effort"
+	presetFlag  = "preset"
+	cliShort    = "c"
+	modelShort  = "m"
+	effortShort = "e"
+	presetShort = "p"
+)
+
 // lookupRequest is what `who`, `start` and `run` share: the one-launch
 // overrides, --json, and the optional role they all resolve the same way.
 type lookupRequest struct {
@@ -25,15 +36,23 @@ type lookupRequest struct {
 	asJSON bool
 }
 
-// addFlags registers the four override flags with shorthands and adds --json.
+// addFlags registers the four override flags with shorthands and completion,
+// and adds --json.
 // scope names what the overrides apply to ("lookup" or "launch"). jsonUsage
 // is the command's own description of --json.
 func (r *lookupRequest) addFlags(cmd *cobra.Command, scope, jsonUsage string) {
-	cmd.Flags().StringVarP(&r.flags.CLI, "cli", "c", "", "use this agent CLI for this "+scope+" (not saved)")
-	cmd.Flags().StringVarP(&r.flags.Model, "model", "m", "", "use this model for this "+scope+" (not saved)")
-	cmd.Flags().StringVarP(&r.flags.Effort, "effort", "e", "", "use this effort level for this "+scope+" (not saved)")
-	cmd.Flags().StringVarP(&r.flags.Preset, "preset", "p", "", "use this preset for this "+scope+" (not saved)")
+	cmd.Flags().StringVarP(&r.flags.CLI, cliFlag, cliShort, "", "use this agent CLI for this "+scope+" (not saved)")
+	cmd.Flags().StringVarP(&r.flags.Model, modelFlag, modelShort, "", "use this model for this "+scope+" (not saved)")
+	cmd.Flags().StringVarP(&r.flags.Effort, effortFlag, effortShort, "", "use this effort level for this "+scope+" (not saved)")
+	cmd.Flags().StringVarP(&r.flags.Preset, presetFlag, presetShort, "", "use this preset for this "+scope+" (not saved)")
 	cmd.Flags().BoolVar(&r.asJSON, "json", false, jsonUsage)
+	for name, complete := range map[string]completionFunc{
+		cliFlag: completeCLIs, modelFlag: completeModels, effortFlag: completeEfforts, presetFlag: completePresets,
+	} {
+		if err := cmd.RegisterFlagCompletionFunc(name, complete); err != nil {
+			panic(err) // these flags are defined and registered together
+		}
+	}
 }
 
 // normalizeEmptyShortValues expands -x= to --name= for a value-taking flag.
@@ -48,51 +67,148 @@ func normalizeEmptyShortValues(root *cobra.Command, args []string) []string {
 	if err != nil || cmd == root || cmd.DisableFlagParsing {
 		return args
 	}
-	// Scan the arguments Cobra will parse, with the command name removed.
 	cmd.InitDefaultHelpFlag()
-	flags := cmd.Flags()
-	var normalized []string
-	for i := 0; i < len(commandArgs); i++ {
-		arg := commandArgs[i]
-		if arg == "--" {
-			break
-		}
-		if name, long := strings.CutPrefix(arg, "--"); long {
-			if flag := flags.Lookup(name); flag != nil && flag.NoOptDefVal == "" {
-				i++
-			}
-			continue
-		}
-		if !strings.HasPrefix(arg, "-") {
-			continue
-		}
-		// A value-taking shorthand ends the cluster and may consume the next token.
-		for j := 1; j < len(arg); j++ {
-			flag := flags.ShorthandLookup(arg[j : j+1])
-			if flag == nil {
-				break
-			}
-			rest := arg[j+1:]
-			if flag.NoOptDefVal == "" {
-				if rest == "" {
-					i++
-				} else if j == 1 && rest == "=" {
-					if normalized == nil {
-						normalized = slices.Clone(commandArgs)
-					}
-					normalized[i] = "--" + flag.Name + "="
-				}
-				break
-			}
-			if strings.HasPrefix(rest, "=") {
-				break
-			}
-		}
-	}
-	if normalized == nil {
+	normalized, _ := normalizeFlagValues(cmd, commandArgs, false)
+	if slices.Equal(normalized, commandArgs) {
 		return args
 	}
 	return append(strings.Fields(cmd.CommandPath())[1:], normalized...)
+}
+
+// normalizeCompletionArgs prepares the typed words before Cobra picks a
+// completion callback from the last two tokens.
+func normalizeCompletionArgs(root, start, run *cobra.Command, args []string) []string {
+	if len(args) < 3 {
+		return args
+	}
+	typed := args[1 : len(args)-1]
+	cmd, commandArgs, err := root.Find(typed)
+	if err != nil || cmd.DisableFlagParsing {
+		return args
+	}
+	fromRoot := cmd == root
+	implicitStart := fromRoot && hasLeadingLaunchFlag(start, typed)
+	if implicitStart {
+		cmd = start
+	}
+	if cmd != root {
+		cmd.InitDefaultHelpFlag()
+	}
+
+	// Find may share its input slice when there was no command name to remove.
+	words := append(slices.Clone(commandArgs), args[len(args)-1])
+	normalized, dashAt := normalizeFlagValues(cmd, words, true)
+	switch {
+	case dashAt >= 0 && fromRoot:
+		// Keep the delimiter visible to Cobra so it doesn't suggest root
+		// commands or roles as if the command line were empty.
+		root.DisableFlagParsing = true
+		return args
+	case dashAt >= 0 && (cmd == start || cmd == run):
+		cmd.ValidArgsFunction = completeAgentArgs
+	case dashAt >= 0 && cmd.ValidArgsFunction != nil:
+		cmd.ValidArgsFunction = literalPositionals(cmd.ValidArgsFunction, words[dashAt+1:])
+	case implicitStart:
+		cmd.ValidArgsFunction = firstArgCompletion(completeShorthandRoles)
+	}
+	if !implicitStart && slices.Equal(normalized, words) {
+		return args
+	}
+	request := append([]string{args[0]}, strings.Fields(cmd.CommandPath())[1:]...)
+	return append(request, normalized...)
+}
+
+// hasLeadingLaunchFlag checks a root request whose typed words did not name a
+// command or role. At this point start has only its explicitly defined flags.
+func hasLeadingLaunchFlag(start *cobra.Command, words []string) bool {
+	flags := start.Flags()
+	for _, word := range words {
+		if word == "--" {
+			break
+		}
+		if long, ok := strings.CutPrefix(word, "--"); ok {
+			name, _, _ := strings.Cut(long, "=")
+			if flags.Lookup(name) != nil {
+				return true
+			}
+		} else if len(word) > 1 && word[0] == '-' && flags.ShorthandLookup(word[1:2]) != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// normalizeFlagValues walks the command flags and returns the position of the
+// actual "--" in words, or -1. In a completion request the last word is a
+// prefix, and attached short overrides become long forms Cobra can recognize.
+func normalizeFlagValues(cmd *cobra.Command, words []string, completing bool) ([]string, int) {
+	normalized := make([]string, 0, len(words))
+	for i := 0; i < len(words); i++ {
+		word := words[i]
+		if completing && i == len(words)-1 {
+			return append(normalized, word), -1
+		}
+		if word == "--" {
+			return append(normalized, words[i:]...), i
+		}
+		name, shortAt := valueFlag(cmd, word)
+		switch {
+		case name == "":
+			normalized = append(normalized, word)
+		case shortAt > 0 && shortAt+1 < len(word):
+			value := word[shortAt+1:]
+			if (completing && valueFlags["--"+name]) || (!completing && shortAt == 1 && value == "=") {
+				if shortAt > 1 {
+					normalized = append(normalized, word[:shortAt])
+				}
+				// A standalone -x= means empty. pflag gives a grouped
+				// shorthand such as -hx= the literal value "=".
+				if shortAt == 1 || value != "=" {
+					value = strings.TrimPrefix(value, "=")
+				}
+				word = "--" + name + "=" + value
+			}
+			normalized = append(normalized, word)
+		case i+1 < len(words):
+			i++
+			value := words[i]
+			if completing && valueFlags[word] && strings.HasPrefix(value, "-") {
+				normalized = append(normalized, "--"+name+"="+value)
+			} else {
+				normalized = append(normalized, word, value)
+			}
+		default:
+			normalized = append(normalized, word)
+		}
+	}
+	return normalized, -1
+}
+
+// valueFlag returns the value-taking option and the offset of its shorthand,
+// if any. An already attached long value needs no handling by the caller.
+func valueFlag(cmd *cobra.Command, word string) (name string, shortAt int) {
+	flags := cmd.Flags()
+	if long, ok := strings.CutPrefix(word, "--"); ok {
+		if flag := flags.Lookup(long); flag != nil && flag.NoOptDefVal == "" {
+			return flag.Name, 0
+		}
+		return "", 0
+	}
+	if strings.HasPrefix(word, "-") {
+		for i := 1; i < len(word); i++ {
+			flag := flags.ShorthandLookup(word[i : i+1])
+			if flag == nil {
+				break
+			}
+			if flag.NoOptDefVal == "" {
+				return flag.Name, i
+			}
+			if strings.HasPrefix(word[i+1:], "=") {
+				break
+			}
+		}
+	}
+	return "", 0
 }
 
 // roleOf is the role named by the optional positional argument: session when

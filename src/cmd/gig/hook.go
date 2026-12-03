@@ -146,7 +146,8 @@ func hookRmCmd() *cobra.Command {
 Exit codes: 0 success, 1 no such hook or no $HOME, 2 usage error.`,
 		Example: `  gig hook rm hexokit
   gig hook rm hexokit --json`,
-		Args: usageArgs(cobra.ExactArgs(1)),
+		Args:              usageArgs(cobra.ExactArgs(1)),
+		ValidArgsFunction: firstArgCompletion(completeHooks),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
 			if !roles.ValidName(name) {

@@ -31,6 +31,16 @@ func rewriteRoleArgs(root *cobra.Command, args []string, startName string) ([]st
 	registry := &roles.Registry{}
 	reserved := reservedCommandNames(root)
 
+	searchArgs := args
+	completing := len(args) > 0 && isCompletionRequest(args[0])
+	if completing {
+		if len(args) < 3 {
+			return args, registry
+		}
+		// The last word is still being typed.
+		searchArgs = args[1 : len(args)-1]
+	}
+
 	// Match Cobra's completion-command search before Execute installs the real command.
 	completionRequest := &cobra.Command{
 		Use:     cobra.ShellCompRequestCmd,
@@ -39,7 +49,7 @@ func rewriteRoleArgs(root *cobra.Command, args []string, startName string) ([]st
 		Args:    cobra.ArbitraryArgs,
 	}
 	root.AddCommand(completionRequest)
-	name := unknownCommand(root, args)
+	name := unknownCommand(root, searchArgs)
 	root.RemoveCommand(completionRequest)
 
 	if name == "" {
@@ -53,7 +63,18 @@ func rewriteRoleArgs(root *cobra.Command, args []string, startName string) ([]st
 	}
 	if registry.Known(name) {
 		// Put start before any flags so Cobra passes them all to start.
+		if completing {
+			return append([]string{args[0], startName}, args[1:]...), registry
+		}
 		args = append([]string{startName}, args...)
+	} else if completing {
+		// Let root completion decline the unknown word even if it is
+		// followed by flags that the root does not accept.
+		root.DisableFlagParsing = true
 	}
 	return args, registry
+}
+
+func isCompletionRequest(arg string) bool {
+	return arg == cobra.ShellCompRequestCmd || arg == cobra.ShellCompNoDescRequestCmd
 }

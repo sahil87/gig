@@ -45,6 +45,20 @@ func entryPath(stateDir, cli string) string {
 	return filepath.Join(stateDir, modelsDir, cli+entryExt)
 }
 
+// Known returns the definition's models and any cached models for its current
+// discover spec. Completion can use an entry of any age without refreshing it.
+func Known(def *clis.Definition) []Row {
+	if hasDiscovery(def) {
+		if dir, err := StateDir(); err == nil {
+			entry, err := readEntry(entryPath(dir, def.Name))
+			if err == nil && entry != nil && entry.sameSpec(*def.Discover) {
+				return Merge(entry.found(), def)
+			}
+		}
+	}
+	return Merge(Found{}, def)
+}
+
 // Entry is one CLI's cache file: what discovery returned (before the merge
 // with the definition's models, so definition edits show at once), when, and
 // for which discover spec.

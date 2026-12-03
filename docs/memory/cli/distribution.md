@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "How gig is released and installed through Homebrew — the tag-driven release workflow, the gig-<os>-<arch>.tar.gz assets, scripts/render-formula.sh rendering .github/formula-template.rb into the tap's Formula/gig.rb, Homebrew's class-name rule, and the test that renders and checks the formula."
+description: "gig release and installation through Homebrew, including tag-driven release assets, formula rendering, Homebrew's class-name rule and formula tests. Covers enabling shell completion with gig completion for zsh, Bash and fish."
 ---
 # Distribution
 
@@ -35,6 +35,12 @@ The template SHALL define exactly one class, `class Gig < Formula`. Homebrew der
 - **GIVEN** a template that still defines another project's class (e.g. `class Wt`)
 - **WHEN** `go test ./cmd/gig/ -run Formula` runs
 - **THEN** `TestFormulaClassName` and `TestFormulaHasNoWtLeftovers` fail
+
+### Requirement: Enabling shell completion
+
+`gig completion <shell>` prints Cobra's completion script for the named shell. For zsh, add `source <(gig completion zsh)` to `~/.zshrc` after `compinit`. For Bash, add `source <(gig completion bash)` to `~/.bashrc` with the bash-completion package installed. For fish, create `~/.config/fish/completions/` and write the output of `gig completion fish` to `~/.config/fish/completions/gig.fish`. The commands are in the [installation guide](../../site/install.md#shell-completion).
+
+Gig exposes no `shell-init` command, and `shll shell-install` does not set up gig's completion. See the [shell completion setup decision](/cli/commands.md#shell-completion-setup-uses-cobra-scripts).
 
 ## Design Decisions
 

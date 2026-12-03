@@ -8,7 +8,7 @@ import (
 	"github.com/sahil87/gig/internal/launch"
 )
 
-func runCmd() *cobra.Command {
+func runCmd(complete completionFunc) *cobra.Command {
 	var req lookupRequest
 	cmd := &cobra.Command{
 		Use:   "run [role] [prompt] [-- args...]",
@@ -51,7 +51,8 @@ reference or no $HOME; 2 usage error.`,
   echo "summarise the diff" | gig run quick
   gig run review -p claude-codex < prompt.md
   gig run worker -c codex -- --skip-git-repo-check < prompt.md`,
-		Args: cobra.ArbitraryArgs,
+		Args:              cobra.ArbitraryArgs,
+		ValidArgsFunction: complete,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			role, prompt, extra, err := launchArgs(cmd, args, 2)
 			if err != nil {

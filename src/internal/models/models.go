@@ -1,7 +1,7 @@
 // Package models discovers the models an agent CLI offers, merges them with
-// the models its definition names, and caches what discovery found. Only
-// `gig models` uses it: resolving a role (who, start, run) never discovers
-// anything and never reads the cache (Constitution III).
+// the models its definition names, and caches what discovery found for
+// `gig models`. Shell completion reads the cache. Resolving a role (who,
+// start, run) never discovers anything or reads the cache (Constitution III).
 //
 // The readers are ported from fab-kit's agentmodels package. They are chosen
 // by a CLI definition's `discover` key, never by the CLI's name

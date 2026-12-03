@@ -5,7 +5,7 @@ People and tools such as `fab` and `hexokit` use the same commands.
 
 ## When to use
 
-Inspect a role and its launch argv with `gig who <role> --json`.
+Inspect a role and its launch argv with `gig who <role> --json`, or print a shell completion script with `gig completion <shell>`.
 
 ## Commands
 

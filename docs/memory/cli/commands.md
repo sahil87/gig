@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "gig command contracts, including the bare roster and who --all, role shorthand and command precedence, short lookup flags, start and run with prompt arguments or stdin, clis and models, preset, hook and role subcommands, reserved role names, near-miss suggestions, human and JSON output, exit codes and help."
+description: "gig command contracts for the roster, role shorthand and dispatch, lookup flags, agent launches and prompt delivery, CLIs and models, presets, hooks and roles. Includes shell completion candidates and parsing, reserved names, near-miss suggestions, human and JSON output, exit codes and help."
 ---
 # CLI Commands
 
@@ -79,7 +79,11 @@ For a known role, shipped or registered, `gig <role>` SHALL run `gig start <role
 
 `unknownCommand` first lets Cobra search for a subcommand with `root.Find`. The early search includes Cobra's default `help` and `completion` commands and resolves `__complete` and its alias `__completeNoDesc` using a temporary hidden command. When the search finds no subcommand, `unknownCommand` scans for the first positional token and stops at `--`. It skips flags and separate values of the exact tokens `--preset`, `--cli`, `--model`, `--effort`, `-p`, `-c`, `-m` and `-e`, even when the value looks like a role or flag. Attached spellings such as `-ccodex`, `-c=codex` and `--cli=codex` consume one token each. `rewriteRoleArgs` uses this scan to find the role. Command dispatch takes precedence over shorthand, and a token in the [reserved command-name set](/resolution/role-registration.md#requirement-adding-and-removing) is ineligible for rewriting.
 
-The pre-dispatch check consults `config.Root()` and loads the registry with `roles.Load` only when `unknownCommand` returns a token outside the reserved set. If `$HOME` is unset or empty, or `roles.d/` is absent or unreadable, the check recognizes the five shipped roles. For example, with `$HOME` unset, `gig review` reaches `start` and reports its exit 1 config error. On the rewrite path, the early load is silent and `start` reports registry loading warnings once during its own lookup.
+The pre-dispatch check consults `config.Root()` and loads the registry with `roles.Load` only when `unknownCommand` returns a token outside the reserved set. If `$HOME` is unset or empty, or `roles.d/` is absent or unreadable, the check recognizes the five shipped roles. For example, with `$HOME` unset, `gig review` reaches `start` and reports its exit 1 config error. On an ordinary launch, the early load is silent and `start` reports registry loading warnings once during its own lookup.
+
+For `__complete` and `__completeNoDesc`, the scan sees only the words between the request command and the final word being completed. When it finds an eligible known role, it inserts `start` immediately after the request command. `gig __complete review -c ""` completes `start`'s CLI override. `gig __complete rev` and `gig __complete review` complete the first word at the root. An unknown first word such as `sesion` followed by `-c` yields no candidates or gig diagnostics.
+
+Completion follows the same command precedence. Cobra searches for a subcommand before gig scans the arguments. For example, with a preset named `models`, `gig --json -p models review` dispatches `models` and fails on `-p`. Completion on that line also dispatches `models` and offers no role.
 
 ### Requirement: `gig start [role] [-- args...]` and `gig run [role] [prompt] [-- args...]`
 `gig start` and `gig run` SHALL launch the agent that a single-role `gig who` lookup would name. They accept the same optional `role` (default `session`), the overrides `--preset` (`-p`), `--cli` (`-c`), `--model` (`-m`) and `--effort` (`-e`) in all the same spellings, and `--json`. They share its preset and CLI selection, hook stage, model and effort precedence, and warnings.
@@ -267,8 +271,38 @@ On failure the root decides from the raw arguments whether `--json` is on, so th
 - **WHEN** the command fails to resolve a CLI named `--json`
 - **THEN** stdout stays empty and no envelope is printed
 
+### Requirement: Shell completion
+
+The scripts from `gig completion <shell>` ask Cobra's hidden `gig __complete <words…> <word being completed>` or `__completeNoDesc` for candidates. The response has one candidate per line followed by `:<directive>`. Shell setup is documented in [Distribution](/cli/distribution.md#requirement-enabling-shell-completion).
+
+| Position | Candidates in order |
+|---|---|
+| First word at the root | Cobra's visible commands, including `help` and `completion`, then eligible roles in registry order. |
+| First positional after leading launch flags at the root | Eligible roles in registry order. |
+| First positional of `who`, `start` and `run` | All known roles in registry order, including roles with reserved command names. `who --all` offers no role. |
+| `--preset`, `-p`, or the first argument of `preset show`, `use` or `cp` | Effective user, repo and shipped presets for the working directory, sorted by name as in `gig preset ls`. `preset use --clear` offers no name. |
+| `--cli`, `-c`, `clis show <name>` or `models [cli]` | Shipped and user CLI names, sorted. |
+| `--model`, `-m` | Model IDs in [cache and definition merge order](/resolution/model-discovery.md#requirement-completion-reads-the-cache). |
+| `--effort`, `-e` | The CLI definition's `can.effort` values in listed order. A CLI without efforts contributes none. |
+| First argument of `preset set`, `unset`, `mv` or `rm` | Usable presets from the user's presets directory, sorted by name. |
+| Second argument of `preset set` or `unset` | `description`, `extends`, then `<role>.cli`, `<role>.model`, `<role>.effort` for each role in registry order. `presets.FieldPaths` shares the field constants with `ParseField`. |
+| `hook rm <name>` | Registered hook names in name order. |
+| `role rm <name>` | Registered role names, sorted, with shipped roles excluded. |
+
+Registry order is `session`, `orchestrator`, `worker`, `review`, `quick`, then registered roles by name. The two root positions that offer shorthand roles exclude every name reserved by a command or alias. Both `--model` and `--effort` use the parsed `--cli` or `-c` override wherever it appears among the words already typed. An unknown CLI yields no candidates. An absent or empty override visits every CLI in name order and keeps each model ID or effort at its first appearance.
+
+Gig SHALL offer bare names that start with the typed prefix. Cobra supplies its own command descriptions at the root and handles the attached `--flag=` spelling. Both request commands use the same filter for gig's candidates. A name must be non-empty and consist only of ASCII letters, digits and `. _ - / : @ + = , [ ]`. Names outside that set are entered manually with shell quoting.
+
+Each gig completion callback returns `ShellCompDirectiveNoFileComp` (`:4`) with or without matches. A required loader failure returns only `:4` on stdout and exits 0. Gig emits no errors or warnings during completion. Cobra can still print its own directive diagnostic to stderr. A skipped broken user file leaves the usable entries available. With `$HOME` unset, positions requiring configuration offer no names and the root still offers Cobra's commands. Completion reads configuration and, for model IDs, the model cache. It SHALL NOT resolve a role, run a context hook, run discovery or write any files.
+
+Completion reads flag values in `--flag <TAB>`, `--flag=<TAB>` and `-f <TAB>` forms. Before Cobra chooses a callback, gig interprets an already-typed attached short override such as `-ccodex` or `-c=codex` as a flag with its own value. `-p=`, `-c=`, `-m=` and `-e=` carry empty values. A word starting with `-` is a value prefix if it follows a separate value-taking override token. For example, `--model -p<TAB>` can offer `-preview`. Otherwise, before a delimiter, Cobra handles flag-name completion. When the typed words contain leading launch flags but no command or role, `gig -c codex re<TAB>` completes the first positional of `start` with shorthand-eligible roles. A request with only root flags such as `-h` or `-v` does not take that route.
+
+A literal `--` ends flag parsing and role shorthand. At the root, `gig __complete -- re` offers nothing with `:4`. On `who`, words after `--` count as positionals even when they look like flags. `gig __complete who -- re` offers `review`, while `gig __complete who -- --cli=re` treats `--cli=re` as a literal role prefix. On `start` and `run`, the words after `--` belong to the agent and the response has no candidates with Cobra's default directive (`:0`), which lets the shell offer files.
+
+Unlisted positionals on the commands in the table offer nothing with `:4`. These include a second positional at the root or on `who` or `start`, the `run` prompt, the destinations of `preset cp` and `mv`, and the value of `preset set`. `role rm --by` has no value callback. Cobra 1.8.1 stops completion when the help flag is explicitly set, including `--help=false` or `-h=false`. An explicitly false help flag yields no candidates and `:4`, including after `--` on `start` and `run`.
+
 ### Requirement: Help text
-Command help puts a short summary first and usage examples after the flags (the toolkit help standard). The root `Long` text says that a bare `gig` prints the current directory's roster, the same as `gig who --all`. It describes `gig <role>` as shorthand for `gig start <role>` for a known role, gives commands precedence and calls an unknown first word a usage error. Its Examples include `gig review` and `gig review --cli codex -- --resume`. It names `who`, `start`, `run`, `clis`, `models`, `preset`, `hook` and `role`, and refers to fab and hexokit as tools.
+Command help puts a short summary first and usage examples after the flags (the toolkit help standard). The root `Long` text says that a bare `gig` prints the current directory's roster, the same as `gig who --all`. It describes `gig <role>` as shorthand for `gig start <role>` for a known role, gives commands precedence and calls an unknown first word a usage error. It says `gig completion <shell>` prints a script that completes commands, roles, presets, CLIs, models and efforts. Its Examples include `gig review` and `gig review --cli codex -- --resume`. It names `who`, `start`, `run`, `clis`, `models`, `preset`, `hook` and `role`, and refers to fab and hexokit as tools.
 
 `gig who` help lists `--all` under Flags, describes in `Long` that it lists every known role and accepts only `--preset` and `--json` as lookup options, and shows `gig who --all` in Examples. The command's `Use` string is `who [role]`. Help and `help-dump` display its usage as `gig who [role] [flags]`, with `help-dump` carrying the same root and `who` help text as `-h`.
 
@@ -278,7 +312,7 @@ Command help puts a short summary first and usage examples after the flags (the 
 
 `gig models` help puts the summary first, then the cache location (`$XDG_STATE_HOME/gig/`, default `~/.local/state/gig/`), the 24 h lifetime, `--refresh`, that definition models are always listed, that `who`, `start` and `run` never discover or read the cache, and the exit codes, with examples after the flags. `gig preset`, `gig hook`, `gig role` and each subcommand carry a short summary first, examples after the flags, and exit codes in `Long`. `gig hook` help also states the hook contract (stdin, stdout, 300 ms, silent on empty).
 
-`gig start` help names the shorthand. `gig role` and `gig role add` help explain the refusal to register shipped role names and gig command names, and `role add` lists the command-name refusal under exit 1. `help-dump` includes this help text in its command tree, whose nodes represent commands only. (tsr2)
+`gig start` help names the shorthand. `gig role` and `gig role add` help explain the refusal to register shipped role names and gig command names, and `role add` lists the command-name refusal under exit 1. `help-dump` includes this help text in its command tree and excludes `help`, `completion` and hidden commands as nodes. (tsr2)
 
 ## Design Decisions
 
@@ -295,7 +329,7 @@ Command help puts a short summary first and usage examples after the flags (the 
 *Introduced by*: 261201-k9eh-cli-definitions-roles-who
 
 ### Role shorthand expands the argument list
-**Decision**: Prepend `start` before Cobra dispatch when `unknownCommand` finds a known role eligible for shorthand.
+**Decision**: Insert `start` before the user arguments when `unknownCommand` finds a known role eligible for shorthand. A completion request keeps its request command first and runs the same role scan on the words already typed. (o64m)
 **Why**: `start` supplies the flags, output and exit codes. The help-dump tree stays independent of local registrations.
 **Rejected**: A Cobra command per role makes the published tree depend on `roles.d`. Inserting `start` immediately before the role breaks `gig --json review` because Cobra treats the token after `--json` as a flag value during command search.
 *Introduced by*: 261203-tsr2-role-shorthand-reserved-role-names
@@ -407,3 +441,45 @@ Command help puts a short summary first and usage examples after the flags (the 
 **Why**: A bare invocation answers who plays each role in the current directory and gives the user a way to find the command list.
 **Rejected**: Defaulting to help puts the roster behind a flag the user has to discover.
 *Introduced by*: 261203-x93w-roster-who-all-bare-gig
+
+### Override flags and completion share one registration
+**Decision**: `lookupRequest.addFlags` registers the four override flags and their completion functions using shared flag names.
+**Why**: `who`, `start`, `run` and the role shorthand use the same candidates. Callers of `addFlags` get the matching callbacks with the flags.
+**Rejected**: Per-command registration duplicates the mapping and allows the callbacks to drift.
+*Introduced by*: 261203-o64m-completion-roles-presets-clis-models-efforts
+
+### Completion reads through the existing loaders
+**Decision**: Completion uses the role, CLI, preset and hook loaders and the read-only `models.Known` helper. Models and efforts cover every CLI without a non-empty `--cli` override.
+**Why**: `resolve.Resolve` can run context hooks and `models.Lookup` can run discovery and write the cache. A Tab press requires only file reads.
+**Rejected**: Resolving the role to narrow model or effort choices can run hooks on each request.
+*Introduced by*: 261203-o64m-completion-roles-presets-clis-models-efforts
+
+### Completion failures are silent and suppress file suggestions
+**Decision**: A loader failure gives an empty response with `ShellCompDirectiveNoFileComp` and no gig diagnostic.
+**Why**: Diagnostics can disrupt the prompt, and file names are invalid in these name positions.
+**Rejected**: Shells handle `ShellCompDirectiveError` differently. The default directive allows file names.
+*Introduced by*: 261203-o64m-completion-roles-presets-clis-models-efforts
+
+### Completion uses matching cache entries at any age
+**Decision**: The [read-only cache lookup](/resolution/model-discovery.md#requirement-completion-reads-the-cache) accepts entries of any age that match the CLI's discovery spec.
+**Why**: Cached IDs supplement the definition without discovery. The spec match prevents suggestions from a different reader or command.
+**Rejected**: Applying the 24-hour TTL drops cached suggestions whenever the entry is due for refresh.
+*Introduced by*: 261203-o64m-completion-roles-presets-clis-models-efforts
+
+### Shell completion setup uses Cobra scripts
+**Decision**: The [installation instructions](/cli/distribution.md#requirement-enabling-shell-completion) use `gig completion <shell>` directly.
+**Why**: The toolkit's `shell-init` standard governs tools that expose that command. The compiled-in shll roster has no `shell-init` entry for gig, and adding one requires a shll release.
+**Rejected**: A `gig shell-init` command has no consumer in the current shll roster.
+*Introduced by*: 261203-o64m-completion-roles-presets-clis-models-efforts
+
+### All candidate names pass one character allowlist
+**Decision**: `completeNames` applies one prefix check and one character allowlist to names from every source under both request commands.
+**Why**: Cobra trims candidates and uses tabs and newlines as delimiters. Cobra's generated Bash script passes candidates through `compgen -W`, which splits whitespace and expands constructs such as parameter and command substitutions. The allowlist keeps offered names intact and excludes input that can trigger those expansions.
+**Rejected**: Checking whitespace alone leaves shell expansion characters. Patching the Bash script or relying on shell-specific escaping does not provide the same filter for every shell.
+*Introduced by*: 261203-o64m-completion-roles-presets-clis-models-efforts
+
+### Completion normalizes flag values before Cobra selects a callback
+**Decision**: `normalizeCompletionArgs` uses the command's flag definitions and the flag walk shared with `normalizeEmptyShortValues` to normalize only completion requests before Cobra dispatches them.
+**Why**: The already-typed words need the same value semantics as an invocation. Cobra identifies the flag-value target from the request's final tokens before parsing the typed flags.
+**Rejected**: Separate flag lists or per-callback repairs allow the completion parser to drift from command parsing.
+*Introduced by*: 261203-o64m-completion-roles-presets-clis-models-efforts

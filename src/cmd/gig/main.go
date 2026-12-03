@@ -45,6 +45,9 @@ gig who --all.
 For a known role, gig <role> starts its agent, the same as gig start <role>.
 Command names take precedence. An unknown first word is a usage error.
 
+gig completion <shell> prints a script that completes commands, roles, presets,
+CLIs, models and efforts.
+
 gig is the one place that answers "which agent CLI, model and effort for this
 role, here?" so that tools (fab, hexokit) and people ask the same
 question the same way. This build can answer the question (who), start the
@@ -56,17 +59,20 @@ that assign them to roles (preset), let a tool register the roles it uses
   gig review
   gig review --cli codex -- --resume
   gig who --all`,
-		Args:          cobra.ArbitraryArgs,
-		Version:       version,
-		SilenceUsage:  true,
-		SilenceErrors: true,
+		Args:              cobra.ArbitraryArgs,
+		ValidArgsFunction: firstArgCompletion(completeShorthandRoles),
+		Version:           version,
+		SilenceUsage:      true,
+		SilenceErrors:     true,
 	}
 	root.SetUsageTemplate(examplesAfterFlags(root.UsageTemplate()))
-	start := startCmd()
+	launchCompletion := firstArgCompletion(completeRoles)
+	start := startCmd(launchCompletion)
+	run := runCmd(launchCompletion)
 	root.AddCommand(
 		whoCmd(),
 		start,
-		runCmd(),
+		run,
 		clisCmd(),
 		modelsCmd(),
 		presetCmd(),
@@ -77,7 +83,12 @@ that assign them to roles (preset), let a tool register the roles it uses
 		helpDumpCmd(),
 	)
 	args, registry := rewriteRoleArgs(root, rawArgs, start.Name())
-	root.SetArgs(normalizeEmptyShortValues(root, args))
+	if len(args) > 0 && isCompletionRequest(args[0]) {
+		args = normalizeCompletionArgs(root, start, run, args)
+	} else {
+		args = normalizeEmptyShortValues(root, args)
+	}
+	root.SetArgs(args)
 	root.RunE = func(cmd *cobra.Command, args []string) error {
 		return runRoot(cmd, args, registry)
 	}
@@ -188,10 +199,10 @@ func unknownCommand(root *cobra.Command, args []string) string {
 // a flag. Tokens with attached values (such as -ccodex or --cli=codex) carry
 // their values themselves.
 var valueFlags = map[string]bool{
-	"--cli": true, "-c": true,
-	"--model": true, "-m": true,
-	"--effort": true, "-e": true,
-	"--preset": true, "-p": true,
+	"--" + cliFlag: true, "-" + cliShort: true,
+	"--" + modelFlag: true, "-" + modelShort: true,
+	"--" + effortFlag: true, "-" + effortShort: true,
+	"--" + presetFlag: true, "-" + presetShort: true,
 }
 
 // jsonRequested reports whether --json is on in the raw arguments: bare

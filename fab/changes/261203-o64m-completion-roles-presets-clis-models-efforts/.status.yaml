@@ -1,0 +1,58 @@
+id: o64m
+name: 261203-o64m-completion-roles-presets-clis-models-efforts
+created: 2026-12-03T10:26:14Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 30
+    acceptance_count: 37
+    acceptance_completed: 37
+confidence:
+    certain: 7
+    confident: 9
+    tentative: 0
+    unresolved: 0
+    score: 3.9
+    fuzzy: true
+    dimensions:
+        signal: 72.5
+        reversibility: 86.6
+        competence: 78.4
+        disambiguation: 75.0
+stage_metrics:
+    intake: {started_at: "2026-12-03T10:26:14Z", driver: fab-new, iterations: 1, completed_at: "2026-12-03T10:56:47Z"}
+    apply: {started_at: "2026-12-03T12:06:45Z", driver: fab-fff, iterations: 6, completed_at: "2026-12-03T12:07:45Z"}
+    review: {started_at: "2026-12-03T12:15:11Z", driver: fab-fff, iterations: 7, completed_at: "2026-12-03T12:15:11Z"}
+    hydrate: {started_at: "2026-12-03T12:15:11Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T12:22:10Z"}
+    ship: {started_at: "2026-12-03T12:22:10Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T12:23:40Z"}
+prs:
+    - https://github.com/sahil87/gig/pull/18
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 2248
+    deleted: 80
+    net: 2168
+    excluding:
+        added: 1086
+        deleted: 67
+        net: 1019
+    tests:
+        added: 596
+        deleted: 0
+        net: 596
+    computed_at: "2026-12-03T12:23:40Z"
+    computed_at_stage: ship
+summary: Documents shell completion candidates, shorthand parsing, setup and read-only model cache access.
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-03T12:23:40Z
