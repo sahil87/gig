@@ -82,7 +82,12 @@ that assign them to roles (preset), let a tool register the roles it uses
 		helpDumpCmd(),
 	)
 	args, registry := rewriteRoleArgs(root, rawArgs, start.Name())
-	root.SetArgs(normalizeEmptyShortValues(root, args))
+	if len(args) > 0 && isCompletionRequest(args[0]) {
+		args = normalizeCompletionArgs(root, start, args)
+	} else {
+		args = normalizeEmptyShortValues(root, args)
+	}
+	root.SetArgs(args)
 	root.RunE = func(cmd *cobra.Command, args []string) error {
 		return runRoot(cmd, args, registry)
 	}
@@ -193,10 +198,10 @@ func unknownCommand(root *cobra.Command, args []string) string {
 // a flag. Tokens with attached values (such as -ccodex or --cli=codex) carry
 // their values themselves.
 var valueFlags = map[string]bool{
-	"--cli": true, "-c": true,
-	"--model": true, "-m": true,
-	"--effort": true, "-e": true,
-	"--preset": true, "-p": true,
+	"--" + cliFlag: true, "-" + cliShort: true,
+	"--" + modelFlag: true, "-" + modelShort: true,
+	"--" + effortFlag: true, "-" + effortShort: true,
+	"--" + presetFlag: true, "-" + presetShort: true,
 }
 
 // jsonRequested reports whether --json is on in the raw arguments: bare

@@ -59,14 +59,12 @@ func completeRootRoles(cmd *cobra.Command, _ []string, prefix string) ([]string,
 	return completeNames(names, prefix)
 }
 
-func completeFirstRole(cmd *cobra.Command, args []string, prefix string) ([]string, cobra.ShellCompDirective) {
-	if len(args) != 0 {
-		return cobra.NoFileCompletions(cmd, args, prefix)
-	}
+func completeRoles(_ *cobra.Command, _ []string, prefix string) ([]string, cobra.ShellCompDirective) {
 	return completeNames(completionRoleNames(), prefix)
 }
 
 func launchRoleCompletion(rawArgs []string) completionFunc {
+	completeFirstRole := firstArgCompletion(completeRoles)
 	if len(rawArgs) < 3 || !isCompletionRequest(rawArgs[0]) {
 		return completeFirstRole
 	}
@@ -161,13 +159,13 @@ func completeEfforts(cmd *cobra.Command, _ []string, prefix string) ([]string, c
 func completeCLIOptions(cmd *cobra.Command, prefix string, options func(*clis.Definition) []string) ([]string, cobra.ShellCompDirective) {
 	defs, err := loadDefinitions()
 	if err != nil {
-		return nil, cobra.ShellCompDirectiveNoFileComp
+		return cobra.NoFileCompletions(cmd, nil, prefix)
 	}
-	cli, _ := cmd.Flags().GetString("cli")
+	cli, _ := cmd.Flags().GetString(cliFlag)
 	if cli != "" {
 		def, err := defs.Lookup(cli)
 		if err != nil {
-			return nil, cobra.ShellCompDirectiveNoFileComp
+			return cobra.NoFileCompletions(cmd, nil, prefix)
 		}
 		return completeNames(options(def), prefix)
 	}
