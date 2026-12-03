@@ -527,9 +527,9 @@ func TestSkillPage_DescribesNameSuggestions(t *testing.T) {
 
 func TestReadme_DescribesNearMissRoles(t *testing.T) {
 	readme := readFile(t, filepath.Join("..", "..", "..", "README.md"))
-	_, roles, _ := strings.Cut(readme, "- **Roles:**")
+	_, roles, _ := strings.Cut(readme, "- **Shipped roles**")
 	roles, _, _ = strings.Cut(roles, "\n- ")
 	if !strings.Contains(roles, "near miss") || !strings.Contains(roles, "suggestion") || !strings.Contains(roles, "`worker`") {
-		t.Error("README Roles bullet must explain near-miss refusal and worker fallback")
+		t.Error("README shipped-roles bullet must explain near-miss refusal and worker fallback")
 	}
 }

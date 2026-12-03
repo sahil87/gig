@@ -101,6 +101,14 @@ func TestNearMissRoleThreshold(t *testing.T) {
 	assertNameError(t, run(t, "who", "workrs"), 2, "", `unknown role "workrs"; did you mean "worker"?`)
 }
 
+// Every shipped role is a candidate, the fifth included.
+func TestNearMissRoleSuggestsOrchestrator(t *testing.T) {
+	assertNameError(t, run(t, "who", "orchestrater"), 2, "", `unknown role "orchestrater"; did you mean "orchestrator"?`)
+	if r := run(t, "who", "orchestrator"); r.exit != 0 || r.stderr != "" {
+		t.Errorf("who orchestrator: exit %d, stderr %q", r.exit, r.stderr)
+	}
+}
+
 func TestNearMissRoleUsesRegisteredNames(t *testing.T) {
 	o := opts{home: t.TempDir()}
 	roleOK(t, o, "add", "reviews", "--by", "t")
