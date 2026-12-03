@@ -650,6 +650,39 @@ func TestWho_ShortFlagsMatchLongFlags(t *testing.T) {
 	}
 }
 
+func TestWho_EmptyAttachedShortValues(t *testing.T) {
+	f := newFake(t)
+	for _, flags := range []struct{ short, long string }{
+		{"-p=", "--preset="}, {"-c=", "--cli="}, {"-m=", "--model="}, {"-e=", "--effort="},
+	} {
+		t.Run(flags.short, func(t *testing.T) {
+			for _, prefix := range [][]string{{"who"}, {"who", "--json"}} {
+				want := runEnv(t, f.opts(), append(prefix, flags.long)...)
+				if want.exit != 0 || want.stdout == "" || want.stderr != "" {
+					t.Fatalf("gig %v %s = %+v, want a successful lookup", prefix, flags.long, want)
+				}
+				if got := runEnv(t, f.opts(), append(prefix, flags.short)...); got != want {
+					t.Errorf("gig %v %s = %+v, want the same result as %s (%+v)", prefix, flags.short, got, flags.long, want)
+				}
+			}
+		})
+	}
+}
+
+func TestEmptyAttachedShortValueIsOnlyRewrittenAsAFlag(t *testing.T) {
+	f := newFake(t)
+	want := runEnv(t, f.opts(), "who", "--cli=-c=", "--json")
+	if code, msg := errorEnvelope(t, want); want.exit != 1 || code != "operational" || !strings.Contains(msg, `unknown CLI "-c="`) {
+		t.Fatalf("expected an unknown CLI named -c=, got %+v", want)
+	}
+	for _, flag := range []string{"--cli", "-c"} {
+		if got := runEnv(t, f.opts(), "who", flag, "-c=", "--json"); got != want {
+			t.Errorf("%s -c= = %+v, want %+v", flag, got, want)
+		}
+	}
+	assertNameError(t, runEnv(t, f.opts(), "models", "-p="), 2, "", "unknown shorthand flag: 'p' in -p=")
+}
+
 func TestJSONFlagDetection(t *testing.T) {
 	// --json=<bool> is honoured: true forms print the envelope, false does not.
 	for _, v := range []string{"1", "t", "TRUE", "true"} {

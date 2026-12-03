@@ -178,6 +178,17 @@ func TestRoster_ShortPreset(t *testing.T) {
 	}
 }
 
+func TestRoster_EmptyAttachedShortPreset(t *testing.T) {
+	f := newFake(t)
+	want := runEnv(t, f.opts(), "who", "--all", "--preset=")
+	if want.exit != 0 || want.stdout == "" || want.stderr != "" {
+		t.Fatalf("long preset flag = %+v, want a successful roster", want)
+	}
+	if got := runEnv(t, f.opts(), "who", "--all", "-p="); got != want {
+		t.Errorf("short preset flag = %+v, long preset flag = %+v", got, want)
+	}
+}
+
 func TestRoster_JSONMatchesSingleRoleLookups(t *testing.T) {
 	for _, preset := range []string{"", "claude-codex"} {
 		name := preset

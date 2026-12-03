@@ -252,6 +252,33 @@ func TestStartRun_ShortFlagsMatchLongFlags(t *testing.T) {
 	}
 }
 
+func TestStartRun_EmptyAttachedShortValues(t *testing.T) {
+	for _, tc := range []struct {
+		name, command string
+		args          []string
+	}{
+		{"start", "start", []string{"start", "worker", "-p=", "-c=", "-m=", "-e="}},
+		{"run", "run", []string{"run", "worker", "-p=", "-c=", "-m=", "-e="}},
+		{"shorthand", "start", []string{"-p=", "-c=", "worker", "-m=", "-e="}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFake(t)
+			f.agent("claude")
+			o := f.opts()
+			o.stdin = "do it\n"
+			want := runEnv(t, o, tc.command, "worker", "--preset=", "--cli=", "--model=", "--effort=", "--", "-m=", "-c=")
+			if want != (result{stdout: "out", stderr: "err"}) {
+				t.Fatalf("long flags = %+v, want the agent's output and exit 0", want)
+			}
+			argv := f.argv()
+			if got := runEnv(t, o, append(tc.args, "--", "-m=", "-c=")...); got != want {
+				t.Fatalf("short flags = %+v, long flags = %+v", got, want)
+			}
+			f.wantArgv(argv...)
+		})
+	}
+}
+
 // R7: the prompt arrives per the definition's prompt mode, after the extra
 // arguments; stdout, stderr and the exit code are the agent's own.
 func TestRun_PromptModes(t *testing.T) {
@@ -320,6 +347,31 @@ func TestRun_PromptArgument(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+func TestRun_PromptFeedEndsWithAgent(t *testing.T) {
+	f := newFake(t)
+	f.cli("fake", "stdin", "")
+	// An asynchronous shell command gets /dev/null as stdin by default.
+	// Duplicate the pipe onto fd 3 first so the helper can explicitly inherit it.
+	script := `#!/bin/sh
+exec 3<&0
+sleep 3 <&3 3<&- >/dev/null 2>&1 &
+printf out
+printf err >&2
+exit 7
+`
+	if err := os.WriteFile(filepath.Join(f.bin, "fake"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	got := runEnv(t, f.opts(), "run", "quick", strings.Repeat("x", 96_000), "--cli", "fake", "--json")
+	if got != (result{stdout: "out", stderr: "err", exit: 7}) {
+		t.Errorf("gig run = %+v, want the agent's output and exit 7", got)
+	}
+	if elapsed := time.Since(started); elapsed >= 2*time.Second {
+		t.Errorf("gig run took %s, want it to return before the helper exits", elapsed)
 	}
 }
 
