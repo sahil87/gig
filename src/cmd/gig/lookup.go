@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -33,6 +34,65 @@ func (r *lookupRequest) addFlags(cmd *cobra.Command, scope, jsonUsage string) {
 	cmd.Flags().StringVarP(&r.flags.Effort, "effort", "e", "", "use this effort level for this "+scope+" (not saved)")
 	cmd.Flags().StringVarP(&r.flags.Preset, "preset", "p", "", "use this preset for this "+scope+" (not saved)")
 	cmd.Flags().BoolVar(&r.asJSON, "json", false, jsonUsage)
+}
+
+// normalizeEmptyShortValues expands -x= to --name= for a value-taking flag.
+// pflag otherwise parses the short form's value as a literal equals sign.
+func normalizeEmptyShortValues(root *cobra.Command, args []string) []string {
+	if !slices.ContainsFunc(args, func(arg string) bool {
+		return len(arg) == 3 && arg[0] == '-' && arg[1] != '-' && arg[2] == '='
+	}) {
+		return args
+	}
+	cmd, commandArgs, err := root.Find(args)
+	if err != nil || cmd == root || cmd.DisableFlagParsing {
+		return args
+	}
+	// Scan the arguments Cobra will parse, with the command name removed.
+	cmd.InitDefaultHelpFlag()
+	flags := cmd.Flags()
+	var normalized []string
+	for i := 0; i < len(commandArgs); i++ {
+		arg := commandArgs[i]
+		if arg == "--" {
+			break
+		}
+		if name, long := strings.CutPrefix(arg, "--"); long {
+			if flag := flags.Lookup(name); flag != nil && flag.NoOptDefVal == "" {
+				i++
+			}
+			continue
+		}
+		if !strings.HasPrefix(arg, "-") {
+			continue
+		}
+		// A value-taking shorthand ends the cluster and may consume the next token.
+		for j := 1; j < len(arg); j++ {
+			flag := flags.ShorthandLookup(arg[j : j+1])
+			if flag == nil {
+				break
+			}
+			rest := arg[j+1:]
+			if flag.NoOptDefVal == "" {
+				if rest == "" {
+					i++
+				} else if j == 1 && rest == "=" {
+					if normalized == nil {
+						normalized = slices.Clone(commandArgs)
+					}
+					normalized[i] = "--" + flag.Name + "="
+				}
+				break
+			}
+			if strings.HasPrefix(rest, "=") {
+				break
+			}
+		}
+	}
+	if normalized == nil {
+		return args
+	}
+	return append(strings.Fields(cmd.CommandPath())[1:], normalized...)
 }
 
 // roleOf is the role named by the optional positional argument: session when

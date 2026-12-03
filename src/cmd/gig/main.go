@@ -77,7 +77,7 @@ that assign them to roles (preset), let a tool register the roles it uses
 		helpDumpCmd(),
 	)
 	args, registry := rewriteRoleArgs(root, rawArgs, start.Name())
-	root.SetArgs(args)
+	root.SetArgs(normalizeEmptyShortValues(root, args))
 	root.RunE = func(cmd *cobra.Command, args []string) error {
 		return runRoot(cmd, args, registry)
 	}

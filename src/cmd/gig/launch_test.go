@@ -746,8 +746,8 @@ func TestStartRun_NoHome(t *testing.T) {
 	}
 }
 
-// R1: more than one positional before --, an invalid role name and an unknown
-// flag are usage errors; nothing reaches stdout and no agent starts.
+// Before --, start accepts a role and run accepts a role and a prompt.
+// Extra positionals, invalid roles and unknown flags are usage errors.
 func TestStartRun_UsageErrors(t *testing.T) {
 	common := [][]string{
 		{"bad role"},

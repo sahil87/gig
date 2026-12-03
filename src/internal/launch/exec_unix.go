@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"strings"
 	"syscall"
 
 	"github.com/sahil87/gig/internal/proc"
@@ -44,8 +43,8 @@ func (l *Launch) Run(stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	}
 	argv := l.Argv
 	childIn := stdin
-	switch {
-	case l.readsPrompt:
+	promptFeed := l.Prompt
+	if l.readsPrompt {
 		var prompt string
 		if l.Prompt != nil {
 			prompt = *l.Prompt
@@ -58,10 +57,24 @@ func (l *Launch) Run(stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 		}
 		argv = RunArgv(l.Argv, nil, l.promptMode, prompt)
 		childIn = nil
-	case l.Prompt != nil:
-		childIn = strings.NewReader(*l.Prompt)
+		promptFeed = nil
 	}
 	cmd := &exec.Cmd{Path: l.Path, Args: argv, Env: l.Env, Stdin: childIn, Stdout: stdout, Stderr: stderr}
+	return runAgent(cmd, promptFeed)
+}
+
+func runAgent(cmd *exec.Cmd, prompt *string) (int, error) {
+	var reader, writer *os.File
+	if prompt != nil {
+		var err error
+		reader, writer, err = os.Pipe()
+		if err != nil {
+			return 0, fmt.Errorf("cannot open a pipe for the prompt: %w", err)
+		}
+		defer reader.Close()
+		defer writer.Close()
+		cmd.Stdin = reader
+	}
 
 	// Subscribe before starting so no signal falls in the gap. A terminal's
 	// Ctrl-C also reaches the child directly; it then sees the signal twice.
@@ -69,10 +82,25 @@ func (l *Launch) Run(stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	signal.Notify(signals, forwarded...)
 	defer signal.Stop(signals)
 	if err := cmd.Start(); err != nil {
-		return 0, fmt.Errorf("cannot start %q: %w", l.Argv[0], err)
+		return 0, fmt.Errorf("cannot start %q: %w", cmd.Args[0], err)
 	}
 	done := make(chan struct{})
 	go forward(signals, cmd.Process, done)
+	if writer != nil {
+		reader.Close()
+		fed := make(chan struct{})
+		go func(text string) {
+			defer close(fed)
+			defer writer.Close()
+			_, _ = writer.WriteString(text)
+		}(*prompt)
+		// Wait can reap the agent without waiting for this feed. Closing the
+		// writer interrupts a blocked write even if the read end is still open.
+		defer func() {
+			writer.Close()
+			<-fed
+		}()
+	}
 	err := cmd.Wait()
 	close(done)
 	return exitCode(cmd, err)
