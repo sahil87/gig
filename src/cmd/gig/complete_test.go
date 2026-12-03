@@ -427,6 +427,30 @@ discover: {reader: codex}
 	}
 }
 
+// The generated Bash script hands candidates to compgen -W, which expands
+// them (parameters, command substitution, braces, tilde, quoting). Only
+// names made of safe characters may reach it.
+func TestComplete_OffersOnlyShellSafeNames(t *testing.T) {
+	m := newModelsEnv(t)
+	o := m.opts("PATH=" + m.tools)
+	writeCLI(t, m.home, "local", `start: [local]
+roles:
+  session: {model: 'def$(id)'}
+  worker: {model: ordinary-model}
+can: {effort: ['e$(id)', high, 'x{a,b}', "e'q", x-high]}
+discover: {reader: codex}
+`)
+	writeFile(t, m.cacheFile("local"), `{"schema": 1, "cli": "local", "fetched_at": "2020-01-01T00:00:00Z", "discover": {"reader": "codex"}, "models": [{"id": "m$(id)", "source": "tool"}, {"id": "m`+"`"+`id`+"`"+`", "source": "tool"}, {"id": "m$HOME", "source": "tool"}, {"id": "m${HOME}", "source": "tool"}, {"id": "m{a,b}", "source": "tool"}, {"id": "~m", "source": "tool"}, {"id": "m'q", "source": "tool"}, {"id": "m\"q", "source": "tool"}, {"id": "m\\q", "source": "tool"}, {"id": "m;x", "source": "tool"}, {"id": "m|x", "source": "tool"}, {"id": "m&x", "source": "tool"}, {"id": "m*", "source": "tool"}, {"id": "m?", "source": "tool"}, {"id": "m<x", "source": "tool"}, {"id": "m>x", "source": "tool"}, {"id": "m!x", "source": "tool"}, {"id": "m#x", "source": "tool"}, {"id": "m(x)", "source": "tool"}, {"id": "m%x", "source": "tool"}, {"id": "mé", "source": "tool"}, {"id": "a:b@c+d=e,f_g", "source": "tool"}, {"id": "claude-opus-4-7[1m]", "source": "tool"}, {"id": "openrouter/moonshotai/kimi-k3.1-pro", "source": "tool"}]}`)
+
+	wantModels := []string{"a:b@c+d=e,f_g", "claude-opus-4-7[1m]", "openrouter/moonshotai/kimi-k3.1-pro", "ordinary-model"}
+	for _, request := range []string{"__complete", "__completeNoDesc"} {
+		checkCompletionRequest(t, o, request, wantModels, ":4", "who", "--cli", "local", "--model", "")
+		checkCompletionRequest(t, o, request, nil, ":4", "who", "--cli", "local", "--model", "m")
+		checkCompletionRequest(t, o, request, nil, ":4", "who", "--cli", "local", "--model", "def")
+		checkCompletionRequest(t, o, request, []string{"high", "x-high"}, ":4", "who", "--cli", "local", "--effort", "")
+	}
+}
+
 func TestComplete_PresetUseClear(t *testing.T) {
 	m := newModelsEnv(t)
 	o := m.opts("PATH=" + m.tools)
