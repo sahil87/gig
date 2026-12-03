@@ -150,8 +150,13 @@ Exit codes: 0 success, 1 unknown or repo-only preset or no $HOME, 2 usage error
 (a name together with --clear, or neither).`,
 		Example: `  gig preset use codex
   gig preset use --clear`,
-		Args:              usageArgs(cobra.MaximumNArgs(1)),
-		ValidArgsFunction: firstArgCompletion(completePresets),
+		Args: usageArgs(cobra.MaximumNArgs(1)),
+		ValidArgsFunction: firstArgCompletion(func(cmd *cobra.Command, args []string, prefix string) ([]string, cobra.ShellCompDirective) {
+			if clearDefault {
+				return cobra.NoFileCompletions(cmd, args, prefix)
+			}
+			return completePresets(cmd, args, prefix)
+		}),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if (len(args) == 1) == clearDefault {
 				return envelope.Usage("give a preset name or --clear, not both and not neither")

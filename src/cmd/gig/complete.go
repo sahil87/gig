@@ -20,7 +20,8 @@ type completionFunc = func(cmd *cobra.Command, args []string, prefix string) ([]
 func completeNames(names []string, prefix string) ([]string, cobra.ShellCompDirective) {
 	var matches []string
 	for _, name := range names {
-		if strings.HasPrefix(name, prefix) && !strings.ContainsAny(name, "\t\n\r") {
+		if name != "" && strings.HasPrefix(name, prefix) &&
+			strings.TrimSpace(name) == name && !strings.ContainsAny(name, "\t\n\r") {
 			matches = append(matches, name)
 		}
 	}
