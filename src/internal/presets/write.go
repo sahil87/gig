@@ -17,10 +17,11 @@ import (
 // what it is about to write first and replaces files atomically, so a refused
 // or failed write changes nothing. gig never writes a repo's gig.yaml.
 type Editor struct {
-	Root    string
-	Presets *Set
-	CLIs    *clis.Set
-	Roles   RoleRegistry // nil: only the shipped roles are known
+	Root         string
+	Presets      *Set
+	CLIs         *clis.Set
+	Roles        RoleRegistry                            // nil: only the shipped roles are known
+	ModelEfforts func(*clis.Definition, string) []string // nil: only can.effort is checked
 }
 
 // RoleRegistry says which roles a preset may assign: the shipped roles and

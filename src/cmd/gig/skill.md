@@ -43,9 +43,9 @@ then the shipped one. Shipped preset names are reserved.
 
 A preset file holds `description`, `extends` (one parent, chain of at most 5, no
 cycles; the child wins per field) and `roles: {<role>: {cli, model, effort}}`;
-broken ones are skipped with a warning. Writes are validated and atomic, and a
-refused one changes nothing: roles known, `cli` defined, `effort` one the CLI
-offers, `model` one line (≤128), `extends` a user or shipped preset; `use` too.
+broken ones are skipped with a warning. Atomic writes check role and CLI names, one-line models
+(≤128 characters), and user or shipped presets for `extends` and `use`. If the CLI lists efforts,
+a write accepts those and any in the cached model list (`gig models`) for the role's model.
 
 ## Roles and how they resolve
 
@@ -60,8 +60,8 @@ usage error with a suggestion; others warn and resolve as a `worker` (`registere
    for the role if `--cli` did not change the CLI, then the CLI definition's role
    entry (its parent's entry if absent). Empty fields use CLI defaults.
 
-`--model` and `--effort` pass through unchecked; `--effort` on a CLI that takes
-none (agy, kimi) warns and resolves to empty.
+`--model` passes through. `--effort` passes through and warns if the CLI does not list it
+among its advertised levels. A CLI that takes no effort (agy, kimi) ignores the flag and warns.
 
 ## Context hooks and roles
 

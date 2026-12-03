@@ -56,7 +56,7 @@ func Lookup(defs []*clis.Definition, opt Options) []Answer {
 	answers := make([]Answer, len(defs))
 	var wg sync.WaitGroup
 	for i, def := range defs {
-		if !hasDiscovery(def) {
+		if !def.Discover.Configured() {
 			answers[i] = definitionAnswer(def)
 			continue
 		}
@@ -70,14 +70,10 @@ func Lookup(defs []*clis.Definition, opt Options) []Answer {
 	return answers
 }
 
-func hasDiscovery(def *clis.Definition) bool {
-	return def.Discover != nil && (def.Discover.Reader != "" || def.Discover.Argv != nil)
-}
-
 // stateDirFor locates the state dir only when some definition will use it.
 func stateDirFor(defs []*clis.Definition) (string, error) {
 	for _, def := range defs {
-		if hasDiscovery(def) {
+		if def.Discover.Configured() {
 			return StateDir()
 		}
 	}

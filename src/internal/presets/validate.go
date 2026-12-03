@@ -161,41 +161,65 @@ func (ed *Editor) missingParent(parent string, ns namespace) error {
 	return fmt.Errorf("extends unknown preset %q (known: %s)", parent, strings.Join(sortedNames(ns), ", "))
 }
 
-// checkEffort checks each effort of the flattened preset against the efforts
-// its role's effective CLI offers, when that CLI lists any.
+// checkEffort checks each effort of the flattened preset against its role's
+// effective CLI and model.
 func (ed *Editor) checkEffort(name string, ns namespace) error {
 	flat, err := flatten(name, ns.get)
 	if err != nil {
 		return err
 	}
 	for _, r := range roleNames(flat.Roles) {
-		effort := flat.Roles[r].Effort
-		if effort == "" {
+		pick := flat.Roles[r]
+		if pick.Effort == "" {
 			continue
 		}
 		cli := flat.CLIFor(r)
 		if cli == "" {
 			cli = DefaultCLI
 		}
-		if err := ed.checkEffortFor(r, cli, effort); err != nil {
+		if err := ed.checkEffortFor(r, cli, pick); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (ed *Editor) checkEffortFor(role, cli, effort string) error {
+func (ed *Editor) checkEffortFor(role, cli string, pick RolePick) error {
 	def, err := ed.CLIs.Lookup(cli)
 	if err != nil {
 		return nil // an inherited CLI with no definition surfaces at resolve time
 	}
-	return effortOffered(def, role, effort)
-}
-
-func effortOffered(def *clis.Definition, role, effort string) error {
-	if len(def.Can.Effort) == 0 || slices.Contains(def.Can.Effort, effort) {
+	if len(def.Can.Effort) == 0 || slices.Contains(def.Can.Effort, pick.Effort) {
 		return nil
 	}
-	return fmt.Errorf("roles.%s.effort: CLI %q does not offer effort %q (offers: %s)",
-		role, def.Name, effort, strings.Join(def.Can.Effort, ", "))
+
+	var modelEfforts []string
+	if ed.ModelEfforts != nil {
+		model := pick.Model
+		if model == "" {
+			model = def.RoleEntry(role).Model
+		}
+		if model != "" {
+			modelEfforts = ed.ModelEfforts(def, model)
+		}
+	}
+	if slices.Contains(modelEfforts, pick.Effort) {
+		return nil
+	}
+	return effortRefusal(def, role, pick.Effort, modelEfforts)
+}
+
+func effortRefusal(def *clis.Definition, role, effort string, modelEfforts []string) error {
+	offers := slices.Clone(def.Can.Effort)
+	for _, value := range modelEfforts {
+		if !slices.Contains(offers, value) {
+			offers = append(offers, value)
+		}
+	}
+	hint := ""
+	if def.Discover.Configured() {
+		hint = fmt.Sprintf("; gig models %s lists each model's efforts", def.Name)
+	}
+	return fmt.Errorf("roles.%s.effort: CLI %q does not offer effort %q (offers: %s)%s",
+		role, def.Name, effort, strings.Join(offers, ", "), hint)
 }
