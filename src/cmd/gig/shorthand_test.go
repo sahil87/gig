@@ -40,6 +40,10 @@ func TestShorthand_FlagsAndPassthrough(t *testing.T) {
 	for _, args := range [][]string{
 		{"review", "--cli", "codex", "--", "--resume"},
 		{"--cli", "codex", "review", "--", "--resume"},
+		{"review", "-c", "codex", "--", "--resume"},
+		{"-c", "codex", "review", "--", "--resume"},
+		{"-ccodex", "review", "--", "--resume"},
+		{"-c=codex", "review", "--", "--resume"},
 		{"--json", "review", "--cli", "codex", "--", "--resume"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {

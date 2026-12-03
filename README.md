@@ -61,12 +61,12 @@ Built so far:
   print the roster for the current directory.
 - **Launching:** `gig <role>` is shorthand for `gig start <role>` when the role
   is known. `gig start [role]` replaces the gig process with the agent's
-  interactive command in the current directory. `gig run [role]` reads a prompt
-  from stdin, runs the headless command and passes its output and exit code
-  through. Both resolve exactly as `gig who` does, take the same flags, and
-  append everything after `--` to the agent's arguments. gig runs the CLI
-  directly from your `PATH`, with no shell; a non-interactive caller that needs
-  your rc exports runs gig under `$SHELL -i -c`. A definition's `env` references
+  interactive command in the current directory. `gig run [role] [prompt]` takes
+  a prompt as a second argument after the role or from stdin and passes through
+  the headless command's output and exit code. Both resolve as `gig who` does,
+  take the same flags, and append everything after `--` to the agent's arguments.
+  gig runs the CLI directly from your `PATH`. To load shell rc exports from a
+  non-interactive caller, run gig under `$SHELL -i -c`. A definition's `env` references
   (`NAME: "$OTHER"`) are read from your environment, and an unset one fails the
   launch, naming the variable.
 - **Model discovery:** `gig models [cli]` lists the models each CLI offers and
@@ -83,8 +83,8 @@ Built so far:
   checked first and replaces the file atomically.
 
 `gig` reads no preference from environment variables (the model cache's state
-directory aside); one-launch overrides are the `--preset`, `--cli`, `--model`
-and `--effort` flags.
+directory aside). One-launch overrides are `--preset` (`-p`), `--cli` (`-c`),
+`--model` (`-m`) and `--effort` (`-e`).
 
 ## Install
 
@@ -104,12 +104,13 @@ toolkit.
 gig                          # the roster for the current directory
 gig who --all                # every known role with its preset and source
 gig who                      # the session role: CLI, model, effort and where each came from
-gig who review --cli codex   # one-launch override; nothing is saved
+gig who review -c codex      # one-launch override
 gig who worker --preset claude-codex   # resolve against a preset for this lookup
 gig who worker --json        # schema-1 JSON envelope for tools
 gig start                    # replace gig with the session agent, interactive
 gig review                   # shorthand for gig start review
 gig start worker --preset claude-codex -- --resume   # extra args after -- go to the agent
+gig run quick "fix the typo"          # headless with a prompt argument
 echo "fix the typo" | gig run quick   # headless: prompt on stdin, the agent's output and exit code out
 gig clis                     # every agent CLI definition, shipped and user
 gig clis show codex          # one definition, flattened through extends

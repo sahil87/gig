@@ -232,6 +232,53 @@ func TestStart_OverridesMatchWho(t *testing.T) {
 	}
 }
 
+func TestStartRun_ShortFlagsMatchLongFlags(t *testing.T) {
+	for _, command := range []string{"start", "run"} {
+		t.Run(command, func(t *testing.T) {
+			f := newFake(t)
+			f.agent("codex")
+			o := f.opts()
+			o.stdin = "do it\n"
+			want := runEnv(t, o, command, "worker", "--preset", "claude-codex", "--cli", "codex", "--model", "gpt-5.6-sol", "--effort", "xhigh")
+			if want != (result{stdout: "out", stderr: "err"}) {
+				t.Fatalf("long flags = %+v, want the agent's output and exit 0", want)
+			}
+			argv := f.argv()
+			if got := runEnv(t, o, command, "worker", "-p", "claude-codex", "-c", "codex", "-m", "gpt-5.6-sol", "-e", "xhigh"); got != want {
+				t.Fatalf("short flags = %+v, long flags = %+v", got, want)
+			}
+			f.wantArgv(argv...)
+		})
+	}
+}
+
+func TestStartRun_EmptyAttachedShortValues(t *testing.T) {
+	for _, tc := range []struct {
+		name, command string
+		args          []string
+	}{
+		{"start", "start", []string{"start", "worker", "-p=", "-c=", "-m=", "-e="}},
+		{"run", "run", []string{"run", "worker", "-p=", "-c=", "-m=", "-e="}},
+		{"shorthand", "start", []string{"-p=", "-c=", "worker", "-m=", "-e="}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFake(t)
+			f.agent("claude")
+			o := f.opts()
+			o.stdin = "do it\n"
+			want := runEnv(t, o, tc.command, "worker", "--preset=", "--cli=", "--model=", "--effort=", "--", "-m=", "-c=")
+			if want != (result{stdout: "out", stderr: "err"}) {
+				t.Fatalf("long flags = %+v, want the agent's output and exit 0", want)
+			}
+			argv := f.argv()
+			if got := runEnv(t, o, append(tc.args, "--", "-m=", "-c=")...); got != want {
+				t.Fatalf("short flags = %+v, long flags = %+v", got, want)
+			}
+			f.wantArgv(argv...)
+		})
+	}
+}
+
 // R7: the prompt arrives per the definition's prompt mode, after the extra
 // arguments; stdout, stderr and the exit code are the agent's own.
 func TestRun_PromptModes(t *testing.T) {
@@ -257,13 +304,124 @@ func TestRun_PromptModes(t *testing.T) {
 			if r.stdout != "out" {
 				t.Errorf("stdout = %q, want only the agent's %q", r.stdout, "out")
 			}
-			if !strings.Contains(r.stderr, "err") || strings.Contains(r.stderr, "gig:") {
-				t.Errorf("stderr = %q, want the agent's err and no gig: line", r.stderr)
+			if r.stderr != "err" {
+				t.Errorf("stderr = %q, want only the agent's err", r.stderr)
 			}
 			f.wantArgv(c.wantArgv...)
 			if got := f.read("stdin"); got != c.wantChildStdin {
 				t.Errorf("agent stdin = %q, want %q", got, c.wantChildStdin)
 			}
+		})
+	}
+}
+
+func TestRun_PromptArgument(t *testing.T) {
+	for _, mode := range []string{"stdin", "argument", "flag:-p"} {
+		t.Run(mode, func(t *testing.T) {
+			for _, prompt := range []struct{ name, text string }{
+				{"plain", "do it"}, {"trailing newlines", "a\nb\n\n"}, {"empty", ""},
+			} {
+				t.Run(prompt.name, func(t *testing.T) {
+					f := newFake(t)
+					f.cli("fake", mode, "")
+					o := f.opts("GIG_FAKE_EXIT=7")
+					o.stdinFile = openPipe(t)
+					r := runEnv(t, o, "run", "quick", prompt.text, "--cli", "fake", "--", "--flag")
+					if r != (result{stdout: "out", stderr: "err", exit: 7}) {
+						t.Fatalf("gig run = %+v, want the agent's output and exit 7", r)
+					}
+					wantArgv := []string{"--run", "--flag"}
+					var wantStdin string
+					switch mode {
+					case "stdin":
+						wantStdin = prompt.text
+					case "argument":
+						wantArgv = append(wantArgv, prompt.text)
+					case "flag:-p":
+						wantArgv = append(wantArgv, "-p", prompt.text)
+					}
+					f.wantArgv(wantArgv...)
+					if got := f.read("stdin"); got != wantStdin {
+						t.Errorf("agent stdin = %q, want %q", got, wantStdin)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestRun_PromptFeedEndsWithAgent(t *testing.T) {
+	f := newFake(t)
+	f.cli("fake", "stdin", "")
+	// An asynchronous shell command gets /dev/null as stdin by default.
+	// Duplicate the pipe onto fd 3 first so the helper can explicitly inherit it.
+	script := `#!/bin/sh
+exec 3<&0
+sleep 3 <&3 3<&- >/dev/null 2>&1 &
+printf out
+printf err >&2
+exit 7
+`
+	if err := os.WriteFile(filepath.Join(f.bin, "fake"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	got := runEnv(t, f.opts(), "run", "quick", strings.Repeat("x", 96_000), "--cli", "fake", "--json")
+	if got != (result{stdout: "out", stderr: "err", exit: 7}) {
+		t.Errorf("gig run = %+v, want the agent's output and exit 7", got)
+	}
+	if elapsed := time.Since(started); elapsed >= 2*time.Second {
+		t.Errorf("gig run took %s, want it to return before the helper exits", elapsed)
+	}
+}
+
+func TestRun_RedirectedStdin(t *testing.T) {
+	for _, input := range []struct{ name, contents string }{{"file", "hi\n"}, {"null device", ""}} {
+		t.Run(input.name, func(t *testing.T) {
+			f := newFake(t)
+			f.cli("fake", "argument", "")
+			path := os.DevNull
+			if input.name == "file" {
+				path = writeFile(t, filepath.Join(t.TempDir(), "prompt"), input.contents)
+			}
+			stdin, err := os.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer stdin.Close()
+			o := f.opts()
+			o.stdinFile = stdin
+			if r := runEnv(t, o, "run", "quick", "--cli", "fake"); r != (result{stdout: "out", stderr: "err"}) {
+				t.Fatalf("gig run = %+v, want the agent's output and exit 0", r)
+			}
+			f.wantArgv("--run", strings.TrimSuffix(input.contents, "\n"))
+			if got := f.read("stdin"); got != "" {
+				t.Errorf("agent stdin = %q, want empty", got)
+			}
+		})
+	}
+}
+
+func TestRun_PromptArgumentFailsBeforeDelivery(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		args          []string
+		exit          int
+		code, message string
+	}{
+		{"near miss", []string{"sesion", "x"}, 2, "usage", `unknown role "sesion"; did you mean "session"?`},
+		{"no run", []string{"quick", "x", "--cli", "nohead"}, 1, "operational", `CLI "nohead" cannot run headless (its definition has no run command)`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFake(t)
+			f.agent("claude")
+			writeCLI(t, f.home, "nohead", "description: interactive only\nstart: [claude]\n")
+			o := f.opts()
+			o.stdinFile = openPipe(t)
+			args := append([]string{"run"}, tc.args...)
+			assertNameError(t, runEnv(t, o, args...), tc.exit, "", tc.message)
+			assertNameError(t, runEnv(t, o, append(args, "--json")...), tc.exit, tc.code, tc.message)
+			f.wantNotRun()
 		})
 	}
 }
@@ -588,18 +746,21 @@ func TestStartRun_NoHome(t *testing.T) {
 	}
 }
 
-// R1: more than one positional before --, an invalid role name and an unknown
-// flag are usage errors; nothing reaches stdout and no agent starts.
+// Before --, start accepts a role and run accepts a role and a prompt.
+// Extra positionals, invalid roles and unknown flags are usage errors.
 func TestStartRun_UsageErrors(t *testing.T) {
-	cases := [][]string{
-		{"a", "b"},
-		{"a", "b", "--", "c"},
+	common := [][]string{
 		{"bad role"},
 		{"-bad"},
 		{"--bogus"},
 		{"worker", "--bogus", "--", "x"},
 	}
 	for _, cmd := range []string{"start", "run"} {
+		tooMany := []string{"quick", "a"}
+		if cmd == "run" {
+			tooMany = append(tooMany, "b")
+		}
+		cases := append([][]string{tooMany, append(append([]string{}, tooMany...), "--", "c")}, common...)
 		for _, args := range cases {
 			t.Run(cmd+"_"+strings.Join(args, "_"), func(t *testing.T) {
 				f := newFake(t)
@@ -614,6 +775,20 @@ func TestStartRun_UsageErrors(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestStartRun_PositionalLimits(t *testing.T) {
+	f := newFake(t)
+	f.agent("claude")
+	o := f.opts()
+	o.stdinFile = openPipe(t)
+	assertNameError(t, runEnv(t, o, "run", "quick", "a", "b"), 2, "",
+		"accepts at most 2 arg(s) before --, received 3")
+	for _, args := range [][]string{{"start", "quick", "a"}, {"quick", "a"}} {
+		assertNameError(t, runEnv(t, o, args...), 2, "", "accepts at most 1 arg(s) before --, received 2")
+	}
+	assertNameError(t, runEnv(t, o, "run", "do it"), 2, "", `invalid role name "do it" (`+nameRule+")")
+	f.wantNotRun()
 }
 
 // R1: start and run resolve exactly as who does for the same role and flags,

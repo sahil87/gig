@@ -8,7 +8,7 @@
 
 | File | Description |
 |------|-------------|
-| [agent-cli-definitions](agent-cli-definitions.md) | Agent CLI definition files — YAML format, placeholders and the empty-argument drop rule, extends flattening and its list rule, env references, the discover key, validation, the four shipped definitions with provenance, user overrides and additions, and fail-open handling of invalid user files. |
+| [agent-cli-definitions](agent-cli-definitions.md) | Agent CLI definitions covering YAML format, placeholders and the empty-argument drop rule, headless prompt delivery, env references, the discover key, extends flattening, the four shipped definitions, user overrides and additions, and fail-open validation. |
 | [context-hooks](context-hooks.md) | Context hook registration and execution, including per-role hook lookups for a bare gig and gig who --all, preset overrides, hook ordering, process inputs, timeouts, outcomes and source reporting. |
 | [model-discovery](model-discovery.md) | Model discovery behind gig models — how a definition's discover key picks the claude, codex or kimi reader or an argv command, the 3 s concurrent bounded runs, the merge with definition models, the 24 h per-CLI cache under the state dir, failure fallbacks, the from values and exit rule, and the guarantee that who, start and run never discover. |
 | [presets](presets.md) | Preset file format, the four shipped presets and their five-role defaults, user/repo/shipped locations and name precedence, extends flattening, config.yaml and gig.yaml discovery, write validation and atomic writes, unknown-preset suggestions, and how mv, rm and use treat references. |

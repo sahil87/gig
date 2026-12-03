@@ -28,11 +28,12 @@ const (
 // was found, the headless form exists when asked for, and every environment
 // reference resolved. Nothing has been started or read from stdin yet.
 type Launch struct {
-	Path string   // the resolved binary
-	Argv []string // argv[0] is the name from the definition; for Run, without the prompt
-	Env  []string // the child's environment
+	Path   string   // the resolved binary
+	Argv   []string // argv[0] is the name from the definition; for Run, without the prompt
+	Env    []string // the child's environment
+	Prompt *string  // Run uses stdin when nil
 
-	prompt      string // the definition's prompt mode
+	promptMode  string // the definition's prompt mode
 	readsPrompt bool   // Run only: the prompt goes into the arguments
 }
 
@@ -56,7 +57,7 @@ func Prepare(d resolve.Decision, kind Kind, extra, environ []string) (*Launch, e
 	if err != nil {
 		return nil, err
 	}
-	l := &Launch{Path: path, Argv: appendCopy(argv, extra...), Env: env, prompt: d.Command.Prompt}
+	l := &Launch{Path: path, Argv: appendCopy(argv, extra...), Env: env, promptMode: d.Command.Prompt}
 	l.readsPrompt = kind == Run && ReadsPrompt(d.Command.Prompt)
 	return l, nil
 }

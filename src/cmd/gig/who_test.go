@@ -618,6 +618,69 @@ func TestUnknownCommandIsUsageError(t *testing.T) {
 	if r.exit != 2 || r.stdout != "" || !strings.Contains(r.stderr, `unknown command "bogus"`) {
 		t.Errorf("gig bogus --cli x: exit %d, stdout %q, stderr %q", r.exit, r.stdout, r.stderr)
 	}
+	for _, args := range [][]string{{"bogus", "-c", "x"}, {"-c", "x", "bogus"}, {"-cx", "bogus"}, {"-c=x", "bogus"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			assertNameError(t, run(t, args...), 2, "", `unknown command "bogus" for "gig"`)
+		})
+	}
+}
+
+func TestWho_ShortFlagsMatchLongFlags(t *testing.T) {
+	for _, format := range []string{"text", "json"} {
+		t.Run(format, func(t *testing.T) {
+			f := newFake(t)
+			args := []string{"who", "review"}
+			if format == "json" {
+				args = append(args, "--json")
+			}
+			want := runEnv(t, f.opts(), append(args, "--cli", "codex", "--model", "gpt-5.6-sol", "--effort", "xhigh", "--preset", "claude-codex")...)
+			if want.exit != 0 || want.stdout == "" || want.stderr != "" {
+				t.Fatalf("long flags = %+v, want a successful lookup", want)
+			}
+			for _, flags := range [][]string{
+				{"-c", "codex", "-m", "gpt-5.6-sol", "-e", "xhigh", "-p", "claude-codex"},
+				{"-ccodex", "-mgpt-5.6-sol", "-exhigh", "-pclaude-codex"},
+				{"-c=codex", "-m=gpt-5.6-sol", "-e=xhigh", "-p=claude-codex"},
+			} {
+				if got := runEnv(t, f.opts(), append(args, flags...)...); got != want {
+					t.Errorf("flags %q: got %+v, want %+v", flags, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestWho_EmptyAttachedShortValues(t *testing.T) {
+	f := newFake(t)
+	for _, flags := range []struct{ short, long string }{
+		{"-p=", "--preset="}, {"-c=", "--cli="}, {"-m=", "--model="}, {"-e=", "--effort="},
+	} {
+		t.Run(flags.short, func(t *testing.T) {
+			for _, prefix := range [][]string{{"who"}, {"who", "--json"}} {
+				want := runEnv(t, f.opts(), append(prefix, flags.long)...)
+				if want.exit != 0 || want.stdout == "" || want.stderr != "" {
+					t.Fatalf("gig %v %s = %+v, want a successful lookup", prefix, flags.long, want)
+				}
+				if got := runEnv(t, f.opts(), append(prefix, flags.short)...); got != want {
+					t.Errorf("gig %v %s = %+v, want the same result as %s (%+v)", prefix, flags.short, got, flags.long, want)
+				}
+			}
+		})
+	}
+}
+
+func TestEmptyAttachedShortValueIsOnlyRewrittenAsAFlag(t *testing.T) {
+	f := newFake(t)
+	want := runEnv(t, f.opts(), "who", "--cli=-c=", "--json")
+	if code, msg := errorEnvelope(t, want); want.exit != 1 || code != "operational" || !strings.Contains(msg, `unknown CLI "-c="`) {
+		t.Fatalf("expected an unknown CLI named -c=, got %+v", want)
+	}
+	for _, flag := range []string{"--cli", "-c"} {
+		if got := runEnv(t, f.opts(), "who", flag, "-c=", "--json"); got != want {
+			t.Errorf("%s -c= = %+v, want %+v", flag, got, want)
+		}
+	}
+	assertNameError(t, runEnv(t, f.opts(), "models", "-p="), 2, "", "unknown shorthand flag: 'p' in -p=")
 }
 
 func TestJSONFlagDetection(t *testing.T) {
@@ -634,15 +697,20 @@ func TestJSONFlagDetection(t *testing.T) {
 			t.Errorf("--json=%s: exit %d, stdout %q; want no envelope", v, r.exit, r.stdout)
 		}
 	}
-	// A --json token that is the value of --cli/--model/--effort is not the flag.
-	for _, flag := range []string{"--cli", "--model", "--effort", "--preset"} {
+	// A --json token consumed as an override value leaves envelope output off.
+	for _, flag := range []string{"--cli", "--model", "--effort", "--preset", "-c", "-m", "-e", "-p"} {
 		r := runEnv(t, opts{}, "who", flag, "--json")
 		if r.stdout != "" && strings.HasPrefix(strings.TrimSpace(r.stdout), "{") {
 			t.Errorf("who %s --json: stdout %q; --json was the flag's value, no envelope expected", flag, r.stdout)
 		}
 	}
-	r := runEnv(t, opts{}, "who", "--cli", "--json")
-	if r.exit != 1 || r.stdout != "" || !strings.Contains(r.stderr, `unknown CLI "--json"`) {
-		t.Errorf("who --cli --json: exit %d, stdout %q, stderr %q", r.exit, r.stdout, r.stderr)
+	for _, flags := range [][]string{{"--cli", "--json"}, {"-c", "--json"}, {"-c=--json"}, {"-c--json"}} {
+		r := run(t, append([]string{"who"}, flags...)...)
+		if r.exit != 1 || r.stdout != "" || !strings.Contains(r.stderr, `unknown CLI "--json"`) {
+			t.Errorf("who %q: exit %d, stdout %q, stderr %q", flags, r.exit, r.stdout, r.stderr)
+		}
+	}
+	for _, flag := range []string{"-ccodex", "-c=codex"} {
+		assertNameError(t, run(t, "who", flag, "--json", "--bogus"), 2, "usage", "unknown flag: --bogus")
 	}
 }

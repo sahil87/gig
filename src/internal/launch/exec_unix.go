@@ -17,6 +17,8 @@ import (
 // forwarded are the signals gig passes on to a child it waits for.
 var forwarded = []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT}
 
+const stdinHint = "reading the prompt from stdin; end with Ctrl-D"
+
 // Exec replaces the gig process with the agent. It returns only when the
 // replacement failed; the agent keeps gig's PID, stdio and working directory.
 func (l *Launch) Exec() error {
@@ -32,21 +34,47 @@ func (l *Launch) Exec() error {
 // failures: reading the prompt, starting the child. The child's stdout and
 // stderr are the given writers, streamed; it runs in gig's working directory.
 //
-// stdin mode connects stdin to the child directly. argument and flag: modes
-// read all of stdin first and give the child an empty stdin.
+// A given Prompt is delivered verbatim. With a prompt from stdin, stdin mode
+// connects it directly to the child. The argument and flag: modes read all of
+// stdin first and trim trailing newlines before passing it in the arguments.
 func (l *Launch) Run(stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	if l.Prompt == nil && stderr != nil && isTerminal(stdin) {
+		fmt.Fprintln(stderr, stdinHint)
+	}
 	argv := l.Argv
-	var childIn io.Reader
+	childIn := stdin
+	promptFeed := l.Prompt
 	if l.readsPrompt {
-		data, err := io.ReadAll(stdin)
-		if err != nil {
-			return 0, fmt.Errorf("cannot read the prompt from stdin: %w", err)
+		var prompt string
+		if l.Prompt != nil {
+			prompt = *l.Prompt
+		} else {
+			data, err := io.ReadAll(stdin)
+			if err != nil {
+				return 0, fmt.Errorf("cannot read the prompt from stdin: %w", err)
+			}
+			prompt = TrimPromptNewlines(string(data))
 		}
-		argv = RunArgv(l.Argv, nil, l.prompt, TrimPromptNewlines(string(data)))
-	} else {
-		childIn = stdin
+		argv = RunArgv(l.Argv, nil, l.promptMode, prompt)
+		childIn = nil
+		promptFeed = nil
 	}
 	cmd := &exec.Cmd{Path: l.Path, Args: argv, Env: l.Env, Stdin: childIn, Stdout: stdout, Stderr: stderr}
+	return runAgent(cmd, promptFeed)
+}
+
+func runAgent(cmd *exec.Cmd, prompt *string) (int, error) {
+	var reader, writer *os.File
+	if prompt != nil {
+		var err error
+		reader, writer, err = os.Pipe()
+		if err != nil {
+			return 0, fmt.Errorf("cannot open a pipe for the prompt: %w", err)
+		}
+		defer reader.Close()
+		defer writer.Close()
+		cmd.Stdin = reader
+	}
 
 	// Subscribe before starting so no signal falls in the gap. A terminal's
 	// Ctrl-C also reaches the child directly; it then sees the signal twice.
@@ -54,13 +82,43 @@ func (l *Launch) Run(stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	signal.Notify(signals, forwarded...)
 	defer signal.Stop(signals)
 	if err := cmd.Start(); err != nil {
-		return 0, fmt.Errorf("cannot start %q: %w", l.Argv[0], err)
+		return 0, fmt.Errorf("cannot start %q: %w", cmd.Args[0], err)
 	}
 	done := make(chan struct{})
 	go forward(signals, cmd.Process, done)
+	if writer != nil {
+		reader.Close()
+		fed := make(chan struct{})
+		go func(text string) {
+			defer close(fed)
+			defer writer.Close()
+			_, _ = writer.WriteString(text)
+		}(*prompt)
+		// Wait can reap the agent without waiting for this feed. Closing the
+		// writer interrupts a blocked write even if the read end is still open.
+		defer func() {
+			writer.Close()
+			<-fed
+		}()
+	}
 	err := cmd.Wait()
 	close(done)
 	return exitCode(cmd, err)
+}
+
+// isTerminal uses character-device mode and excludes the null device, which
+// callers often use for a child with no input.
+func isTerminal(input io.Reader) bool {
+	file, ok := input.(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := file.Stat()
+	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
+		return false
+	}
+	null, err := os.Stat(os.DevNull)
+	return err == nil && !os.SameFile(info, null)
 }
 
 // forward passes each received signal to the child until done is closed.

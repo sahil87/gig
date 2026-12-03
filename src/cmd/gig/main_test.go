@@ -17,6 +17,8 @@ import (
 // gigBinary is the compiled binary under test, built once by TestMain.
 var gigBinary string
 
+const runUsage = "gig run [role] [prompt] [-- args...] [flags]"
+
 func TestMain(m *testing.M) {
 	tmpDir, err := os.MkdirTemp("", "gig-test-bin-*")
 	if err != nil {
@@ -260,6 +262,9 @@ func TestHelpDump_Envelope(t *testing.T) {
 		names[c.Name] = true
 		if c.Name == "who" && c.Usage != "gig who [role] [flags]" {
 			t.Errorf("who usage = %q, want %q", c.Usage, "gig who [role] [flags]")
+		}
+		if c.Name == "run" && c.Usage != runUsage {
+			t.Errorf("run usage = %q, want %q", c.Usage, runUsage)
 		}
 		for _, sub := range c.Commands {
 			children[c.Name] = append(children[c.Name], sub.Name)
@@ -600,5 +605,75 @@ func TestReadme_DescribesShorthandAndReservedNames(t *testing.T) {
 	roles, _, _ = strings.Cut(roles, "\n- ")
 	if !strings.Contains(strings.Join(strings.Fields(roles), " "), "gig command names cannot be registered") {
 		t.Error("README roles bullet should describe the command-name refusal")
+	}
+}
+
+func TestLookupHelp_DescribesShortFlags(t *testing.T) {
+	shortFlag := regexp.MustCompile(`[ \t]-[pcme][ \t]`)
+	for _, command := range []string{"who", "start", "run"} {
+		t.Run(command, func(t *testing.T) {
+			r := run(t, command, "-h")
+			if r.exit != 0 || r.stderr != "" {
+				t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+			}
+			flags := strings.Index(r.stdout, "Flags:")
+			examples := strings.Index(r.stdout, "Examples:")
+			if flags < 0 || examples <= flags {
+				t.Fatalf("expected examples after flags:\n%s", r.stdout)
+			}
+			for _, flag := range []string{"-p, --preset", "-c, --cli", "-m, --model", "-e, --effort"} {
+				if !strings.Contains(r.stdout[flags:examples], flag) {
+					t.Errorf("flags block omits %q", flag)
+				}
+			}
+			if !shortFlag.MatchString(r.stdout[examples:]) {
+				t.Errorf("examples omit a short flag:\n%s", r.stdout[examples:])
+			}
+		})
+	}
+}
+
+func TestRunHelp_DescribesPromptArgument(t *testing.T) {
+	r := run(t, "run", "-h")
+	if r.exit != 0 || r.stderr != "" {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	for _, text := range []string{
+		runUsage, "prompt argument", "begins with -", "stdin", "argument", "flag:<name>",
+		"reading the prompt from stdin; end with Ctrl-D", `echo "summarise the diff" | gig run quick`,
+	} {
+		if !strings.Contains(r.stdout, text) {
+			t.Errorf("run help omits %q", text)
+		}
+	}
+	_, examples, _ := strings.Cut(r.stdout, "Examples:")
+	if !strings.HasPrefix(strings.TrimSpace(examples), `gig run quick "summarise the diff"`+"\n") {
+		t.Errorf("first example should show a prompt argument:\n%s", examples)
+	}
+}
+
+func TestSkillPage_DescribesPromptArgumentAndShortFlags(t *testing.T) {
+	page := readFile(t, filepath.Join("..", "..", "..", "docs", "site", "skill.md"))
+	flat := strings.Join(strings.Fields(page), " ")
+	for _, want := range []string{"gig who [role] [-p P] [-c C] [-m M] [-e E]", "gig run [role] [prompt]", "second argument", "stdin"} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("skill page omits %q", want)
+		}
+	}
+}
+
+func TestReadme_DescribesPromptArgumentAndShortFlags(t *testing.T) {
+	readme := readFile(t, filepath.Join("..", "..", "..", "README.md"))
+	_, launching, _ := strings.Cut(readme, "- **Launching:**")
+	launching, _, _ = strings.Cut(launching, "\n- ")
+	for _, want := range []string{"`gig run [role] [prompt]`", "second argument", "stdin"} {
+		if !strings.Contains(strings.Join(strings.Fields(launching), " "), want) {
+			t.Errorf("README launching bullet omits %q", want)
+		}
+	}
+	for _, want := range []string{"`-p`", "`-c`", "`-m`", "`-e`", `gig run quick "fix the typo"`, `echo "fix the typo" | gig run quick`} {
+		if !strings.Contains(readme, want) {
+			t.Errorf("README omits %q", want)
+		}
 	}
 }

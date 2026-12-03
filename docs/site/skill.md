@@ -9,13 +9,13 @@ Inspect a role and its launch argv with `gig who <role> --json`.
 
 ## Commands
 
-- `gig who [role] [--preset P] [--cli C] [--model M] [--effort E] [--json]` —
+- `gig who [role] [-p P] [-c C] [-m M] [-e E] [--json]` —
   the decision for a role (default `session`). Flags are one-launch, never saved.
 - `gig who --all [--preset P] [--json]` prints the roster for the current directory,
   with shipped roles first and registered roles by name. Bare `gig` prints the same table.
-- `gig start|run [role] [single-role lookup flags] [-- args…]` starts the agent or
-  runs it headless on a prompt from stdin. `gig <role>` is `gig start <role>` for a
-  known role. Commands win. `gig clis [show <name>]` lists CLI definitions.
+- `gig start [role]` starts the agent. `gig run [role] [prompt]` takes a prompt argument or stdin.
+  Both take lookup flags and `[-- args…]`. For a known role, `gig <role>` is `gig start <role>`.
+  Commands win. `gig clis [show <name>]` lists CLI definitions.
 - `gig preset ls|show <name>` — presets with source and the machine default; one
   as written. `use <name>` / `use --clear` set or clear the default. `put <name>`
   creates or replaces one from JSON on stdin; `set <name> <field> <value>`,
@@ -128,17 +128,17 @@ as a flag before `--`, failures also print `{ "schema": 1, "error": {
 
 ## Starting an agent
 
-Both resolve the role as `gig who` does, hooks included; everything after `--` is
-appended to the agent's arguments. `start` replaces gig with the CLI's `start`
-command (same PID, stdio, directory). `run` reads the prompt from stdin, runs the
-`run` command, passes its stdout, stderr and exit code through (128+N if signal N
-killed it) and forwards SIGINT, SIGTERM, SIGHUP and SIGQUIT. `prompt` sets
-delivery: `stdin` streams it; `argument` and `flag:<name>` read all of stdin,
-strip trailing newlines and append it (after `<name>`). A CLI with no `run` fails
-`gig run` (exit 1). The CLI runs from your `PATH`, no shell (for rc exports,
-`$SHELL -i -c 'gig start …'`); exit 1 before launch when the binary is missing or
-an `env` reference (`NAME: "$OTHER"`) has an unset or empty `$OTHER` (never its
-value).
+Both resolve the role as `gig who` does, hooks included. Everything after `--`
+goes to the agent. `start` replaces gig with the CLI's `start` command (same PID,
+stdio, directory). `run` takes the prompt as a second argument after the role or
+from stdin. It passes through stdout, stderr and the exit code (128+N if signal N
+killed it) and forwards SIGINT, SIGTERM, SIGHUP and SIGQUIT. `stdin` sends the
+prompt on the agent's stdin. `argument` and `flag:<name>` append it to the agent's
+arguments, after `<name>` in flag mode. They trim trailing newlines only from a
+prompt read from stdin. The CLI runs directly from `PATH`. For rc exports, use
+`$SHELL -i -c 'gig start …'`. A missing binary, an unset or empty `env` reference
+(`NAME: "$OTHER"`), or a missing headless command gives exit 1 before launch.
+An `env` reference error names the variable.
 
 ## Gotchas
 
