@@ -17,14 +17,14 @@ type Flat struct {
 	Roles       map[string]RolePick
 }
 
-// CLIFor returns the CLI the preset gives role: its own entry, else (for a role
-// other than session) the worker's, else "" when the preset names none.
+// CLIFor returns the CLI from the role's own entry or its parent's entry, or
+// "" when neither names a CLI.
 func (f Flat) CLIFor(role string) string {
 	if cli := f.Roles[role].CLI; cli != "" {
 		return cli
 	}
-	if role != roles.Session {
-		return f.Roles[roles.Worker].CLI
+	if parent := roles.Parent(role); parent != "" {
+		return f.Roles[parent].CLI
 	}
 	return ""
 }

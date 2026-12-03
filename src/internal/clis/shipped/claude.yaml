@@ -4,6 +4,7 @@ run: [claude, -p, --permission-mode, bypassPermissions, --model, "{model}", --ef
 prompt: stdin
 roles:
   session: { model: opus, effort: high }
+  orchestrator: { model: sonnet, effort: medium }
   worker: { model: sonnet, effort: high }
   review: { model: opus, effort: high }
   quick: { model: sonnet, effort: medium }
