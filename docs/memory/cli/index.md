@@ -8,6 +8,6 @@
 
 | File | Description |
 |------|-------------|
-| [commands](commands.md) | gig command contracts, including the bare roster and who --all, role shorthand and command precedence, start and run, clis and models, preset, hook and role subcommands, reserved role names, near-miss suggestions, flags, human and JSON output, exit codes and help. |
+| [commands](commands.md) | gig command contracts, including the bare roster and who --all, role shorthand and command precedence, short lookup flags, start and run with prompt arguments or stdin, clis and models, preset, hook and role subcommands, reserved role names, near-miss suggestions, human and JSON output, exit codes and help. |
 | [distribution](distribution.md) | How gig is released and installed through Homebrew — the tag-driven release workflow, the gig-<os>-<arch>.tar.gz assets, scripts/render-formula.sh rendering .github/formula-template.rb into the tap's Formula/gig.rb, Homebrew's class-name rule, and the test that renders and checks the formula. |
 | [json-envelope](json-envelope.md) | The schema-1 JSON success and error envelopes, single-role and roster results for gig who, per-role source layers and precedence, warnings, and payloads for clis, models, preset, hook and role commands. |

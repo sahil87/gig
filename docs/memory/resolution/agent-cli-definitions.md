@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Agent CLI definition files — YAML format, placeholders and the empty-argument drop rule, extends flattening and its list rule, env references, the discover key, validation, the four shipped definitions with provenance, user overrides and additions, and fail-open handling of invalid user files."
+description: "Agent CLI definitions covering YAML format, placeholders and the empty-argument drop rule, headless prompt delivery, env references, the discover key, extends flattening, the four shipped definitions, user overrides and additions, and fail-open validation."
 ---
 # Agent CLI Definitions
 
@@ -87,7 +87,7 @@ Each `env` value SHALL match `^\$[A-Za-z_][A-Za-z0-9_]*$`. A literal value is a 
 `gig start` and `gig run` SHALL apply a flattened definition as follows (command behavior is in [commands](/cli/commands.md)):
 
 - **`env`**: the agent's environment is the caller's plus, for each `NAME: "$OTHER"`, `NAME=<value of OTHER in the caller's environment>`, overriding an existing `NAME`. gig adds no other variable. An `OTHER` that is unset or empty fails the launch (exit 1) with `CLI "<cli>" needs $<OTHER> (for <NAME>), which is not set`, reporting the first in sorted `NAME` order; a value is never printed (Constitution VII).
-- **`prompt`** (`gig run` only): `stdin` streams gig's stdin to the agent; `argument` appends the prompt as the last argument; `flag:<name>` appends `<name>` then the prompt. In the last two modes the prompt is all of stdin with trailing newlines stripped and the agent's stdin is empty. The prompt follows any extra arguments given after `--`.
+- **`prompt`** (`gig run` only). When a second positional is present, gig uses it as given, including an empty string or trailing newlines, and skips its own stdin. In `stdin` mode the agent receives the prompt bytes on stdin followed by EOF. Without a second positional, `stdin` mode connects gig's stdin directly to the agent. In `argument` and `flag:<name>` modes, the agent gets `/dev/null` on stdin in either case. With no second positional, those modes read all of gig's stdin and strip trailing newlines (`\n` and `\r\n`). `argument` appends the prompt after any extra arguments given after `--`. `flag:<name>` appends `<name>` followed by the prompt in the same position.
 - **`run` absent**: `gig run` fails (exit 1) naming the CLI before stdin is read; `gig start` is unaffected.
 - **Binary**: `argv[0]` is looked up on the caller's `PATH`; a miss names the CLI and the binary and points at `~/.config/gig/clis/<cli>.yaml`.
 
