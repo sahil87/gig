@@ -17,7 +17,12 @@ func TestDistance(t *testing.T) {
 		{"workrs", "worker", 2},
 		{"Session", "session", 1},
 		{"a界", "界a", 1},
-		{"CA", "ABC", 3}, // Swapping CA and then inserting B would edit the swapped substring twice.
+		{"sessni", "session", 2},
+		{"completni", "completion", 2},
+		{"claude-coxd", "claude-codex", 2},
+		{"ca", "abc", 2},
+		{"abc", "ca", 2},
+		{"界ø", "øλ界", 2},
 	} {
 		if got := Distance(tc.a, tc.b); got != tc.want {
 			t.Errorf("Distance(%q, %q) = %d, want %d", tc.a, tc.b, got, tc.want)
@@ -35,6 +40,7 @@ func TestNearest(t *testing.T) {
 		{"six characters", "workrs", []string{"worker"}, "worker"},
 		{"five runes", "界uibs", []string{"界uick"}, ""},
 		{"transposition", "quikc", []string{"quick"}, "quick"},
+		{"overlapping edits", "sessni", []string{"session"}, "session"},
 		{"case difference", "Session", []string{"session"}, "session"},
 		{"tie keeps first", "cat", []string{"cut", "bat"}, "cut"},
 		{"closer candidate wins", "sesion", []string{"sessions", "session"}, "session"},

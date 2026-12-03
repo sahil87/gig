@@ -23,26 +23,33 @@ func assertNameError(t *testing.T, r result, exit int, code, message string) {
 }
 
 func TestNearMissRoleRefused(t *testing.T) {
-	for _, command := range []string{"who", "start", "run"} {
-		for _, format := range []string{"text", "json"} {
-			t.Run(command+"/"+format, func(t *testing.T) {
-				t.Parallel()
-				f := newFake(t)
-				f.agent("claude")
-				o := f.opts()
-				if command == "run" {
+	for _, role := range []string{"sesion", "sessni"} {
+		for _, command := range []string{"who", "start", "run"} {
+			for _, format := range []string{"text", "json"} {
+				t.Run(role+"/"+command+"/"+format, func(t *testing.T) {
+					t.Parallel()
+					f := newFake(t)
+					f.agent("claude")
+					h := newHookFixture(t)
+					h.home = f.home
+					h.answering("record", `{"preset":"claude","source":"test"}`)
+					o := f.opts(h.opts().env...)
 					o.stdinFile = openPipe(t)
-				}
-				args := []string{command, "sesion"}
-				code := ""
-				if format == "json" {
-					args = append(args, "--json")
-					code = "usage"
-				}
-				r := runEnv(t, o, args...)
-				f.wantNotRun()
-				assertNameError(t, r, 2, code, sesionError)
-			})
+					args := []string{command, role}
+					code := ""
+					if format == "json" {
+						args = append(args, "--json")
+						code = "usage"
+					}
+					r := runEnv(t, o, args...)
+					f.wantNotRun()
+					if h.ran("record") {
+						t.Error("hook ran before the role was refused")
+					}
+					message := fmt.Sprintf(`unknown role %q; did you mean "session"?`, role)
+					assertNameError(t, r, 2, code, message)
+				})
+			}
 		}
 	}
 }
@@ -123,6 +130,7 @@ func TestCommandNameSuggestions(t *testing.T) {
 		{[]string{"help-dum"}, "", `unknown command "help-dum" for "gig"`},
 		{[]string{"hlep"}, "", `unknown command "hlep" for "gig"; did you mean "help"?`},
 		{[]string{"completino"}, "", `unknown command "completino" for "gig"; did you mean "completion"?`},
+		{[]string{"completni"}, "", `unknown command "completni" for "gig"; did you mean "completion"?`},
 		{[]string{"preset", "shwo"}, "", `unknown command "shwo" for "gig preset"`},
 		{[]string{"hook", "lst"}, "", `unknown command "lst" for "gig hook"`},
 		{[]string{"role", "lss"}, "", `unknown command "lss" for "gig role"`},
@@ -140,6 +148,7 @@ func TestPresetNameSuggestions(t *testing.T) {
 		code, message string
 	}{
 		{[]string{"who", "--preset", "claude-codx"}, "", near},
+		{[]string{"who", "--preset", "claude-coxd"}, "", `unknown preset "claude-coxd"; did you mean "claude-codex"? (known: claude, claude-codex, claude-kimi, codex)`},
 		{[]string{"who", "--all", "--preset", "claude-codx"}, "", near},
 		{[]string{"preset", "show", "claude-codx"}, "", near},
 		{[]string{"who", "--preset", "claude-codx", "--json"}, "operational", near},
