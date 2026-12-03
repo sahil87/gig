@@ -108,6 +108,24 @@ func (f *fakeEnv) wantArgv(want ...string) {
 	}
 }
 
+func TestLaunch_UnlistedEffortWarnsBeforeAgentOutput(t *testing.T) {
+	for _, command := range []string{"start", "run"} {
+		t.Run(command, func(t *testing.T) {
+			f := newFake(t)
+			f.agent("claude")
+			r := runEnv(t, f.opts("GIG_FAKE_ERR=agent stderr"), command, "review", "--effort", "ultra")
+			want := "warning: " + ultraEffortWarning + "\nagent stderr"
+			if r.exit != 0 || r.stderr != want {
+				t.Errorf("exit = %d, stderr = %q, want exit 0 and stderr %q", r.exit, r.stderr, want)
+			}
+			argv := f.argv()
+			if len(argv) < 2 || !reflect.DeepEqual(argv[len(argv)-2:], []string{"--effort", "ultra"}) {
+				t.Errorf("agent argv = %q, want --effort ultra", argv)
+			}
+		})
+	}
+}
+
 func (f *fakeEnv) wantNotRun() {
 	f.t.Helper()
 	if f.ran() {

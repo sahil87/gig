@@ -2,6 +2,7 @@ package models
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 )
@@ -58,5 +59,52 @@ func TestKnown(t *testing.T) {
 	}
 	if got := runs(counter); got != 0 {
 		t.Errorf("Known ran discovery %d times", got)
+	}
+}
+
+func TestKnownEfforts(t *testing.T) {
+	path, counter := counted(t, twoModels)
+	for _, tc := range []struct {
+		name, model string
+		want        []string
+	}{
+		{"current entry", "m1", []string{"low"}},
+		{"stale entry", "m1", []string{"low"}},
+		{"corrupt entry", "m1", nil},
+		{"other spec", "m1", nil},
+		{"no discover key", "m1", nil},
+		{"no usable state dir", "m1", nil},
+		{"unknown model", "unknown", nil},
+		{"definition model", "def", []string{"high"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state := lookupEnv(t)
+			def := argvDef("x", []string{path}, "def", "high")
+			entry := sampleEntry(time.Now())
+			entry.Discover = *def.Discover
+			switch tc.name {
+			case "stale entry":
+				entry.FetchedAt = time.Now().Add(-48 * time.Hour)
+			case "other spec":
+				entry.Discover.Argv = []string{path, "--other"}
+			case "no discover key":
+				def.Discover = nil
+			case "no usable state dir":
+				t.Setenv("HOME", "")
+				t.Setenv("XDG_STATE_HOME", "")
+			}
+			cache := entryPath(state, def.Name)
+			if tc.name == "corrupt entry" {
+				writeTestFile(t, cache, "corrupt JSON")
+			} else if err := writeEntry(cache, entry); err != nil {
+				t.Fatal(err)
+			}
+			if got := KnownEfforts(def, tc.model); !slices.Equal(got, tc.want) {
+				t.Errorf("efforts for %q = %q, want %q", tc.model, got, tc.want)
+			}
+		})
+	}
+	if got := runs(counter); got != 0 {
+		t.Errorf("KnownEfforts ran discovery %d times", got)
 	}
 }

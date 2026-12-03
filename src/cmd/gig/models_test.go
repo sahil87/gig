@@ -98,12 +98,19 @@ func (m *modelsEnv) writeEntry(name, scriptPath string, age time.Duration) {
 	m.writeEntryFor(name, fmt.Sprintf(`{"argv":[%q]}`, scriptPath), age)
 }
 
-func (m *modelsEnv) writeEntryFor(name, specJSON string, age time.Duration) {
+func (m *modelsEnv) writeEntryFor(name, specJSON string, age time.Duration, rows ...modelRow) {
 	m.t.Helper()
+	if len(rows) == 0 {
+		rows = []modelRow{{ID: "cached-model", Label: "Cached", Efforts: []string{"high"}, Source: "tool"}}
+	}
+	models, err := json.Marshal(rows)
+	if err != nil {
+		m.t.Fatal(err)
+	}
 	fetched := time.Now().UTC().Add(-age).Format(time.RFC3339)
 	writeFile(m.t, m.cacheFile(name), fmt.Sprintf(
-		`{"schema":1,"cli":%q,"fetched_at":%q,"discover":%s,"default":"","models":[{"id":"cached-model","label":"Cached","efforts":["high"],"default":false,"source":"tool"}]}`,
-		name, fetched, specJSON))
+		`{"schema":1,"cli":%q,"fetched_at":%q,"discover":%s,"default":"","models":%s}`,
+		name, fetched, specJSON, models))
 }
 
 type modelRow struct {

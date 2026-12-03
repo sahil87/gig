@@ -2,12 +2,14 @@ package main
 
 import (
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -632,6 +634,203 @@ func TestPresetPut_ValidEffortCases(t *testing.T) {
 		if r := runEnv(t, opts{home: home, stdin: stdin}, "preset", "put", "ok"); r.exit != 0 {
 			t.Errorf("put %s: exit %d, stderr %q", stdin, r.exit, r.stderr)
 		}
+	}
+}
+
+const (
+	codexDiscoverSpec = `{"reader":"codex"}`
+	codexEffortHint   = "; gig models codex lists each model's efforts"
+	codexRefusedUltra = `gig: roles.worker.effort: CLI "codex" does not offer effort "ultra" (offers: low, medium, high, xhigh)` + codexEffortHint
+	codexRefusedLuna  = `gig: roles.worker.effort: CLI "codex" does not offer effort "ultra" (offers: low, medium, high, xhigh, max)` + codexEffortHint
+	putSolUltra       = `{"roles":{"worker":{"cli":"codex","model":"gpt-6.2-sol","effort":"ultra"}}}`
+	putWorkerUltra    = `{"roles":{"worker":{"cli":"codex","effort":"ultra"}}}`
+	putSolHigh        = `{"roles":{"worker":{"cli":"codex","model":"gpt-6.2-sol","effort":"high"}}}`
+)
+
+func (m *modelsEnv) writeCodexEfforts(spec string, age time.Duration) {
+	m.t.Helper()
+	m.writeEntryFor("codex", spec, age,
+		modelRow{ID: "gpt-6.2-sol", Efforts: []string{"low", "max", "ultra"}, Source: "tool"},
+		modelRow{ID: "gpt-6-luna", Efforts: []string{"low", "medium", "high", "xhigh", "max", "max"}, Source: "tool"},
+		modelRow{ID: "gpt-6-astra", Efforts: []string{"ultra"}, Source: "tool"},
+		modelRow{ID: "gpt-5.6-sol", Efforts: []string{"ultra"}, Source: "tool"})
+}
+
+// A state snapshot checks both the original contents and whether files or
+// directories have appeared. Mod times catch a rewrite of identical bytes.
+func (m *modelsEnv) checkPresetStateUnchanged() {
+	m.t.Helper()
+	type item struct {
+		mode fs.FileMode
+		mod  time.Time
+		data string
+	}
+	snapshot := func(root string) map[string]item {
+		m.t.Helper()
+		files := map[string]item{}
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if path == root && os.IsNotExist(err) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			entry := item{mode: info.Mode(), mod: info.ModTime()}
+			if !d.IsDir() {
+				entry.data = readFile(m.t, path)
+			}
+			files[path] = entry
+			return nil
+		})
+		if err != nil {
+			m.t.Fatal(err)
+		}
+		return files
+	}
+	homeState := filepath.Join(m.home, ".local", "state")
+	before, homeBefore := snapshot(m.state), snapshot(homeState)
+	m.t.Cleanup(func() {
+		if after := snapshot(m.state); !reflect.DeepEqual(after, before) {
+			m.t.Errorf("state under %s changed during preset write", m.state)
+		}
+		if after := snapshot(homeState); !reflect.DeepEqual(after, homeBefore) {
+			m.t.Errorf("state under %s changed during preset write", homeState)
+		}
+		if n := m.runs("codex"); n != 0 {
+			m.t.Errorf("codex ran %d times during preset write", n)
+		}
+	})
+}
+
+func TestPresetPut_CachedEfforts(t *testing.T) {
+	for _, tc := range []struct {
+		name, input, role, effort, refusal string
+		setup                              func(*modelsEnv)
+	}{
+		{"pinned model", putSolUltra, "worker", "ultra", "", nil},
+		{"different model", `{"roles":{"worker":{"cli":"codex","model":"gpt-6-luna","effort":"ultra"}}}`, "", "", codexRefusedLuna, nil},
+		{"default model", putWorkerUltra, "worker", "ultra", "", nil},
+		{"review follows worker CLI", `{"roles":{"worker":{"cli":"codex"},"review":{"effort":"ultra"}}}`, "review", "ultra", "", nil},
+		{"inherited model", `{"extends":"base","roles":{"worker":{"effort":"ultra"}}}`, "", "", codexRefusedLuna, func(m *modelsEnv) {
+			writePreset(m.t, m.home, "base", "roles:\n  worker: {cli: codex, model: gpt-6-luna}\n")
+		}},
+		{"stale entry", putSolUltra, "worker", "ultra", "", func(m *modelsEnv) {
+			m.writeCodexEfforts(codexDiscoverSpec, 48*time.Hour)
+		}},
+		{"effort in definition", putSolHigh, "worker", "high", "", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newModelsEnv(t)
+			m.writeCodexEfforts(codexDiscoverSpec, 0)
+			if tc.setup != nil {
+				tc.setup(m)
+			}
+			m.checkPresetStateUnchanged()
+			o := m.opts()
+			o.stdin = tc.input
+			if tc.refusal != "" {
+				assertPresetEffortRefused(t, o, tc.refusal)
+				return
+			}
+			assertPresetEffortStored(t, o, tc.role, tc.effort, "put", "mine")
+		})
+	}
+}
+
+func TestPresetPut_UnusableEffortCache(t *testing.T) {
+	for _, tc := range []struct {
+		name, input, refusal string
+		setup                func(*modelsEnv)
+	}{
+		{"no entry", putWorkerUltra, codexRefusedUltra, nil},
+		{"effort in definition", putSolHigh, "", nil},
+		{"unlisted effort", `{"roles":{"worker":{"cli":"codex","effort":"bogus"}}}`,
+			`gig: roles.worker.effort: CLI "codex" does not offer effort "bogus" (offers: low, medium, high, xhigh)` + codexEffortHint, nil},
+		{"corrupt entry", putSolUltra, codexRefusedUltra, func(m *modelsEnv) {
+			writeFile(m.t, m.cacheFile("codex"), "{not json")
+		}},
+		{"other spec", putSolUltra, codexRefusedUltra, func(m *modelsEnv) {
+			m.writeCodexEfforts(`{"reader":"claude"}`, 0)
+		}},
+		{"other schema", putSolUltra, codexRefusedUltra, func(m *modelsEnv) {
+			m.writeCodexEfforts(codexDiscoverSpec, 0)
+			cache := m.cacheFile("codex")
+			writeFile(m.t, cache, strings.Replace(readFile(m.t, cache), `"schema":1`, `"schema":2`, 1))
+		}},
+		{"unreadable entry", putSolUltra, codexRefusedUltra, func(m *modelsEnv) {
+			mkdir(m.t, m.cacheFile("codex"))
+		}},
+		{"unusable state directory", putSolUltra, codexRefusedUltra, func(m *modelsEnv) {
+			writeFile(m.t, filepath.Join(m.state, "gig"), "not a directory")
+		}},
+		{"no discovery", `{"roles":{"worker":{"cli":"custom","model":"gpt-6.2-sol","effort":"ultra"}}}`,
+			`gig: roles.worker.effort: CLI "custom" does not offer effort "ultra" (offers: low)`, func(m *modelsEnv) {
+				writeCLI(m.t, m.home, "custom", `description: CLI without discovery
+start: [custom, --effort, "{effort}"]
+can: {effort: [low]}
+`)
+				m.writeEntryFor("custom", codexDiscoverSpec, 0,
+					modelRow{ID: "gpt-6.2-sol", Efforts: []string{"ultra"}, Source: "tool"})
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newModelsEnv(t)
+			if tc.setup != nil {
+				tc.setup(m)
+			}
+			m.checkPresetStateUnchanged()
+			o := m.opts()
+			o.stdin = tc.input
+			if tc.refusal != "" {
+				assertPresetEffortRefused(t, o, tc.refusal)
+				return
+			}
+			assertPresetEffortStored(t, o, "worker", "high", "put", "mine")
+		})
+	}
+}
+
+func TestPresetEdits_AcceptCachedEffort(t *testing.T) {
+	m := newModelsEnv(t)
+	m.writeCodexEfforts(codexDiscoverSpec, 0)
+	m.checkPresetStateUnchanged()
+	writePreset(t, m.home, "mine", "description: pinned\nroles:\n  worker: {cli: codex, model: gpt-6.2-sol}\n")
+	assertPresetEffortStored(t, m.opts(), "worker", "ultra", "set", "mine", "worker.effort", "ultra")
+	assertPresetEffortStored(t, m.opts(), "worker", "ultra", "unset", "mine", "description")
+	assertPresetEffortStored(t, m.opts(), "worker", "ultra", "cp", "mine", "copy")
+	assertPresetEffortStored(t, m.opts(), "worker", "ultra", "mv", "copy", "moved")
+}
+
+func assertPresetEffortStored(t *testing.T, o opts, role, effort string, args ...string) {
+	t.Helper()
+	env, r := presetOK(t, o, args...)
+	if r.stderr != "" || len(env.Warnings) != 0 {
+		t.Errorf("preset %v: stderr = %q, warnings = %q", args, r.stderr, env.Warnings)
+	}
+	var entry presetEntry
+	if err := json.Unmarshal(env.Result, &entry); err != nil {
+		t.Fatal(err)
+	}
+	if got := entry.Roles[role]["effort"]; got != effort {
+		t.Errorf("preset %v: %s effort = %q, want %q", args, role, got, effort)
+	}
+	if got := showJSON(t, o, entry.Name).Roles[role]["effort"]; got != effort {
+		t.Errorf("preset %q: stored %s effort = %q, want %q", entry.Name, role, got, effort)
+	}
+}
+
+func assertPresetEffortRefused(t *testing.T, o opts, want string) {
+	t.Helper()
+	r := fail(t, o, 1, "preset", "put", "mine")
+	if r.stderr != want+"\n" {
+		t.Errorf("stderr = %q, want %q", r.stderr, want+"\n")
+	}
+	if _, err := os.Stat(presetPath(o.home, "mine")); !os.IsNotExist(err) {
+		t.Errorf("refused put left a preset: stat error = %v", err)
 	}
 }
 

@@ -633,6 +633,51 @@ func TestLookupHelp_DescribesShortFlags(t *testing.T) {
 	}
 }
 
+func TestLookupHelp_DescribesEffortWarnings(t *testing.T) {
+	f := newFake(t)
+	f.agent("claude")
+	for _, command := range []string{"who", "start", "run"} {
+		t.Run(command, func(t *testing.T) {
+			r := runEnv(t, f.opts(), command, "-h")
+			if r.exit != 0 || r.stderr != "" {
+				t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+			}
+			help := strings.Join(strings.Fields(r.stdout), " ")
+			for _, want := range []string{"--effort passes through", "warns if the CLI does not list it"} {
+				if !strings.Contains(help, want) {
+					t.Errorf("help omits %q", want)
+				}
+			}
+		})
+	}
+}
+
+func TestPresetWriteHelp_DescribesCachedModelEfforts(t *testing.T) {
+	m := newModelsEnv(t)
+	r := runEnv(t, m.opts(), "preset", "put", "-h")
+	if r.exit != 0 || r.stderr != "" {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	help := strings.Join(strings.Fields(r.stdout), " ")
+	if want := "cached model list (gig models) for the role's model"; !strings.Contains(help, want) {
+		t.Errorf("preset put help omits %q", want)
+	}
+}
+
+func TestDocs_DescribeEffortChecks(t *testing.T) {
+	for _, path := range []string{"docs/site/skill.md", "README.md"} {
+		t.Run(path, func(t *testing.T) {
+			doc := readFile(t, filepath.Join("..", "..", "..", path))
+			flat := strings.Join(strings.Fields(strings.ReplaceAll(doc, "`", "")), " ")
+			for _, want := range []string{"--effort passes through", "warns if the CLI does not list it", "cached model list (gig models)"} {
+				if !strings.Contains(flat, want) {
+					t.Errorf("%s omits %q", path, want)
+				}
+			}
+		})
+	}
+}
+
 func TestRunHelp_DescribesPromptArgument(t *testing.T) {
 	r := run(t, "run", "-h")
 	if r.exit != 0 || r.stderr != "" {
