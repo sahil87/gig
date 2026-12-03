@@ -60,18 +60,19 @@ that assign them to roles (preset), let a tool register the roles it uses
   gig review --cli codex -- --resume
   gig who --all`,
 		Args:              cobra.ArbitraryArgs,
-		ValidArgsFunction: firstArgCompletion(completeRootRoles),
+		ValidArgsFunction: firstArgCompletion(completeShorthandRoles),
 		Version:           version,
 		SilenceUsage:      true,
 		SilenceErrors:     true,
 	}
 	root.SetUsageTemplate(examplesAfterFlags(root.UsageTemplate()))
-	launchCompletion := launchRoleCompletion(rawArgs)
+	launchCompletion := firstArgCompletion(completeRoles)
 	start := startCmd(launchCompletion)
+	run := runCmd(launchCompletion)
 	root.AddCommand(
 		whoCmd(),
 		start,
-		runCmd(launchCompletion),
+		run,
 		clisCmd(),
 		modelsCmd(),
 		presetCmd(),
@@ -83,7 +84,7 @@ that assign them to roles (preset), let a tool register the roles it uses
 	)
 	args, registry := rewriteRoleArgs(root, rawArgs, start.Name())
 	if len(args) > 0 && isCompletionRequest(args[0]) {
-		args = normalizeCompletionArgs(root, start, args)
+		args = normalizeCompletionArgs(root, start, run, args)
 	} else {
 		args = normalizeEmptyShortValues(root, args)
 	}

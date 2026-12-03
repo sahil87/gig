@@ -67,7 +67,8 @@ func normalizeEmptyShortValues(root *cobra.Command, args []string) []string {
 	if err != nil || cmd == root || cmd.DisableFlagParsing {
 		return args
 	}
-	normalized := normalizeFlagValues(cmd, commandArgs, false)
+	cmd.InitDefaultHelpFlag()
+	normalized, _ := normalizeFlagValues(cmd, commandArgs, false)
 	if slices.Equal(normalized, commandArgs) {
 		return args
 	}
@@ -76,7 +77,7 @@ func normalizeEmptyShortValues(root *cobra.Command, args []string) []string {
 
 // normalizeCompletionArgs prepares the typed words before Cobra picks a
 // completion callback from the last two tokens.
-func normalizeCompletionArgs(root, start *cobra.Command, args []string) []string {
+func normalizeCompletionArgs(root, start, run *cobra.Command, args []string) []string {
 	if len(args) < 3 {
 		return args
 	}
@@ -85,18 +86,32 @@ func normalizeCompletionArgs(root, start *cobra.Command, args []string) []string
 	if err != nil || cmd.DisableFlagParsing {
 		return args
 	}
-	leadingFlags := cmd == root
-	if leadingFlags {
-		if !hasLeadingLaunchFlag(start, typed) {
-			return args
-		}
+	fromRoot := cmd == root
+	implicitStart := fromRoot && hasLeadingLaunchFlag(start, typed)
+	if implicitStart {
 		cmd = start
+	}
+	if cmd != root {
+		cmd.InitDefaultHelpFlag()
 	}
 
 	// Find may share its input slice when there was no command name to remove.
 	words := append(slices.Clone(commandArgs), args[len(args)-1])
-	normalized := normalizeFlagValues(cmd, words, true)
-	if !leadingFlags && slices.Equal(normalized, words) {
+	normalized, dashAt := normalizeFlagValues(cmd, words, true)
+	switch {
+	case dashAt >= 0 && fromRoot:
+		// Keep the delimiter visible to Cobra so it doesn't suggest root
+		// commands or roles as if the command line were empty.
+		root.DisableFlagParsing = true
+		return args
+	case dashAt >= 0 && (cmd == start || cmd == run):
+		cmd.ValidArgsFunction = completeAgentArgs
+	case dashAt >= 0 && cmd.ValidArgsFunction != nil:
+		cmd.ValidArgsFunction = literalPositionals(cmd.ValidArgsFunction, words[dashAt+1:])
+	case implicitStart:
+		cmd.ValidArgsFunction = firstArgCompletion(completeShorthandRoles)
+	}
+	if !implicitStart && slices.Equal(normalized, words) {
 		return args
 	}
 	request := append([]string{args[0]}, strings.Fields(cmd.CommandPath())[1:]...)
@@ -123,16 +138,18 @@ func hasLeadingLaunchFlag(start *cobra.Command, words []string) bool {
 	return false
 }
 
-// normalizeFlagValues walks the actual command flags, skipping their values and
-// stopping at --. For completion, the last word stays a prefix. An attached
-// short override is written with a long name so Cobra sees it as complete.
-func normalizeFlagValues(cmd *cobra.Command, words []string, completing bool) []string {
-	cmd.InitDefaultHelpFlag()
+// normalizeFlagValues walks the command flags and returns the position of the
+// actual "--" in words, or -1. In a completion request the last word is a
+// prefix, and attached short overrides become long forms Cobra can recognize.
+func normalizeFlagValues(cmd *cobra.Command, words []string, completing bool) ([]string, int) {
 	normalized := make([]string, 0, len(words))
 	for i := 0; i < len(words); i++ {
 		word := words[i]
-		if word == "--" || completing && i == len(words)-1 {
-			return append(normalized, words[i:]...)
+		if completing && i == len(words)-1 {
+			return append(normalized, word), -1
+		}
+		if word == "--" {
+			return append(normalized, words[i:]...), i
 		}
 		name, shortAt := valueFlag(cmd, word)
 		switch {
@@ -164,7 +181,7 @@ func normalizeFlagValues(cmd *cobra.Command, words []string, completing bool) []
 			normalized = append(normalized, word)
 		}
 	}
-	return normalized
+	return normalized, -1
 }
 
 // valueFlag returns the value-taking option and the offset of its shorthand,

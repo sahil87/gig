@@ -20,7 +20,7 @@ type completionFunc = func(cmd *cobra.Command, args []string, prefix string) ([]
 func completeNames(names []string, prefix string) ([]string, cobra.ShellCompDirective) {
 	var matches []string
 	for _, name := range names {
-		if strings.HasPrefix(name, prefix) {
+		if strings.HasPrefix(name, prefix) && !strings.ContainsAny(name, "\t\n\r") {
 			matches = append(matches, name)
 		}
 	}
@@ -50,8 +50,8 @@ func completionRoleNames() []string {
 	return names
 }
 
-func completeRootRoles(cmd *cobra.Command, _ []string, prefix string) ([]string, cobra.ShellCompDirective) {
-	reserved := reservedCommandNames(cmd)
+func completeShorthandRoles(cmd *cobra.Command, _ []string, prefix string) ([]string, cobra.ShellCompDirective) {
+	reserved := reservedCommandNames(cmd.Root())
 	names := slices.DeleteFunc(completionRoleNames(), func(name string) bool {
 		_, reserved := reserved[name]
 		return reserved
@@ -63,25 +63,19 @@ func completeRoles(_ *cobra.Command, _ []string, prefix string) ([]string, cobra
 	return completeNames(completionRoleNames(), prefix)
 }
 
-func launchRoleCompletion(rawArgs []string) completionFunc {
-	completeFirstRole := firstArgCompletion(completeRoles)
-	if len(rawArgs) < 3 || !isCompletionRequest(rawArgs[0]) {
-		return completeFirstRole
+func completeAgentArgs(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+	return nil, cobra.ShellCompDirectiveDefault
+}
+
+// literalPositionals restores the words after a real "--". Cobra checks for
+// flag values before parsing the delimiter and can strip the last positional
+// or split the prefix during that check.
+func literalPositionals(complete completionFunc, words []string) completionFunc {
+	positionals, prefix := words[:len(words)-1], words[len(words)-1]
+	return func(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+		beforeDash := slices.Clone(args[:cmd.ArgsLenAtDash()])
+		return complete(cmd, append(beforeDash, positionals...), prefix)
 	}
-	// Cobra probes with a synthetic "--" before parsing the request, which
-	// can leave ArgsLenAtDash set even when the user has no separator.
-	words := rawArgs[1 : len(rawArgs)-1]
-	for i := 0; i < len(words); i++ {
-		switch word := words[i]; {
-		case word == "--":
-			return func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
-				return nil, cobra.ShellCompDirectiveDefault
-			}
-		case valueFlags[word]:
-			i++ // a separate value can itself be "--"
-		}
-	}
-	return completeFirstRole
 }
 
 func loadCompletionPresets() (*presets.Set, error) {
