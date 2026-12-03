@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-03T09:07:40Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-03T09:11:31Z"}
     review: {started_at: "2026-12-03T09:11:31Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-03T09:15:58Z"}
     hydrate: {started_at: "2026-12-03T09:15:58Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T09:22:07Z"}
-    ship: {started_at: "2026-12-03T09:22:07Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-03T09:22:07Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T09:23:42Z"}
+prs:
+    - https://github.com/sahil87/gig/pull/16
 base_branch: 261203-lc1o-near-miss-names-suggestions
 change_type_source: explicit
 true_impact:
-    added: 4606
-    deleted: 159
-    net: 4447
+    added: 4660
+    deleted: 165
+    net: 4495
     excluding:
         added: 1707
         deleted: 92
@@ -49,9 +50,9 @@ true_impact:
         added: 1213
         deleted: 12
         net: 1201
-    computed_at: "2026-12-03T09:22:07Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-03T09:23:42Z"
+    computed_at_stage: ship
 summary: Adds the gig <role> shorthand for gig start <role> and refuses gig command names in gig role add.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-03T09:22:07Z
+last_updated: 2026-12-03T09:23:42Z
