@@ -212,6 +212,35 @@ roles:
 	}
 }
 
+func TestClis_InstalledUsesTheExecutableThatSurvivesSubstitution(t *testing.T) {
+	f := doctorAgents(t)
+	o := f.opts("PATH=" + f.bin + ":/usr/bin:/bin")
+	o.dir = filepath.Join(f.dir, "sample")
+	mkdir(t, o.dir)
+	for _, tc := range []struct{ name, yaml, binary string }{
+		{"fallback-dir", "start: ['{model}', 'agent-{dir}']\n", "agent-sample"},
+		{"fallback-flag", "start: ['-optional', '{model}', actual]\n", "actual"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writeCLI(t, f.home, tc.name, tc.yaml)
+			f.agent(tc.binary)
+			decision, _ := whoJSON(t, o, "session", "--cli", tc.name)
+			if !reflect.DeepEqual(decision.Result.Command.Start, []string{tc.binary}) {
+				t.Fatalf("resolved start = %q, want [%q]", decision.Result.Command.Start, tc.binary)
+			}
+			if r := runEnv(t, o, "start", "--cli", tc.name); r != (result{stdout: "out", stderr: "err"}) {
+				t.Fatalf("launch = %+v", r)
+			}
+			env, _ := clisJSON(t, o)
+			entry := find(env.Result, tc.name)
+			if entry == nil || entry.Installed == nil || !*entry.Installed {
+				t.Errorf("%s: want installed: true after successful launch, got %+v", tc.name, entry)
+			}
+			requireDoctorCheck(t, doctorJSON(t, o, 0), "cli:"+tc.name, "ok", tc.binary)
+		})
+	}
+}
+
 func TestClis_ListFromRemovedWorkingDirectory(t *testing.T) {
 	f := doctorAgents(t)
 	o := f.opts("PATH=" + f.bin + ":/usr/bin:/bin")
@@ -245,8 +274,10 @@ func TestClis_ListFromRemovedWorkingDirectory(t *testing.T) {
 	checkJSON(4)
 	writeCLI(t, f.home, "needs-dir", "start: ['agent-{dir}']\n")
 	writeCLI(t, f.home, "session-only", "start: ['agent-{role}']\n")
+	writeCLI(t, f.home, "bare-flag", "start: ['-optional', '{model}', actual]\n")
 	f.agent("agent-session")
-	checkJSON(6)
+	f.agent("actual")
+	checkJSON(7)
 }
 
 func TestClis_UserFileOverridesShippedAndAdds(t *testing.T) {

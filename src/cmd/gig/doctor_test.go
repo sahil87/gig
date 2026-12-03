@@ -170,12 +170,29 @@ func TestDoctor_MissingUsedAndUnusedCLIs(t *testing.T) {
 	f := doctorAgents(t, "codex")
 	o := f.opts("PATH=" + f.bin)
 	r := doctorResult(t, o, 0)
-	requireDoctorLine(t, r.stdout, `WARN +cli codex +"codex".*`)
+	requireDoctorLine(t, r.stdout, `WARN +cli codex +.*"codex".*`)
 	writePreset(t, o.home, "mine", "roles: {worker: {cli: codex}}\n")
 	writeConfig(t, o.home, "preset: mine\n")
 	r = doctorResult(t, o, 1)
-	requireDoctorLine(t, r.stdout, `FAIL +cli codex +"codex".*worker.*`)
+	requireDoctorLine(t, r.stdout, `FAIL +cli codex +.*"codex".*worker.*`)
 	requireDoctorCheck(t, doctorJSON(t, o, 1), "cli:codex", "fail", "worker")
+}
+
+func TestDoctor_ReportsTheLaunchLookupReason(t *testing.T) {
+	f := doctorAgents(t, "claude")
+	writeFile(t, filepath.Join(f.dir, "claude"), "#!/bin/sh\nexit 0\n")
+	if err := os.Chmod(filepath.Join(f.dir, "claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	o := f.opts("PATH=.:"+f.bin, "GODEBUG=execerrdot=1")
+	start := runEnv(t, o, "start", "session")
+	reason := strings.TrimSpace(strings.TrimPrefix(start.stderr, "gig: "))
+	if start.exit != 1 || start.stdout != "" || !strings.Contains(reason, "use an absolute path") {
+		t.Fatalf("launch lookup = %+v", start)
+	}
+	report := doctorJSON(t, o, 1)
+	requireDoctorCheck(t, report, "cli:claude", "fail", reason)
+	requireDoctorCheck(t, report, "cli:claude", "fail", "session")
 }
 
 func TestDoctor_EnvironmentReferences(t *testing.T) {
@@ -406,6 +423,104 @@ func TestDoctor_ReportsDanglingUserDirectories(t *testing.T) {
 	if lookup.exit != 0 || lookup.stderr != "" || !strings.Contains(lookup.stdout, "built-in") {
 		t.Errorf("ordinary lookup with dangling user directories = %+v", lookup)
 	}
+}
+
+func TestDoctor_DistinguishesDanglingMachineConfigFromAbsent(t *testing.T) {
+	f := doctorAgents(t)
+	o := f.opts("PATH=" + f.bin)
+	absent := runEnv(t, o, "who", "--json")
+	requireDoctorCheck(t, doctorJSON(t, o, 0), "config.yaml", "ok", "names no preset")
+	path := configPath(o.home)
+	mkdir(t, filepath.Dir(path))
+	if err := os.Symlink("missing", path); err != nil {
+		t.Fatal(err)
+	}
+	requireDoctorCheck(t, doctorJSON(t, o, 0), "config.yaml", "warn", path+": no such file or directory")
+	if r := runEnv(t, o, "who", "--json"); r != absent || r.exit != 0 || r.stderr != "" {
+		t.Errorf("ordinary lookup through dangling config = %+v, want %+v", r, absent)
+	}
+}
+
+func TestDoctor_ReportsSkippedRepoPathsAndKeepsTheAncestorPreset(t *testing.T) {
+	for _, variant := range []string{"dangling", "directory", "inaccessible target"} {
+		t.Run(variant, func(t *testing.T) {
+			f := doctorAgents(t)
+			top := gitRepo(t)
+			writeFile(t, filepath.Join(top, "gig.yaml"), "preset: codex\n")
+			o := f.opts("PATH=" + f.bin)
+			o.dir = filepath.Join(top, "nested")
+			mkdir(t, o.dir)
+			before := runEnv(t, o, "who", "--json")
+			path := filepath.Join(o.dir, "gig.yaml")
+			var reason string
+			switch variant {
+			case "dangling":
+				if err := os.Symlink("missing", path); err != nil {
+					t.Fatal(err)
+				}
+				reason = "no such file or directory"
+			case "directory":
+				mkdir(t, path)
+				reason = "regular file"
+			case "inaccessible target":
+				if os.Geteuid() == 0 {
+					t.Skip("root can search directories with no permission bits")
+				}
+				blocked := filepath.Join(o.dir, "blocked")
+				target := writeFile(t, filepath.Join(blocked, "preset.yaml"), "preset: claude\n")
+				t.Cleanup(func() { _ = os.Chmod(blocked, 0o700) })
+				if err := os.Chmod(blocked, 0o000); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(target, path); err != nil {
+					t.Fatal(err)
+				}
+				reason = "permission denied"
+			}
+			report := doctorJSON(t, o, 0)
+			requireDoctorCheck(t, report, "gig.yaml", "warn", path)
+			requireDoctorCheck(t, report, "gig.yaml", "warn", reason)
+			if report.Here == nil || report.Here.Preset != "codex" {
+				t.Errorf("want the ancestor's preset, got %+v", report.Here)
+			}
+			if r := runEnv(t, o, "who", "--json"); r != before || r.exit != 0 || r.stderr != "" {
+				t.Errorf("ordinary lookup with unusable nearest entry = %+v, want %+v", r, before)
+			}
+		})
+	}
+}
+
+func TestDoctor_ReportsConfigurationAndCachePermissionErrors(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses directory and file permissions")
+	}
+	f := doctorAgents(t)
+	state := filepath.Join(f.home, "state")
+	o := f.opts("PATH="+f.bin, "XDG_STATE_HOME="+state)
+	o.dir = gitRepo(t)
+	machine := writeConfig(t, o.home, "preset: claude\n")
+	repo := writeFile(t, filepath.Join(o.dir, "gig.yaml"), "preset: claude\n")
+	cache := filepath.Join(state, "gig", "models")
+	mkdir(t, cache)
+	for path, mode := range map[string]os.FileMode{machine: 0o000, repo: 0o000, cache: 0o500} {
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report := doctorJSON(t, o, 0)
+	for name, path := range map[string]string{"config.yaml": machine, "gig.yaml": repo, "model-cache": cache} {
+		requireDoctorCheck(t, report, name, "warn", path+": permission denied")
+	}
+	lookup := runEnv(t, o, "who")
+	if lookup.exit != 0 || !strings.Contains(lookup.stderr, "skipping "+machine) || !strings.Contains(lookup.stderr, "skipping "+repo) {
+		t.Errorf("ordinary lookup lost its existing unreadable-file warnings: %+v", lookup)
+	}
+	root := filepath.Dir(machine)
+	t.Cleanup(func() { _ = os.Chmod(root, 0o700) })
+	if err := os.Chmod(root, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	requireDoctorCheck(t, doctorJSON(t, o, 1), "config-root", "fail", root+": permission denied")
 }
 
 func TestDoctor_FindsPlaceholderExecutable(t *testing.T) {
