@@ -66,7 +66,7 @@ func (r Report) Failed() bool {
 
 // Build reports checks in display order, using only successfully resolved roles
 // for CLI usage. A role error is reported after the shared configuration checks.
-func Build(root, cwd string, defs *clis.Set, ps *presets.Set, registry *roles.Registry, hookSet *hooks.Set, roster []resolve.RoleOutcome) Report {
+func Build(root, cwd string, defs *clis.Set, ps *presets.Set, hookSet *hooks.Set, configuration []Check, roster []resolve.RoleOutcome) Report {
 	report := Report{Checks: []Check{ConfigRoot(root, nil)}}
 	used := make(map[string][]resolve.Decision)
 	var failedRoles []Check
@@ -104,27 +104,33 @@ func Build(root, cwd string, defs *clis.Set, ps *presets.Set, registry *roles.Re
 			report.Checks = append(report.Checks, envCheck(def, roleNames))
 		}
 	}
-	report.Checks = appendFileChecks(report.Checks, checkCLIFiles, defs.Warnings, defs.DirError)
-	report.Checks = appendFileChecks(report.Checks, checkPresetFiles, ps.UserWarnings, ps.DirError)
-	report.Checks = appendFileChecks(report.Checks, checkRoleFiles, registry.Warnings, registry.DirError)
-	report.Checks = appendFileChecks(report.Checks, checkHookFiles, hookSet.Warnings, hookSet.DirError)
-	machineWarnings := ps.Machine.Warnings
-	if err := ps.Machine.ReadError; errors.Is(err, os.ErrNotExist) && !pathAbsent(err) {
-		machineWarnings = append(slices.Clone(machineWarnings), err.Error())
-	}
-	report.Checks = appendPresetCheck(report.Checks, config.MachineFile, ps.Machine.Preset, outcomeNoPreset, ps, machineWarnings)
-	repoEmpty := outcomeNoPreset
-	if ps.Repo.Path == "" {
-		repoEmpty = outcomeNotFound
-	}
-	repoWarnings := append(repoPathWarnings(cwd, ps.Repo.Path), ps.RepoWarnings...)
-	report.Checks = appendPresetCheck(report.Checks, presets.RepoFileName, ps.Repo.Preset, repoEmpty, ps, repoWarnings)
+	report.Checks = append(report.Checks, configuration...)
 	for _, hook := range hookSet.Hooks {
 		report.Checks = append(report.Checks, hookCheck(hook))
 	}
 	report.Checks = append(report.Checks, modelCache())
 	report.Checks = append(report.Checks, failedRoles...)
 	return report
+}
+
+// ConfigurationChecks captures loader diagnostics immediately after loading,
+// before hooks can modify the paths the loaders read.
+func ConfigurationChecks(cwd string, defs *clis.Set, ps *presets.Set, registry *roles.Registry, hookSet *hooks.Set) []Check {
+	checks := appendFileChecks(nil, checkCLIFiles, defs.Warnings, defs.DirError)
+	checks = appendFileChecks(checks, checkPresetFiles, ps.UserWarnings, ps.DirError)
+	checks = appendFileChecks(checks, checkRoleFiles, registry.Warnings, registry.DirError)
+	checks = appendFileChecks(checks, checkHookFiles, hookSet.Warnings, hookSet.DirError)
+	machineWarnings := ps.Machine.Warnings
+	if err := ps.Machine.ReadError; errors.Is(err, os.ErrNotExist) && !pathAbsent(err) {
+		machineWarnings = append(slices.Clone(machineWarnings), err.Error())
+	}
+	checks = appendPresetCheck(checks, config.MachineFile, ps.Machine.Preset, outcomeNoPreset, ps, machineWarnings)
+	repoEmpty := outcomeNoPreset
+	if ps.Repo.Path == "" {
+		repoEmpty = outcomeNotFound
+	}
+	repoWarnings := append(repoPathWarnings(cwd, ps.Repo.Path), ps.RepoWarnings...)
+	return appendPresetCheck(checks, presets.RepoFileName, ps.Repo.Preset, repoEmpty, ps, repoWarnings)
 }
 
 func cliCheck(cli string, used []resolve.Decision, fallback []string) Check {

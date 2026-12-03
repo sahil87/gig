@@ -60,6 +60,7 @@ func doctorReport() (doctor.Report, error) {
 	if err != nil {
 		return doctor.Report{}, err
 	}
+	configuration := doctor.ConfigurationChecks(lookup.cwd, lookup.defs, lookup.presets, lookup.roles, lookup.hooks)
 	roster := slices.Collect(lookup.roster(resolve.Flags{}))
-	return doctor.Build(lookup.root, lookup.cwd, lookup.defs, lookup.presets, lookup.roles, lookup.hooks, roster), nil
+	return doctor.Build(lookup.root, lookup.cwd, lookup.defs, lookup.presets, lookup.hooks, configuration, roster), nil
 }
