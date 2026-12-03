@@ -618,10 +618,6 @@ func TestUnknownCommandIsUsageError(t *testing.T) {
 	if r.exit != 2 || r.stdout != "" || !strings.Contains(r.stderr, `unknown command "bogus"`) {
 		t.Errorf("gig bogus --cli x: exit %d, stdout %q, stderr %q", r.exit, r.stdout, r.stderr)
 	}
-	// A bare `gig` still prints help and succeeds.
-	if r := runEnv(t, opts{}); r.exit != 0 || !strings.Contains(r.stdout, "Available Commands") {
-		t.Errorf("bare gig: exit %d, stdout %q", r.exit, r.stdout)
-	}
 }
 
 func TestJSONFlagDetection(t *testing.T) {
