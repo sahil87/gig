@@ -8,6 +8,6 @@
 
 | File | Description |
 |------|-------------|
-| [commands](commands.md) | The commands gig ships — gig who, start, run, clis, clis show, models, every gig preset, gig hook and gig role subcommand: arguments, flags, the -- passthrough, how an agent is launched (exec, prompt modes, env, signals), human and JSON output, exit codes, unknown-subcommand and bad-flag reporting, and how --json is detected from the raw arguments. |
+| [commands](commands.md) | Gig commands and their contracts. Covers the bare gig roster, gig who and who --all, agent launch with start and run, clis and models, preset, hook and role subcommands, plus arguments, flags, human and JSON output, exit codes and help. |
 | [distribution](distribution.md) | How gig is released and installed through Homebrew — the tag-driven release workflow, the gig-<os>-<arch>.tar.gz assets, scripts/render-formula.sh rendering .github/formula-template.rb into the tap's Formula/gig.rb, Homebrew's class-name rule, and the test that renders and checks the formula. |
-| [json-envelope](json-envelope.md) | The schema-1 JSON envelope every --json output uses — gig who result, the flag/hook/config/repo/preset/cli sources layers and their precedence order, warnings, list and show shapes including gig models, gig preset, gig hook and gig role results, and the error envelope with its usage and operational codes. |
+| [json-envelope](json-envelope.md) | The schema-1 JSON success and error envelopes, single-role and roster results for gig who, per-role source layers and precedence, warnings, and payloads for clis, models, preset, hook and role commands. |
