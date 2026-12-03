@@ -396,6 +396,7 @@ behind a flag nobody types first).
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
 - Standards check and consumer check results are in `intake.md` sections 6 and 7: no conflict, no
   caller breaks. The one standards constraint is the 150-line skill budget (R10).
+- Rebased onto `main` after #14 shipped a fifth role, `orchestrator`. The roster needed no code change (it loops over the registry); its tests and the memory text now expect five shipped roles in the order `session`, `orchestrator`, `worker`, `review`, `quick`. Where R1 to R3 above say "four", read five.
 - The hint line names `gig <role>`, which arrives in plan step U3. It is the plan's text verbatim and
   is stderr help, not the skill page.
 

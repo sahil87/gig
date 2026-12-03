@@ -8,12 +8,16 @@ import (
 	"testing"
 )
 
+// shippedRoles is the roster's order for the roles gig ships.
+var shippedRoles = []string{"session", "orchestrator", "worker", "review", "quick"}
+
 func TestRoster_HumanTable(t *testing.T) {
-	const want = "ROLE      CLI      MODEL    EFFORT   PRESET   SOURCE\n" +
-		"session   claude   opus     high     claude   built-in\n" +
-		"worker    claude   sonnet   high     claude   built-in\n" +
-		"review    claude   opus     high     claude   built-in\n" +
-		"quick     claude   sonnet   medium   claude   built-in\n"
+	const want = "ROLE           CLI      MODEL    EFFORT   PRESET   SOURCE\n" +
+		"session        claude   opus     high     claude   built-in\n" +
+		"orchestrator   claude   sonnet   medium   claude   built-in\n" +
+		"worker         claude   sonnet   high     claude   built-in\n" +
+		"review         claude   opus     high     claude   built-in\n" +
+		"quick          claude   sonnet   medium   claude   built-in\n"
 	r := runEnv(t, opts{}, "who", "--all")
 	if r.exit != 0 || r.stderr != "" || r.stdout != want {
 		t.Errorf("exit %d, stderr %q, stdout:\n%s\nwant:\n%s", r.exit, r.stderr, r.stdout, want)
@@ -28,8 +32,8 @@ func TestRoster_RepoPathWithNewlineKeepsOneLinePerRole(t *testing.T) {
 		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
 	}
 	lines := strings.Split(strings.TrimSuffix(r.stdout, "\n"), "\n")
-	if len(lines) != 5 {
-		t.Fatalf("got %d lines, want a header and four roles: %q", len(lines), r.stdout)
+	if len(lines) != 1+len(shippedRoles) {
+		t.Fatalf("got %d lines, want a header and one line per shipped role: %q", len(lines), r.stdout)
 	}
 	wantSource := "repo " + strings.ReplaceAll(path, "\n", `\n`)
 	for _, line := range lines[1:] {
@@ -51,7 +55,7 @@ func TestRoster_RegisteredRolesFollowShippedRoles(t *testing.T) {
 	for _, row := range rows {
 		names = append(names, row[0])
 	}
-	want := []string{"session", "worker", "review", "quick", "alpha", "zeta"}
+	want := append(append([]string{}, shippedRoles...), "alpha", "zeta")
 	if !reflect.DeepEqual(names, want) {
 		t.Errorf("roles = %v, want %v", names, want)
 	}
@@ -61,9 +65,9 @@ func TestRoster_ExplicitPresetSkipsHooks(t *testing.T) {
 	h := newHookFixture(t)
 	h.answering("context", `{"preset":"codex"}`)
 	rows := rosterRows(t, runEnv(t, h.opts(), "who", "--all", "--preset", "claude-codex"))
-	wantCLI := []string{"claude", "codex", "codex", "codex"}
+	wantCLI := []string{"claude", "claude", "codex", "codex", "codex"}
 	if len(rows) != len(wantCLI) {
-		t.Fatalf("rows = %q, want four roles", rows)
+		t.Fatalf("rows = %q, want one per shipped role", rows)
 	}
 	for i, row := range rows {
 		if row[1] != wantCLI[i] || row[4] != "claude-codex" || row[5] != "--preset" {
@@ -84,33 +88,33 @@ printf '%s\n' '{"preset":"codex"}'`))
 	if without.exit != 0 || without.stderr != "" || !strings.Contains(without.stdout, "hook context") {
 		t.Fatalf("without preset: exit %d, stdout %q, stderr %q", without.exit, without.stdout, without.stderr)
 	}
-	if runs := strings.Count(h.recorded("runs"), "run\n"); runs != 4 {
-		t.Fatalf("without preset: got %d hook runs, want 4", runs)
+	if runs := strings.Count(h.recorded("runs"), "run\n"); runs != len(shippedRoles) {
+		t.Fatalf("without preset: got %d hook runs, want one per shipped role", runs)
 	}
 
 	empty := runEnv(t, h.opts(), "who", "--all", "--preset=")
 	if empty != without {
 		t.Errorf("empty preset: got %+v, want %+v", empty, without)
 	}
-	if runs := strings.Count(h.recorded("runs"), "run\n"); runs != 8 {
-		t.Errorf("after an empty preset lookup: got %d cumulative hook runs, want 8", runs)
+	if runs := strings.Count(h.recorded("runs"), "run\n"); runs != 2*len(shippedRoles) {
+		t.Errorf("after an empty preset lookup: got %d cumulative hook runs, want two per shipped role", runs)
 	}
 
 	single, _ := h.who("review", "--preset=")
 	if single.Result.Preset != "codex" {
 		t.Errorf("single lookup selected %q, want codex from the hook", single.Result.Preset)
 	}
-	if runs := strings.Count(h.recorded("runs"), "run\n"); runs != 9 {
-		t.Errorf("after a single lookup: got %d cumulative hook runs, want 9", runs)
+	if runs := strings.Count(h.recorded("runs"), "run\n"); runs != 2*len(shippedRoles)+1 {
+		t.Errorf("after a single lookup: got %d cumulative hook runs, want one more", runs)
 	}
 }
 
 func TestRoster_EmptyModelAndEffortAreDashes(t *testing.T) {
 	rows := rosterRows(t, runEnv(t, opts{}, "who", "--all", "--preset", "claude-kimi"))
-	if len(rows) != 4 {
-		t.Fatalf("rows = %q, want four roles", rows)
+	if len(rows) != len(shippedRoles) {
+		t.Fatalf("rows = %q, want one per shipped role", rows)
 	}
-	for _, row := range rows[1:] {
+	for _, row := range rows[2:] { // session and orchestrator stay on Claude
 		if row[1] != "kimi" || row[2] != "-" || row[3] != "-" {
 			t.Errorf("row = %q, want kimi with dashes for model and effort", row)
 		}
@@ -127,7 +131,7 @@ case "$request" in
   *) printf '%s\n' '{"preset":"claude-codex","source":"default context"}' ;;
 esac`))
 	rows := rosterRows(t, runEnv(t, h.opts(), "who", "--all"))
-	roles := []string{"session", "worker", "review", "quick"}
+	roles := shippedRoles
 	requests := strings.Split(strings.TrimSuffix(h.recorded("requests"), "\n"), "\n")
 	if len(rows) != len(roles) || len(requests) != len(roles) {
 		t.Fatalf("got %d rows and %d hook runs, want %d each", len(rows), len(requests), len(roles))
@@ -187,7 +191,7 @@ func TestRoster_JSONMatchesSingleRoleLookups(t *testing.T) {
 			if !reflect.DeepEqual(env["warnings"], []any{}) {
 				t.Errorf("warnings = %#v, want empty array", env["warnings"])
 			}
-			roles := []string{"session", "worker", "review", "quick"}
+			roles := shippedRoles
 			entries, ok := env["result"].([]any)
 			if !ok || len(entries) != len(roles) {
 				t.Fatalf("result = %#v, want one entry per role", env["result"])
