@@ -87,7 +87,8 @@ roster) prints nothing new for them. A lookup also makes no filesystem call it d
 this change: telling a dangling link or an unreadable path from an absent one is extra probing
 that only doctor does. Doctor takes those path diagnostics right after it loads the
 configuration and before any hook runs, so what it reports about a path is what the load saw, not
-what the path looks like after a hook has had time to run. A value of an environment variable MUST
+what the path looks like after a hook has had time to run. That covers every path check in the table,
+`config-root` and `model-cache` included; the display order does not change. A value of an environment variable MUST
 NOT appear in any output. The model cache probe MUST NOT create a file.
 
 - **GIVEN** `config.yaml` naming a user preset whose `worker` uses `codex`, and no `codex` on `PATH`
@@ -168,7 +169,12 @@ the error envelope and exits 2.
 
 #### R8: Degraded inputs
 With no `$HOME`, doctor SHALL report `config-root` as `fail`, print the summary, omit `Here`
-(`here: null` in JSON) and exit 1. A role that fails to resolve SHALL become a `role:<name>` `fail`
+(`here: null` in JSON) and exit 1. With `$HOME` set and a working directory that cannot be read
+(for example a removed one), doctor SHALL report a `working-directory` `fail` check with the
+error, still report every check that does not need the directory (the config root, the
+definitions' installed checks by the `gig clis` rule, the user files, `config.yaml`, the hooks and
+the model cache), omit `Here` (`here: null`), and exit 1; with `--json` that is the success
+envelope, not an error envelope. A role that fails to resolve SHALL become a `role:<name>` `fail`
 check; every other check still prints, and "used here" counts the roles that did resolve.
 
 - **GIVEN** `$HOME` unset
@@ -345,6 +351,15 @@ error envelope would hide the checks.
 - [x] T037 In `src/cmd/gig/doctor.go` and `src/internal/doctor/report.go`, capture doctor's path diagnostics (the read-error classification for the four user directories and `config.yaml`, and the skipped `gig.yaml` path recheck) immediately after the configuration loads and before the roster is resolved, and build the report from that capture; ordinary lookups keep making no extra probe <!-- rework: review 5, src/cmd/gig/doctor.go:63 --> <!-- R4 -->
 - [x] T038 Run `gofmt -l src`, `cd src && go vet ./...` and `just test` until clean; commit the fix after the T036 `test:` commit <!-- R12 -->
 
+### Phase 10: Manual rework after the sixth review
+
+<!-- rework: the sixth review failed with two must-fix findings; the user chose "fix both, skip re-review" on 2026-12-03 -->
+
+- [x] T039 Failing tests first, in their own `test:` commit before any fix: with a hook that, while it runs, restores read permission on an execute-only config root and removes a dangling model cache link, doctor still reports `config-root` `fail` and `model-cache` `warn` and exits 1 (skip the permission half when running as root); from a removed working directory with `$HOME` set, `gig doctor` prints a `working-directory` `FAIL` line plus the checks that do not need the directory and exits 1, and `gig doctor --json` prints the success envelope with those checks and `here: null` (key present), not an error envelope <!-- rework: review 6, src/internal/doctor/report.go:70 and src/cmd/gig/doctor.go:61 --> <!-- R4 --> <!-- R7 --> <!-- R8 --> <!-- R12 -->
+- [x] T040 Capture the `config-root` and `model-cache` checks before the first hook runs, with the other pre-hook path diagnostics, keeping the display order (`src/cmd/gig/doctor.go`, `src/internal/doctor/report.go`) <!-- rework: review 6, src/internal/doctor/report.go:70 --> <!-- R4 -->
+- [x] T041 When the working directory cannot be read, report a `working-directory` `fail` check and keep every check that can still run, per the amended R8 (`src/cmd/gig/doctor.go`, `src/internal/doctor/`, the renderer's display name in `src/internal/render/render.go`); other commands keep their current error for an unreadable working directory <!-- rework: review 6, src/cmd/gig/doctor.go:61 --> <!-- R8 -->
+- [x] T042 Run `gofmt -l src`, `cd src && go vet ./...` and `just test` until clean; commit the fixes after the T039 `test:` commit <!-- R12 -->
+
 ## Execution Order
 
 - T001 to T005 come before every Phase 2 task (tests first; T005 is the `test:` commit)
@@ -355,6 +370,7 @@ error envelope would hide the checks.
 - T027 (its `test:` commit) comes before T028 to T030; T031 is last
 - T032 (its `test:` commit) comes before T033 and T034; T035 is last
 - T036 (its `test:` commit) comes before T037; T038 is last
+- T039 (its `test:` commit) comes before T040 and T041; T042 is last
 
 ## Acceptance
 
@@ -362,12 +378,15 @@ error envelope would hide the checks.
 
 - [x] A-001 R1: `gig clis` prints `INSTALLED` between `SOURCE` and `DESCRIPTION` with `yes`/`no`, and `gig clis --json` entries carry boolean `installed` computed through `launch.Find`
 - [x] A-002 R2: The four shipped descriptions are the exact plain strings and each shipped YAML keeps its provenance in comments
-- [x] A-003 R3: `gig doctor [--json]` exists as a visible root command, takes no positional argument and exits 0, 1 or 2 as specified
-- [ ] A-004 R4: Every check in the R4 table is reported, in order, with the specified status rule and JSON name
-  - The file statuses can change after lookup and before reporting. See A-042.
-- [x] A-005 R5: The human form is header-less check lines, the `N checks: X ok, Y warn, Z fail` summary, a blank line and `Here`
+- [x] A-003 R3: `gig doctor [--json]` exists as a visible root command, takes no positional argument and exits 0, 1 or 2 as specified *(Not re-reviewed: checked by the orchestrator with the full test suite and hand runs of the binary on 2026-12-03; review accepted by the user at this point, see Notes.)*
+  - A hook that restores read permission to the config root changes the exit code from 1 to 0. See A-044.
+- [x] A-004 R4: Every check in the R4 table is reported, in order, with the specified status rule and JSON name *(Not re-reviewed: checked by the orchestrator with the full test suite and hand runs of the binary on 2026-12-03; review accepted by the user at this point, see Notes.)*
+  - The config-root and model-cache statuses can still change during a hook. See A-044.
+- [x] A-005 R5: The human form is header-less check lines, the `N checks: X ok, Y warn, Z fail` summary, a blank line and `Here` *(Not re-reviewed: checked by the orchestrator with the full test suite and hand runs of the binary on 2026-12-03; review accepted by the user at this point, see Notes.)*
+  - From a removed working directory with HOME set, doctor exits 1 with empty stdout. It omits the checks and summary.
 - [x] A-006 R6: `Here` lists every hook, `config.yaml`, `gig.yaml` and the built-in in lookup order with the specified outcome texts and exactly one `*`
-- [x] A-007 R7: `gig doctor --json` prints the `{checks, here}` result in a schema-1 success envelope with `warnings: []` and no top-level `sources`
+- [x] A-007 R7: `gig doctor --json` prints the `{checks, here}` result in a schema-1 success envelope with `warnings: []` and no top-level `sources` *(Not re-reviewed: checked by the orchestrator with the full test suite and hand runs of the binary on 2026-12-03; review accepted by the user at this point, see Notes.)*
+  - From a removed working directory, stdout contains an operational error envelope without a result, and stderr contains the working-directory error.
 - [x] A-008 R8: No `$HOME` and a role that fails to resolve are reported as `fail` checks without aborting the report
 - [x] A-009 R9: `hooks.Outcome` carries one record per asked hook and `resolve.Outcome` exposes them
 - [x] A-010 R10: `doctor` has help with the read-only statement and exit codes, appears in the root `Long`, the help-dump tree and root completion, and is refused as a role name
@@ -394,30 +413,33 @@ error envelope would hide the checks.
 - [x] A-022 R4: The model cache check creates no file or directory, and an absent cache directory is `ok`
 - [x] A-023 R4: A set-but-empty environment variable counts as unset, matching `launch.Env`
 
-- [ ] A-030 R4: An existing, unreadable user directory is a `warn` on its `files:<dir>` check with the read error, an absent one is `ok`, and a lookup prints no new warning for it
-  - Creating a valid clis/ directory after lookup and during a hook produces a spurious missing-directory warning.
+- [x] A-030 R4: An existing, unreadable user directory is a `warn` on its `files:<dir>` check with the read error, an absent one is `ok`, and a lookup prints no new warning for it
 - [x] A-031 R1: With `start[0]` holding a placeholder, `gig clis` substitutes `{dir}`, `{role}` (`session`) and the definition's own `session` model and effort, and doctor's check for a used CLI uses the role's resolved `start` command
-- [x] A-032 R4: A dangling symlink is a `config-root` `fail` at the config root and a `model-cache` `warn` at the model cache directory
+- [x] A-032 R4: A dangling symlink is a `config-root` `fail` at the config root and a `model-cache` `warn` at the model cache directory *(Not re-reviewed: checked by the orchestrator with the full test suite and hand runs of the binary on 2026-12-03; review accepted by the user at this point, see Notes.)*
+  - Removing a dangling cache link during a hook hides its warning. See A-044.
 - [x] A-033 R7: The JSON tests check key presence on the raw envelope: `used` on every source, no `name` on non-hook sources, `here: null` with no `$HOME`
 - [x] A-034 R12: The rework tests were committed in a `test:` commit before the fixes they cover
 
 - [x] A-035 R1: `gig clis` loads no preset, starts no hook and resolves no role; from a removed working directory it exits 0, and only a definition needing `{dir}` is `installed: false`
-- [ ] A-036 R4: A user directory that is a dangling symlink is a `warn` on its `files:<dir>` check, and a lookup prints no new warning for it
-  - Removing a dangling clis/ link during a hook erases the warning for the directory skipped during lookup.
+- [x] A-036 R4: A user directory that is a dangling symlink is a `warn` on its `files:<dir>` check, and a lookup prints no new warning for it
 - [x] A-037 R12: The cycle-2 rework tests were committed in a `test:` commit before the fixes they cover
 
 - [x] A-038 R1: The installed check looks up the first argument that survives the launch's own substitution, for `gig clis` and for doctor, and agrees with what `gig start` runs
-- [ ] A-039 R4: A `config.yaml` that exists but cannot be opened is a `config.yaml` `warn` with the path and read error; an absent one is `ok`; a lookup prints nothing new
-  - Removing a dangling config.yaml during a hook erases its warning. Creating a valid file during the hook can also produce a spurious missing-file warning.
+- [x] A-039 R4: A `config.yaml` that exists but cannot be opened is a `config.yaml` `warn` with the path and read error; an absent one is `ok`; a lookup prints nothing new
 - [x] A-040 R12: The cycle-3 rework tests were committed in a `test:` commit before the fixes they cover
 
 - [x] A-041 R1: The working directory is read only when the executable that survives substitution depends on `{dir}`; from a removed directory every other definition is checked normally
-- [ ] A-042 R4: A lookup makes no filesystem call it did not make before this change; the dangling-link and unreadable-path probes run in doctor only, and doctor still reports every such path
-  - Coverage confirmed that an ordinary lookup skips the extra link probe. In otherwise identical runs, removing dangling clis/, config.yaml and nested gig.yaml paths while the session hook waited erased three warnings retained by the pre-fix binary. The ancestor preset still won in both runs.
+- [x] A-042 R4: A lookup makes no filesystem call it did not make before this change; the dangling-link and unreadable-path probes run in doctor only, and doctor still reports every such path *(Not re-reviewed: checked by the orchestrator with the full test suite and hand runs of the binary on 2026-12-03; review accepted by the user at this point, see Notes.)*
+  - The lookup fixture passes with four directory reads, one file read, three candidate stats and three git marker checks. Doctor still loses the root and cache diagnostics in A-044.
 - [x] A-043 R12: The manual-rework tests were committed in a `test:` commit before the fixes they cover
 
-- [ ] A-044 R4: Doctor's path diagnostics are taken after loading and before any hook runs; a path changed while a hook runs neither hides a warning nor creates a false one
-- [ ] A-045 R12: The fifth-review rework tests were committed in a `test:` commit before the fix they cover
+- [x] A-044 R4: Doctor's path diagnostics are taken after loading and before any hook runs; a path changed while a hook runs neither hides a warning nor creates a false one *(Not re-reviewed: checked by the orchestrator with the full test suite and hand runs of the binary on 2026-12-03; review accepted by the user at this point, see Notes.)*
+  - With all four executables installed, an execute-only config root and a dangling cache link, a no-op hook gives a root failure, a cache warning and exit 1. A hook that restores root read permission and removes the link gives two OK checks and exit 0. Both probes run in `doctor.Build` after the roster.
+- [x] A-045 R12: The fifth-review rework tests were committed in a `test:` commit before the fix they cover
+
+- [x] A-046 R4: `config-root` and `model-cache` are captured before the first hook runs and keep their place in the display order *(Not re-reviewed: checked by the orchestrator with the full test suite and hand runs of the binary on 2026-12-03; review accepted by the user at this point, see Notes.)*
+- [x] A-047 R8: From an unreadable working directory doctor reports a `working-directory` `fail`, keeps the checks that do not need the directory, gives `here: null` and exits 1 with the success envelope under `--json` *(Not re-reviewed: checked by the orchestrator with the full test suite and hand runs of the binary on 2026-12-03; review accepted by the user at this point, see Notes.)*
+- [x] A-048 R12: The sixth-review rework tests were committed in a `test:` commit before the fixes they cover *(Not re-reviewed: checked by the orchestrator with the full test suite and hand runs of the binary on 2026-12-03; review accepted by the user at this point, see Notes.)*
 
 ### Code Quality
 
@@ -437,6 +459,7 @@ error envelope would hide the checks.
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
 - **Merged early, continued as a follow-on.** The user merged PR #20 on 2026-12-03 while rework cycle 3 was running. That merge (`8465f07` on `main`) holds the first apply output only: the commits `7079daa`, `4ded3a6`, `06e8412` and the first fab commit. The user asked for the rest to go in a follow-on pull request. From here the change continues on the branch `261203-nmel-doctor-clis-installed-plain-descriptions-followup`, rebased onto that merge, so the diff against `main` is the three rework cycles plus hydrate. Review still judges the whole U7 change as it stands in the tree.
+- **Third manual rework, and review accepted by the user (2026-12-03).** The sixth review confirmed the fifth review's finding closed and failed on two more must-fix findings: `src/internal/doctor/report.go:70` — the `config-root` and `model-cache` checks still ran after the roster's hooks, so a hook changing those paths mid-run changed the result; and `src/cmd/gig/doctor.go:61` — with `$HOME` set and the working directory removed, doctor abandoned every check and `--json` gave an error envelope. Asked how to close this out after six reviews that each found a narrower case, the user chose "fix both, skip re-review": Phase 10 (T039 to T042) carries the fixes, the orchestrator verifies them with `gofmt`, `go vet` and the full test suite, and review is then recorded as accepted by the user without a seventh review. Outcome: the fixes are `e6af02c` (tests) and `8680fb8`; `gofmt`, `go vet` and an uncached `go test ./...` pass; hand runs of the built binary in a temporary home confirmed the all-OK report, the `INSTALLED` column, a missing used CLI as `FAIL` with exit 1, the JSON shape, and the removed-working-directory report (`working-directory` `fail`, the other checks kept, `here: null`, success envelope). One wrinkle seen and left as is: without a working directory the roster is unknown, yet a missing CLI's line still ends "No role here uses it".
 - **Second manual rework (2026-12-03).** The fifth review confirmed the two findings below are closed and failed on one new must-fix: `src/cmd/gig/doctor.go:63` — doctor classified read errors and rechecked skipped `gig.yaml` paths after the roster's hooks had run, so a path changed during a hook could hide a warning or create a false one. It also asked for the lookup-cost test in `src/internal/doctor/files_test.go:31` to be scoped to calls a lookup reaches. The user chose "fix code"; Phase 9 (T036 to T038) carries both.
 - **Manual rework (2026-12-03).** After the review stopped, the user chose "fix code, both" for the two open findings below; Phase 8 (T032 to T035) carries them.
 - **Review stopped after three rework cycles (2026-12-03).** The fourth review failed with two must-fix findings, and the rework budget (`fab/project/code-review.md`, 3 cycles) is spent, so nothing below was fixed: (1) `src/internal/clis/substitute.go:29` — from a removed working directory, `gig clis` reports `installed: false` for `start: ['agent-{dir}-{model}', 'actual']` with an empty session model, although the launch drops the first argument and runs `actual`; the directory should be read only when it can affect the surviving executable. (2) `src/internal/config/dir.go:24` — an ordinary lookup now calls `os.Lstat` after each missing-path error (eight extra calls for one `gig who session --json` in the reviewer's case) only so doctor can tell a dangling link from an absent path; the Brief requires the resolve path to keep its cost, so those probes belong in doctor.
@@ -448,9 +471,11 @@ error envelope would hide the checks.
 
 - **Second manual rework verification.** The two hook regression tests failed before commit `6396200` and passed with `f044325`. The coverage fixture recorded four directory reads, one file read, three candidate stats and three git marker checks during `gig who`.
 
+- **Third manual rework verification.** All three regression tests failed before the fixes, including executable changes by a hook. The tests are in `e6af02c` and the fixes are in `8680fb8`. The lookup coverage fixture, full suite and vet passed, and the synced skill page is 150 lines.
+
 ## Deletion Candidates
 
-- `src/internal/models/cache.go:26` — The remaining callers in `internal/models` and its tests can call `config.StateDir` directly. The wrapper only forwards the call.
+- `src/internal/models/cache.go:26` — `models.StateDir` forwards directly to `config.StateDir`. Its callers in model discovery and its tests can use the shared function directly.
 
 ## Assumptions
 
@@ -479,5 +504,9 @@ error envelope would hide the checks.
 | 21 | Confident | Count filesystem calls in the covered source blocks of a built `gig who` run | The missing-path fixture includes the three expected git marker checks and allows changes in code the lookup never reaches | S:80 R:80 A:90 D:60 |
 | 22 | Certain | Capture the loader-backed configuration checks immediately after the shared load | The report can use the completed checks in display order after the roster runs | S:100 R:90 A:95 D:90 |
 | 23 | Confident | Have the registered fixture hooks perform the path mutations | The shell hooks change the paths during roster resolution without relying on timing between processes | S:65 R:85 A:90 D:65 |
+| 24 | Certain | Capture configuration, cache and executable path results before roster resolution | Doctor can render the captured checks in their existing order after the roster selects the preset | S:95 R:85 A:90 D:80 |
+| 25 | Confident | Probe definition defaults and the existing resolver’s candidate commands for every usable preset when hooks are registered | A hook can select any loaded preset. Probes share results for the same CLI and executable pair | S:80 R:75 A:90 D:65 |
+| 26 | Certain | Use the shared loaders without a repository search when the working directory is unavailable | Doctor can report the independent checks from R8, including definition defaults, and keep the working-directory failure next to the config-root check | S:90 R:85 A:90 D:85 |
+| 27 | Confident | Omit roster-dependent environment checks when the working directory is unavailable | Their failure severity depends on knowing whether any role uses the CLI | S:65 R:90 A:85 D:70 |
 
-23 assumptions (6 certain, 17 confident, 0 tentative).
+27 assumptions (8 certain, 19 confident, 0 tentative).
