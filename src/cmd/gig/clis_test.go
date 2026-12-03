@@ -177,17 +177,21 @@ func TestClis_JSONInstalledAndExistingFields(t *testing.T) {
 	}
 }
 
-func TestClis_InstalledUsesSessionLaunchArguments(t *testing.T) {
+func TestClis_InstalledUsesDefinitionWithoutRunningHooks(t *testing.T) {
 	f := newFake(t)
 	h := newHookFixture(t)
 	h.home = f.home
 	cwd := filepath.Join(f.dir, "sample")
 	mkdir(t, cwd)
 	f.agent("agent-sample")
-	f.agent("agent-session-from-hook-high")
+	f.agent("agent-session-native-low")
 	f.agent("agent-fallback")
 	writeCLI(t, f.home, "directory", "start: ['agent-{dir}']\n")
-	writeCLI(t, f.home, "preset-model", "start: ['agent-{role}-{model}-{effort}']\n")
+	writeCLI(t, f.home, "preset-model", `start: ['agent-{role}-{model}-{effort}']
+roles:
+  session: {model: native, effort: low}
+  worker: {model: another, effort: high}
+`)
 	writeCLI(t, f.home, "empty-model", "start: ['agent-{model}', agent-fallback]\n")
 	writePreset(t, f.home, "mine", "roles: {session: {cli: preset-model, model: from-hook, effort: high}}\n")
 	h.answering("context", `{"preset":"mine"}`)
@@ -197,15 +201,52 @@ func TestClis_InstalledUsesSessionLaunchArguments(t *testing.T) {
 	if r.stderr != "" {
 		t.Errorf("clis stderr = %q", r.stderr)
 	}
+	if h.ran("context") {
+		t.Error("clis started a context hook")
+	}
 	for _, name := range []string{"directory", "preset-model", "empty-model"} {
-		if r := runEnv(t, o, "start", "--cli", name); r.exit != 0 || r.stderr != "err" || r.stdout != "out" {
-			t.Errorf("start --cli %s = %+v", name, r)
-		}
 		entry := find(env.Result, name)
 		if entry == nil || entry.Installed == nil || !*entry.Installed {
 			t.Errorf("%s: want installed: true, got %+v", name, entry)
 		}
 	}
+}
+
+func TestClis_ListFromRemovedWorkingDirectory(t *testing.T) {
+	f := doctorAgents(t)
+	o := f.opts("PATH=" + f.bin + ":/usr/bin:/bin")
+	runFromRemovedDir := func(args ...string) result {
+		t.Helper()
+		o.dir = t.TempDir()
+		// Set the cwd while it exists, then remove it in the child before
+		// replacing the shell with gig. An ordinary chdir would fail first.
+		shellArgs := []string{"-c", `rmdir "$1" || exit; shift; exec "$@"`, "remove-cwd", o.dir, gigBinary}
+		return startBinaryEnv(t, o, "/bin/sh", append(shellArgs, args...)...).wait()
+	}
+	human := runFromRemovedDir("clis")
+	if human.exit != 0 || human.stderr != "" || !strings.Contains(human.stdout, "INSTALLED") {
+		t.Errorf("human clis from removed cwd = %+v", human)
+	}
+	checkJSON := func(wantCount int) {
+		t.Helper()
+		r := runFromRemovedDir("clis", "--json")
+		var env clisEnvelope
+		if r.exit != 0 || r.stderr != "" || json.Unmarshal([]byte(r.stdout), &env) != nil || len(env.Result) != wantCount {
+			t.Errorf("clis --json from removed cwd = %+v, want %d definitions", r, wantCount)
+			return
+		}
+		for _, entry := range env.Result {
+			want := entry.Name != "needs-dir"
+			if entry.Installed == nil || *entry.Installed != want {
+				t.Errorf("%s: want installed: %t from removed cwd, got %s", entry.Name, want, r.stdout)
+			}
+		}
+	}
+	checkJSON(4)
+	writeCLI(t, f.home, "needs-dir", "start: ['agent-{dir}']\n")
+	writeCLI(t, f.home, "session-only", "start: ['agent-{role}']\n")
+	f.agent("agent-session")
+	checkJSON(6)
 }
 
 func TestClis_UserFileOverridesShippedAndAdds(t *testing.T) {

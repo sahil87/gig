@@ -71,6 +71,11 @@ type proc struct {
 // startEnv starts the built binary under o without waiting for it.
 func startEnv(t *testing.T, o opts, args ...string) *proc {
 	t.Helper()
+	return startBinaryEnv(t, o, gigBinary, args...)
+}
+
+func startBinaryEnv(t *testing.T, o opts, binary string, args ...string) *proc {
+	t.Helper()
 	if o.home == "" && !o.noHome {
 		o.home = t.TempDir()
 	}
@@ -79,7 +84,7 @@ func startEnv(t *testing.T, o opts, args ...string) *proc {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	t.Cleanup(cancel)
-	cmd := exec.CommandContext(ctx, gigBinary, args...)
+	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.WaitDelay = time.Second
 	cmd.Dir = o.dir
 	pathEnv := os.Getenv("PATH")

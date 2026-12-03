@@ -387,6 +387,27 @@ func TestDoctor_ReportsDanglingDirectorySymlinks(t *testing.T) {
 	requireDoctorCheck(t, report, "model-cache", "warn", cache)
 }
 
+func TestDoctor_ReportsDanglingUserDirectories(t *testing.T) {
+	f := doctorAgents(t)
+	o := f.opts("PATH=" + f.bin)
+	root := filepath.Join(o.home, ".config", "gig")
+	mkdir(t, root)
+	dirs := []string{"clis", "presets", "roles.d", "hooks.d"}
+	for _, name := range dirs {
+		if err := os.Symlink("missing", filepath.Join(root, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report := doctorJSON(t, o, 0)
+	for _, name := range dirs {
+		requireDoctorCheck(t, report, "files:"+name, "warn", filepath.Join(root, name)+": no such file or directory")
+	}
+	lookup := runEnv(t, o, "who")
+	if lookup.exit != 0 || lookup.stderr != "" || !strings.Contains(lookup.stdout, "built-in") {
+		t.Errorf("ordinary lookup with dangling user directories = %+v", lookup)
+	}
+}
+
 func TestDoctor_FindsPlaceholderExecutable(t *testing.T) {
 	f := doctorAgents(t)
 	cwd := filepath.Join(f.dir, "sample")
