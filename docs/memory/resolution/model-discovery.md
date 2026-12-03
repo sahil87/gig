@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Model discovery behind gig models — how a definition's discover key picks the claude, codex or kimi reader or an argv command, the 3 s concurrent bounded runs, the merge with definition models, the 24 h per-CLI cache under the state dir, failure fallbacks, the from values and exit rule, and the guarantee that who, start and run never discover."
+description: "Model discovery for gig models, including discovery specs and readers, bounded concurrent runs, model merge order, the 24 h per-CLI cache, failure handling, from values and exit codes. Covers read-only cache access for shell completion and the cache-free role resolution path."
 ---
 # Model Discovery
 
@@ -9,6 +9,8 @@ description: "Model discovery behind gig models — how a definition's discover 
 ## Overview
 
 `gig models` lists, per agent CLI, the models it offers and the efforts each accepts, so a settings page can offer them as choices. Which models a CLI offers is found by *discovery*, declared as data in the CLI's definition (the `discover` key, [agent-cli-definitions](/resolution/agent-cli-definitions.md)) and run by `src/internal/models`. The readers are ported from fab-kit's `agentmodels` package but are chosen by the definition's `discover` value, never by the CLI's name (Constitution V). Discovery is slow and can fail, so the answer is cached per CLI and a failure is a warning, never a reason to blank the rest. The command's arguments, flags, output and exit rule are in [commands](/cli/commands.md); the JSON shape is in [json-envelope](/cli/json-envelope.md).
+
+Shell completion is a second user of `internal/models` and uses its read-only cache API for `--model` and `-m`.
 
 ## Requirements
 
@@ -60,7 +62,7 @@ The cache lives under the state dir: `$XDG_STATE_HOME/gig/` when `XDG_STATE_HOME
 ### Requirement: Cache entries
 An entry is `{"schema": 1, "cli", "fetched_at" (RFC3339 UTC, to the second), "discover" (the spec), "default", "models" (the raw discovered rows)}`. It stores what discovery returned *before* the merge, so a definition edit shows on the next call without `--refresh`.
 
-An entry is **fresh** when it was written for the definition's current `discover` spec (same reader, same argv), is less than `CacheTTL` (24 h) old, and is not dated in the future. A fresh entry is served without running discovery (`from: cache`). Anything else is a miss and discovery runs. `--refresh` skips the freshness check for the requested CLIs and, when discovery succeeds, replaces the entry; a CLI with no `discover` is unaffected.
+For `gig models`, an entry is **fresh** when it matches the definition's current `discover` spec (same reader, same argv), is less than `CacheTTL` (24 h) old and is dated at or before the current time. The command serves a fresh entry with `from: cache` and runs discovery on a miss. `--refresh` skips the freshness check for the requested CLIs and replaces the entry on successful discovery. A CLI without discovery uses only its definition models.
 
 #### Scenario: Miss, then hit
 - **GIVEN** a user CLI `x` whose argv counts its invocations and prints one model
@@ -85,8 +87,13 @@ Each CLI's answer carries `from`: `discovered` (ran now), `cache` (fresh entry),
 
 A CLI **answered** when its `from` is `discovered`, `cache` or `stale-cache`, or it has no `discover`. `gig models` exits 0 when at least one requested CLI answered; a failed CLI is still listed with a warning. It exits 1 only when none answered, with a message naming each CLI and its error. Because shipped `agy` has no discovery, a bare `gig models` always answers.
 
+### Requirement: Completion reads the cache
+`models.Known` SHALL merge a CLI's definition models with the cached rows and default ID when the CLI has discovery and its `models/<cli>.json` entry is readable, schema 1 and matches the current `discover` spec. It accepts an entry of any age. The row IDs reach the [model completion callback](/cli/commands.md#requirement-shell-completion) in merge order.
+
+A CLI without discovery, a missing, unreadable, corrupt or mismatched entry, or an unusable state directory yields only the rows for distinct models named in the definition's `roles`, sorted by ID. `models.Known` SHALL NOT run a reader or discovery command, write or refresh an entry, or report a warning about the state directory or cache.
+
 ### Requirement: Resolution never discovers
-`who`, `start`, `run`, hooks, presets, roles and `clis` SHALL NOT run discovery, call into `internal/models`, or read or create anything under the state dir; only `gig models` imports the package (Constitution III). A binary test pins this with a user CLI whose `discover.argv` writes a marker file and a deliberately corrupt `models/<cli>.json` under `XDG_STATE_HOME`: `gig who`, `gig start` and `gig run` with that CLI never create the marker, leave the state dir unchanged and print no cache warning, while `gig models` with it does create the marker.
+Ordinary execution of `who`, `start`, `run`, `hook`, `preset`, `role` and `clis` SHALL NOT run discovery, call into `internal/models` or access the state directory (Constitution III). A binary test uses a CLI whose `discover.argv` writes a marker file and a corrupt `models/<cli>.json` under `XDG_STATE_HOME`. Resolving that CLI with `gig who`, `gig start` or `gig run` leaves the marker absent and the state directory untouched, with no cache warning.
 
 ## Design Decisions
 
