@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/creack/pty"
+	"github.com/sahil87/gig/internal/render"
 )
 
 func TestTerminalRestoresAfterPanic(t *testing.T) {
@@ -71,5 +72,25 @@ func TestTerminalRestoresAfterPanic(t *testing.T) {
 	}
 	if after := mode(slave); after != before {
 		t.Errorf("terminal after panic = %q, want %q", after, before)
+	}
+}
+
+func TestMenuPaintedLinesFitMinimumWidth(t *testing.T) {
+	rows := fixtureRows()
+	rows[0].Command.Start = []string{"agent", "--label", strings.Repeat("long argument ", 20)}
+	s := New(strings.Repeat("directory", 24), rows, nil)
+	for _, width := range []int{80, 100, 180} {
+		for _, line := range s.Frame(width, false, nil) {
+			if cells := render.DisplayWidth(line); cells > 79 {
+				t.Errorf("at %d columns, painted a line %d columns wide: %q", width, cells, line)
+			}
+		}
+	}
+	s.Handle('m')
+	s.SetModels(ModelList{Models: []Model{{ID: strings.Repeat("id", 32), Label: strings.Repeat("label", 32)}}})
+	for _, line := range s.Frame(180, false, nil) {
+		if cells := render.DisplayWidth(line); cells > 79 {
+			t.Errorf("model picker painted a line %d columns wide: %q", cells, line)
+		}
 	}
 }

@@ -419,3 +419,26 @@ func TestMenuReservedRoleUsesExplicitStart(t *testing.T) {
 		t.Errorf("exit = %d", got)
 	}
 }
+
+func TestMenuEnterAfterUndersizedResizeDoesNotLaunch(t *testing.T) {
+	f := newFake(t)
+	recordMenuStart(t, f, "claude")
+	p := startMenu(t, f.opts(), pty.Winsize{Cols: 100, Rows: 24}, -1)
+	waitForMenuPaints(t, p, 1)
+	if err := pty.Setsize(p.input.slave, &pty.Winsize{Cols: 79, Rows: 17}); err != nil {
+		t.Fatal(err)
+	}
+	// This PTY has no foreground group, so the size changes without SIGWINCH.
+	// Enter simulates a key reaching gig before the resize notification.
+	time.Sleep(3 * time.Millisecond)
+	p.input.keys(t, "\r")
+	if out := p.wait(); out.exit != 0 {
+		t.Fatalf("fallback exit = %d", out.exit)
+	}
+	if f.ran() {
+		t.Fatalf("Enter launched the agent with argv %q", f.argv())
+	}
+	p.output.see(t, "ROLE")
+	p.input.see(t, wantBareRosterHint)
+	p.restored(t)
+}
