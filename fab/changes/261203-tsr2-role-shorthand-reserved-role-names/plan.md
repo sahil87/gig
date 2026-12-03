@@ -15,9 +15,18 @@
 #### R1: `gig <role>` runs `gig start <role>`
 When the first positional token of the command line is a known role (shipped or registered) and is
 not a reserved name (R3), gig SHALL run exactly what the same command line runs with `start` typed
-as its first argument. The first positional token is found as `unknownCommand` in
-`src/cmd/gig/main.go` finds it: flags are skipped, the value of a value-taking flag (`valueFlags`)
-is skipped, and the search stops at `--`. The rewrite happens before cobra dispatches, by handing
+as its first argument. The first positional token is found exactly as `unknownCommand` in
+`src/cmd/gig/main.go` finds it, both halves of its rule: (a) when cobra's own search
+(`root.Find`) resolves a subcommand from the command line, the line belongs to that command and is
+left untouched, with no token and no registry read; (b) otherwise flags are skipped, the value of a
+value-taking flag (`valueFlags`) is skipped, and the search stops at `--`. Half (a) is what keeps a
+command line that works today working when a flag's value happens to be a role name. The word
+`start` comes from the registered start command's `Name()`, not a second literal. Cobra installs
+its completion-request command (`__complete`, alias `__completeNoDesc`) only during `Execute`, so
+for half (a) the early search MUST also resolve those two names as commands (for example hidden
+placeholder commands added for the search and removed after it); a line cobra will dispatch to its
+completion command is never rewritten. The rewrite
+happens before cobra dispatches, by handing
 the rewritten list to the root with `SetArgs`; `report` keeps reading the raw arguments. `start` is
 placed at the front of the argument list, so a flag written before the role still reaches `start`.
 All five shipped roles and every registered role qualify. No command is added per role.
@@ -39,6 +48,16 @@ All five shipped roles and every registered role qualify. No command is added pe
 - **GIVEN** a fake `claude` on `PATH`
 - **WHEN** `gig --json review` runs
 - **THEN** it behaves as `gig start --json review` (the agent starts)
+
+- **GIVEN** an empty config root
+- **WHEN** `gig --by review role add widget` runs
+- **THEN** exit 0 and `widget` is registered for the tool `review`, as on the base branch; no
+  `start` is added
+
+- **GIVEN** an empty config root
+- **WHEN** `gig --version review __complete ""` and `gig --version review __completeNoDesc ""` run
+- **THEN** each answers as on the base branch (exit 0, a completion directive line), with no `start`
+  added and no agent started
 
 - **GIVEN** a user CLI `ghost` whose `start` names a binary that does not exist
 - **WHEN** `gig review --cli ghost --json` runs
@@ -91,8 +110,8 @@ warning; `start`'s own lookup prints each loading warning once.
 - **THEN** the skipped-file warning appears on stderr exactly once and the agent starts
 
 #### R5: A first word that is neither stays an unknown command
-A first positional token that is neither a reserved name nor a known role SHALL remain a usage error
-(exit 2) through the existing `unknownCommandError` path, for both of its callers (`runRoot` and the
+A first positional token (found per R1) that is neither a reserved name nor a known role SHALL
+remain a usage error (exit 2) through the existing `unknownCommandError` path, for both of its callers (`runRoot` and the
 root flag-error handler). No worker fallback is reached and no agent, hook or preset selection
 runs. The registry's loading warnings SHALL be printed to stderr as `warning: <text>` before the
 error.
@@ -110,6 +129,20 @@ error.
 - **GIVEN** a fake `claude` on `PATH`
 - **WHEN** `gig review extra` runs
 - **THEN** exit 2 with `start`'s `accepts at most 1 arg(s) before --, received 2`
+
+Scope: R5 governs command lines in which cobra finds no command. A line in which cobra's search
+does find one is that command's, by R1 half (a). `gig --json typo start` is such a line: cobra reads
+it as `gig start --json typo`, on the base branch and after this change alike, and `start` applies
+its own unknown-role rules (U2's near-miss refusal, else the worker fallback). The shorthand adds
+no new way to reach the worker fallback: it only ever adds `start` in front of a known role. Making
+gig's scan overrule cobra there needs the arity of every flag, which is the scan U4 reworks; it is
+not changed here.
+
+Scope: cobra answers the root's own `-h`/`--help` and `-v`/`--version` before any command error is
+raised, on the base branch and after this change alike. `gig sesion --help` prints the root help
+and `gig sesion --version` prints the version, both exit 0; R5 does not change that, and tests pin
+it. With a known role, `gig review --help` is `gig start review --help` (R1). The docs MUST NOT say
+an unknown first word is "always" an error; they say it is a usage error and never a worker lookup.
 
 #### R6: Unknown-command suggestions draw on known roles
 `commandSuggestionCandidates` SHALL return the visible root commands alphabetically, then the
@@ -258,10 +291,24 @@ the built binary with `$HOME` at a temporary directory and fake agents on a temp
 - [x] T010 Update `docs/site/skill.md` within the 150-line budget (Commands bullet, "Context hooks and roles", "Errors and exit codes"), run `just sync-skill`, and update `README.md` (Commands block, Launching bullet, roles bullet) <!-- R10 -->
 - [x] T011 Run `gofmt -l src`, `cd src && go vet ./... && go test ./...` until clean, then commit the code with a `feat:` message and the docs with a `docs:` message (the `test:` commit from T005 stays first) <!-- R11 -->
 
+### Phase 4: Rework cycle 1 (review findings)
+
+- [x] T012 In `src/cmd/gig/shorthand_test.go`, add binary tests, committed first as `test:`: `gig --by review role add widget` on an empty config root exits 0 and registers `widget` for the tool `review` (the regression the review found); `gig --about review role add widget --by t` likewise exits 0; and a pin for R5's scope, `gig --json typo start`, behaving byte-for-byte as `gig start --json typo` does (same agent arguments, stderr and exit) <!-- rework: review must-fix 2, regression for a flag value that is a role name --> <!-- R1 R5 -->
+- [x] T013 In `src/cmd/gig/shorthand.go` and `src/cmd/gig/main.go`, find the rewrite's token with `unknownCommand(root, args)` (the `root.Find` guard included) instead of the bare flag scan, so a line in which cobra finds a command is never rewritten and never reads the registry; keep `reservedCommandNames`' `InitDefault*` calls ahead of that search so `gig help` and `gig completion` are found; take the inserted word from the start command's `Name()` (pass it in from `newRootCmd`) <!-- rework: review must-fix 2 and 3 --> <!-- R1 R3 R4 -->
+- [x] T014 Run `gofmt -l src`, `cd src && go vet ./... && go test ./...` until clean and commit the fix with a `fix:` message (after T012's `test:` commit) <!-- rework: review cycle 1 --> <!-- R11 -->
+
+### Phase 5: Rework cycle 2 (review findings)
+
+- [x] T015 In `src/cmd/gig/shorthand_test.go`, add binary tests, committed first as `test:`: `gig --version review __complete ""` and `gig --version review __completeNoDesc ""` exit 0 with a completion directive line and start no agent (the regression the second review found); `gig sesion --help` prints the root help with exit 0 and `gig sesion --version` prints the version with exit 0 (pins of R5's scope); `gig review --help` prints `gig start`'s help <!-- rework: review cycle 2 must-fix 1 and 2 --> <!-- R1 R5 -->
+- [x] T016 In `src/cmd/gig/shorthand.go`, make the early command search resolve cobra's completion-request names (`cobra.ShellCompRequestCmd`, `cobra.ShellCompNoDescRequestCmd`) as commands, so such a line is left to cobra with no registry read; and in `src/cmd/gig/main.go` fold `firstPositionalArg` back into `unknownCommand`, its only caller <!-- rework: review cycle 2 must-fix 2 and the deletion candidate --> <!-- R1 R4 -->
+- [x] T017 In `docs/site/skill.md` replace "An unknown first word is always a usage error." with wording that does not say "always" (a usage error, never a worker lookup), keep the page at or under 150 lines, run `just sync-skill`; then `gofmt -l src`, `cd src && go vet ./... && go test ./...` until clean, and commit the fix with a `fix:` message after T015's `test:` commit <!-- rework: review cycle 2 must-fix 1 --> <!-- R5 R10 R11 -->
+
 ## Execution Order
 
 - T001–T004 before T005; T005 (the `test:` commit) before any of T006–T010.
 - T006 before T007 (T007 reuses the registry and token scan T006 introduces).
+- T012 (its `test:` commit) before T013.
+- T015 (its `test:` commit) before T016 and T017.
 - T003's unit test for `roles.Add` will not compile until T008 changes the signature; that is the
   expected failure for that package in T005.
 
@@ -269,57 +316,67 @@ the built binary with `$HOME` at a temporary directory and fake agents on a temp
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `gig <role>` starts what `gig start <role>` starts for every shipped role and for a registered role, with the same agent arguments, working directory and exit code
-- [ ] A-002 R1: `start` is added at the front of the argument list via `root.SetArgs`, and `report` still scans the raw arguments for `--json`
-- [ ] A-003 R2: the shorthand never becomes `run`; no code inspects stdin to choose
-- [ ] A-004 R3: one function computes the reserved names from the root command tree (names, aliases, hidden commands, cobra's `help`, `completion`, `__complete`, `__completeNoDesc`), with no hand-written list of gig's commands
-- [ ] A-005 R4: the known roles come from `config.Root()` and `roles.Load`, fall back to the shipped five, and are read before dispatch only when the first positional token is not a reserved name
-- [ ] A-006 R5: an unknown first word is exit 2 through `unknownCommandError` from both callers, with no worker fallback
-- [ ] A-007 R6: suggestion candidates are visible commands, then shipped roles, then registered roles, each alphabetical, without reserved-named roles
-- [ ] A-008 R7: `roles.Add` refuses reserved names with the exact message, exit 1, and `internal/roles` does not import cobra
-- [ ] A-009 R8: `roles.Load`, `gig role ls`, `gig role rm`, the roster and `who|start|run` are unchanged for a command-named role
-- [ ] A-010 R9: root, `start`, `role` and `role add` help carry the new text; the root has an Example block after its flags
-- [ ] A-011 R10: `docs/site/skill.md` and `README.md` describe the shorthand and the refusal; `src/cmd/gig/skill.md` is byte-identical to the canonical page
+- [x] A-001 R1: `gig <role>` starts what `gig start <role>` starts for every shipped role and for a registered role, with the same agent arguments, working directory and exit code
+- [x] A-002 R1: `start` is added at the front of the argument list via `root.SetArgs`, and `report` still scans the raw arguments for `--json`
+- [x] A-003 R2: the shorthand never becomes `run`; no code inspects stdin to choose
+- [x] A-004 R3: one function computes the reserved names from the root command tree (names, aliases, hidden commands, cobra's `help`, `completion`, `__complete`, `__completeNoDesc`), with no hand-written list of gig's commands
+- [x] A-005 R4: the known roles come from `config.Root()` and `roles.Load`, fall back to the shipped five, and are read before dispatch only when cobra finds no command and the first positional token is not a reserved name; `gig --by review role add widget` reads no registry and adds no `start`; neither does a line cobra dispatches to its completion-request command
+- [x] A-006 R5: on a line in which cobra finds no command, an unknown first word is exit 2 through `unknownCommandError` from both callers, with no worker fallback; `gig --json typo start` is unchanged from the base branch (cobra reads it as `gig start --json typo`) and a test pins that parity; the root's `--help` and `--version` are still answered first (`gig sesion --help`, `gig sesion --version` exit 0, pinned by tests), and no doc says \"always\"
+- [x] A-007 R6: suggestion candidates are visible commands, then shipped roles, then registered roles, each alphabetical, without reserved-named roles
+- [x] A-008 R7: `roles.Add` refuses reserved names with the exact message, exit 1, and `internal/roles` does not import cobra
+- [x] A-009 R8: `roles.Load`, `gig role ls`, `gig role rm`, the roster and `who|start|run` are unchanged for a command-named role
+- [x] A-010 R9: root, `start`, `role` and `role add` help carry the new text; the root has an Example block after its flags
+- [x] A-011 R10: `docs/site/skill.md` and `README.md` describe the shorthand and the refusal; `src/cmd/gig/skill.md` is byte-identical to the canonical page
 
 ### Behavioral Correctness
 
-- [ ] A-012 R6: `gig sesion` now reads `unknown command "sesion" for "gig"; did you mean "session"?` and the U2 test row that pinned no suggestion is updated
-- [ ] A-013 R5: the unknown-command path prints registry loading warnings before the error; `gig bogus` on a clean config root keeps today's exact stderr
-- [ ] A-014 R1: `gig review`, previously `unknown command "review"`, starts the review agent
+- [x] A-012 R6: `gig sesion` now reads `unknown command "sesion" for "gig"; did you mean "session"?` and the U2 test row that pinned no suggestion is updated
+- [x] A-013 R5: the unknown-command path prints registry loading warnings before the error; `gig bogus` on a clean config root keeps today's exact stderr
+- [x] A-014 R1: `gig review`, previously `unknown command "review"`, starts the review agent
+
+- [x] A-034 R1: the rewrite finds its token with `unknownCommand` (cobra's `root.Find` guard included), so a command line that worked on the base branch still works when a flag's value is a role name; the early search also resolves `__complete` and `__completeNoDesc`, so `gig --version review __complete \"\"` answers as on the base branch
 
 ### Scenario Coverage
 
-- [ ] A-015 R1: binary tests cover `gig review` vs `gig start review`, `--cli codex -- --resume` in both flag positions, a registered role, `gig --json review`, and missing-binary `--json` parity
-- [ ] A-016 R2: a binary test covers `echo hi | gig quick` starting interactively
-- [ ] A-017 R3: binary tests cover a pre-registered `models`, `help`, `completion` and `__complete` staying commands
-- [ ] A-018 R5: binary tests cover `gig triage` unregistered (no agent) and the warning-before-error order
-- [ ] A-019 R6: binary tests cover `sesion`, `sesion --json`, `triag`, the command-over-role tie, the shipped-over-registered tie and the hand-registered `help-dump`
-- [ ] A-020 R7: binary tests cover `role add` of `run`, a hidden command name and cobra's own names, with nothing written, plus the `--json` envelope; a unit test covers `roles.Add`
-- [ ] A-021 R8: binary tests cover `who models`, adding another role to the file and `role rm models`
-- [ ] A-022 R9: tests assert the root, `start`, `role` and `role add` help text and that no shipped role is a help-dump node
+- [x] A-015 R1: binary tests cover `gig review` vs `gig start review`, `--cli codex -- --resume` in both flag positions, a registered role, `gig --json review`, and missing-binary `--json` parity
+- [x] A-016 R2: a binary test covers `echo hi | gig quick` starting interactively
+- [x] A-017 R3: binary tests cover a pre-registered `models`, `help`, `completion` and `__complete` staying commands
+- [x] A-018 R5: binary tests cover `gig triage` unregistered (no agent) and the warning-before-error order
+- [x] A-019 R6: binary tests cover `sesion`, `sesion --json`, `triag`, the command-over-role tie, the shipped-over-registered tie and the hand-registered `help-dump`
+- [x] A-020 R7: binary tests cover `role add` of `run`, a hidden command name and cobra's own names, with nothing written, plus the `--json` envelope; a unit test covers `roles.Add`
+- [x] A-021 R8: binary tests cover `who models`, adding another role to the file and `role rm models`
+- [x] A-022 R9: tests assert the root, `start`, `role` and `role add` help text and that no shipped role is a help-dump node
+
+- [x] A-035 R1: binary tests cover `gig --by review role add widget` and `gig --about review role add widget --by t` (exit 0, registered) and the `gig --json typo start` parity with `gig start --json typo`
+
+- [x] A-036 R1: binary tests cover `gig --version review __complete ""` and the `__completeNoDesc` form, `gig sesion --help`, `gig sesion --version` and `gig review --help`
 
 ### Edge Cases & Error Handling
 
-- [ ] A-023 R4: with `$HOME` unset, `gig review` fails exactly as `gig start review` does and `gig triage` is exit 2
-- [ ] A-024 R4: a skipped `roles.d` file's warning is printed once, not twice, when the shorthand starts an agent
-- [ ] A-025 R5: `gig review extra` is `start`'s usage error, exit 2
-- [ ] A-026 R7: a repeat `gig role add` of a pre-existing command-named role is refused and leaves the file byte-identical
-- [ ] A-027 R10: the skill page is at or under 150 lines and the budget and drift tests pass
+- [x] A-023 R4: with `$HOME` unset, `gig review` fails exactly as `gig start review` does and `gig triage` is exit 2
+- [x] A-024 R4: a skipped `roles.d` file's warning is printed once, not twice, when the shorthand starts an agent
+- [x] A-025 R5: `gig review extra` is `start`'s usage error, exit 2
+- [x] A-026 R7: a repeat `gig role add` of a pre-existing command-named role is refused and leaves the file byte-identical
+- [x] A-027 R10: the skill page is at or under 150 lines and the budget and drift tests pass
 
 ### Code Quality
 
-- [ ] A-028 Pattern consistency: new code follows the naming, error (`envelope.Usage`, plain errors for operational) and thin-command patterns of `src/cmd/gig/`
-- [ ] A-029 No unnecessary duplication: the first-positional-token scan, the reserved-names function and the registry load each exist once and are reused
-- [ ] A-030 Readability: no function grows past about 50 lines without a clear reason; names say what they hold
-- [ ] A-031 No magic strings: cobra's completion-request names come from its exported constants, and `start` comes from the command, not scattered literals
-- [ ] A-032 Logic placement: the refusal lives in `internal/roles`; `src/cmd/gig/role.go` only passes names in (Constitution VIII)
-- [ ] A-033 R11: a `test:` commit of test files precedes the first commit that changes non-test Go code; `go vet` and `go test ./...` pass; no JSON field changed
+- [x] A-028 Pattern consistency: new code follows the naming, error (`envelope.Usage`, plain errors for operational) and thin-command patterns of `src/cmd/gig/`
+- [x] A-029 No unnecessary duplication: the first-positional-token scan, the reserved-names function and the registry load each exist once and are reused
+- [x] A-030 Readability: no function grows past about 50 lines without a clear reason; names say what they hold
+- [x] A-031 No magic strings: cobra's completion-request names come from its exported constants, and the inserted `start` comes from the start command's `Name()`, not a second literal
+- [x] A-032 Logic placement: the refusal lives in `internal/roles`; `src/cmd/gig/role.go` only passes names in (Constitution VIII)
+- [x] A-033 R11: a `test:` commit of test files precedes the first commit that changes non-test Go code; `go vet` and `go test ./...` pass; no JSON field changed
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None. All existing command and role-resolution paths still have callers.
 
 ## Assumptions
 
@@ -330,5 +387,7 @@ the built binary with `$HOME` at a temporary directory and fake agents on a temp
 | 3 | Confident | The registry loaded for the rewrite decision is reused by the unknown-command path in the same process | Reading `roles.d` twice for one error is waste and could print warnings twice | S:60 R:95 A:80 D:70 |
 | 4 | Certain | The tests commit may contain a unit test that does not compile until `roles.Add` changes | Test-first with a signature change has no other shape; the operator plan asks for failing tests committed first | S:80 R:90 A:85 D:80 |
 | 5 | Confident | Apply makes three commits (`test:`, `feat:`, `docs:`) itself, as the U1 and U2 histories on this branch do | Operator plan Rule 4 needs the order visible in history, so the commits cannot wait for the stage boundary | S:75 R:85 A:80 D:70 |
+| 6 | Confident | Rework cycle 1 revises R1 and R5: the rewrite uses `unknownCommand`'s whole rule (cobra's `root.Find` guard first), and R5 is scoped to lines in which cobra finds no command, so `gig --json typo start` keeps its base-branch meaning | The operator plan says the token "is found the way `unknownCommand` … finds it today", and that function starts with the `root.Find` guard; the first cut dropped it. Review finding 1 (`gig --json typo start`) is base-branch behavior, verified on a build of `e14839d`; overruling cobra there needs every flag's arity, which is U4's scan | S:70 R:85 A:75 D:60 |
+| 7 | Confident | Rework cycle 2: the root's `--help` and `--version` keep answering before an unknown first word (R5 scoped, docs lose "always"), and the early search learns cobra's completion-request names | Both are base-branch behavior verified on a build of `e14839d`. Help and version winning is what every cobra CLI does and what the operator plan's "It accepts no flags beyond `-h` and `-v`" leaves in place; the completion case is a regression the rewrite introduced | S:65 R:90 A:75 D:65 |
 
-5 assumptions (1 certain, 4 confident, 0 tentative).
+7 assumptions (1 certain, 6 confident, 0 tentative).
