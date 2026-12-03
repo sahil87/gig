@@ -3,6 +3,8 @@
 package main
 
 import (
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -59,7 +61,7 @@ func TestMenuPreservesScreenAboveWrappedCommandOnResize(t *testing.T) {
 	}
 
 	const wide = 180
-	screen.widen(wide)
+	screen.resize(wide, true)
 	if err := pty.Setsize(p.input.slave, &pty.Winsize{Cols: wide, Rows: menuWindow.Rows}); err != nil {
 		t.Fatal(err)
 	}
@@ -80,13 +82,95 @@ func TestMenuPreservesScreenAboveWrappedCommandOnResize(t *testing.T) {
 	}
 	p.input.see(t, wantBareRosterHint)
 	screen.write(p.input.text()[len(redrawn):])
-	if got := string(screen.lines[0].text); got != marker {
-		t.Errorf("marker after resize and quit = %q, want %q", got, marker)
-	}
-	for _, line := range screen.lines {
-		if strings.Contains(string(line.text), "enter start") {
-			t.Error("menu still visible after quit")
+	screen.assertClosed(t, marker)
+}
+
+func TestMenuPreservesScreenOnNarrowing(t *testing.T) {
+	const marker = "preceding shell output"
+	for _, tc := range []struct {
+		name   string
+		width  uint16
+		redraw bool
+	}{
+		{"quit before redraw", 80, false},
+		{"fall back to roster", 36, false},
+		{"redraw then quit", 80, true},
+	} {
+		for _, reflow := range []bool{true, false} {
+			mode := "truncate"
+			if reflow {
+				mode = "reflow"
+			}
+			t.Run(tc.name+"/"+mode, func(t *testing.T) {
+				checkNarrowedMenu(t, marker, tc.width, tc.redraw, reflow)
+			})
 		}
+	}
+}
+
+func checkNarrowedMenu(t *testing.T, marker string, width uint16, redraw, reflow bool) {
+	t.Helper()
+	const initialWidth = 110
+	const height = 40
+	dir := filepath.Join(t.TempDir(), "long-working-directory")
+	mkdir(t, dir)
+	p := startMenuWithPrefix(t, opts{dir: dir}, pty.Winsize{Cols: initialWidth, Rows: height}, -1, marker+"\n")
+	p.input.see(t, "x reset   enter start   q quit")
+	before := p.input.text()
+	screen := &menuScreen{width: initialWidth}
+	screen.write(before)
+	if screen.occupied()[0] != marker {
+		t.Fatalf("marker missing before resize: %q", screen.occupied())
+	}
+
+	screen.resize(int(width), reflow)
+	if err := pty.Setsize(p.input.slave, &pty.Winsize{Cols: width, Rows: height}); err != nil {
+		t.Fatal(err)
+	}
+	if width < 80 || redraw {
+		if err := p.cmd.Process.Signal(syscall.SIGWINCH); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if redraw {
+		p.input.keys(t, "j")
+		p.input.see(t, "typed    gig orchestrator")
+		after := p.input.text()
+		screen.write(after[len(before):])
+		if screen.occupied()[0] != marker {
+			t.Errorf("marker missing after redraw: %q", screen.occupied())
+		}
+		before = after
+	}
+	if width >= 80 {
+		p.input.keys(t, "q")
+	}
+	if got := p.wait().exit; got != 0 {
+		t.Fatalf("exit = %d", got)
+	}
+	p.output.see(t, "ROLE")
+	p.input.see(t, wantBareRosterHint)
+	screen.write(p.input.text()[len(before):])
+	screen.assertClosed(t, marker)
+	p.restored(t)
+}
+
+func (s *menuScreen) occupied() []string {
+	var lines []string
+	for _, line := range s.lines {
+		if text := strings.TrimRight(string(line.text), " "); text != "" {
+			lines = append(lines, text)
+		}
+	}
+	return lines
+}
+
+func (s *menuScreen) assertClosed(t *testing.T, marker string) {
+	t.Helper()
+	want := &menuScreen{width: s.width}
+	want.write(marker + "\n" + wantBareRosterHint)
+	if got := s.occupied(); !slices.Equal(got, want.occupied()) {
+		t.Errorf("screen after exit = %q, want %q", got, want.occupied())
 	}
 }
 
@@ -153,25 +237,51 @@ func (s *menuScreen) control(sequence string) string {
 		case 'K':
 			s.line().text = nil
 			s.line().continuation = false
+		case 'J':
+			line := s.line()
+			line.text = line.text[:min(s.col, len(line.text))]
+			clear(s.lines[s.row+1:])
 		}
 		return sequence[i+1:]
 	}
 	return ""
 }
 
-func (s *menuScreen) widen(width int) {
-	lines := make([]menuScreenLine, 0, len(s.lines))
-	row := 0
-	for i, line := range s.lines {
-		if line.continuation {
-			previous := &lines[len(lines)-1]
-			previous.text = append(previous.text, line.text...)
-		} else {
-			lines = append(lines, line)
+// resize models terminals that reflow logical lines and terminals that
+// truncate existing physical lines. Reflow carries the cursor's text position.
+func (s *menuScreen) resize(width int, reflow bool) {
+	if !reflow {
+		for i := range s.lines {
+			line := &s.lines[i]
+			line.text = line.text[:min(width, len(line.text))]
 		}
-		if i == s.row {
-			row = len(lines) - 1
-		}
+		s.width, s.col = width, min(width, s.col)
+		return
 	}
-	s.width, s.lines, s.row = width, lines, row
+
+	next := &menuScreen{width: width}
+	var cursorRow, cursorCol int
+	for first := 0; first < len(s.lines); {
+		end := first + 1
+		logical := slices.Clone(s.lines[first].text)
+		offset := s.col
+		for end < len(s.lines) && s.lines[end].continuation {
+			if end <= s.row {
+				offset += len(s.lines[end-1].text)
+			}
+			logical = append(logical, s.lines[end].text...)
+			end++
+		}
+		startRow := next.row
+		next.write(string(logical))
+		if s.row >= first && s.row < end {
+			cursorRow = min(next.row, startRow+offset/width)
+			cursorCol = min(width, offset-(cursorRow-startRow)*width)
+		}
+		if end < len(s.lines) {
+			next.write("\n")
+		}
+		first = end
+	}
+	s.width, s.lines, s.row, s.col = width, next.lines, cursorRow, cursorCol
 }

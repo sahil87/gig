@@ -194,3 +194,28 @@ func TestEffortCycleVisitsDistinctValuesInDefinitionOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestEffortCycleSkipsEmptyEntries(t *testing.T) {
+	t.Run("valid efforts around an empty entry", func(t *testing.T) {
+		rows := fixtureRows()
+		rows[0].Effort = "low"
+		rows[0].Can.Effort = []string{"low", "", "high"}
+		s := New("test", rows, nil)
+		for _, want := range []string{"high", "", "high"} {
+			s.Handle('e')
+			if got := pick(t, s).Effort; got != want {
+				t.Fatalf("effort override = %q, want %q", got, want)
+			}
+		}
+	})
+	t.Run("empty entries only", func(t *testing.T) {
+		rows := fixtureRows()
+		rows[0].Can.Effort = []string{"", ""}
+		s := New("test", rows, nil)
+		s.Handle('e')
+		if got := pick(t, s).Effort; got != "" {
+			t.Errorf("effort override = %q, want none", got)
+		}
+		mustContain(t, s.Frame(80, false, nil), "claude takes no effort level")
+	})
+}

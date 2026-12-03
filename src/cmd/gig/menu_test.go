@@ -234,8 +234,8 @@ func TestMenuQuitAndRestore(t *testing.T) {
 			if got.exit != tc.exit || p.output.text() != want.stdout || !strings.HasSuffix(stderr, wantBareRosterHint) {
 				t.Errorf("quit = %d, %q, %q", got.exit, p.output.text(), stderr)
 			}
-			if !strings.Contains(stderr, "\x1b[?25h") || !strings.Contains(stderr, "\x1b[2K") {
-				t.Errorf("missing cursor restore or erase: %q", stderr)
+			if !strings.Contains(stderr, "\x1b[?25h") {
+				t.Errorf("missing cursor restore: %q", stderr)
 			}
 			if strings.Contains(stderr, "\x1b[1049") || strings.Contains(stderr, "\x1b[?1049") {
 				t.Error("used an alternate screen")

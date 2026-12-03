@@ -1,7 +1,9 @@
 package menu
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -152,5 +154,64 @@ func TestTypedCommandWrapsWithoutChangingArguments(t *testing.T) {
 	want := strings.Join([]string{"gig", rows[0].Role, "-m", model, ""}, "\x00")
 	if err != nil || string(got) != want {
 		t.Fatalf("preview %q decodes to %q (%v), want %q", command, got, err, want)
+	}
+}
+
+func TestCommandPreviewsQuoteShellExpansionCharacters(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		arg  string
+	}{
+		{"leading equals", "=sh"},
+		{"leading tilde", "~"},
+		{"leading hash", "#model"},
+		{"glob star", "*"},
+		{"glob question", "?"},
+		{"glob class", "[ab]"},
+		{"brace list", "{a,b}"},
+		{"brace range", "{1..2}"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := New("test", fixtureRows(), nil)
+			s.Handle('m')
+			s.SetModels(ModelList{Models: []Model{{ID: tc.arg}}})
+			s.Handle(KeyEnter)
+			frame := strings.Join(s.Frame(80, false, []string{"agent", "-m", tc.arg}), "\n")
+			for _, label := range []string{" typed    ", " runs     "} {
+				_, start, ok := strings.Cut(frame, label)
+				if !ok {
+					t.Fatalf("missing preview %q", label)
+				}
+				command, _, _ := strings.Cut(start, "\n")
+				if !strings.HasSuffix(command, " '"+tc.arg+"'") {
+					t.Errorf("preview %q does not quote %q", command, tc.arg)
+				}
+				for _, shell := range []string{"bash", "zsh"} {
+					t.Run(strings.TrimSpace(label)+"/"+shell, func(t *testing.T) {
+						bin, err := exec.LookPath(shell)
+						if err != nil {
+							t.Skipf("%s unavailable", shell)
+						}
+						flags := []string{"--noprofile", "--norc", "-c"}
+						if shell == "zsh" {
+							flags = []string{"-fc"}
+						}
+						script := "set -- " + command + "\nfor arg do last=$arg; done\nprintf '%s' \"$last\""
+						cmd := exec.Command(bin, append(flags, script)...)
+						cmd.Dir = t.TempDir()
+						cmd.Env = append(os.Environ(), "BASH_ENV=")
+						for _, name := range []string{"a", "b"} {
+							if err := os.WriteFile(filepath.Join(cmd.Dir, name), nil, 0o600); err != nil {
+								t.Fatal(err)
+							}
+						}
+						got, err := cmd.CombinedOutput()
+						if err != nil || string(got) != tc.arg {
+							t.Errorf("preview %q produced %q (%v), want %q", command, got, err, tc.arg)
+						}
+					})
+				}
+			}
+		})
 	}
 }
