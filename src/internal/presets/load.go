@@ -48,9 +48,9 @@ type Set struct {
 }
 
 // Load reads the shipped presets, <root>/presets/*.yaml, <root>/config.yaml
-// and the nearest gig.yaml from cwd upward. Loading is fail-open (Constitution
-// III): an invalid file or entry is skipped with a warning, and a preset whose
-// `extends` is broken is treated as undefined, with a warning saying why.
+// and, when cwd is known, the nearest gig.yaml. Loading is fail-open
+// (Constitution III): an invalid file or entry is skipped with a warning,
+// and a preset whose `extends` is broken is treated as undefined, with a warning.
 func Load(root, cwd string) (*Set, error) {
 	shipped, err := loadShipped()
 	if err != nil {
@@ -60,7 +60,10 @@ func Load(root, cwd string) (*Set, error) {
 	user := s.loadUser(filepath.Join(root, userDirName))
 	s.Machine = config.ReadMachine(root)
 	s.Warnings = append(s.Warnings, s.Machine.Warnings...)
-	repo := s.loadRepo(cwd)
+	var repo map[string]*entry
+	if cwd != "" {
+		repo = s.loadRepo(cwd)
+	}
 	for _, layer := range []map[string]*entry{repo, user} { // later layers win a name
 		for name, e := range layer {
 			s.entries[name] = e

@@ -123,8 +123,8 @@ suggestions include known roles. An unknown first word is a usage error with no 
 Names use 1–64 letters, digits, `_` or `-` and start with a letter, digit or `_`.
 `start` and `run` return the agent's code. Gig errors go to stderr. A `--json` flag before `--` also
 prints `{"schema":1,"error":{"code":"usage"|"operational","message":"…"}}` on stdout.
-Failed checks in `gig doctor --json` cause exit 1 with the normal result envelope and empty stderr,
-including when `$HOME` is unset.
+Failed checks in `gig doctor --json` cause exit 1 with the normal result envelope and empty stderr.
+`here` is `null` on a `config-root` failure for missing `$HOME` or a `working-directory` failure.
 
 ## Starting an agent
 

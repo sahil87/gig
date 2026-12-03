@@ -243,13 +243,17 @@ func loadLookup() (*loadedLookup, error) {
 	if err != nil {
 		return nil, err
 	}
+	return lookupWithHooks(ctx), nil
+}
+
+func lookupWithHooks(ctx *lookupContext) *loadedLookup {
 	hookSet := hooks.Load(ctx.root)
 	return &loadedLookup{
 		lookupContext:   ctx,
 		hooks:           hookSet,
 		deps:            resolve.Deps{Known: ctx.roles.Known, Hooks: hookSet},
 		loadingWarnings: append(ctx.warnings(), hookSet.Warnings...),
-	}, nil
+	}
 }
 
 func (l *loadedLookup) resolve(role string, flags resolve.Flags) (*resolve.Outcome, error) {

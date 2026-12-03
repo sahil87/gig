@@ -20,8 +20,9 @@ func doctorCmd() *cobra.Command {
 		Use:   "doctor",
 		Short: "Check the local gig setup and explain which preset applies",
 		Long: `Run read-only checks on agent executables, environment references and gig
-configuration. The Here section shows how gig selected the session preset in
-this directory.
+configuration. The Here section shows how gig selected the session preset.
+If the working directory is unavailable, doctor reports the failure alongside
+the checks that can run without it.
 
 Exit codes: 0 when no check fails, 1 when any check fails, 2 for a usage error.
 Both text and JSON include the full report when a check fails.`,
@@ -53,14 +54,19 @@ Both text and JSON include the full report when a check fails.`,
 }
 
 func doctorReport() (doctor.Report, error) {
-	lookup, err := loadLookup()
-	if errors.Is(err, config.ErrHomeNotSet) {
-		return doctor.Report{Checks: []doctor.Check{doctor.ConfigRoot("", err)}}, nil
+	root, cwd, locationErr := lookupLocation()
+	if errors.Is(locationErr, config.ErrHomeNotSet) {
+		return doctor.Report{Checks: []doctor.Check{doctor.ConfigRoot("", locationErr)}}, nil
 	}
+	ctx, err := loadContextAt(root, cwd)
 	if err != nil {
 		return doctor.Report{}, err
 	}
-	configuration := doctor.ConfigurationChecks(lookup.cwd, lookup.defs, lookup.presets, lookup.roles, lookup.hooks)
-	roster := slices.Collect(lookup.roster(resolve.Flags{}))
-	return doctor.Build(lookup.root, lookup.cwd, lookup.defs, lookup.presets, lookup.hooks, configuration, roster), nil
+	lookup := lookupWithHooks(ctx)
+	paths := doctor.CapturePathChecks(root, cwd, locationErr, lookup.defs, lookup.presets, lookup.roles, lookup.hooks)
+	var roster []resolve.RoleOutcome
+	if locationErr == nil {
+		roster = slices.Collect(lookup.roster(resolve.Flags{}))
+	}
+	return paths.Report(lookup.presets, lookup.hooks, roster), nil
 }

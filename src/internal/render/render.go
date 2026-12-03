@@ -23,9 +23,10 @@ import (
 const columnGap = 3
 
 const (
-	labelConfigRoot = "config root"
-	labelModelCache = "model cache"
-	labelHere       = "Here"
+	labelConfigRoot       = "config root"
+	labelWorkingDirectory = "working directory"
+	labelModelCache       = "model cache"
+	labelHere             = "Here"
 )
 
 // Source labels shown in the last column of `gig who`.
@@ -233,6 +234,8 @@ func doctorCheckLabel(name string) string {
 	switch name {
 	case doctor.CheckConfigRoot:
 		return labelConfigRoot
+	case doctor.CheckWorkingDirectory:
+		return labelWorkingDirectory
 	case doctor.CheckModelCache:
 		return labelModelCache
 	}
