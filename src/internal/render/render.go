@@ -54,6 +54,10 @@ func Quote(arg string) string {
 	if shellSafeRE.MatchString(arg) {
 		return arg
 	}
+	return singleQuote(arg)
+}
+
+func singleQuote(arg string) string {
 	return "'" + strings.ReplaceAll(arg, "'", `'\''`) + "'"
 }
 
@@ -70,6 +74,9 @@ func QuoteArgv(argv []string) string {
 // command. The uncommon argument with controls uses shell dollar quoting.
 func QuoteTerminalArg(arg string) string {
 	if EscapeCell(arg) == arg {
+		if strings.HasPrefix(arg, "=") {
+			return singleQuote(arg) // zsh expands =name to the executable's path
+		}
 		return Quote(arg)
 	}
 	var quoted strings.Builder

@@ -62,9 +62,9 @@
 
 ### Phase 2: Core implementation
 
-- [x] T002 Implement the pure menu state and key actions in `src/internal/menu/state.go`. <!-- R2 --> <!-- rework: cycleEffort sticks on a duplicated effort value (state.go:194) -->
-- [x] T003 Implement table and model frames in `src/internal/menu/frame.go` using shared widths and escaping in `src/internal/render/render.go`. <!-- R3 --> <!-- rework: runs preview quoting of control characters (frame.go:106); long executable path clipped across the two runs lines (frame.go:117); unnamed layout dimensions (frame.go:285-306); color test for override vs differs-from-here styles (frame_test.go:66) -->
-- [x] T004 Implement terminal eligibility, key decoding and inline cleanup in `src/internal/menu/terminal_unix.go` and `src/internal/menu/keys.go`, with x/term in `src/go.mod`. <!-- R4 --> <!-- rework: resize makes erase() wipe shell output above the menu (terminal_unix.go:174); first draw overwrites an unterminated line (terminal_unix.go:176); cursor-up escape unnamed (terminal_unix.go:187) -->
+- [x] T002 Implement the pure menu state and key actions in `src/internal/menu/state.go`. <!-- R2 --> <!-- rework: cycle 2: an empty entry in can.effort makes later efforts unreachable (state.go:200) -->
+- [x] T003 Implement table and model frames in `src/internal/menu/frame.go` using shared widths and escaping in `src/internal/render/render.go`. <!-- R3 --> <!-- rework: cycle 2: QuoteTerminalArg leaves a leading "=" unquoted, which zsh expands (render.go:63) -->
+- [x] T004 Implement terminal eligibility, key decoding and inline cleanup in `src/internal/menu/terminal_unix.go` and `src/internal/menu/keys.go`, with x/term in `src/go.mod`. <!-- R4 --> <!-- rework: cycle 2: erase after a narrowing resize leaves menu rows behind (terminal_unix.go:190) -->
 
 ### Phase 3: Integration
 
@@ -79,9 +79,9 @@
 ### Functional Completeness
 
 - [x] A-001 R1: Only an eligible, error-free bare invocation enters the menu.
-- [ ] A-002 R2: Table navigation and model and effort choices obey the specified keys and lifetimes. With a valid effort list of `[low, low, high]`, pressing `e` repeatedly leaves the selection at `low`.
-- [ ] A-003 R3: Frames show the required cues and command previews within the terminal width. The `runs` preview can lose part of an executable path that fits across two lines and can show the wrong shell argument for a literal tab.
-- [ ] A-004 R4: Inline drawing preserves preceding output and the terminal is restored on exit. Widening the terminal can erase a preceding line after the `typed` command reflows. Opening the menu mid-line also overwrites existing output.
+- [ ] A-002 R2: Table navigation and model and effort choices obey the specified keys and lifetimes. With the accepted list `[low, "", high]` and base effort `low`, repeated presses of `e` never reach `high`.
+- [ ] A-003 R3: Frames show the required cues and command previews within the terminal width. Selecting the model `=sh` displays `gig session -m =sh`. Pasting that command into zsh changes the model to the path of `sh`.
+- [ ] A-004 R4: Inline drawing preserves preceding output and the terminal is restored on exit. After the window narrows from 110 to 80 columns and the user quits, the menu title remains above the roster. Narrowing to 36 columns leaves part of the table there as well.
 - [x] A-005 R5: The menu uses the shared roster, start, and on-demand model paths.
 - [x] A-006 R6: Help, the synchronized skill, the README and design references describe the shipped behavior.
 
@@ -95,7 +95,7 @@
 - [x] A-009 R1: PTY tests distinguish stdout and stderr and exercise each independent pipe fallback.
 - [x] A-010 R2: Unit tests cover state transitions and override persistence and reset.
 - [x] A-011 R3: Frame tests cover scrolling, source and mark rendering, picker states and command previews.
-- [ ] A-012 R4: PTY tests cover cleanup, output and exit codes before launch and on cancel, signal and resize. The PTY resize test checks the roster, hint, exit code and terminal mode. It passes when redraw erases the line above the menu, because it never checks the resulting screen contents.
+- [ ] A-012 R4: PTY tests cover cleanup, output and exit codes before launch and on cancel, signal and resize. The widening test checks screen contents. The below-threshold resize test checks the roster, hint and terminal mode, but misses menu rows left on screen after a width reduction.
 - [x] A-013 R5: Binary tests verify argv and PID, and model cache isolation until the picker opens.
 
 ### Edge Cases & Error Handling
@@ -106,14 +106,14 @@
 
 ### Security
 
-- [ ] A-017 R3: Menu data does not inject terminal controls and the preview includes the actual start flags. The `runs` preview renders a literal tab in a flag value as a backslash and `t` inside single quotes. That spelling passes a different flag value to the shell.
+- [ ] A-017 R3: Menu data does not inject terminal controls and the preview includes the actual start flags. The `runs` preview prints the argument `=sh` unquoted. A default zsh expands it to the path of `sh`, whereas Enter passes the literal argument.
 
 ### Code Quality
 
 - [x] A-018: State, rendering and terminal handling follow the repository's clear package boundaries.
-- [ ] A-019: Short, focused functions favor composition and existing helpers. `runBare` and `runRoster` each implement the same sequence for loading the roster and reporting its warnings and errors.
+- [x] A-019: Short, focused functions favor composition and existing helpers.
 - [x] A-020: Shared column and launch logic has a single implementation.
-- [ ] A-021: Frame dimensions, timeouts and control sequences have named definitions. Picker layout dimensions and the cursor-up control sequence are still inline literals in `frame.go` and `terminal_unix.go`.
+- [x] A-021: Frame dimensions, timeouts and control sequences have named definitions.
 - [x] A-022: The local test commit precedes the implementation.
 
 ## Assumptions
@@ -133,5 +133,4 @@
 
 ## Deletion Candidates
 
-- `src/cmd/gig/roster.go:14` — Once both commands share roster loading and warning handling, remove the duplicate setup block from this command and its counterpart in `runBare`.
-- `src/internal/render/render.go:175` — Every production caller of `presetLabel` now goes through this one-line adapter. Exposing the existing origin-based formatter directly would remove the adapter and let its existing tests exercise the public function.
+- `src/internal/render/render.go:175` — The three production callers can pass `Decision.Origin` to the existing source-label formatter directly. Exporting that formatter also lets its tests cover the same entry point.

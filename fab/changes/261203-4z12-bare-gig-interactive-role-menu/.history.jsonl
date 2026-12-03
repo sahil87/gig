@@ -8,3 +8,6 @@
 {"event":"review","result":"failed","ts":"2026-12-03T15:31:05Z"}
 {"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-03T15:31:05Z"}
 {"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-03T15:39:36Z"}
+{"event":"review","result":"failed","ts":"2026-12-03T15:44:01Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-03T15:44:01Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-03T15:53:59Z"}

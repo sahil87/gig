@@ -185,15 +185,15 @@ func (s *State) handleRow(key Key) Action {
 }
 
 func (s *State) cycleEffort(row Row) {
-	if len(row.Can.Effort) == 0 {
-		s.message = fmt.Sprintf("%s takes no effort level: its definition lists none", row.CLI)
-		return
-	}
 	efforts := make([]string, 0, len(row.Can.Effort))
 	for _, effort := range row.Can.Effort {
-		if !slices.Contains(efforts, effort) {
+		if effort != "" && !slices.Contains(efforts, effort) {
 			efforts = append(efforts, effort)
 		}
+	}
+	if len(efforts) == 0 {
+		s.message = fmt.Sprintf("%s takes no effort level: its definition lists none", row.CLI)
+		return
 	}
 	change := s.changes[s.active]
 	index := slices.Index(efforts, valueOr(change.effort, row.Effort))
