@@ -126,13 +126,13 @@ func Resolve(role string, flags Flags, defs *clis.Set, ps *presets.Set, cwd stri
 	warnings = append(warnings, selWarnings...)
 
 	presetCLI := sel.flat.CLIFor(role)
-	cliName, cliLayer := flags.CLI, LayerFlag
-	switch {
-	case cliName != "":
-	case presetCLI != "":
-		cliName, cliLayer = presetCLI, LayerPreset
-	default:
-		cliName, cliLayer = presets.DefaultCLI, layerNone
+	unflaggedCLI, cliLayer := presetCLI, LayerPreset
+	if unflaggedCLI == "" {
+		unflaggedCLI, cliLayer = presets.DefaultCLI, layerNone
+	}
+	cliName := unflaggedCLI
+	if flags.CLI != "" {
+		cliName, cliLayer = flags.CLI, LayerFlag
 	}
 	def, err := defs.Lookup(cliName)
 	if err != nil {
@@ -140,10 +140,9 @@ func Resolve(role string, flags Flags, defs *clis.Set, ps *presets.Set, cwd stri
 	}
 
 	entry := roleEntry(def, role)
-	// The preset's own model/effort for the role apply unless --cli replaced
-	// the CLI the preset chose. They come from roles.<role> only, never from
-	// the worker's entry.
-	replaced := flags.CLI != "" && flags.CLI != presetCLI
+	// The role's preset model and effort apply when the CLI matches the
+	// unflagged choice, including when that choice came from the default.
+	replaced := cliName != unflaggedCLI
 	own := sel.flat.Roles[role]
 	model, modelLayer := choose(flags.Model, unlessReplaced(replaced, own.Model), entry.Model)
 	effort, effortLayer := choose(flags.Effort, unlessReplaced(replaced, own.Effort), entry.Effort)
@@ -180,15 +179,14 @@ func unlessReplaced(replaced bool, value string) string {
 	return value
 }
 
-// roleEntry returns the CLI's own entry for role; a non-session role without
-// one takes the worker's. A pinned worker value never reaches a role that has
-// its own entry.
+// roleEntry returns the CLI definition's entry for the role. If that entry is
+// absent, it uses the parent role's entry when available.
 func roleEntry(def *clis.Definition, role string) clis.RoleEntry {
 	if e, ok := def.Roles[role]; ok {
 		return e
 	}
-	if role != roles.Session {
-		return def.Roles[roles.Worker]
+	if parent := roles.Parent(role); parent != "" {
+		return def.Roles[parent]
 	}
 	return clis.RoleEntry{}
 }

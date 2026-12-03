@@ -2,7 +2,7 @@
 
 `gig` is the agent CLI roster for the HexoKit toolkit: the one place that answers
 "which agent CLI, model and effort plays this role, here?" and starts that agent.
-Orchestrators such as `fab` and `hexokit` ask `gig` instead.
+Tools such as `fab` and `hexokit` ask `gig` instead.
 
 ## When to use
 
@@ -38,10 +38,10 @@ by `use`); `preset:` in the nearest `gig.yaml` (working directory up to the git
 top level; outside a repo, only the working directory); the built-in `claude`. An
 undefined name from a hook, config.yaml or gig.yaml is skipped with a warning.
 
-Four presets ship, read-only, names reserved: `claude`, `codex`, `claude-codex`
-(session on Claude, the rest on Codex), `claude-kimi`. Yours live in
-`~/.config/gig/presets/<name>.yaml`; a repo's `gig.yaml` may define `presets:` too.
-A name defined twice resolves yours, then the repo's, then the shipped one.
+The read-only presets are `claude`, `codex`, `claude-codex` and `claude-kimi`.
+Both hybrid presets use Claude for `session` and `orchestrator`. gig looks for
+your `~/.config/gig/presets/<name>.yaml`, then the repo's `gig.yaml` presets,
+then the shipped one. Shipped preset names are reserved.
 
 A preset file holds `description`, `extends` (one parent, chain of at most 5, no
 cycles; the child wins per field) and `roles: {<role>: {cli, model, effort}}`;
@@ -51,16 +51,16 @@ offers, `model` one line (≤128), `extends` a user or shipped preset; `use` too
 
 ## Roles and how they resolve
 
-Four roles ship: `session` (you talk to it), `worker` (does the work), `review`
-(checks it), `quick` (small stuff); tools register more. An unknown role warns
-and resolves as a `worker` (`registered: false`).
+gig ships `session` (you talk to it), `orchestrator` (coordinates the work),
+`worker` (does the work), `review` (checks it) and `quick` (small stuff). An
+unknown role resolves as a worker with a warning and `registered: false`.
 
-1. CLI: `--cli`, else the preset's `roles.<role>.cli`, else (non-`session`) its
-   `roles.worker.cli`, else `claude`.
-2. Model and effort, each on its own: the flag, else the preset's `roles.<role>`
-   value (unless `--cli` replaced the preset's CLI), else the CLI's own entry for
-   the role, else (non-`session`) its `worker` entry, else empty (the CLI's
-   default). A preset's `worker` model never flows to `review` or `quick`.
+1. Use `--cli`, then the preset's `roles.<role>.cli`, then its parent role's
+   CLI, then `claude`. `orchestrator` follows `session`, which has no parent.
+   `review`, `quick` and other role names use the `worker` fallback.
+2. For model and effort separately, use the flag, then the preset's own value
+   for the role if `--cli` did not change the CLI, then the CLI definition's role
+   entry (its parent's entry if absent). Empty fields use CLI defaults.
 
 `--model` and `--effort` pass through unchecked; `--effort` on a CLI that takes
 none (agy, kimi) warns and resolves to empty.

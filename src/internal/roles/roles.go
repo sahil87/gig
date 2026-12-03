@@ -3,16 +3,30 @@ package roles
 
 import "regexp"
 
-// The four shipped roles. gig assigns them no meaning beyond resolution.
+// The five shipped roles. gig assigns them no meaning beyond resolution.
 const (
-	Session = "session" // who you talk to
-	Worker  = "worker"  // who does the work
-	Review  = "review"  // who checks the work
-	Quick   = "quick"   // who does the small stuff
+	Session      = "session"      // who you talk to
+	Orchestrator = "orchestrator" // who coordinates the work
+	Worker       = "worker"       // who does the work
+	Review       = "review"       // who checks the work
+	Quick        = "quick"        // who does the small stuff
 )
 
 // Shipped lists the shipped roles in display order.
-var Shipped = []string{Session, Worker, Review, Quick}
+var Shipped = []string{Session, Orchestrator, Worker, Review, Quick}
+
+// Parent returns the fallback role for a preset CLI or a CLI definition entry.
+// Session has no fallback. Orchestrator follows session and other roles use worker.
+func Parent(role string) string {
+	switch role {
+	case Session:
+		return ""
+	case Orchestrator:
+		return Session
+	default:
+		return Worker
+	}
+}
 
 // nameRE is the rule for names of CLIs, roles, presets, tools and hooks.
 var nameRE = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`)

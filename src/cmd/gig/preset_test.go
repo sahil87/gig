@@ -265,10 +265,14 @@ func TestPresetShow_JSON(t *testing.T) {
 	e := showJSON(t, opts{}, "claude-codex")
 	want := presetEntry{
 		Name: "claude-codex", Source: "shipped", Default: false, Extends: "claude",
-		Description: e.Description, Roles: map[string]map[string]string{"worker": {"cli": "codex"}},
+		Description: "Session and orchestrator on Claude Code; worker, review and quick on Codex",
+		Roles:       map[string]map[string]string{"worker": {"cli": "codex"}},
 	}
-	if !reflect.DeepEqual(e, want) || e.Description == "" {
+	if !reflect.DeepEqual(e, want) {
 		t.Errorf("show claude-codex = %+v", e)
+	}
+	if e := showJSON(t, opts{}, "claude-kimi"); e.Description != "Session and orchestrator on Claude Code; worker, review and quick on Kimi" {
+		t.Errorf("show claude-kimi description = %q", e.Description)
 	}
 
 	// The preset as defined, not flattened; the default flag and path for a user preset.
@@ -514,6 +518,17 @@ func TestPresetPut_JSONResultIsTheStoredPreset(t *testing.T) {
 		Extends: "claude", Roles: map[string]map[string]string{"review": {"cli": "codex"}}}
 	if !reflect.DeepEqual(e, want) {
 		t.Errorf("result = %+v\nwant     %+v", e, want)
+	}
+}
+
+func TestPreset_OrchestratorWrites(t *testing.T) {
+	o := opts{home: t.TempDir(), stdin: `{"extends":"codex","roles":{"orchestrator":{"effort":"low"}}}`}
+	presetOK(t, o, "put", "mine")
+	o.stdin = ""
+	presetOK(t, o, "set", "mine", "orchestrator.model", "custom")
+	env, r := whoJSON(t, o, "orchestrator", "--preset", "mine")
+	if got, want := picked(env), (pick{"codex", "custom", "low"}); got != want || r.stderr != "" {
+		t.Errorf("lookup after preset writes = %+v, stderr %q, want %+v", got, r.stderr, want)
 	}
 }
 

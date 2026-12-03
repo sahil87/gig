@@ -264,7 +264,7 @@ func TestPut_AcceptsRegisteredRoles(t *testing.T) {
 		t.Fatalf("a registered role must be accepted: %v", err)
 	}
 	_, err := ed.Put("other", Preset{Roles: map[string]RolePick{"x": {CLI: "codex"}}})
-	want := `roles.x: "x" is not a known role (known: session, worker, review, quick, triage)`
+	want := `roles.x: "x" is not a known role (known: session, orchestrator, worker, review, quick, triage)`
 	if err == nil || err.Error() != want {
 		t.Errorf("err = %v, want %q", err, want)
 	}
@@ -277,7 +277,7 @@ func TestPut_AcceptsRegisteredRoles(t *testing.T) {
 func TestPut_NoRegistryKnowsOnlyShippedRoles(t *testing.T) {
 	ed := editor(t, t.TempDir(), t.TempDir())
 	_, err := ed.Put("mine", Preset{Roles: map[string]RolePick{"x": {CLI: "codex"}}})
-	want := `roles.x: "x" is not a known role (known: session, worker, review, quick)`
+	want := `roles.x: "x" is not a known role (known: session, orchestrator, worker, review, quick)`
 	if err == nil || err.Error() != want {
 		t.Errorf("err = %v, want %q", err, want)
 	}

@@ -1,0 +1,58 @@
+id: tuht
+name: 261203-tuht-ship-orchestrator-role
+created: 2026-12-03T07:12:50Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 9
+    acceptance_count: 20
+    acceptance_completed: 20
+confidence:
+    certain: 8
+    confident: 8
+    tentative: 0
+    unresolved: 0
+    score: 4.1
+    fuzzy: true
+    dimensions:
+        signal: 69.4
+        reversibility: 81.9
+        competence: 82.2
+        disambiguation: 80.0
+stage_metrics:
+    intake: {started_at: "2026-12-03T07:12:50Z", driver: fab-new, iterations: 1, completed_at: "2026-12-03T07:15:41Z"}
+    apply: {started_at: "2026-12-03T07:28:59Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-03T07:31:25Z"}
+    review: {started_at: "2026-12-03T07:31:25Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-03T07:39:14Z"}
+    hydrate: {started_at: "2026-12-03T07:39:14Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T07:44:49Z"}
+    ship: {started_at: "2026-12-03T07:44:49Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T07:47:19Z"}
+prs:
+    - https://github.com/sahil87/gig/pull/14
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 906
+    deleted: 171
+    net: 735
+    excluding:
+        added: 254
+        deleted: 93
+        net: 161
+    tests:
+        added: 177
+        deleted: 33
+        net: 144
+    computed_at: "2026-12-03T07:47:19Z"
+    computed_at_stage: ship
+summary: Ship orchestrator as a session role with its own defaults, and preserve preset model and effort when --cli repeats the resolved CLI
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-03T07:47:19Z

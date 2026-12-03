@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Presets — the only saved choice: file format, the four shipped presets, user/repo/shipped locations and name precedence, reserved shipped names, extends flattening with chain and cycle rules, config.yaml, gig.yaml discovery, write validation and its exit-code split, atomic writes, and how mv, rm and use treat references."
+description: "Preset file format, the four shipped presets and their five-role defaults, user/repo/shipped locations and name precedence, extends flattening, config.yaml and gig.yaml discovery, write validation and atomic writes, and how mv, rm and use treat references."
 ---
 # Presets
 
@@ -16,7 +16,7 @@ A preset assigns an agent CLI, model and effort to roles. It is the only configu
 A preset SHALL be a YAML document with exactly the keys `description` (string), `extends` (one preset name) and `roles` (map of role name to `{cli?, model?, effort?}`, every field optional). Decoding is strict: an unknown key or a wrong type is invalid. Preset names, role names and the `extends` target follow `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$` (`roles.ValidName`).
 
 ```yaml
-description: Session on Claude; worker, review and quick on Codex
+description: Session and orchestrator on Claude Code; worker, review and quick on Codex
 extends: claude
 roles:
   worker: { cli: codex }
@@ -32,16 +32,18 @@ Four presets SHALL be embedded in the binary (`src/internal/presets/shipped/*.ya
 | `claude-codex` | `extends: claude`, `roles: { worker: { cli: codex } }` |
 | `claude-kimi` | `extends: claude`, `roles: { worker: { cli: kimi } }` |
 
-With no flags, each preset resolves the four roles to:
+The hybrid preset descriptions are `Session and orchestrator on Claude Code; worker, review and quick on Codex` and `Session and orchestrator on Claude Code; worker, review and quick on Kimi`.
 
-| Preset | session | worker | review | quick |
-|---|---|---|---|---|
-| `claude` | claude opus/high | claude sonnet/high | claude opus/high | claude sonnet/medium |
-| `codex` | codex gpt-6-astra/high | codex gpt-6-astra/high | codex gpt-5.6-sol/xhigh | codex gpt-5.6-luna/low |
-| `claude-codex` | claude opus/high | codex gpt-6-astra/high | codex gpt-5.6-sol/xhigh | codex gpt-5.6-luna/low |
-| `claude-kimi` | claude opus/high | kimi, no model or effort | kimi, no model or effort | kimi, no model or effort |
+These are the five shipped roles' values with no flags.
 
-`review` and `quick` list nothing in these presets, so they take the preset's `worker` CLI and then their own entry from that CLI's definition; a pinned worker model never reaches them.
+| Preset | session | orchestrator | worker | review | quick |
+|---|---|---|---|---|---|
+| `claude` | claude opus/high | claude sonnet/medium | claude sonnet/high | claude opus/high | claude sonnet/medium |
+| `codex` | codex gpt-6-astra/high | codex gpt-6-astra/medium | codex gpt-6-astra/high | codex gpt-5.6-sol/xhigh | codex gpt-5.6-luna/low |
+| `claude-codex` | claude opus/high | claude sonnet/medium | codex gpt-6-astra/high | codex gpt-5.6-sol/xhigh | codex gpt-5.6-luna/low |
+| `claude-kimi` | claude opus/high | claude sonnet/medium | kimi, no model or effort | kimi, no model or effort | kimi, no model or effort |
+
+The shipped presets assign CLIs to `session` and `worker`. `orchestrator` follows the session's CLI, while `review` and `quick` follow the worker's CLI. The CLI definition supplies model and effort defaults for the requested role.
 
 ### Requirement: Locations and name precedence
 Presets come from three places: user presets at `~/.config/gig/presets/<name>.yaml` (one per file, the file stem is the name), repo presets from the `presets:` map of the nearest `gig.yaml`, and the shipped set. A name defined in more than one place resolves user, then repo, then shipped; the shadowed definition is not listed anywhere.
@@ -93,11 +95,11 @@ Every preset write (`put`, `set`, `unset`, `cp`, `mv`) SHALL validate the result
 
 1. Malformed input is a usage error (exit 2): a bad preset, role or `extends` name; a `model` that spans lines or exceeds 128 characters.
 2. The name is not a shipped name (exit 1).
-3. Every role key is a known role, shipped or registered by a tool (exit 1): `roles.<r>: "<r>" is not a known role (known: session, worker, review, quick, <registered, sorted>)`. See [role-registration](/resolution/role-registration.md).
+3. Every role key is a known role, shipped or registered by a tool (exit 1). For an unknown role, the diagnostic is `roles.<r>: "<r>" is not a known role (known: session, orchestrator, worker, review, quick)` with any registered names appended to the list in alphabetical order. See [role-registration](/resolution/role-registration.md).
 4. Every `cli` has a definition (exit 1).
 5. `extends` names an existing user or shipped preset (exit 1). A preset defined only in a repo's `gig.yaml` is refused with `preset "x" is defined only in <path>; user presets can extend only user or shipped presets`.
 6. The chain has no cycle and is at most 5 long, and so are the chains of the existing user presets that extend the one written (exit 1): `preset "d" would become unusable: …`.
-7. Each `effort` is in `can.effort` of the role's effective CLI when that CLI lists efforts (exit 1): `roles.<r>.effort: CLI "codex" does not offer effort "ultra" (offers: …)`. The effective CLI is the role's own `cli`, else the inherited one, else for a non-session role the worker's, else `claude`.
+7. Each `effort` is in `can.effort` of the role's effective CLI when that CLI lists efforts (exit 1). For example, `roles.<r>.effort: CLI "codex" does not offer effort "ultra" (offers: …)`. Validation uses the flattened preset's CLI for the role, the flattened preset's CLI for the fallback role, or `claude`, in that order. See [roles-and-resolver](/resolution/roles-and-resolver.md).
 
 A refused write changes no file.
 
@@ -155,8 +157,8 @@ Every file gig writes is replaced atomically: a temp file in the same directory,
 *Introduced by*: 261201-s9gn-presets-extends-preset-commands
 
 ### Effort is checked against the effective CLI
-**Decision**: A write validates each `effort` against the CLI the role actually uses after flattening and the worker fallback.
-**Why**: That is the only CLI whose effort list is meaningful for the role; the role's own `cli` field may be unset.
+**Decision**: A write validates each `effort` against the CLI the role uses after flattening and applying the CLI selection rule.
+**Why**: The role's own `cli` field may be unset. The effective CLI determines which effort values apply.
 **Rejected**: Checking only an explicitly set `cli` — an inherited or fallback CLI would accept efforts it cannot take.
 *Introduced by*: 261201-s9gn-presets-extends-preset-commands
 

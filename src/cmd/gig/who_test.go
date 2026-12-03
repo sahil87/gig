@@ -113,6 +113,36 @@ func TestWho_DefaultRoleIsSession(t *testing.T) {
 	}
 }
 
+func TestWho_OrchestratorDefaults(t *testing.T) {
+	for _, tc := range []struct {
+		cli  string
+		want pick
+	}{
+		{"", pick{"claude", "sonnet", "medium"}},
+		{"claude", pick{"claude", "sonnet", "medium"}},
+		{"codex", pick{"codex", "gpt-6-astra", "medium"}},
+		{"agy", pick{"agy", "gemini-3.1-pro-high", ""}},
+		{"kimi", pick{"kimi", "", ""}},
+	} {
+		args := []string{"orchestrator"}
+		if tc.cli != "" {
+			args = append(args, "--cli", tc.cli)
+		}
+		env, r := whoJSON(t, opts{}, args...)
+		if got := picked(env); got != tc.want {
+			t.Errorf("%v: got %+v, want %+v", args, got, tc.want)
+		}
+		if env.Result.Role != "orchestrator" || env.Result.Preset != "claude" || !env.Result.Registered ||
+			!reflect.DeepEqual(env.Warnings, []string{}) || r.stderr != "" || env.Error != nil || len(env.Sources) != 6 {
+			t.Errorf("%v: unexpected response %s, stderr %q", args, r.stdout, r.stderr)
+		}
+	}
+	r := run(t, "who", "orchestrator")
+	if r.exit != 0 || r.stderr != "" || !regexp.MustCompile(`(?m)^role {2,}orchestrator {2,}shipped$`).MatchString(r.stdout) {
+		t.Errorf("human result: exit %d, stdout %q, stderr %q", r.exit, r.stdout, r.stderr)
+	}
+}
+
 func TestWho_RoleTable(t *testing.T) {
 	cases := []struct {
 		args               []string
@@ -510,6 +540,25 @@ roles:
 	}
 	if got := env.Result.Command.Start; !reflect.DeepEqual(got, []string{"wonly"}) {
 		t.Errorf("session start = %v, want the empty {model} argument dropped", got)
+	}
+}
+
+func TestWho_OrchestratorDefinitionFallback(t *testing.T) {
+	home := t.TempDir()
+	o := opts{home: home}
+	for _, tc := range []struct {
+		name, entries string
+		want          pick
+	}{
+		{"session-only", "  session: { model: s, effort: low }\n", pick{"session-only", "s", "low"}},
+		{"worker-only", "  worker: { model: w, effort: high }\n", pick{"worker-only", "", ""}},
+		{"partial", "  session: { model: s, effort: low }\n  orchestrator: { model: o }\n", pick{"partial", "o", ""}},
+	} {
+		writeCLI(t, home, tc.name, "start: [agent, '{model}', '{effort}']\nroles:\n"+tc.entries)
+		env, r := whoJSON(t, o, "orchestrator", "--cli", tc.name)
+		if got := picked(env); got != tc.want || r.stderr != "" {
+			t.Errorf("%s: got %+v, stderr %q, want %+v with no warning", tc.name, got, r.stderr, tc.want)
+		}
 	}
 }
 

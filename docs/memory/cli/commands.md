@@ -28,7 +28,7 @@ Resolution rules are in [roles-and-resolver](/resolution/roles-and-resolver.md);
 - **THEN** exit 1 with `gig: unknown CLI "nope" (known: agy, claude, codex, kimi)` on stderr and empty stdout
 
 ### Requirement: `gig start [role] [-- args...]` and `gig run [role] [-- args...]`
-`gig start` and `gig run` SHALL launch the agent that `gig who` would name. They accept the same optional `role` (default `session`) and the same flags as `gig who`: `--preset`, `--cli`, `--model`, `--effort`, `--json`, resolved identically (same preset selection including the hook stage, `--cli` re-derivation and warnings). At most one positional argument may precede `--`; more is a usage error, as are an invalid role name and an unknown flag before `--`. Every argument after `--` is appended verbatim after the resolved argument list; `--` with nothing after it is allowed, and gig never interprets a token after it, `--json` included.
+`gig start` and `gig run` SHALL launch the agent that `gig who` would name. They accept the same optional `role` (default `session`) and the same flags as `gig who`: `--preset`, `--cli`, `--model`, `--effort`, `--json`. They share its preset and CLI selection, model and effort precedence, and warnings. At most one positional argument may precede `--`; more is a usage error, as are an invalid role name and an unknown flag before `--`. Every argument after `--` is appended verbatim after the resolved argument list; `--` with nothing after it is allowed, and gig never interprets a token after it, `--json` included.
 
 gig runs the resolved argument list directly, never through a shell, finding `argv[0]` on the caller's `PATH` (a name containing `/` is checked as a path) and keeping the caller's working directory. A caller that launches from a non-interactive context and needs the user's rc exports runs gig under `$SHELL -i -c` itself. On every path that launches the agent gig writes nothing to stdout: warnings go to stderr as `warning: <text>` before launch.
 
@@ -155,7 +155,7 @@ run      codex exec --dangerously-bypass-approvals-and-sandbox -m gpt-5.6-sol -c
 **`rm`**: deletes the file. A hook that does not exist is exit 1, `hook "<name>" does not exist`. Prints `removed hook "<name>"`; JSON `result` is `{name, removed: true}`.
 
 ### Requirement: `gig role`
-`gig role` is a group with three subcommands; bare `gig role` prints its help. Every subcommand accepts `--json`, with the same envelope rules as `gig hook`. Registrations are `~/.config/gig/roles.d/<tool>.yaml` ([role-registration](/resolution/role-registration.md)).
+`gig role` is a group with three subcommands. Bare `gig role` prints help listing the five shipped roles in order (`session`, `orchestrator`, `worker`, `review`, `quick`) and explains how tools register more. Every subcommand accepts `--json`, with the same envelope rules as `gig hook`. Registrations are in `~/.config/gig/roles.d/<tool>.yaml` ([role-registration](/resolution/role-registration.md)).
 
 | Command | Does | Exit codes |
 |---|---|---|
@@ -165,7 +165,7 @@ run      codex exec --dangerously-bypass-approvals-and-sandbox -m gpt-5.6-sol -c
 
 **`ls`**: human form is aligned `NAME`, `SOURCE`, `BY`, `ABOUT` columns under a header row, shipped roles first, then registered roles alphabetically; `BY` is `gig` for a shipped role and the comma-joined sorted tools otherwise. JSON `result` is an array of `{name, source: "shipped"|"registered", by: [<tool>…], about}`, one entry per role.
 
-**`add`**: `--by` is required; a missing `--by`, an invalid role or tool name, or an `--about` that spans lines or exceeds 256 characters is a usage error. A shipped role is exit 1, `"review" is a shipped role and cannot be registered`, and nothing is written; so is a tool file the reader skipped parts of. Re-adding is idempotent. Prints `registered role "<name>" for "<tool>" (<path>)`; JSON `result` is the role's `ls` entry after the write.
+**`add`** requires `--by`. A missing `--by`, an invalid role or tool name, or an `--about` that spans lines or exceeds 256 characters is a usage error. A shipped role or a tool file the reader skipped parts of causes exit 1 and no write. For example, `"orchestrator" is a shipped role and cannot be registered`. Re-adding is idempotent. Success prints `registered role "<name>" for "<tool>" (<path>)`. The JSON `result` is the role's `ls` entry after the write. The help includes `gig role add hydrate --by fab --about "writes the docs after a change" --json`.
 
 **`rm`**: `--by` is required (usage error when missing, as for an invalid name). A role the tool did not register is exit 1, `role "<name>" is not registered by "<tool>"`; a shipped role is exit 1. Removal succeeds while user presets still assign the role; when no tool registers it any more, it warns `role "<name>" is no longer known; user presets still assign it: <a, b>` (stderr and `warnings`) and edits no preset. Prints `removed role "<name>" for "<tool>"`; JSON `result` is `{name, by: "<tool>", removed: true}`.
 
@@ -193,7 +193,9 @@ On failure the root decides from the raw arguments whether `--json` is on, becau
 - **THEN** stdout stays empty and no envelope is printed
 
 ### Requirement: Help text
-Command help puts a short summary first and usage examples after the flags (the toolkit help standard). The root `Long` text names `who`, `start`, `run`, `clis`, `models`, `preset`, `hook` and `role`. `gig who`, `start` and `run` help document `--preset` and the lookup order, hook included. `gig start` and `gig run` help state the default role, that the lookup is `gig who`'s, the `--` passthrough, the prompt modes (`run`), the exit codes, and that gig execs the CLI directly with no shell (a non-interactive caller runs gig under `$SHELL -i -c`), with `Example:` blocks after the flags. `gig models` help puts the summary first, then the cache location (`$XDG_STATE_HOME/gig/`, default `~/.local/state/gig/`), the 24 h lifetime, `--refresh`, that definition models are always listed, that `who`, `start` and `run` never discover or read the cache, and the exit codes, with examples after the flags. `gig preset`, `gig hook`, `gig role` and each subcommand carry a short summary first, examples after the flags, and exit codes in `Long`; `gig hook` help also states the hook contract (stdin, stdout, 300 ms, silent on empty).
+Command help puts a short summary first and usage examples after the flags (the toolkit help standard). The root `Long` text names `who`, `start`, `run`, `clis`, `models`, `preset`, `hook` and `role`, and refers to fab and hexokit as tools.
+
+`gig who`, `start` and `run` help document `--preset` and the lookup order, hook included. `gig start` and `gig run` help state the default role, that the lookup is `gig who`'s, the `--` passthrough, the prompt modes (`run`), the exit codes, and that gig execs the CLI directly with no shell (a non-interactive caller runs gig under `$SHELL -i -c`), with `Example:` blocks after the flags. `gig models` help puts the summary first, then the cache location (`$XDG_STATE_HOME/gig/`, default `~/.local/state/gig/`), the 24 h lifetime, `--refresh`, that definition models are always listed, that `who`, `start` and `run` never discover or read the cache, and the exit codes, with examples after the flags. `gig preset`, `gig hook`, `gig role` and each subcommand carry a short summary first, examples after the flags, and exit codes in `Long`. `gig hook` help also states the hook contract (stdin, stdout, 300 ms, silent on empty).
 
 ## Design Decisions
 
@@ -217,7 +219,7 @@ Command help puts a short summary first and usage examples after the flags (the 
 
 ### Exec the agent directly, no shell
 **Decision**: `gig start` replaces itself with the resolved argument list via `syscall.Exec`, and `gig run` starts it with `exec.Cmd`; neither wraps the agent in `$SHELL -i -c`. A caller that launches from a non-interactive context wraps gig itself.
-**Why**: CLI definitions are argument lists with no shell (Constitution V) and gig stays neutral about how its caller was launched (Constitution IV); a terminal user already has their rc exports, and orchestrators that spawn from non-interactive contexts already wrap their launcher in the interactive shell.
+**Why**: CLI definitions are argument lists (Constitution V), and gig stays neutral about how its caller was launched (Constitution IV). Terminal users inherit their shell's exports, and tools can load them by wrapping gig in an interactive shell.
 **Rejected**: Always wrapping — adds rc latency and noise, assumes a POSIX `$SHELL`, and puts a shell back into a contract that says none; an opt-in flag — surface no current caller needs.
 *Introduced by*: 261201-az12-gig-start-run
 
