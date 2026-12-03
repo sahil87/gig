@@ -156,19 +156,25 @@ esac`))
 }
 
 func TestRoster_RejectsSingleRoleArguments(t *testing.T) {
-	for _, conflict := range [][]string{{"review"}, {"--cli", "codex"}, {"--model", "m"}, {"--effort", "low"}, {"--cli", ""}} {
+	for _, conflict := range [][]string{
+		{"review"}, {"--cli", "codex"}, {"--model", "m"}, {"--effort", "low"}, {"--cli", ""},
+		{"-c", "codex"}, {"-m", "m"}, {"-e", "low"},
+	} {
 		t.Run(strings.Join(conflict, " "), func(t *testing.T) {
 			args := append([]string{"who", "--all"}, conflict...)
-			r := runEnv(t, opts{}, args...)
-			if r.exit != 2 || r.stdout != "" || !strings.Contains(r.stderr, "--all") || strings.Contains(r.stderr, "unknown flag") {
-				t.Errorf("gig %v: exit %d, stdout %q, stderr %q; want usage error naming the conflict", args, r.exit, r.stdout, r.stderr)
-			}
-			r = runEnv(t, opts{}, append(args, "--json")...)
-			code, message := errorEnvelope(t, r)
-			if r.exit != 2 || code != "usage" || r.stderr != "gig: "+message+"\n" {
-				t.Errorf("gig %v --json: exit %d, code %q, message %q, stderr %q", args, r.exit, code, message, r.stderr)
-			}
+			const message = "--all cannot be combined with a role, --cli, --model or --effort"
+			assertNameError(t, run(t, args...), 2, "", message)
+			assertNameError(t, run(t, append(args, "--json")...), 2, "usage", message)
 		})
+	}
+}
+
+func TestRoster_ShortPreset(t *testing.T) {
+	rows := rosterRows(t, run(t, "who", "--all", "-p", "claude-codex"))
+	for _, row := range rows {
+		if row[4] != "claude-codex" || row[5] != "--preset" {
+			t.Errorf("row = %q, want preset claude-codex and source --preset", row)
+		}
 	}
 }
 
