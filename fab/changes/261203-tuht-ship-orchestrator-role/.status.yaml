@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-03T07:28:59Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-03T07:31:25Z"}
     review: {started_at: "2026-12-03T07:31:25Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-03T07:39:14Z"}
     hydrate: {started_at: "2026-12-03T07:39:14Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T07:44:49Z"}
-    ship: {started_at: "2026-12-03T07:44:49Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-03T07:44:49Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T07:47:19Z"}
+prs:
+    - https://github.com/sahil87/gig/pull/14
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 813
-    deleted: 122
-    net: 691
+    added: 906
+    deleted: 171
+    net: 735
     excluding:
         added: 254
         deleted: 93
@@ -49,9 +50,9 @@ true_impact:
         added: 177
         deleted: 33
         net: 144
-    computed_at: "2026-12-03T07:44:49Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-03T07:47:19Z"
+    computed_at_stage: ship
 summary: Ship orchestrator as a session role with its own defaults, and preserve preset model and effort when --cli repeats the resolved CLI
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-03T07:44:49Z
+last_updated: 2026-12-03T07:47:19Z
