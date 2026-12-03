@@ -10,6 +10,18 @@ type Vars struct {
 	Role   string
 }
 
+// StartNeedsResolution reports whether substitution can change the executable.
+func (d *Definition) StartNeedsResolution() bool {
+	if len(d.Start) == 0 {
+		return false
+	}
+	if placeholderRE.MatchString(d.Start[0]) {
+		return true
+	}
+	// Dropping an empty placeholder argument can also drop its preceding flag.
+	return len(d.Start) > 1 && strings.HasPrefix(d.Start[0], "-") && placeholderRE.MatchString(d.Start[1])
+}
+
 // Substitute fills the placeholders in argv. An argument holding a placeholder
 // whose value is empty is dropped; when the argument just before it is a bare
 // flag (starts with "-" and holds no placeholder of its own) that flag goes too.

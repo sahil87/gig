@@ -11,6 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/sahil87/gig/internal/clis"
+	"github.com/sahil87/gig/internal/config"
 	"github.com/sahil87/gig/internal/doctor"
 	"github.com/sahil87/gig/internal/hooks"
 	"github.com/sahil87/gig/internal/presets"
@@ -20,6 +21,12 @@ import (
 
 // columnGap is the padding between aligned columns.
 const columnGap = 3
+
+const (
+	labelConfigRoot = "config root"
+	labelModelCache = "model cache"
+	labelHere       = "Here"
+)
 
 // Source labels shown in the last column of `gig who`.
 const (
@@ -208,7 +215,7 @@ func Doctor(report doctor.Report) string {
 	b.WriteString(columns(nil, rows))
 	fmt.Fprintf(&b, "%d checks: %d ok, %d warn, %d fail\n", len(rows), counts[doctor.OK], counts[doctor.Warn], counts[doctor.Fail])
 	if report.Here != nil {
-		b.WriteString("\nHere\n")
+		b.WriteString("\n" + labelHere + "\n")
 		rows = rows[:0]
 		for _, source := range report.Here.Sources {
 			mark := ""
@@ -224,17 +231,17 @@ func Doctor(report doctor.Report) string {
 
 func doctorCheckLabel(name string) string {
 	switch name {
-	case "config-root":
-		return "config root"
-	case "model-cache":
-		return "model cache"
+	case doctor.CheckConfigRoot:
+		return labelConfigRoot
+	case doctor.CheckModelCache:
+		return labelModelCache
+	}
+	if dir, ok := strings.CutPrefix(name, doctor.FilesCheckPrefix); ok {
+		return dir + "/"
 	}
 	group, item, ok := strings.Cut(name, ":")
 	if !ok {
 		return name
-	}
-	if group == "files" {
-		return item + "/"
 	}
 	return group + " " + item
 }
@@ -244,7 +251,7 @@ func doctorSourceLabel(source doctor.HereSource) string {
 	case resolve.OriginHook:
 		return presetLabel(resolve.Origin{Preset: resolve.OriginHook, PresetHook: source.Name, PresetDetail: source.Detail})
 	case resolve.OriginConfig:
-		return "config.yaml"
+		return config.MachineFile
 	case resolve.OriginRepo:
 		return presets.RepoFileName
 	default:

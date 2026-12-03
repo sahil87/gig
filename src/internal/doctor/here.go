@@ -8,6 +8,17 @@ import (
 	"github.com/sahil87/gig/internal/resolve"
 )
 
+const (
+	outcomeNamedFormat  = "named %q"
+	outcomeUndefined    = " (not defined)"
+	outcomeSilent       = "nothing to say"
+	outcomeTimedOut     = "timed out"
+	outcomeFailedPrefix = "failed: "
+	outcomeNotAsked     = "not asked"
+	outcomeNoPreset     = "names no preset"
+	outcomeNotFound     = "none found"
+)
+
 type Here struct {
 	Role    string       `json:"role"`
 	Preset  string       `json:"preset"`
@@ -42,7 +53,7 @@ func buildHere(session *resolve.Outcome, ps *presets.Set, registered []hooks.Hoo
 	}
 	repoOutcome := presetOutcome(ps, ps.Repo.Preset)
 	if ps.Repo.Path == "" {
-		repoOutcome = "none found"
+		repoOutcome = outcomeNotFound
 	}
 	here.Sources = append(here.Sources,
 		HereSource{Source: resolve.OriginConfig, Outcome: presetOutcome(ps, ps.Machine.Preset), Used: d.Origin.Preset == resolve.OriginConfig},
@@ -57,26 +68,26 @@ func hookOutcome(record hooks.Record) string {
 	case hooks.RecordNamed:
 		return named(record.Preset)
 	case hooks.RecordUndefined:
-		return named(record.Preset) + " (not defined)"
+		return named(record.Preset) + outcomeUndefined
 	case hooks.RecordSilent:
-		return "nothing to say"
+		return outcomeSilent
 	case hooks.RecordTimedOut:
-		return "timed out"
+		return outcomeTimedOut
 	case hooks.RecordFailed:
-		return "failed: " + record.Reason
+		return outcomeFailedPrefix + record.Reason
 	default:
-		return "not asked"
+		return outcomeNotAsked
 	}
 }
 
 func presetOutcome(ps *presets.Set, preset string) string {
 	if preset == "" {
-		return "names no preset"
+		return outcomeNoPreset
 	}
 	if _, ok := ps.Lookup(preset); !ok {
-		return named(preset) + " (not defined)"
+		return named(preset) + outcomeUndefined
 	}
 	return named(preset)
 }
 
-func named(preset string) string { return fmt.Sprintf("named %q", preset) }
+func named(preset string) string { return fmt.Sprintf(outcomeNamedFormat, preset) }

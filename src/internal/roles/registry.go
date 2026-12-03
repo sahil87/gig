@@ -54,6 +54,7 @@ type Entry struct {
 // registered it has removed it.
 type Registry struct {
 	Warnings []string // problems found while loading, without "warning:"
+	DirError error    // directory read failure, reported by doctor
 
 	owners map[string]map[string]string // role -> tool -> about
 }
@@ -68,9 +69,10 @@ type registration map[string]string
 func Load(root string) *Registry {
 	r := &Registry{owners: map[string]map[string]string{}}
 	dir := filepath.Join(root, dirName)
-	files, err := os.ReadDir(dir)
+	files, err := config.ReadOptionalDir(dir)
 	if err != nil {
-		return r // absent (or unreadable): nothing registered
+		r.DirError = err
+		return r
 	}
 	for _, f := range files {
 		if f.IsDir() || !strings.HasSuffix(f.Name(), fileExt) || strings.HasPrefix(f.Name(), ".") {

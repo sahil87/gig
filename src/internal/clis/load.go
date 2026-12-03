@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/sahil87/gig/internal/config"
 	"github.com/sahil87/gig/internal/roles"
 )
 
@@ -24,6 +25,7 @@ type Set struct {
 	defs     map[string]*Definition
 	invalid  map[string]string // CLI name -> user file that was skipped
 	Warnings []string          // skipped files, one line each, without "warning:"
+	DirError error             // directory read failure, reported by doctor
 }
 
 // Load builds the Set from the shipped definitions plus <root>/clis/*.yaml.
@@ -136,9 +138,10 @@ func loadShipped() (map[string]*entry, error) {
 // loadUser reads every valid definition under dir; a missing dir is empty.
 func (s *Set) loadUser(dir string) map[string]*entry {
 	out := map[string]*entry{}
-	files, err := os.ReadDir(dir)
+	files, err := config.ReadOptionalDir(dir)
 	if err != nil {
-		return out // absent (or unreadable): nothing to add
+		s.DirError = err
+		return out
 	}
 	for _, f := range files {
 		if f.IsDir() || !strings.HasSuffix(f.Name(), fileExt) {

@@ -163,9 +163,9 @@ func Find(cli string, argv []string) (string, error) {
 	return path, nil
 }
 
-// Installed reports whether the flattened definition's start executable is available.
-func Installed(def *clis.Definition) bool {
-	_, err := Find(def.Name, def.Start)
+// Installed reports whether launch can find the executable in resolved start argv.
+func Installed(cli string, start []string) bool {
+	_, err := Find(cli, start)
 	return err == nil
 }
 

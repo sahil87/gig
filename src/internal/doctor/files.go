@@ -21,24 +21,31 @@ const (
 // error from locating it when HOME is missing.
 func ConfigRoot(path string, rootErr error) Check {
 	if rootErr != nil {
-		return Check{"config-root", Fail, rootErr.Error()}
+		return Check{CheckConfigRoot, Fail, rootErr.Error()}
 	}
-	return directoryCheck("config-root", path, Fail, accessRead|accessSearch)
+	return directoryCheck(CheckConfigRoot, path, Fail, accessRead|accessSearch)
 }
 
 func modelCache() Check {
 	state, err := config.StateDir()
 	if err != nil {
-		return Check{"model-cache", Warn, err.Error()}
+		return Check{CheckModelCache, Warn, err.Error()}
 	}
-	return directoryCheck("model-cache", config.ModelCacheDir(state), Warn, accessWrite|accessSearch)
+	return directoryCheck(CheckModelCache, config.ModelCacheDir(state), Warn, accessWrite|accessSearch)
 }
 
 func directoryCheck(name, path string, severity Status, mode uint32) Check {
 	info, err := os.Stat(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return Check{name, OK, path + " (absent)"}
+		link, linkErr := os.Lstat(path)
+		if errors.Is(linkErr, fs.ErrNotExist) {
+			return Check{name, OK, path + " (absent)"}
+		}
+		if linkErr == nil && link.Mode()&fs.ModeSymlink != 0 {
+			return Check{name, severity, path + " is a dangling symbolic link"}
+		}
+		return Check{name, severity, err.Error()}
 	case err != nil:
 		return Check{name, severity, err.Error()}
 	case !info.IsDir():

@@ -61,5 +61,5 @@ func doctorReport() (doctor.Report, error) {
 		return doctor.Report{}, err
 	}
 	roster := slices.Collect(lookup.roster(resolve.Flags{}))
-	return doctor.Build(lookup.root, lookup.defs, lookup.presets, lookup.roles, lookup.hooks, roster), nil
+	return doctor.Build(lookup.root, lookup.cwd, lookup.defs, lookup.presets, lookup.roles, lookup.hooks, roster), nil
 }
