@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -207,6 +208,41 @@ func readFile(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+type snapshotFile struct {
+	mode fs.FileMode
+	mod  time.Time
+	data string
+}
+
+// snapshotFiles records each entry under root, including empty directories.
+// Modification times detect rewrites that leave the contents unchanged.
+func snapshotFiles(t *testing.T, root string) map[string]snapshotFile {
+	t.Helper()
+	files := map[string]snapshotFile{}
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if path == root && os.IsNotExist(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		entry := snapshotFile{mode: info.Mode(), mod: info.ModTime()}
+		if !d.IsDir() {
+			entry.data = readFile(t, path)
+		}
+		files[path] = entry
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
 }
 
 // exists reports whether path exists.
@@ -633,6 +669,8 @@ func TestLookupHelp_DescribesShortFlags(t *testing.T) {
 	}
 }
 
+const effortWarningCondition = "unlisted values only if the CLI lists effort levels"
+
 func TestLookupHelp_DescribesEffortWarnings(t *testing.T) {
 	f := newFake(t)
 	f.agent("claude")
@@ -642,10 +680,18 @@ func TestLookupHelp_DescribesEffortWarnings(t *testing.T) {
 			if r.exit != 0 || r.stderr != "" {
 				t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
 			}
-			help := strings.Join(strings.Fields(r.stdout), " ")
-			for _, want := range []string{"--effort passes through", "warns if the CLI does not list it"} {
+			long, flags, _ := strings.Cut(r.stdout, "\nFlags:")
+			help := strings.Join(strings.Fields(long), " ")
+			for _, want := range []string{"--effort passes through", effortWarningCondition} {
 				if !strings.Contains(help, want) {
 					t.Errorf("help omits %q", want)
+				}
+			}
+			_, effortFlag, _ := strings.Cut(flags, "-e, --effort ")
+			effortFlag, _, _ = strings.Cut(effortFlag, "\n")
+			for _, want := range []string{"(not saved)", effortWarningCondition} {
+				if !strings.Contains(effortFlag, want) {
+					t.Errorf("--effort flag description %q omits %q", effortFlag, want)
 				}
 			}
 		})
@@ -669,7 +715,7 @@ func TestDocs_DescribeEffortChecks(t *testing.T) {
 		t.Run(path, func(t *testing.T) {
 			doc := readFile(t, filepath.Join("..", "..", "..", path))
 			flat := strings.Join(strings.Fields(strings.ReplaceAll(doc, "`", "")), " ")
-			for _, want := range []string{"--effort passes through", "warns if the CLI does not list it", "cached model list (gig models)"} {
+			for _, want := range []string{"--effort passes through", effortWarningCondition, "cached model list (gig models)"} {
 				if !strings.Contains(flat, want) {
 					t.Errorf("%s omits %q", path, want)
 				}

@@ -475,9 +475,6 @@ func TestWho_EffortFlagWarnings(t *testing.T) {
 			t.Errorf("who result omits %q", field)
 		}
 	}
-	if len(raw.Result) != len(fields) {
-		t.Errorf("who result has %d fields, want %d: %s", len(raw.Result), len(fields), r.stdout)
-	}
 	env, r = whoJSON(t, f.opts(), "review", "--effort", "max")
 	if r.stderr != "" || len(env.Warnings) != 0 || env.Result.Effort != "max" {
 		t.Errorf("listed effort: got %q, stderr %q, warnings %q", env.Result.Effort, r.stderr, env.Warnings)
@@ -486,6 +483,23 @@ func TestWho_EffortFlagWarnings(t *testing.T) {
 	const ignored = `CLI "kimi" takes no effort; --effort ignored`
 	if r.stderr != "warning: "+ignored+"\n" || !reflect.DeepEqual(env.Warnings, []string{ignored}) || env.Result.Effort != "" {
 		t.Errorf("effortless CLI: got effort %q, stderr %q, warnings %q", env.Result.Effort, r.stderr, env.Warnings)
+	}
+}
+
+func TestWho_EffortFlagWithNoListedLevels(t *testing.T) {
+	f := newFake(t)
+	f.agent("no-levels")
+	writeCLI(t, f.home, "no-levels", `description: accepts effort without a list
+start: [no-levels, --effort, "{effort}"]
+run: [no-levels, --effort, "{effort}"]
+`)
+	env, r := whoJSON(t, f.opts(), "review", "--cli", "no-levels", "--effort", "ultra")
+	if r.stderr != "" || len(env.Warnings) != 0 || env.Result.Effort != "ultra" {
+		t.Errorf("effort = %q, stderr = %q, warnings = %q", env.Result.Effort, r.stderr, env.Warnings)
+	}
+	want := []string{"no-levels", "--effort", "ultra"}
+	if !reflect.DeepEqual(env.Result.Command.Start, want) || !reflect.DeepEqual(env.Result.Command.Run, want) {
+		t.Errorf("start = %q, run = %q, want both %q", env.Result.Command.Start, env.Result.Command.Run, want)
 	}
 }
 

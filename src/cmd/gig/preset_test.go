@@ -2,7 +2,7 @@ package main
 
 import (
 	"encoding/json"
-	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -656,48 +656,15 @@ func (m *modelsEnv) writeCodexEfforts(spec string, age time.Duration) {
 		modelRow{ID: "gpt-5.6-sol", Efforts: []string{"ultra"}, Source: "tool"})
 }
 
-// A state snapshot checks both the original contents and whether files or
-// directories have appeared. Mod times catch a rewrite of identical bytes.
 func (m *modelsEnv) checkPresetStateUnchanged() {
 	m.t.Helper()
-	type item struct {
-		mode fs.FileMode
-		mod  time.Time
-		data string
-	}
-	snapshot := func(root string) map[string]item {
-		m.t.Helper()
-		files := map[string]item{}
-		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-			if path == root && os.IsNotExist(err) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			info, err := d.Info()
-			if err != nil {
-				return err
-			}
-			entry := item{mode: info.Mode(), mod: info.ModTime()}
-			if !d.IsDir() {
-				entry.data = readFile(m.t, path)
-			}
-			files[path] = entry
-			return nil
-		})
-		if err != nil {
-			m.t.Fatal(err)
-		}
-		return files
-	}
 	homeState := filepath.Join(m.home, ".local", "state")
-	before, homeBefore := snapshot(m.state), snapshot(homeState)
+	before, homeBefore := snapshotFiles(m.t, m.state), snapshotFiles(m.t, homeState)
 	m.t.Cleanup(func() {
-		if after := snapshot(m.state); !reflect.DeepEqual(after, before) {
+		if !maps.Equal(before, snapshotFiles(m.t, m.state)) {
 			m.t.Errorf("state under %s changed during preset write", m.state)
 		}
-		if after := snapshot(homeState); !reflect.DeepEqual(after, homeBefore) {
+		if !maps.Equal(homeBefore, snapshotFiles(m.t, homeState)) {
 			m.t.Errorf("state under %s changed during preset write", homeState)
 		}
 		if n := m.runs("codex"); n != 0 {
@@ -737,6 +704,32 @@ func TestPresetPut_CachedEfforts(t *testing.T) {
 				return
 			}
 			assertPresetEffortStored(t, o, tc.role, tc.effort, "put", "mine")
+		})
+	}
+}
+
+func TestPresetPut_DefaultEffortCache(t *testing.T) {
+	for _, tc := range []struct {
+		name, cachedModel string
+		wantRefusal       bool
+	}{
+		{"matching model", "gpt-6.2-sol", false},
+		{"missing model", "gpt-6-luna", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newModelsEnv(t)
+			defaultCache := *m
+			defaultCache.state = filepath.Join(m.home, ".local", "state")
+			defaultCache.writeEntryFor("codex", codexDiscoverSpec, 0,
+				modelRow{ID: tc.cachedModel, Efforts: []string{"ultra"}, Source: "tool"})
+			m.checkPresetStateUnchanged()
+
+			o := opts{home: m.home, path: m.tools, stdin: putSolUltra}
+			if tc.wantRefusal {
+				assertPresetEffortRefused(t, o, codexRefusedUltra)
+			} else {
+				assertPresetEffortStored(t, o, "worker", "ultra", "put", "mine")
+			}
 		})
 	}
 }
@@ -803,6 +796,41 @@ func TestPresetEdits_AcceptCachedEffort(t *testing.T) {
 	assertPresetEffortStored(t, m.opts(), "worker", "ultra", "unset", "mine", "description")
 	assertPresetEffortStored(t, m.opts(), "worker", "ultra", "cp", "mine", "copy")
 	assertPresetEffortStored(t, m.opts(), "worker", "ultra", "mv", "copy", "moved")
+}
+
+func TestPresetMove_RepointsDependentWithCacheOnlyEffort(t *testing.T) {
+	m := newModelsEnv(t)
+	m.writeCodexEfforts(codexDiscoverSpec, 0)
+	writePreset(t, m.home, "base", "roles:\n  worker: {cli: codex, model: gpt-6.2-sol}\n")
+	o := m.opts()
+	o.stdin = `{"extends":"base","roles":{"worker":{"effort":"ultra"}}}`
+	assertPresetEffortStored(t, o, "worker", "ultra", "put", "kid")
+	if err := os.Remove(m.cacheFile("codex")); err != nil {
+		t.Fatal(err)
+	}
+	m.checkPresetStateUnchanged()
+
+	o = m.opts()
+	env, r := presetOK(t, o, "mv", "base", "trunk")
+	if r.stderr != "" || len(env.Warnings) != 0 {
+		t.Errorf("rename stderr = %q, warnings = %q", r.stderr, env.Warnings)
+	}
+	if exists(presetPath(m.home, "base")) || !exists(presetPath(m.home, "trunk")) {
+		t.Error("rename did not move base to trunk")
+	}
+	kid := showJSON(t, o, "kid")
+	if effort := kid.Roles["worker"]["effort"]; kid.Extends != "trunk" || effort != "ultra" {
+		t.Errorf("kid extends %q with effort %q, want trunk and ultra", kid.Extends, effort)
+	}
+	kidPath := presetPath(m.home, "kid")
+	before := readFile(t, kidPath)
+	r = fail(t, o, 1, "preset", "set", "kid", "description", "x")
+	if r.stderr != codexRefusedUltra+"\n" {
+		t.Errorf("stderr = %q, want %q", r.stderr, codexRefusedUltra+"\n")
+	}
+	if got := readFile(t, kidPath); got != before {
+		t.Errorf("refused edit changed kid to %q", got)
+	}
 }
 
 func assertPresetEffortStored(t *testing.T, o opts, role, effort string, args ...string) {
