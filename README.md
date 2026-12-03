@@ -86,9 +86,9 @@ Built so far:
 
 `gig` reads no preference from environment variables (the model cache's state
 directory aside). One-launch overrides are `--preset` (`-p`), `--cli` (`-c`),
-`--model` (`-m`) and `--effort` (`-e`). When the CLI accepts effort, `--effort`
-passes through verbatim and warns if the CLI does not list it among its
-advertised levels.
+`--model` (`-m`) and `--effort` (`-e`). `--effort` passes through on a CLI that
+takes effort. Gig warns on unlisted values only if the CLI lists effort
+levels.
 
 ## Install
 

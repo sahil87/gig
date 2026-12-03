@@ -18,9 +18,9 @@ suggestion. One edit qualifies, or two if the typed name has at least six
 characters. An adjacent swap counts as one edit. Other unknown roles resolve
 as a worker with a warning.
 
---effort passes through verbatim and warns if the CLI does not list it among
-its advertised effort levels. A CLI that takes no effort ignores the flag
-with a warning.`
+--effort passes through on a CLI that takes effort. Gig warns on unlisted
+values only if the CLI lists effort levels. A CLI that takes no effort
+ignores the flag with a warning.`
 
 const (
 	cliFlag     = "cli"
@@ -47,7 +47,8 @@ type lookupRequest struct {
 func (r *lookupRequest) addFlags(cmd *cobra.Command, scope, jsonUsage string) {
 	cmd.Flags().StringVarP(&r.flags.CLI, cliFlag, cliShort, "", "use this agent CLI for this "+scope+" (not saved)")
 	cmd.Flags().StringVarP(&r.flags.Model, modelFlag, modelShort, "", "use this model for this "+scope+" (not saved)")
-	cmd.Flags().StringVarP(&r.flags.Effort, effortFlag, effortShort, "", "override the effort for this "+scope+" (warns on unlisted levels)")
+	cmd.Flags().StringVarP(&r.flags.Effort, effortFlag, effortShort, "",
+		"override the effort for this "+scope+" (not saved). Warns on unlisted values only if the CLI lists effort levels")
 	cmd.Flags().StringVarP(&r.flags.Preset, presetFlag, presetShort, "", "use this preset for this "+scope+" (not saved)")
 	cmd.Flags().BoolVar(&r.asJSON, "json", false, jsonUsage)
 	for name, complete := range map[string]completionFunc{

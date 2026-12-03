@@ -35,6 +35,11 @@ const (
 	FieldPreset = "preset"
 )
 
+const (
+	noEffortWarningFormat       = "CLI %q takes no effort; --effort ignored"
+	unlistedEffortWarningFormat = "CLI %q does not list effort %q (lists: %s); passing it through"
+)
+
 // Flags are the one-launch overrides. Empty means not given.
 type Flags struct{ CLI, Model, Effort, Preset string }
 
@@ -188,10 +193,10 @@ func effortFlagWarning(def *clis.Definition, effort string) (warning string, ign
 	}
 	takesEffort := clis.HasPlaceholder(def.Start, clis.PlaceholderEffort) || clis.HasPlaceholder(def.Run, clis.PlaceholderEffort)
 	if !takesEffort {
-		return fmt.Sprintf("CLI %q takes no effort; --effort ignored", def.Name), true
+		return fmt.Sprintf(noEffortWarningFormat, def.Name), true
 	}
 	if len(def.Can.Effort) > 0 && !slices.Contains(def.Can.Effort, effort) {
-		return fmt.Sprintf("CLI %q does not list effort %q (lists: %s); passing it through",
+		return fmt.Sprintf(unlistedEffortWarningFormat,
 			def.Name, effort, strings.Join(def.Can.Effort, ", ")), false
 	}
 	return "", false

@@ -60,8 +60,8 @@ usage error with a suggestion; others warn and resolve as a `worker` (`registere
    for the role if `--cli` did not change the CLI, then the CLI definition's role
    entry (its parent's entry if absent). Empty fields use CLI defaults.
 
-`--model` passes through. `--effort` passes through and warns if the CLI does not list it
-among its advertised levels. A CLI that takes no effort (agy, kimi) ignores the flag and warns.
+`--model` passes through. `--effort` passes through on a CLI that takes effort. Gig warns on
+unlisted values only if the CLI lists effort levels. A CLI that takes no effort ignores the flag and warns.
 
 ## Context hooks and roles
 

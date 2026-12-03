@@ -11,6 +11,11 @@ import (
 	"github.com/sahil87/gig/internal/roles"
 )
 
+const (
+	effortRefusalFormat    = "roles.%s.effort: CLI %q does not offer effort %q (offers: %s)%s"
+	modelEffortsHintFormat = "; gig models %s lists each model's efforts"
+)
+
 // nsEntry is a preset in the namespace a write is validated against.
 type nsEntry struct {
 	preset Preset
@@ -218,8 +223,8 @@ func effortRefusal(def *clis.Definition, role, effort string, modelEfforts []str
 	}
 	hint := ""
 	if def.Discover.Configured() {
-		hint = fmt.Sprintf("; gig models %s lists each model's efforts", def.Name)
+		hint = fmt.Sprintf(modelEffortsHintFormat, def.Name)
 	}
-	return fmt.Errorf("roles.%s.effort: CLI %q does not offer effort %q (offers: %s)%s",
+	return fmt.Errorf(effortRefusalFormat,
 		role, def.Name, effort, strings.Join(offers, ", "), hint)
 }
