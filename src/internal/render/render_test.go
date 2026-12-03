@@ -4,9 +4,23 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sahil87/gig/internal/clis"
 	"github.com/sahil87/gig/internal/presets"
 	"github.com/sahil87/gig/internal/resolve"
 )
+
+func TestCLIList_AlignsInstalledColumn(t *testing.T) {
+	got := CLIList([]clis.Summary{
+		{Name: "agy", Source: "shipped", Description: "agy (Gemini)"},
+		{Name: "claude", Source: "shipped", Installed: true, Description: "Claude Code"},
+	})
+	want := "NAME     SOURCE    INSTALLED   DESCRIPTION\n" +
+		"agy      shipped   no          agy (Gemini)\n" +
+		"claude   shipped   yes         Claude Code\n"
+	if got != want {
+		t.Errorf("CLIList = %q, want %q", got, want)
+	}
+}
 
 func TestQuote(t *testing.T) {
 	cases := map[string]string{

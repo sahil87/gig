@@ -1,0 +1,308 @@
+package main
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func doctorAgents(t *testing.T, missing ...string) *fakeEnv {
+	t.Helper()
+	f := newFake(t)
+	for _, name := range []string{"agy", "claude", "codex", "kimi"} {
+		if !slices.Contains(missing, name) {
+			f.agent(name)
+		}
+	}
+	return f
+}
+
+func doctorResult(t *testing.T, o opts, code int, flags ...string) result {
+	t.Helper()
+	r := runEnv(t, o, append([]string{"doctor"}, flags...)...)
+	if r.exit != code || r.stderr != "" {
+		t.Fatalf("doctor %v: exit %d, stderr %q, stdout %q; want exit %d and empty stderr", flags, r.exit, r.stderr, r.stdout, code)
+	}
+	return r
+}
+
+type doctorCheck struct {
+	Name, Status, Detail string
+}
+
+type doctorSource struct {
+	Source, Name, Outcome string
+	Used                  bool
+}
+
+type doctorResponse struct {
+	Checks []doctorCheck
+	Here   *struct {
+		Role, Preset string
+		Sources      []doctorSource
+	}
+}
+
+func doctorJSON(t *testing.T, o opts, code int) doctorResponse {
+	t.Helper()
+	r := doctorResult(t, o, code, "--json")
+	var env map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(r.stdout), &env); err != nil {
+		t.Fatalf("doctor must emit one JSON envelope: %v\n%s", err, r.stdout)
+	}
+	if len(env) != 3 || string(env["schema"]) != "1" || string(env["warnings"]) != "[]" {
+		t.Fatalf("unexpected doctor envelope: %s", r.stdout)
+	}
+	var report doctorResponse
+	dec := json.NewDecoder(strings.NewReader(string(env["result"])))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&report); err != nil || len(report.Checks) == 0 {
+		t.Fatalf("unexpected doctor result: %v\n%s", err, r.stdout)
+	}
+	return report
+}
+
+func requireDoctorCheck(t *testing.T, report doctorResponse, name, status, detail string) {
+	t.Helper()
+	var matches []doctorCheck
+	for _, check := range report.Checks {
+		if check.Name == name {
+			matches = append(matches, check)
+		}
+	}
+	if len(matches) != 1 || matches[0].Status != status || !strings.Contains(matches[0].Detail, detail) {
+		t.Errorf("%s: got %+v, want one %s containing %q", name, matches, status, detail)
+	}
+}
+
+func requireDoctorLine(t *testing.T, output, pattern string) {
+	t.Helper()
+	if !regexp.MustCompile("(?m)^" + pattern + "$").MatchString(output) {
+		t.Errorf("missing line matching %q in:\n%s", pattern, output)
+	}
+}
+
+func TestDoctor_AllOK(t *testing.T) {
+	f := doctorAgents(t)
+	o := f.opts("PATH=" + f.bin)
+	r := doctorResult(t, o, 0)
+	checks, here, found := strings.Cut(r.stdout, "\n\nHere\n")
+	if !found || here == "" {
+		t.Fatalf("missing Here section: %s", r.stdout)
+	}
+	lines := strings.Split(checks, "\n")
+	for _, line := range lines[:len(lines)-1] {
+		if !strings.HasPrefix(line, "OK ") {
+			t.Errorf("want an OK check, got %q", line)
+		}
+	}
+	if lines[len(lines)-1] != "12 checks: 12 ok, 0 warn, 0 fail" {
+		t.Errorf("summary: %s", checks)
+	}
+
+	report := doctorJSON(t, o, 0)
+	var names []string
+	for _, c := range report.Checks {
+		names = append(names, c.Name)
+		if c.Status != "ok" || c.Detail == "" {
+			t.Errorf("check = %+v, want ok with detail", c)
+		}
+	}
+	want := []string{"config-root", "cli:agy", "cli:claude", "cli:codex", "cli:kimi",
+		"files:clis", "files:presets", "files:roles.d", "files:hooks.d", "config.yaml", "gig.yaml", "model-cache"}
+	if !slices.Equal(names, want) {
+		t.Errorf("checks = %v, want %v", names, want)
+	}
+	if f.ran() {
+		t.Error("doctor launched an agent")
+	}
+}
+
+func TestDoctor_MissingUsedAndUnusedCLIs(t *testing.T) {
+	f := doctorAgents(t, "codex")
+	o := f.opts("PATH=" + f.bin)
+	r := doctorResult(t, o, 0)
+	requireDoctorLine(t, r.stdout, `WARN +cli codex +"codex".*`)
+	writePreset(t, o.home, "mine", "roles: {worker: {cli: codex}}\n")
+	writeConfig(t, o.home, "preset: mine\n")
+	r = doctorResult(t, o, 1)
+	requireDoctorLine(t, r.stdout, `FAIL +cli codex +"codex".*worker.*`)
+	requireDoctorCheck(t, doctorJSON(t, o, 1), "cli:codex", "fail", "worker")
+}
+
+func TestDoctor_EnvironmentReferences(t *testing.T) {
+	f := doctorAgents(t)
+	writeCLI(t, f.home, "moonshot", moonshotDef)
+	o := f.opts("PATH=" + f.bin)
+	requireDoctorCheck(t, doctorJSON(t, o, 0), "env:moonshot", "warn", "$MOONSHOT_API_KEY")
+	writePreset(t, o.home, "mine", "roles: {worker: {cli: moonshot}}\n")
+	writeConfig(t, o.home, "preset: mine\n")
+	r := doctorResult(t, f.opts("PATH="+f.bin, "MOONSHOT_API_KEY="), 1)
+	requireDoctorLine(t, r.stdout, `FAIL +env moonshot +.*\$MOONSHOT_API_KEY.*worker.*`)
+	requireDoctorCheck(t, doctorJSON(t, o, 1), "env:moonshot", "fail", "$MOONSHOT_API_KEY")
+	const secret = "fake-moonshot-value-for-test"
+	o = f.opts("PATH="+f.bin, "MOONSHOT_API_KEY="+secret)
+	human := doctorResult(t, o, 0)
+	requireDoctorLine(t, human.stdout, `OK +env moonshot +.*`)
+	machine := doctorResult(t, o, 0, "--json")
+	for _, r := range []result{human, machine} {
+		if strings.Contains(r.stdout+r.stderr, secret) {
+			t.Error("doctor printed the value of a referenced variable")
+		}
+	}
+	requireDoctorCheck(t, doctorJSON(t, o, 0), "env:moonshot", "ok", "$MOONSHOT_API_KEY")
+}
+
+func TestDoctor_ReportsLoaderAndConfigurationWarnings(t *testing.T) {
+	f := doctorAgents(t)
+	o := f.opts("PATH=" + f.bin)
+	broken := writePreset(t, o.home, "broken", "roles: [")
+	writeConfig(t, o.home, "preset: gone\n")
+	writeFile(t, hookFilePath(o.home, "missing"), "argv: [missing-hook-binary]\n")
+	r := doctorResult(t, o, 0)
+	for _, pattern := range []string{
+		`WARN +presets/ +skipping .*broken.yaml: .+`,
+		`WARN +config.yaml +names preset "gone", which is not defined`,
+		`WARN +hook missing +"missing-hook-binary".+`,
+		`[0-9]+ checks: [0-9]+ ok, 3 warn, 0 fail`,
+	} {
+		requireDoctorLine(t, r.stdout, pattern)
+	}
+	report := doctorJSON(t, o, 0)
+	requireDoctorCheck(t, report, "files:presets", "warn", "skipping "+broken)
+	requireDoctorCheck(t, report, "config.yaml", "warn", `"gone"`)
+	requireDoctorCheck(t, report, "hook:missing", "warn", "missing-hook-binary")
+
+	machine := writeConfig(t, o.home, "preset: [")
+	repo := writeFile(t, filepath.Join(o.dir, "gig.yaml"), "preset: also-gone\n")
+	report = doctorJSON(t, o, 0)
+	requireDoctorCheck(t, report, "files:presets", "warn", "skipping "+broken)
+	requireDoctorCheck(t, report, "config.yaml", "warn", "skipping "+machine)
+	requireDoctorCheck(t, report, "gig.yaml", "warn", "also-gone")
+	if report.Here == nil || len(report.Here.Sources) != 4 || report.Here.Sources[2].Outcome != `named "also-gone" (not defined)` {
+		t.Errorf("Here does not explain the undefined preset from %s: %+v", repo, report.Here)
+	}
+}
+
+func TestDoctor_Here(t *testing.T) {
+	f := doctorAgents(t)
+	h := newHookFixture(t)
+	h.home = f.home
+	h.register("silent", h.script("silent", "exit 0"))
+	o := h.opts("PATH=" + f.bin + ":/usr/bin:/bin")
+	r := doctorResult(t, o, 0)
+	requireDoctorLine(t, r.stdout, ` +hook silent +nothing to say`)
+	requireDoctorLine(t, r.stdout, `\* +built-in +named "claude"`)
+	report := doctorJSON(t, o, 0)
+	want := []doctorSource{
+		{Source: "hook", Name: "silent", Outcome: "nothing to say"},
+		{Source: "config", Outcome: "names no preset"},
+		{Source: "repo", Outcome: "none found"},
+		{Source: "built-in", Outcome: `named "claude"`, Used: true},
+	}
+	if report.Here == nil || report.Here.Role != "session" || report.Here.Preset != "claude" ||
+		!slices.Equal(report.Here.Sources, want) {
+		t.Errorf("Here = %+v, want session and claude with sources %+v", report.Here, want)
+	}
+}
+
+func TestDoctor_HereUsesOnlyTheRosterHookRuns(t *testing.T) {
+	f := doctorAgents(t)
+	h := newHookFixture(t)
+	h.home = f.home
+	h.register("a-winner", h.script("a-winner", `echo run >> "$GIG_HOOK_REC/count"
+echo '{"preset":"claude-codex","source":"group infra"}'`))
+	h.answering("b-unused", `{"preset":"codex"}`)
+	writeRoles(t, f.home, "test", "roles: {triage: {}}\n")
+	o := h.opts("PATH=" + f.bin + ":/usr/bin:/bin")
+	r := doctorResult(t, o, 0)
+	requireDoctorLine(t, r.stdout, `\* +hook a-winner \(group infra\) +named "claude-codex"`)
+	requireDoctorLine(t, r.stdout, ` +hook b-unused +not asked`)
+	if n := strings.Count(h.recorded("count"), "run\n"); n != len(shippedRoleNames)+1 || h.ran("b-unused") {
+		t.Errorf("a-winner ran %d times, b-unused ran: %t", n, h.ran("b-unused"))
+	}
+}
+
+func TestDoctor_HereReportsTimeout(t *testing.T) {
+	f := doctorAgents(t)
+	h := newHookFixture(t)
+	h.home = f.home
+	h.register("slow", h.script("slow", "sleep 5"))
+	o := h.opts("PATH=" + f.bin + ":/usr/bin:/bin")
+	r := doctorResult(t, o, 0)
+	requireDoctorLine(t, r.stdout, ` +hook slow +timed out`)
+	requireDoctorLine(t, r.stdout, `\* +built-in +named "claude"`)
+}
+
+func TestDoctor_ContinuesAfterRoleFails(t *testing.T) {
+	f := doctorAgents(t, "codex")
+	o := f.opts("PATH=" + f.bin)
+	writePreset(t, o.home, "mine", "roles: {session: {cli: nonexistent}, worker: {cli: codex}}\n")
+	writeConfig(t, o.home, "preset: mine\n")
+	report := doctorJSON(t, o, 1)
+	requireDoctorCheck(t, report, "role:session", "fail", `unknown CLI "nonexistent"`)
+	requireDoctorCheck(t, report, "cli:codex", "fail", "worker")
+	requireDoctorCheck(t, report, "model-cache", "ok", "(absent)")
+	if report.Here == nil || report.Here.Preset != "mine" || len(report.Here.Sources) == 0 || !report.Here.Sources[0].Used {
+		t.Errorf("Here lost the session's preset selection: %+v", report.Here)
+	}
+}
+
+func TestDoctor_DoesNotDiscoverOrChangeState(t *testing.T) {
+	m := newModelsEnv(t)
+	for _, name := range []string{"agy", "claude", "kimi"} {
+		m.script(name, "exit 0")
+	}
+	path := m.good("probe")
+	m.cli("probe", path)
+	state := filepath.Join(m.home, "custom-state")
+	o := m.opts("PATH="+m.tools, "XDG_STATE_HOME="+state)
+	before := snapshotFiles(t, m.home)
+	doctorResult(t, o, 0)
+	doctorJSON(t, o, 0)
+	if m.runs("probe")+m.runs("codex")+m.runs("claude")+m.runs("agy")+m.runs("kimi") != 0 {
+		t.Error("doctor ran an agent or a discovery command")
+	}
+	if !reflect.DeepEqual(snapshotFiles(t, m.home), before) || exists(state) {
+		t.Error("doctor changed HOME or created the state directory")
+	}
+}
+
+func TestDoctor_ConfigRootAndCacheAreDirectories(t *testing.T) {
+	f := doctorAgents(t)
+	state := filepath.Join(f.home, "state")
+	o := f.opts("PATH="+f.bin, "XDG_STATE_HOME="+state)
+	root := writeFile(t, filepath.Join(f.home, ".config", "gig"), "not a directory")
+	cache := writeFile(t, filepath.Join(state, "gig", "models"), "not a directory")
+	report := doctorJSON(t, o, 1)
+	requireDoctorCheck(t, report, "config-root", "fail", root)
+	requireDoctorCheck(t, report, "model-cache", "warn", cache)
+}
+
+func TestDoctor_NoHome(t *testing.T) {
+	o := opts{noHome: true, env: []string{"PATH=" + t.TempDir()}}
+	r := doctorResult(t, o, 1)
+	requireDoctorLine(t, r.stdout, `FAIL +config root +.*\$HOME is not set.*`)
+	requireDoctorLine(t, r.stdout, `1 checks: 0 ok, 0 warn, 1 fail`)
+	if strings.Count(r.stdout, "\n") != 2 {
+		t.Errorf("want only the config-root check and summary: %q", r.stdout)
+	}
+	report := doctorJSON(t, o, 1)
+	if len(report.Checks) != 1 || report.Here != nil {
+		t.Errorf("want only one check and a null Here: %+v", report)
+	}
+}
+
+func TestDoctor_Usage(t *testing.T) {
+	for _, arg := range []string{"extra", "--bogus"} {
+		r := run(t, "doctor", arg, "--json")
+		code, _ := errorEnvelope(t, r)
+		if r.exit != 2 || code != "usage" || !strings.HasPrefix(r.stderr, "gig: ") {
+			t.Errorf("doctor %s: %+v, error code %q", arg, r, code)
+		}
+	}
+}

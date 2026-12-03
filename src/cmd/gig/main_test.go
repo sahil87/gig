@@ -313,7 +313,7 @@ func TestHelpDump_Envelope(t *testing.T) {
 			}
 		}
 	}
-	for _, want := range []string{"skill", "update", "who", "clis", "preset", "start", "run", "hook", "role", "models"} {
+	for _, want := range []string{"skill", "update", "who", "clis", "preset", "start", "run", "hook", "role", "models", "doctor"} {
 		if !names[want] {
 			t.Errorf("tree missing %q: %v", want, names)
 		}
@@ -328,6 +328,39 @@ func TestHelpDump_Envelope(t *testing.T) {
 	}
 	if strings.Contains(run(t, "--help").stdout, "help-dump") {
 		t.Error("help-dump must stay hidden from --help")
+	}
+}
+
+func TestHelp_DescribesDoctorAndInstalledCLIs(t *testing.T) {
+	o := opts{env: []string{"PATH=" + t.TempDir()}}
+	for _, tc := range []struct {
+		command []string
+		text    []string
+	}{
+		{nil, []string{"gig doctor"}},
+		{[]string{"doctor"}, []string{"read-only", "Examples:", "Exit codes", "0", "1", "2"}},
+		{[]string{"clis"}, []string{"INSTALLED", "start", "PATH"}},
+	} {
+		r := runEnv(t, o, append(tc.command, "--help")...)
+		if r.exit != 0 || r.stderr != "" {
+			t.Errorf("help for %v: exit %d, stderr %q", tc.command, r.exit, r.stderr)
+		}
+		for _, phrase := range tc.text {
+			if !strings.Contains(r.stdout, phrase) {
+				t.Errorf("help for %v lacks %q", tc.command, phrase)
+			}
+		}
+	}
+}
+
+func TestDocs_DescribeDoctorAndInstalledCLIs(t *testing.T) {
+	for _, path := range []string{"README.md", "docs/site/skill.md"} {
+		content := readFile(t, filepath.Join("..", "..", "..", path))
+		for _, phrase := range []string{"gig doctor", "INSTALLED"} {
+			if !strings.Contains(content, phrase) {
+				t.Errorf("%s lacks %q", path, phrase)
+			}
+		}
 	}
 }
 

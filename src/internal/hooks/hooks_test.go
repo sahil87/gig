@@ -165,6 +165,52 @@ func TestRun_UndefinedPresetTriesNextHook(t *testing.T) {
 	}
 }
 
+func TestRun_RecordsEachAskedHook(t *testing.T) {
+	mark := filepath.Join(t.TempDir(), "after-winner")
+	s := set(map[string][]string{
+		"a": sh(`exit 0`),
+		"b": sh(`echo '{"preset":"nope","source":"old context"}'`),
+		"c": {"/nonexistent/gig-hook"},
+		"d": sh(`exit 7`),
+		"e": sh(`echo bad-json`),
+		"f": sh(`echo '{"preset":"a/b"}'`),
+		"g": sh(`sleep 5`),
+		"h": sh(`echo '{"preset":"codex","source":"new context"}'`),
+		"i": sh(`: > "$0"`, mark),
+	})
+	out := s.Run("session", t.TempDir(), usableOnly("codex"))
+	want := []struct {
+		hook, kind, preset, source, reason string
+	}{
+		{hook: "a", kind: "silent"},
+		{hook: "b", kind: "undefined", preset: "nope", source: "old context"},
+		{hook: "c", kind: "failed", reason: "could not start:"},
+		{hook: "d", kind: "failed", reason: "exited with status 7"},
+		{hook: "e", kind: "failed", reason: "printed invalid output"},
+		{hook: "f", kind: "failed", reason: "answered an invalid preset name"},
+		{hook: "g", kind: "timed-out"},
+		{hook: "h", kind: "named", preset: "codex", source: "new context"},
+	}
+	if len(out.Records) != len(want) {
+		t.Fatalf("records = %+v, want %d records", out.Records, len(want))
+	}
+	for i, w := range want {
+		r := out.Records[i]
+		if r.Hook != w.hook || string(r.Kind) != w.kind || r.Preset != w.preset || r.Source != w.source ||
+			(w.reason == "" && r.Reason != "") || !strings.HasPrefix(r.Reason, w.reason) {
+			t.Errorf("record %d = %+v, want %+v", i, r, w)
+		}
+	}
+	if _, err := os.Stat(mark); !os.IsNotExist(err) {
+		t.Errorf("hook after the winner ran or could not be checked: %v", err)
+	}
+	if out.Winner == nil || *out.Winner != (Answer{"h", "codex", "new context"}) ||
+		out.Undefined == nil || *out.Undefined != (Answer{"b", "nope", "old context"}) ||
+		len(out.Warnings) != 6 {
+		t.Errorf("winner, undefined or warnings changed: %+v", out)
+	}
+}
+
 func TestRun_NoHooksNoOutcome(t *testing.T) {
 	out := (&Set{}).Run("worker", t.TempDir(), usableOnly())
 	if out.Winner != nil || out.Undefined != nil || len(out.Warnings) != 0 {
