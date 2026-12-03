@@ -1,4 +1,5 @@
-description: "Claude Code — flags from fab 2.31.1 defaults.yaml (clis.claude), checked against claude 2.1.325"
+# Flags from fab 2.31.1 defaults.yaml (clis.claude), checked against claude 2.1.325.
+description: "Claude Code"
 start: [claude, --permission-mode, bypassPermissions, -n, "{dir}", --model, "{model}", --effort, "{effort}"]
 run: [claude, -p, --permission-mode, bypassPermissions, --model, "{model}", --effort, "{effort}"]
 prompt: stdin

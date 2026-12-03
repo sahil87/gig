@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"iter"
 
 	"github.com/spf13/cobra"
 
@@ -9,21 +10,32 @@ import (
 	"github.com/sahil87/gig/internal/resolve"
 )
 
+// roster resolves the registered roles in order as the caller consumes them.
+func (l *loadedLookup) roster(flags resolve.Flags) iter.Seq[resolve.RoleOutcome] {
+	return func(yield func(resolve.RoleOutcome) bool) {
+		for _, role := range l.roles.List() {
+			out, err := l.resolve(role.Name, flags)
+			if !yield(resolve.RoleOutcome{Name: role.Name, Outcome: out, Err: err}) {
+				return
+			}
+		}
+	}
+}
+
 // runRoster resolves the roles in registry order before printing any rows.
 func runRoster(cmd *cobra.Command, req lookupRequest) error {
 	lookup, err := loadLookup()
 	if err != nil {
 		return err
 	}
-	roles := lookup.roles.List()
-	entries := make([]resolve.RosterEntry, 0, len(roles))
+	entries := []resolve.RosterEntry{}
 	warnings := lookup.loadingWarnings
-	for _, role := range roles {
-		out, err := lookup.resolve(role.Name, req.flags)
-		if err != nil {
+	for role := range lookup.roster(req.flags) {
+		if role.Err != nil {
 			printWarnings(cmd, uniqueWarnings(warnings))
-			return err
+			return role.Err
 		}
+		out := role.Outcome
 		entries = append(entries, resolve.RosterEntry{Decision: out.Decision, Sources: out.Sources})
 		warnings = append(warnings, out.Warnings...)
 	}

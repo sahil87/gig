@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sahil87/gig/internal/clis"
+	"github.com/sahil87/gig/internal/doctor"
 	"github.com/sahil87/gig/internal/presets"
 	"github.com/sahil87/gig/internal/resolve"
 )
@@ -19,6 +20,27 @@ func TestCLIList_AlignsInstalledColumn(t *testing.T) {
 		"claude   shipped   yes         Claude Code\n"
 	if got != want {
 		t.Errorf("CLIList = %q, want %q", got, want)
+	}
+}
+
+func TestDoctor_AlignsChecksAndMarksTheWinningSource(t *testing.T) {
+	got := Doctor(doctor.Report{
+		Checks: []doctor.Check{
+			{Name: "config-root", Status: doctor.OK, Detail: "/home/u/.config/gig"},
+			{Name: "files:presets", Status: doctor.Warn, Detail: "skipping a\nb"},
+		},
+		Here: &doctor.Here{Sources: []doctor.HereSource{
+			{Source: "hook", Name: "team", Detail: "infra", Outcome: `named "codex"`, Used: true},
+			{Source: "config", Outcome: "names no preset"},
+		}},
+	})
+	want := "OK     config root   /home/u/.config/gig\n" +
+		"WARN   presets/      skipping a\\nb\n" +
+		"2 checks: 1 ok, 1 warn, 0 fail\n\nHere\n" +
+		"*   hook team (infra)   named \"codex\"\n" +
+		"    config.yaml         names no preset\n"
+	if got != want {
+		t.Errorf("Doctor = %q, want %q", got, want)
 	}
 }
 

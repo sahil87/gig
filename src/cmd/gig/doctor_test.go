@@ -179,13 +179,24 @@ func TestDoctor_ReportsLoaderAndConfigurationWarnings(t *testing.T) {
 
 	machine := writeConfig(t, o.home, "preset: [")
 	repo := writeFile(t, filepath.Join(o.dir, "gig.yaml"), "preset: also-gone\n")
+	badCLI := writeCLI(t, o.home, "bad", "start: []\n")
+	badRoles := writeRoles(t, o.home, "bad", "roles: [")
+	badHook := writeFile(t, hookFilePath(o.home, "bad"), "argv: []\n")
 	report = doctorJSON(t, o, 0)
 	requireDoctorCheck(t, report, "files:presets", "warn", "skipping "+broken)
+	requireDoctorCheck(t, report, "files:clis", "warn", "skipping "+badCLI)
+	requireDoctorCheck(t, report, "files:roles.d", "warn", "skipping "+badRoles)
+	requireDoctorCheck(t, report, "files:hooks.d", "warn", "skipping "+badHook)
 	requireDoctorCheck(t, report, "config.yaml", "warn", "skipping "+machine)
 	requireDoctorCheck(t, report, "gig.yaml", "warn", "also-gone")
 	if report.Here == nil || len(report.Here.Sources) != 4 || report.Here.Sources[2].Outcome != `named "also-gone" (not defined)` {
 		t.Errorf("Here does not explain the undefined preset from %s: %+v", repo, report.Here)
 	}
+
+	writeFile(t, repo, "preset: [")
+	report = doctorJSON(t, o, 0)
+	requireDoctorCheck(t, report, "gig.yaml", "warn", "skipping "+repo)
+	requireDoctorCheck(t, report, "files:presets", "warn", "skipping "+broken)
 }
 
 func TestDoctor_Here(t *testing.T) {

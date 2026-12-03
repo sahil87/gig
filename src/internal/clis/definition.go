@@ -80,11 +80,12 @@ type Summary struct {
 	Description string `json:"description"`
 	Extends     string `json:"extends,omitempty"`
 	Can         Can    `json:"can"`
+	Installed   bool   `json:"installed"`
 }
 
 // Summary returns the list view of d.
 func (d *Definition) Summary() Summary {
-	return Summary{d.Name, d.Source, d.Path, d.Description, d.Extends, d.Can}
+	return Summary{Name: d.Name, Source: d.Source, Path: d.Path, Description: d.Description, Extends: d.Extends, Can: d.Can}
 }
 
 // Full is the `gig clis show` view: the flattened definition with its

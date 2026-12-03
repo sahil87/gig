@@ -35,9 +35,11 @@ type entry struct {
 // and the user's, with the user's winning a name over the repo's and neither
 // able to redefine a shipped one.
 type Set struct {
-	Warnings []string       // problems found while loading, without "warning:"
-	Machine  config.Machine // config.yaml
-	Repo     RepoFile       // the nearest gig.yaml
+	Warnings     []string       // all loading problems in report order, without "warning:"
+	UserWarnings []string       // problems from presets/
+	RepoWarnings []string       // problems from gig.yaml
+	Machine      config.Machine // config.yaml
+	Repo         RepoFile       // the nearest gig.yaml
 
 	root    string
 	entries map[string]*entry // every effective definition, usable or not
@@ -67,12 +69,19 @@ func Load(root, cwd string) (*Set, error) {
 	return s, nil
 }
 
-func (s *Set) warn(format string, args ...any) {
-	s.Warnings = append(s.Warnings, fmt.Sprintf(format, args...))
+func (s *Set) warn(source, format string, args ...any) {
+	warning := fmt.Sprintf(format, args...)
+	s.Warnings = append(s.Warnings, warning)
+	switch source {
+	case SourceUser:
+		s.UserWarnings = append(s.UserWarnings, warning)
+	case SourceRepo:
+		s.RepoWarnings = append(s.RepoWarnings, warning)
+	}
 }
 
-func (s *Set) warnReserved(name, path string) {
-	s.warn("preset %q in %s ignored: shipped presets cannot be redefined", name, path)
+func (s *Set) warnReserved(source, name, path string) {
+	s.warn(source, "preset %q in %s ignored: shipped presets cannot be redefined", name, path)
 }
 
 func loadShipped() (map[string]*entry, error) {
@@ -125,13 +134,13 @@ func (s *Set) loadUser(dir string) map[string]*entry {
 		path := filepath.Join(dir, f.Name())
 		switch {
 		case !roles.ValidName(name):
-			s.warn("skipping %s: %q is not a valid preset name", path, name)
+			s.warn(SourceUser, "skipping %s: %q is not a valid preset name", path, name)
 		case isShippedName(name):
-			s.warnReserved(name, path)
+			s.warnReserved(SourceUser, name, path)
 		default:
 			p, err := readUserFile(path)
 			if err != nil {
-				s.warn("skipping %s: %v", path, err)
+				s.warn(SourceUser, "skipping %s: %v", path, err)
 				continue
 			}
 			out[name] = &entry{preset: p, source: SourceUser, path: path}
@@ -155,7 +164,8 @@ func (s *Set) flattenAll() {
 	for _, name := range sortedNames(s.entries) {
 		flat, err := flatten(name, s.get)
 		if err != nil {
-			s.warn("preset %q%s is unusable: %v", name, s.entries[name].where(), err)
+			entry := s.entries[name]
+			s.warn(entry.source, "preset %q%s is unusable: %v", name, entry.where(), err)
 			continue
 		}
 		s.flat[name] = flat

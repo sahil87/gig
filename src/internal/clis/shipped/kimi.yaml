@@ -1,4 +1,6 @@
-description: "Kimi CLI — flags from fab 2.31.1 defaults.yaml (clis.kimi), checked against kimi 2.7.3; ships no model, so kimi uses the user's default_model"
+# Flags from fab 2.31.1 defaults.yaml (clis.kimi), checked against kimi 2.7.3.
+# This definition ships no model, so kimi uses the user's default_model.
+description: "Kimi CLI; uses your default_model unless a preset names a model"
 start: [kimi, --auto, -m, "{model}"]
 run: [kimi, -m, "{model}"]
 prompt: "flag:-p"

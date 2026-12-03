@@ -81,18 +81,18 @@ func (s *Set) loadRepo(cwd string) map[string]*entry {
 	s.Repo.Path = path
 	data, err := os.ReadFile(path)
 	if err != nil {
-		s.warn("skipping %s: %v", path, err)
+		s.warn(SourceRepo, "skipping %s: %v", path, err)
 		return out
 	}
 	var doc yaml.Node
 	if err := yaml.NewDecoder(bytes.NewReader(data)).Decode(&doc); err != nil {
 		if !errors.Is(err, io.EOF) { // an empty file is fine
-			s.warn("skipping %s: invalid YAML: %s", path, oneLine(err.Error()))
+			s.warn(SourceRepo, "skipping %s: invalid YAML: %s", path, oneLine(err.Error()))
 		}
 		return out
 	}
 	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
-		s.warn("skipping %s: expected a mapping with the keys %q and %q", path, keyPreset, keyPresets)
+		s.warn(SourceRepo, "skipping %s: expected a mapping with the keys %q and %q", path, keyPreset, keyPresets)
 		return out
 	}
 	pairs := doc.Content[0].Content
@@ -101,12 +101,12 @@ func (s *Set) loadRepo(cwd string) map[string]*entry {
 		switch key {
 		case keyPreset:
 			if err := value.Decode(&s.Repo.Preset); err != nil {
-				s.warn("%s: key %q ignored: the value must be a preset name", path, key)
+				s.warn(SourceRepo, "%s: key %q ignored: the value must be a preset name", path, key)
 			}
 		case keyPresets:
 			s.readRepoPresets(path, value, out)
 		default:
-			s.warn("%s: key %q ignored", path, key)
+			s.warn(SourceRepo, "%s: key %q ignored", path, key)
 		}
 	}
 	return out
@@ -115,20 +115,20 @@ func (s *Set) loadRepo(cwd string) map[string]*entry {
 // readRepoPresets reads the `presets:` map of a gig.yaml into out.
 func (s *Set) readRepoPresets(path string, node *yaml.Node, out map[string]*entry) {
 	if node.Kind != yaml.MappingNode {
-		s.warn("%s: key %q ignored: expected a map of preset names", path, keyPresets)
+		s.warn(SourceRepo, "%s: key %q ignored: expected a map of preset names", path, keyPresets)
 		return
 	}
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		name := node.Content[i].Value
 		switch {
 		case !roles.ValidName(name):
-			s.warn("skipping preset %q in %s: not a valid preset name", name, path)
+			s.warn(SourceRepo, "skipping preset %q in %s: not a valid preset name", name, path)
 		case isShippedName(name):
-			s.warnReserved(name, path)
+			s.warnReserved(SourceRepo, name, path)
 		default:
 			p, err := decodeNode(node.Content[i+1])
 			if err != nil {
-				s.warn("skipping preset %q in %s: %v", name, path, err)
+				s.warn(SourceRepo, "skipping preset %q in %s: %v", name, path, err)
 				continue
 			}
 			out[name] = &entry{preset: p, source: SourceRepo, path: path}

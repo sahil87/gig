@@ -1,4 +1,6 @@
-description: "agy (Gemini) — flags from fab 2.31.1 defaults.yaml (clis.agy); not checked — not installed on the authoring machine"
+# Flags from fab 2.31.1 defaults.yaml (clis.agy).
+# agy was not checked because it was not installed on the authoring machine.
+description: "agy (Gemini)"
 start: [agy, --dangerously-skip-permissions, --model, "{model}"]
 run: [agy, --dangerously-skip-permissions, --print-timeout, 120m, --model, "{model}"]
 prompt: "flag:-p"

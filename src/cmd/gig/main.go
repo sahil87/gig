@@ -19,19 +19,19 @@ var version = "dev"
 func main() {
 	root := newRootCmd(os.Args[1:])
 	if err := root.Execute(); err != nil {
-		var agent *exitCodeError
-		if errors.As(err, &agent) {
-			os.Exit(agent.code) // the agent's exit code; gig prints nothing
+		var exit *exitCodeError
+		if errors.As(err, &exit) {
+			os.Exit(exit.code)
 		}
 		os.Exit(report(err, os.Args[1:], os.Stdout, os.Stderr))
 	}
 }
 
-// exitCodeError carries the exit code of the agent `gig run` waited for. It
-// is not a gig failure, so main exits with it without a message or envelope.
+// exitCodeError gives main a status to return silently after output has
+// already been handled.
 type exitCodeError struct{ code int }
 
-func (e *exitCodeError) Error() string { return fmt.Sprintf("the agent exited with status %d", e.code) }
+func (e *exitCodeError) Error() string { return fmt.Sprintf("exit status %d", e.code) }
 
 func newRootCmd(rawArgs []string) *cobra.Command {
 	root := &cobra.Command{
@@ -47,6 +47,8 @@ Command names take precedence. An unknown first word is a usage error.
 
 gig completion <shell> prints a script that completes commands, roles, presets,
 CLIs, models and efforts.
+
+gig doctor checks the local setup and explains which preset applies here.
 
 gig is the one place that answers "which agent CLI, model and effort for this
 role, here?" so that tools (fab, hexokit) and people ask the same
@@ -74,6 +76,7 @@ that assign them to roles (preset), let a tool register the roles it uses
 		start,
 		run,
 		clisCmd(),
+		doctorCmd(),
 		modelsCmd(),
 		presetCmd(),
 		roleCmd(),

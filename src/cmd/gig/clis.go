@@ -6,6 +6,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/sahil87/gig/internal/clis"
+	"github.com/sahil87/gig/internal/launch"
 	"github.com/sahil87/gig/internal/render"
 )
 
@@ -17,6 +18,9 @@ func clisCmd() *cobra.Command {
 		Long: `List every agent CLI definition, shipped and user, sorted by name. User files
 in ~/.config/gig/clis/ override a shipped definition of the same name or add a
 new CLI. An invalid user file is skipped with a warning.
+
+INSTALLED is yes when the launch lookup finds the definition's start executable
+on PATH or at its explicit path.
 
 Exit codes: 0 success, 1 no $HOME, 2 usage error.`,
 		Example: `  gig clis
@@ -30,14 +34,15 @@ Exit codes: 0 success, 1 no $HOME, 2 usage error.`,
 			}
 			printWarnings(cmd, defs.Warnings)
 			list := defs.List()
+			summaries := make([]clis.Summary, len(list))
+			for i, d := range list {
+				summaries[i] = d.Summary()
+				summaries[i].Installed = launch.Installed(d)
+			}
 			if asJSON {
-				summaries := make([]clis.Summary, len(list))
-				for i, d := range list {
-					summaries[i] = d.Summary()
-				}
 				return writeEnvelope(cmd, summaries, nil, defs.Warnings)
 			}
-			_, err = fmt.Fprint(cmd.OutOrStdout(), render.CLIList(list))
+			_, err = fmt.Fprint(cmd.OutOrStdout(), render.CLIList(summaries))
 			return err
 		},
 	}

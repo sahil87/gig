@@ -233,6 +233,7 @@ func roleOf(positional []string) (string, error) {
 // role resolved in one invocation.
 type loadedLookup struct {
 	*lookupContext
+	hooks           *hooks.Set
 	deps            resolve.Deps
 	loadingWarnings []string
 }
@@ -245,6 +246,7 @@ func loadLookup() (*loadedLookup, error) {
 	hookSet := hooks.Load(ctx.root)
 	return &loadedLookup{
 		lookupContext:   ctx,
+		hooks:           hookSet,
 		deps:            resolve.Deps{Known: ctx.roles.Known, Hooks: hookSet},
 		loadingWarnings: append(ctx.warnings(), hookSet.Warnings...),
 	}, nil
