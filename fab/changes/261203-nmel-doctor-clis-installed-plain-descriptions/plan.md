@@ -15,6 +15,15 @@ the standards and consumer findings; this plan restates what review checks again
 `gig clis` SHALL print an `INSTALLED` column between `SOURCE` and `DESCRIPTION` holding `yes` or
 `no`, and each `gig clis --json` entry SHALL carry `installed` (boolean). A definition is installed
 when the first element of its flattened `start` is found by `launch.Find`, the lookup a launch uses.
+The executable is the one a launch would run: `start` is substituted and its empty arguments
+dropped exactly as a launch does it (the same `clis.Substitute`), and the first argument that is
+left is looked up, which is not always the first one written. `gig clis` uses only values
+it knows without a lookup: `{dir}` is the working directory's base name, `{role}` is `session`, and
+`{model}` and `{effort}` are the definition's own `session` entry. `gig clis` MUST NOT load
+presets, run a hook or resolve a role for this, and reads the working directory only when a
+definition's `start` holds `{dir}`; when that read fails, that definition is `installed: false`
+and the command still succeeds. Doctor's `cli:<name>` check for a CLI that a role resolves to uses
+that role's resolved `start` command; for a CLI no role uses it applies the `gig clis` rule.
 Every field an entry carried before (`name`, `source`, `path?`, `description`, `extends?`, `can`)
 MUST keep its name, type and meaning. `gig clis show` MUST NOT change.
 
@@ -66,7 +75,15 @@ Doctor SHALL report these checks in this order, each `ok`, `warn` or `fail`:
 | `role:<name>`, only for a role that fails to resolve | — | — | the resolution error |
 
 "The roster here" is every known role resolved with no flags from the current directory, hooks
-included, through the lookup path `gig who --all` uses. A value of an environment variable MUST
+included, through the lookup path `gig who --all` uses. A user directory (`clis/`, `presets/`,
+`roles.d/`, `hooks.d/`) that exists and cannot be read is a `warn` on its `files:<dir>` check with
+the read error; an absent directory is `ok`. A user directory that is a dangling symbolic link is not absent: it
+is a `warn` with the read error. The same holds for `config.yaml`: a path that exists as a link or cannot be opened is a
+`config.yaml` `warn` naming the path and the read error, and only a file that is not there at all
+is "names none". A config root that is a dangling symbolic link is a
+`config-root` `fail`, and a model cache directory that is one is a `model-cache` `warn`: neither
+is "absent". These directory findings are doctor's alone; a lookup (`who`, `start`, `run`, the
+roster) prints nothing new for them. A value of an environment variable MUST
 NOT appear in any output. The model cache probe MUST NOT create a file.
 
 - **GIVEN** `config.yaml` naming a user preset whose `worker` uses `codex`, and no `codex` on `PATH`
@@ -134,6 +151,11 @@ present on hook entries only; exactly one entry has `used: true`. The envelope h
 `sources` and `warnings` is `[]`. When a check fails the same success envelope is printed and the
 process exits 1 with nothing after it: no `gig:` line and no error envelope. A usage error prints
 the error envelope and exits 2.
+
+- **GIVEN** any `gig doctor --json` run
+- **WHEN** the raw JSON is read
+- **THEN** every `here.sources` entry has the key `used` (an explicit `false` on the losers), a
+  non-hook entry has no `name` key, and with no `$HOME` the key `here` is present with value `null`
 
 - **GIVEN** a `FAIL` condition (R4's first scenario)
 - **WHEN** `gig doctor --json` runs
@@ -217,9 +239,10 @@ loads the lookup context, resolves the roster and prints.
 `internal/doctor` load config itself (a second loading path beside `loadLookup`).
 *Introduced by*: 261203-nmel-doctor-clis-installed-plain-descriptions
 
-#### Installed is `launch.Find` on `start[0]`
-**Decision**: `launch.Installed(def)` wraps `launch.Find(def.Name, def.Start)`; `gig clis` and
-doctor both call it. `clis.Summary` carries the result, set by the command.
+#### Installed uses `launch.Find` after placeholder substitution
+**Decision**: `gig clis` and doctor's unused-CLI check substitute the definition's session defaults.
+For a used CLI, doctor checks the roster's resolved start arguments. Both forms use `launch.Find`,
+and the listing sets the boolean on `clis.Summary`.
 **Why**: One lookup for "would a launch find this binary"; `internal/clis` cannot import
 `internal/launch` (launch imports clis).
 **Rejected**: A second `exec.LookPath` call in `clis` or `doctor`, which could drift from the launch.
@@ -270,83 +293,146 @@ error envelope would hide the checks.
 - [x] T014 Update `docs/site/skill.md` (describe `gig doctor` and `INSTALLED`, at most 150 lines by tightening existing lines), run `just sync-skill`, and update `README.md` (command list and the `gig clis` line) <!-- R11 -->
 - [x] T015 Run `gofmt -l src`, `cd src && go vet ./...` and `just test` until clean, then commit the code and docs in one or more commits that follow the `test:` commit (`feat:` for code, `docs:` for docs-only) <!-- R12 -->
 
+### Phase 5: Rework after review cycle 1
+
+<!-- rework: review cycle 1 failed with seven must-fix findings; see .fab-dispatch/nmel/apply-continuation.md -->
+
+- [x] T016 Failing tests first, in their own `test:` commit before any fix. In `src/cmd/gig/doctor_test.go` and `src/cmd/gig/clis_test.go`: an existing but unreadable `clis/`, `presets/`, `roles.d/` and `hooks.d/` each give a `files:<dir>` `warn` (skip when running as root) while an absent directory stays `ok`; a dangling symlink as the config root gives `config-root` `fail` and as the model cache directory gives `model-cache` `warn`; a definition whose `start[0]` holds a placeholder (`agent-{dir}`) with the substituted binary on `PATH` is `installed: true` in `gig clis --json` and `ok` in doctor, in agreement with `gig start`; the JSON assertions decode the raw envelope and check key presence (`used` present and `false` on losing sources, `name` absent on non-hook sources, `here` present and `null` with no `$HOME`); a lookup (`gig who`) prints no new warning for an unreadable user directory <!-- R1 --> <!-- R4 --> <!-- R7 --> <!-- R12 -->
+- [x] T017 Make an unreadable user directory visible to doctor: the `clis`, `presets`, `roles` and `hooks` loaders keep a directory-read error (not-exist stays empty) where doctor can read it, without adding it to the warnings a lookup prints; `src/internal/doctor` reports it on the matching `files:<dir>` check <!-- R4 -->
+- [x] T018 Substitute placeholders before the installed lookup: `launch.Installed` in `src/internal/launch/launch.go` and the CLI check in `src/internal/doctor/report.go` look up the executable a launch would, per the amended R1 <!-- R1 --> <!-- R4 -->
+- [x] T019 Tell a dangling symlink from an absent path in `src/internal/doctor/files.go` (config root `fail`, model cache `warn`) <!-- R4 -->
+- [x] T020 Replace the hard-coded check ids, display names, outcome texts and source names in `src/internal/doctor/` and `src/internal/render/render.go` with named constants, reusing existing ones (`config.MachineFile`, `presets.RepoFileName`, the resolve origin constants) where they exist <!-- R4 --> <!-- R6 -->
+- [x] T021 In `docs/site/skill.md`, state the exception to the error contract: a failed doctor check exits 1 with the normal result envelope and empty stderr; keep the page at or under 150 lines and run `just sync-skill` <!-- R11 -->
+- [x] T022 Run `gofmt -l src`, `cd src && go vet ./...` and `just test` until clean; commit the fixes after the T016 `test:` commit (`fix:` for code, `docs:` for docs-only) <!-- R12 -->
+
+### Phase 6: Rework after review cycle 2
+
+<!-- rework: review cycle 2 failed with two must-fix findings; R1 was revised (the cycle-1 wording made `gig clis` resolve a role); see .fab-dispatch/nmel/apply-continuation.md -->
+
+- [x] T023 Failing tests first, in their own `test:` commit before any fix: `clis/`, `presets/`, `roles.d/` and `hooks.d/` as dangling symlinks each give a `files:<dir>` `warn` in doctor while `gig who` prints no new warning; `gig clis` and `gig clis --json` succeed with exit 0 from a working directory that has been removed (shipped definitions, absolute `PATH`), and a definition whose `start[0]` holds `{dir}` is `installed: false` there; with a recording hook registered and a definition whose `start[0]` is `agent-{dir}`, `gig clis` starts the hook zero times; `{role}`, `{model}` and `{effort}` in `start[0]` resolve to `session` and the definition's own `session` entry <!-- R1 --> <!-- R4 --> <!-- R12 -->
+- [x] T024 Keep the read error for a user directory that is a dangling symlink (`src/internal/config/dir.go` and its callers) so doctor warns, with lookups still quiet <!-- R4 -->
+- [x] T025 Rework the `gig clis` installed check in `src/cmd/gig/clis.go` to the revised R1: no `loadLookup`, no preset load, no hook, no role resolution; the working directory is read only when a `start[0]` holds `{dir}` and a failed read means `installed: false` for that definition. Remove the helpers this makes unused (for example `resolve.SessionStart` and `StartNeedsResolution`) unless doctor's unused-CLI check still needs a shared piece, and keep one substitution helper for both callers <!-- R1 -->
+- [x] T026 Run `gofmt -l src`, `cd src && go vet ./...` and `just test` until clean; commit the fixes after the T023 `test:` commit <!-- R12 -->
+
+### Phase 7: Rework after review cycle 3
+
+<!-- rework: review cycle 3 failed with two must-fix findings; fix code; see .fab-dispatch/nmel/apply-continuation.md -->
+
+- [x] T027 Failing tests first, in their own `test:` commit before any fix: in a directory named `sample`, `start: ['{model}', 'agent-{dir}']` with an empty model and `agent-sample` on `PATH` is `installed: true` in `gig clis --json` and not a `warn` in doctor; `start: ['-optional', '{model}', actual]` follows whatever `gig start` actually runs for it (assert against the launch, do not assume); `config.yaml` as a dangling symlink is a `config.yaml` `warn` with the path and the read error while an absent `config.yaml` stays `ok` and `gig who` prints nothing new; a `claude` found only through a `.` entry on `PATH` gives a doctor detail that carries `launch.Find`'s own reason <!-- R1 --> <!-- R4 --> <!-- R12 -->
+- [x] T028 Make the installed check run the launch's own substitution (`clis.Substitute` over the whole `start`, then the first surviving argument) in `src/internal/clis/substitute.go`, `src/internal/launch/launch.go` and their callers, reading the working directory only when `start` holds `{dir}` <!-- R1 -->
+- [x] T029 Keep the read error when `config.yaml` exists but cannot be opened (dangling symlink, permission) so doctor warns with the path and the error, with lookups unchanged; then audit every path doctor can call absent or `ok` (config root, the four user directories, `config.yaml`, the nearest `gig.yaml`, the model cache directory) and make sure each tells "not there" from "there but unreadable or dangling", adding a test in T027 for any case found <!-- R4 -->
+- [x] T030 Carry `launch.Find`'s reason into the `cli:<name>` detail next to the affected roles in `src/internal/doctor/report.go` <!-- R4 -->
+- [x] T031 Run `gofmt -l src`, `cd src && go vet ./...` and `just test` until clean; commit the fixes after the T027 `test:` commit <!-- R12 -->
+
 ## Execution Order
 
 - T001 to T005 come before every Phase 2 task (tests first; T005 is the `test:` commit)
 - T007 blocks T009 (`launch.Installed`); T008 blocks T009 (hook records); T009 blocks T010 and T011
 - T014 needs T011 (the skill page must not describe a command that does not exist)
+- T016 (its `test:` commit) comes before T017 to T021; T022 is last
+- T023 (its `test:` commit) comes before T024 and T025; T026 is last
+- T027 (its `test:` commit) comes before T028 to T030; T031 is last
 
 ## Acceptance
 
 ### Functional Completeness
 
 - [ ] A-001 R1: `gig clis` prints `INSTALLED` between `SOURCE` and `DESCRIPTION` with `yes`/`no`, and `gig clis --json` entries carry boolean `installed` computed through `launch.Find`
-- [ ] A-002 R2: The four shipped descriptions are the exact plain strings and each shipped YAML keeps its provenance in comments
-- [ ] A-003 R3: `gig doctor [--json]` exists as a visible root command, takes no positional argument and exits 0, 1 or 2 as specified
+  - In a directory named `sample`, with an empty session model and `start: ['{model}', 'agent-{dir}']`, `gig clis --json` reports `installed: false`. With the same definition defaults, `gig start --cli templated` successfully runs `agent-sample` from the temporary PATH (src/internal/clis/substitute.go:28).
+- [x] A-002 R2: The four shipped descriptions are the exact plain strings and each shipped YAML keeps its provenance in comments
+- [x] A-003 R3: `gig doctor [--json]` exists as a visible root command, takes no positional argument and exits 0, 1 or 2 as specified
 - [ ] A-004 R4: Every check in the R4 table is reported, in order, with the specified status rule and JSON name
-- [ ] A-005 R5: The human form is header-less check lines, the `N checks: X ok, Y warn, Z fail` summary, a blank line and `Here`
-- [ ] A-006 R6: `Here` lists every hook, `config.yaml`, `gig.yaml` and the built-in in lookup order with the specified outcome texts and exactly one `*`
-- [ ] A-007 R7: `gig doctor --json` prints the `{checks, here}` result in a schema-1 success envelope with `warnings: []` and no top-level `sources`
-- [ ] A-008 R8: No `$HOME` and a role that fails to resolve are reported as `fail` checks without aborting the report
-- [ ] A-009 R9: `hooks.Outcome` carries one record per asked hook and `resolve.Outcome` exposes them
-- [ ] A-010 R10: `doctor` has help with the read-only statement and exit codes, appears in the root `Long`, the help-dump tree and root completion, and is refused as a role name
-- [ ] A-011 R11: `docs/site/skill.md` (at most 150 lines, identical to `src/cmd/gig/skill.md`) and `README.md` describe `gig doctor` and `INSTALLED`
+  - A dangling `config.yaml` with all four shipped binaries installed produces `OK config.yaml names no preset` and twelve OK checks. R4 calls for a warning when the file cannot be read (src/internal/doctor/report.go:111). Doctor also warns that the unused CLI in A-001 has no executable.
+- [x] A-005 R5: The human form is header-less check lines, the `N checks: X ok, Y warn, Z fail` summary, a blank line and `Here`
+- [x] A-006 R6: `Here` lists every hook, `config.yaml`, `gig.yaml` and the built-in in lookup order with the specified outcome texts and exactly one `*`
+- [x] A-007 R7: `gig doctor --json` prints the `{checks, here}` result in a schema-1 success envelope with `warnings: []` and no top-level `sources`
+- [x] A-008 R8: No `$HOME` and a role that fails to resolve are reported as `fail` checks without aborting the report
+- [x] A-009 R9: `hooks.Outcome` carries one record per asked hook and `resolve.Outcome` exposes them
+- [x] A-010 R10: `doctor` has help with the read-only statement and exit codes, appears in the root `Long`, the help-dump tree and root completion, and is refused as a role name
+- [x] A-011 R11: `docs/site/skill.md` (at most 150 lines, identical to `src/cmd/gig/skill.md`) and `README.md` describe `gig doctor` and `INSTALLED`
 
 ### Behavioral Correctness
 
-- [ ] A-012 R1: Every field a `gig clis --json` entry carried before is still present with the same name and type, and `gig clis show` output is unchanged in both forms
-- [ ] A-013 R9: `Set.Run` still stops at the first usable answer, starts no hook it did not start before, and returns the same `Winner`, `Undefined` and `Warnings`; existing hook and resolve tests pass unmodified
-- [ ] A-014 R2: No test or doc still asserts the old provenance text in a description
+- [x] A-012 R1: Every field a `gig clis --json` entry carried before is still present with the same name and type, and `gig clis show` output is unchanged in both forms
+- [x] A-013 R9: `Set.Run` still stops at the first usable answer, starts no hook it did not start before, and returns the same `Winner`, `Undefined` and `Warnings`; existing hook and resolve tests pass unmodified
+- [x] A-014 R2: No test, help text, README or skill page still asserts the old provenance text in a description. `docs/memory/` is out of scope for this item: hydrate, the next stage of this change, rewrites `docs/memory/resolution/agent-cli-definitions.md` (intake, Affected Memory)
 
 ### Scenario Coverage
 
-- [ ] A-015 R4: Binary tests cover the missing used CLI (`FAIL`, exit 1), the missing unused CLI (`WARN`, exit 0), the unset `env` reference, and the three one-`WARN` cases (broken preset file, undefined `config.yaml` preset, missing hook binary)
-- [ ] A-016 R6: Binary tests cover the silent hook with the built-in marked, the answering hook marked with its source text, `timed out`, and `not asked`
-- [ ] A-017 R7: A binary test asserts the JSON shape field by field and the success envelope with exit 1 on a `FAIL`
-- [ ] A-018 R3: A binary test proves zero discovery runs and an identical `$HOME` file snapshot after `gig doctor` in both forms
-- [ ] A-019 R12: A `test:` commit adding the U7 tests precedes the commits that add the code, and no test touches the real `~/.config/gig/` or `~/.local/state/gig/`
+- [x] A-015 R4: Binary tests cover the missing used CLI (`FAIL`, exit 1), the missing unused CLI (`WARN`, exit 0), the unset `env` reference, and the three one-`WARN` cases (broken preset file, undefined `config.yaml` preset, missing hook binary)
+- [x] A-016 R6: Binary tests cover the silent hook with the built-in marked, the answering hook marked with its source text, `timed out`, and `not asked`
+- [x] A-017 R7: A binary test asserts the JSON shape field by field and the success envelope with exit 1 on a `FAIL`
+- [x] A-018 R3: A binary test proves zero discovery runs and an identical `$HOME` file snapshot after `gig doctor` in both forms
+- [x] A-019 R12: A `test:` commit adding the U7 tests precedes the commits that add the code, and no test touches the real `~/.config/gig/` or `~/.local/state/gig/`
 
 ### Edge Cases & Error Handling
 
-- [ ] A-020 R8: With `$HOME` unset, `gig doctor` prints the config root `FAIL` and the summary, exits 1, and `--json` gives `here: null`
-- [ ] A-021 R7: `gig doctor extra` exits 2, and with `--json` prints the usage error envelope
-- [ ] A-022 R4: The model cache check creates no file or directory, and an absent cache directory is `ok`
-- [ ] A-023 R4: A set-but-empty environment variable counts as unset, matching `launch.Env`
+- [x] A-020 R8: With `$HOME` unset, `gig doctor` prints the config root `FAIL` and the summary, exits 1, and `--json` gives `here: null`
+- [x] A-021 R7: `gig doctor extra` exits 2, and with `--json` prints the usage error envelope
+- [x] A-022 R4: The model cache check creates no file or directory, and an absent cache directory is `ok`
+- [x] A-023 R4: A set-but-empty environment variable counts as unset, matching `launch.Env`
+
+- [x] A-030 R4: An existing, unreadable user directory is a `warn` on its `files:<dir>` check with the read error, an absent one is `ok`, and a lookup prints no new warning for it
+- [ ] A-031 R1: With `start[0]` holding a placeholder, `gig clis` substitutes `{dir}`, `{role}` (`session`) and the definition's own `session` model and effort, and doctor's check for a used CLI uses the role's resolved `start` command
+  - The empty model in A-001 exposes a second argument containing `{dir}`. The installation check leaves the directory value empty and drops that executable, even when doctor supplies the working directory (src/internal/clis/substitute.go:28).
+- [x] A-032 R4: A dangling symlink is a `config-root` `fail` at the config root and a `model-cache` `warn` at the model cache directory
+- [x] A-033 R7: The JSON tests check key presence on the raw envelope: `used` on every source, no `name` on non-hook sources, `here: null` with no `$HOME`
+- [x] A-034 R12: The rework tests were committed in a `test:` commit before the fixes they cover
+
+- [ ] A-035 R1: `gig clis` loads no preset, starts no hook and resolves no role; from a removed working directory it exits 0, and only a definition needing `{dir}` is `installed: false`
+  - From a removed working directory, listing exits 0 but reports `installed: false` for `start: ['-optional', '{model}', actual]` with an empty model and `actual` on an absolute PATH. This definition needs no directory. Launch substitution drops both the empty model and its preceding flag, leaving `actual` as the executable. The installation check returns the original arguments (src/internal/clis/substitute.go:23).
+- [x] A-036 R4: A user directory that is a dangling symlink is a `warn` on its `files:<dir>` check, and a lookup prints no new warning for it
+- [x] A-037 R12: The cycle-2 rework tests were committed in a `test:` commit before the fixes they cover
+
+- [ ] A-038 R1: The installed check looks up the first argument that survives the launch's own substitution, for `gig clis` and for doctor, and agrees with what `gig start` runs
+- [ ] A-039 R4: A `config.yaml` that exists but cannot be opened is a `config.yaml` `warn` with the path and read error; an absent one is `ok`; a lookup prints nothing new
+- [ ] A-040 R12: The cycle-3 rework tests were committed in a `test:` commit before the fixes they cover
 
 ### Code Quality
 
-- [ ] A-024 Pattern consistency: New code follows the naming and structure of the surrounding code (`xxxCmd()` constructors, `RunE` returning errors, renderers in `internal/render`, exit codes from `internal/toolkit`)
-- [ ] A-025 No unnecessary duplication: The installed lookup, the roster resolution, the column renderer and the hook label reuse the existing helpers instead of new copies
-- [ ] A-026 Readability over cleverness: Check builders are small, named functions; no function exceeds about 50 lines without a clear reason
-- [ ] A-027 No magic strings: Status words, check names, outcome texts and source names are named constants
-- [ ] A-028 Thin command: `src/cmd/gig/doctor.go` parses flags, loads, calls `internal/` and prints; the check logic is in `src/internal/doctor`
+- [x] A-024 Pattern consistency: New code follows the naming and structure of the surrounding code (`xxxCmd()` constructors, `RunE` returning errors, renderers in `internal/render`, exit codes from `internal/toolkit`)
+- [x] A-025 No unnecessary duplication: The installed lookup, the roster resolution, the column renderer and the hook label reuse the existing helpers instead of new copies
+- [x] A-026 Readability over cleverness: Check builders are small, named functions; no function exceeds about 50 lines without a clear reason
+- [x] A-027 No magic strings: Status words, check names, outcome texts and source names are named constants
+- [x] A-028 Thin command: `src/cmd/gig/doctor.go` parses flags, loads, calls `internal/` and prints; the check logic is in `src/internal/doctor`
 
 ### Security
 
-- [ ] A-029 R4: No environment variable value appears in any doctor output, human or JSON, stdout or stderr; only variable names do
+- [x] A-029 R4: No environment variable value appears in any doctor output, human or JSON, stdout or stderr; only variable names do
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+- **Merged early, continued as a follow-on.** The user merged PR #20 on 2026-12-03 while rework cycle 3 was running. That merge (`8465f07` on `main`) holds the first apply output only: the commits `7079daa`, `4ded3a6`, `06e8412` and the first fab commit. The user asked for the rest to go in a follow-on pull request. From here the change continues on the branch `261203-nmel-doctor-clis-installed-plain-descriptions-followup`, rebased onto that merge, so the diff against `main` is the three rework cycles plus hydrate. Review still judges the whole U7 change as it stands in the tree.
+- **A-019, recorded as it happened.** The `test:` commit `7079daa` holds the tests for every behavior in the U7 Brief's list. The `feat:` commit `4ded3a6` also added 111 lines of tests with the code they cover: `src/internal/doctor/report_test.go` (78 lines), a `Doctor` case in `src/internal/render/render_test.go` (22 lines) and 11 lines of extra loader-warning assertions in `src/cmd/gig/doctor_test.go`. That breaks operator plan Rule 4 for those tests. The history has not been rewritten: moving them into an earlier commit after the fact would show an order that did not happen. **The user accepted this deviation on 2026-12-03** (asked during rework cycle 1; they chose "accept and record" over splitting the commit or stopping at review). Review treats A-019 as accepted for commit `4ded3a6` and still checks that no test touches the real `~/.config/gig/` or `~/.local/state/gig/`. The rework (Phase 5) commits its tests first; A-034 checks that.
+
+## Deletion Candidates
+
+- `src/internal/models/cache.go:26` — The remaining callers in `internal/models` and its tests can call `config.StateDir` directly. The wrapper only forwards the call.
 
 ## Assumptions
 
 | # | Grade | Decision | Rationale | Scores |
 |---|-------|----------|-----------|--------|
 | 1 | Confident | The check logic is a new package `src/internal/doctor`; the command loads and prints | Constitution VIII; the intake names `internal/doctor` as the obvious home | S:60 R:85 A:85 D:75 |
-| 2 | Confident | `launch.Installed(def)` wraps `launch.Find`; `clis.Summary.Installed` is set by the command | The Brief says to reuse the lookup `launch.Prepare` does; `clis` cannot import `launch` | S:70 R:90 A:85 D:75 |
+| 2 | Confident | `launch.Installed` wraps `launch.Find` for the definition’s substituted start arguments, and the command sets `clis.Summary.Installed` | This reuses the executable lookup from `launch.Prepare` and the inputs specified by R1 | S:70 R:90 A:85 D:75 |
 | 3 | Confident | Hook records live on `hooks.Outcome` and are exposed on `resolve.Outcome`, outside the JSON `sources` | The Brief asks for a per-hook record in `internal/hooks` with the resolve path unchanged | S:70 R:85 A:80 D:70 |
 | 4 | Confident | A failed check exits through the existing silent `exitCodeError` with code 1 | Intake row 15; the type already exits with a code and prints nothing | S:60 R:90 A:85 D:75 |
 | 5 | Confident | Human display names are `config root`, `cli <name>`, `env <cli>`, `clis/`, `presets/`, `roles.d/`, `hooks.d/`, `config.yaml`, `gig.yaml`, `hook <name>`, `model cache`, `role <name>`; the JSON names are the R4 ids | The intake's example output uses these; JSON ids are intake row 10 | S:55 R:90 A:75 D:65 |
 | 6 | Confident | A `config.yaml` the loader skipped (unreadable or malformed) is a `warn` on the `config.yaml` check, with the loader's text | The plan's check table gives `config.yaml` a WARN column only; the intake attributes `config.Machine.Warnings` to this check | S:55 R:90 A:75 D:70 |
 | 7 | Confident | The apply worker makes the `test:` commit and the following code and docs commits itself; the orchestrator's boundary commit carries only what is left (the fab artifacts) | Rule 4 needs the order visible in history, as in U1 to U6 | S:65 R:80 A:80 D:75 |
-
 | 8 | Confident | Attribute warnings from loading or flattening repository presets to `gig.yaml` | The check keeps the actual source visible and reserves `files:presets` for user files | S:65 R:90 A:85 D:65 |
 | 9 | Certain | Keep the session's preset evidence when its CLI fails to resolve | Preset selection precedes CLI lookup, so the broken CLI does not prevent `Here` from explaining the preset | S:70 R:85 A:85 D:75 |
 | 10 | Confident | Doctor uses `launch.Find` directly to get the installed executable's path from the same lookup that backs `launch.Installed` | The report includes the path and a second filesystem lookup is unnecessary | S:65 R:90 A:85 D:65 |
-
 | 11 | Certain | Share state and cache directory paths through `internal/config` | The existing dependency test requires the doctor package to stay independent of model discovery | S:90 R:85 A:95 D:85 |
+| 12 | Certain | The list reads the working directory only when `start` contains `{dir}` and substitution can change its first argument | A literal non-flag executable survives argument dropping, so a directory value used only by later arguments cannot affect the installed check | S:90 R:85 A:90 D:90 |
+| 13 | Certain | Doctor's unused-CLI check shares definition-only substitution with the CLI list | R1 specifies the same rule for both, while the roster supplies resolved commands for used CLIs | S:90 R:85 A:90 D:85 |
+| 14 | Confident | Doctor fails a used CLI check if any distinct executable is missing, grouping affected roles by executable | A single check per definition can identify exactly which launches would fail | S:70 R:85 A:85 D:70 |
+| 15 | Confident | `gig clis` substitutes the entire `start` using the working directory, the `session` role and the definition's own session entry | The amended R1 specifies definition-only input, and full substitution determines which argument becomes the executable | S:60 R:85 A:80 D:70 |
+| 16 | Confident | When substituting an executable template, an empty model or effort follows the existing empty-argument drop rule | The shared substitution can expose a later literal executable, as in the existing listing fixture | S:60 R:85 A:85 D:70 |
 
-11 assumptions (2 certain, 9 confident, 0 tentative).
+| 17 | Confident | Report each unusable `gig.yaml` path encountered before the nearest regular file | The existing search can still load a regular ancestor, and the doctor check can identify the skipped paths without changing ordinary lookup output or preset precedence | S:65 R:90 A:85 D:70 |
+
+17 assumptions (4 certain, 13 confident, 0 tentative).
