@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "The schema-1 JSON envelope every --json output uses — gig who result, the flag/hook/config/repo/preset/cli sources layers and their precedence order, warnings, list and show shapes including gig models, gig preset, gig hook and gig role results, and the error envelope with its usage and operational codes."
+description: "The schema-1 JSON success and error envelopes, single-role and roster results for gig who, per-role source layers and precedence, warnings, and payloads for clis, models, preset, hook and role commands."
 ---
 # JSON Envelope
 
@@ -13,9 +13,9 @@ Every `--json` output is one indented JSON object on stdout, built by `src/inter
 ## Requirements
 
 ### Requirement: Success envelope
-A success SHALL print `{ "schema": 1, "result": …, "sources": […], "warnings": […] }`. `warnings` is always present as an array of strings, `[]` when there are none. Warnings are also written to stderr as `warning: <text>`. List, show and write commands (`gig clis`, `gig clis show`, `gig models`, every `gig preset`, `gig hook` and `gig role` subcommand) put their payload in `result` and omit `sources`.
+A success envelope SHALL contain `schema: 1`, `result` and `warnings`. The `warnings` array contains strings and is `[]` when empty. Warnings also go to stderr as `warning: <text>`. A single-role `gig who` response has a top-level `sources` array. `gig who --all`, `gig clis`, `gig clis show`, `gig models` and every `gig preset`, `gig hook` and `gig role` subcommand omit top-level `sources`.
 
-### Requirement: `gig who` result
+### Requirement: `gig who` single-role result
 `result` SHALL carry `role`, `registered`, `preset`, `cli`, `model`, `effort`, `command`, `env`, `can` and `skill_prefix`.
 
 - `command` is `{start, run?, prompt}`. `start` and `run` are JSON arrays of strings after placeholder substitution. `run` is omitted when the definition has no headless form.
@@ -25,11 +25,16 @@ A success SHALL print `{ "schema": 1, "result": …, "sources": […], "warnings
 - `preset` is the selected preset's name (`claude` when no source named one; the hook's preset when a hook won).
 - `registered` is `true` for a shipped or registered role and `false` for an unknown one.
 
+### Requirement: `gig who --all` result
+`gig who --all --json` SHALL print one schema-1 envelope with `result` as an array in roster order. For the same inputs, each entry carries the fields and values from `gig who <role> --json`'s `result` plus that lookup's six-layer `sources` array. Every entry has `registered: true`. The envelope omits top-level `sources`.
+
+`warnings` is the de-duplicated union of loading and resolution warnings in order of first appearance. Loading warnings for CLI definitions, presets, role registrations and hook files come first, followed by resolution warnings in roster order. Stderr prints the same list, one `warning: <text>` per entry.
+
 ### Requirement: Sources
 `sources` SHALL list the layers in precedence order: `flag`, `hook`, `config`, `repo`, `preset`, `cli`. Each entry is `{layer, name?, path?, detail?, set}`. Shadowed values stay visible in lower layers. The resolver applies field precedence and the `--cli` override rule to produce `result`.
 
 - `flag`: no name; `set` holds the `preset`, `cli`, `model` and `effort` given as flags, `{}` when none were.
-- `hook`: `name` is the hook whose answer won or, when none won, the first hook that named an undefined preset, and is omitted when neither happened; `detail` is that answer's `source` text, omitted when empty; `set` is `{preset: <name it gave>}`, else `{}`. With `--preset` no hook runs and the layer is `{layer: hook, set: {}}`. See [context-hooks](/resolution/context-hooks.md).
+- `hook`: `name` is the hook whose answer won or, when none won, the first hook that named an undefined preset, and is omitted when neither happened. `detail` is that answer's `source` text, omitted when empty. `set` is `{preset: <name it gave>}` or `{}` when no hook answers. A non-empty `--preset` skips hooks and yields `{layer: hook, set: {}}`. See [context-hooks](/resolution/context-hooks.md).
 - `config`: no name; `set` is `{preset: <name>}` when `config.yaml` names a preset, else `{}`.
 - `repo`: `path` is the nearest `gig.yaml` and is omitted when none was found; `set` is `{preset: <name>}` when it names one, else `{}`.
 - `preset` names the selected preset. Its `set` holds the preset's CLI selection for the role when it supplies one, plus any model and effort from the preset's `roles.<role>` entry. The CLI can come from the session or worker fallback. The preset's model and effort stay visible if `--cli` changes the CLI.

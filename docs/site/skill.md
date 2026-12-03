@@ -1,23 +1,21 @@
 # gig skill bundle
 
-`gig` is the agent CLI roster for the HexoKit toolkit: the one place that answers
-"which agent CLI, model and effort plays this role, here?" and starts that agent.
-Tools such as `fab` and `hexokit` ask `gig` instead.
+`gig` resolves and starts the agent CLI for each role in the current directory.
+People and tools such as `fab` and `hexokit` use the same commands.
 
 ## When to use
 
-- The CLI, model and effort for a role, or the argv that would start it: `gig who
-  <role> --json`; starting it: `gig start`; one headless prompt: `gig run`.
-  Presets: `gig preset`; CLIs and their model choices: `gig clis`, `gig models`;
-  a caller's context (tab, group) picking the preset: `gig hook`; a tool's own
-  roles: `gig role`. Not for supervising: gig does nothing once the agent runs.
+Inspect a role and its launch argv with `gig who <role> --json`. Use `gig start`
+for an interactive agent or `gig run` for one headless prompt.
 
 ## Commands
 
 - `gig who [role] [--preset P] [--cli C] [--model M] [--effort E] [--json]` —
   the decision for a role (default `session`). Flags are one-launch, never saved.
-- `gig start|run [role] [same flags] [-- args…]` — start the agent for a role, or
-  run it headless on a prompt from stdin. `gig clis [show <name>]` — CLI definitions.
+- `gig who --all [--preset P] [--json]` prints the roster for the current directory,
+  with shipped roles first and registered roles by name. Bare `gig` prints the same table.
+- `gig start|run [role] [single-role lookup flags] [-- args…]` starts the agent or
+  runs it headless on a prompt from stdin. `gig clis [show <name>]` lists CLI definitions.
 - `gig preset ls|show <name>` — presets with source and the machine default; one
   as written. `use <name>` / `use --clear` set or clear the default. `put <name>`
   creates or replaces one from JSON on stdin; `set <name> <field> <value>`,
@@ -67,9 +65,9 @@ none (agy, kimi) warns and resolves to empty.
 
 ## Context hooks and roles
 
-`gig hook add <name> -- <argv…>` writes `~/.config/gig/hooks.d/<name>.yaml`. `who`,
-`start` and `run` without `--preset` run each hook in name order, no cache:
-directly (no shell), in your directory and environment, with
+`gig hook add <name> -- <argv…>` writes `~/.config/gig/hooks.d/<name>.yaml`.
+Without `--preset`, lookups and launches ask hooks in name order once per role.
+Hooks run directly in your directory and environment with
 `{"role":"<role>","cwd":"<dir>"}` plus a newline on stdin. A hook prints
 `{"preset":"<name>","source":"<one line>"}`; the first usable answer wins. Each
 gets 300 ms, then its process group is killed. One with nothing to say is silent;
@@ -99,6 +97,8 @@ Exit 0 if any CLI answered, else 1. `who`, `start`, `run` never discover.
 (`start` and `run` argv arrays, `run` absent without a headless form; `prompt`),
 `env` (`$NAME` references, never values), `can`, `skill_prefix`.
 
+- `gig who --all --json` puts the `who` results in a `result` array with `sources`
+  inside each entry. It omits top-level `sources` and lists each warning once.
 - `sources` runs strongest to weakest: `flag`, `hook`, `config`, `repo`, `preset`,
   `cli`; the first layer that sets a field wins, shadowed values stay. `hook`,
   `config` and `repo` always appear (`set: {}` if nothing is named); `hook` has

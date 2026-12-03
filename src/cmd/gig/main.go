@@ -37,6 +37,9 @@ func newRootCmd(rawArgs []string) *cobra.Command {
 		Short: "Agent CLI roster — which agent plays which role, and how to start it",
 		Long: `Agent CLI roster — which agent plays which role, and how to start it.
 
+With no command, gig prints the roster for the current directory, the same as
+gig who --all.
+
 gig is the one place that answers "which agent CLI, model and effort for this
 role, here?" so that tools (fab, hexokit) and people ask the same
 question the same way. This build can answer the question (who), start the
@@ -105,13 +108,19 @@ func report(err error, args []string, stdout, stderr *os.File) int {
 	return exit
 }
 
-// runRoot makes a bare `gig` print help and any stray argument a usage error:
-// cobra reports an unknown command as a plain error, which would exit 1.
+const rosterHint = "gig <role> starts one; gig preset use <name> changes the default; gig -h lists commands"
+
+// runRoot prints the roster and a hint for a bare gig. Stray arguments report
+// an unknown command as a usage error.
 func runRoot(cmd *cobra.Command, args []string) error {
 	if len(args) > 0 {
 		return unknownCommandError(args[0], cmd.CommandPath())
 	}
-	return cmd.Help()
+	if err := runRoster(cmd, lookupRequest{}); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintln(cmd.ErrOrStderr(), rosterHint)
+	return err
 }
 
 func unknownCommandError(name, path string) error {

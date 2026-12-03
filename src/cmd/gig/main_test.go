@@ -239,6 +239,7 @@ func TestHelpDump_Envelope(t *testing.T) {
 			Name     string `json:"name"`
 			Commands []struct {
 				Name     string `json:"name"`
+				Usage    string `json:"usage"`
 				Commands []struct {
 					Name string `json:"name"`
 				} `json:"commands"`
@@ -255,6 +256,9 @@ func TestHelpDump_Envelope(t *testing.T) {
 	children := map[string][]string{}
 	for _, c := range doc.Root.Commands {
 		names[c.Name] = true
+		if c.Name == "who" && c.Usage != "gig who [role] [flags]" {
+			t.Errorf("who usage = %q, want %q", c.Usage, "gig who [role] [flags]")
+		}
 		for _, sub := range c.Commands {
 			children[c.Name] = append(children[c.Name], sub.Name)
 		}
@@ -442,6 +446,48 @@ func TestReadme_ListsModels(t *testing.T) {
 	for _, stale := range []string{"Still to come", "Model discovery is not"} {
 		if strings.Contains(readme, stale) {
 			t.Errorf("README still says %q", stale)
+		}
+	}
+}
+
+func TestRootHelp_DescribesRoster(t *testing.T) {
+	r := run(t, "-h")
+	if r.exit != 0 || r.stderr != "" {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	flat := strings.Join(strings.Fields(r.stdout), " ")
+	for _, want := range []string{"prints the roster for the current directory", "gig who --all"} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("root help omits %q:\n%s", want, r.stdout)
+		}
+	}
+}
+
+func TestWhoHelp_DescribesRoster(t *testing.T) {
+	r := run(t, "who", "-h")
+	if r.exit != 0 || r.stderr != "" {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	flags := strings.Index(r.stdout, "\nFlags:\n")
+	examples := strings.Index(r.stdout, "\nExamples:\n")
+	if flags < 0 || examples <= flags || !strings.Contains(r.stdout[flags:examples], "--all") ||
+		!strings.Contains(r.stdout[examples:], "gig who --all") {
+		t.Errorf("who help should list --all under Flags and show it under Examples:\n%s", r.stdout)
+	}
+}
+
+func TestSkillPage_DescribesRoster(t *testing.T) {
+	page := readFile(t, filepath.Join("..", "..", "..", "docs", "site", "skill.md"))
+	if !strings.Contains(page, "gig who --all") || strings.Contains(page, "gig <role>") {
+		t.Error("skill page must describe gig who --all and omit the role shorthand")
+	}
+}
+
+func TestReadme_ListsRoster(t *testing.T) {
+	readme := readFile(t, filepath.Join("..", "..", "..", "README.md"))
+	for _, command := range []string{"gig", "gig who --all"} {
+		if !regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(command) + `(?:[ \t]+#|[ \t]*$)`).MatchString(readme) {
+			t.Errorf("README does not list %q", command)
 		}
 	}
 }

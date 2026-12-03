@@ -75,6 +75,12 @@ type Source struct {
 	Set    map[string]string `json:"set"`
 }
 
+// RosterEntry is a role's decision and its own sources in the roster result.
+type RosterEntry struct {
+	Decision
+	Sources []Source `json:"sources"`
+}
+
 // Outcome is a Decision with the evidence behind it.
 type Outcome struct {
 	Decision Decision

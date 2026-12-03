@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -83,6 +85,49 @@ func Who(d resolve.Decision) string {
 		fmt.Fprintf(&b, "%-*s%s\n", fieldW, "run", QuoteArgv(d.Command.Run))
 	}
 	return b.String()
+}
+
+// Roster renders one row per decision in the given order.
+func Roster(decisions []resolve.Decision) string {
+	rows := make([][]string, len(decisions))
+	for i, d := range decisions {
+		row := []string{d.Role, d.CLI, orDash(d.Model), orDash(d.Effort), d.Preset, presetLabel(d.Origin)}
+		for col, cell := range row {
+			row[col] = escapeRosterCell(cell)
+		}
+		rows[i] = row
+	}
+	return columns([]string{"ROLE", "CLI", "MODEL", "EFFORT", "PRESET", "SOURCE"}, rows)
+}
+
+// escapeRosterCell keeps line breaks and terminal controls visible on one line.
+func escapeRosterCell(cell string) string {
+	var escaped strings.Builder
+	start := 0
+	for i, r := range cell {
+		if !unicode.IsControl(r) && r != '\u2028' && r != '\u2029' {
+			continue
+		}
+		escaped.WriteString(cell[start:i])
+		switch r {
+		case '\n':
+			escaped.WriteString(`\n`)
+		case '\r':
+			escaped.WriteString(`\r`)
+		case '\t':
+			escaped.WriteString(`\t`)
+		case '\u2028', '\u2029':
+			fmt.Fprintf(&escaped, `\u%04x`, r)
+		default:
+			fmt.Fprintf(&escaped, `\x%02x`, r)
+		}
+		start = i + utf8.RuneLen(r)
+	}
+	if start == 0 {
+		return cell
+	}
+	escaped.WriteString(cell[start:])
+	return escaped.String()
 }
 
 // roleLabel says whether the role is shipped, registered by a tool, or
@@ -229,26 +274,67 @@ func HookList(list []hooks.Hook) string {
 	return columns([]string{"NAME", "COMMAND"}, rows)
 }
 
-// columns lays out a header and rows with every column but the last padded to
-// its widest cell plus columnGap.
+// columns lays out a header and rows, padding each column except the last to
+// its widest display width plus columnGap.
 func columns(header []string, rows [][]string) string {
+	table := append([][]string{header}, rows...)
 	widths := make([]int, len(header))
-	for _, r := range append([][]string{header}, rows...) {
+	for _, r := range table {
 		for i, cell := range r[:len(r)-1] {
-			widths[i] = max(widths[i], len(cell))
+			widths[i] = max(widths[i], displayWidth(cell))
 		}
 	}
 	var b strings.Builder
-	for _, r := range append([][]string{header}, rows...) {
+	for _, r := range table {
 		var line strings.Builder
 		for i, cell := range r[:len(r)-1] {
-			fmt.Fprintf(&line, "%-*s", widths[i]+columnGap, cell)
+			line.WriteString(cell)
+			line.WriteString(strings.Repeat(" ", widths[i]+columnGap-displayWidth(cell)))
 		}
 		line.WriteString(r[len(r)-1])
 		b.WriteString(strings.TrimRight(line.String(), " "))
 		b.WriteByte('\n')
 	}
 	return b.String()
+}
+
+// displayWidth applies the roster's bounded per-rune width rule.
+func displayWidth(s string) int {
+	width := 0
+	for _, r := range s {
+		switch {
+		case unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf),
+			r >= 0x1160 && r <= 0x11ff, // Hangul medial and final jamo
+			r >= 0xd7b0 && r <= 0xd7ff: // Hangul medial and final jamo extension
+			continue
+		case isWideRune(r):
+			width += 2
+		default:
+			width++
+		}
+	}
+	return width
+}
+
+func isWideRune(r rune) bool {
+	switch {
+	case r >= 0x1100 && r <= 0x115f, // Hangul leading jamo
+		r == 0x2329 || r == 0x232a,                             // Angle brackets
+		r >= 0x2e80 && r <= 0xa4cf && r != 0x303f,              // CJK, kana and Yi
+		r >= 0xa960 && r <= 0xa97c,                             // Hangul leading jamo extension
+		r >= 0xac00 && r <= 0xd7a3,                             // Hangul syllables
+		r >= 0xf900 && r <= 0xfaff,                             // CJK compatibility ideographs
+		r >= 0xfe10 && r <= 0xfe19,                             // Vertical punctuation
+		r >= 0xfe30 && r <= 0xfe6f,                             // CJK compatibility and small forms
+		r >= 0xff01 && r <= 0xff60, r >= 0xffe0 && r <= 0xffe6, // Fullwidth forms
+		r >= 0x16fe0 && r <= 0x18dff, // Historic East Asian ideographs
+		r >= 0x1aff0 && r <= 0x1b2ff, // Supplementary kana
+		r >= 0x1f200 && r <= 0x1f2ff, // Enclosed ideographic supplement
+		r >= 0x1f300 && r <= 0x1faff, // Emoji blocks
+		r >= 0x20000 && r <= 0x3fffd: // Supplementary CJK ideographs
+		return true
+	}
+	return false
 }
 
 // ModelLine is one row of `gig models`: a model of one CLI.

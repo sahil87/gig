@@ -1,0 +1,58 @@
+id: x93w
+name: 261203-x93w-roster-who-all-bare-gig
+created: 2026-12-03T05:37:01Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 22
+    acceptance_count: 31
+    acceptance_completed: 31
+confidence:
+    certain: 11
+    confident: 6
+    tentative: 0
+    unresolved: 0
+    score: 4.4
+    fuzzy: true
+    dimensions:
+        signal: 78.2
+        reversibility: 82.9
+        competence: 84.1
+        disambiguation: 80.0
+stage_metrics:
+    intake: {started_at: "2026-12-03T05:37:01Z", driver: fab-new, iterations: 1, completed_at: "2026-12-03T06:09:38Z"}
+    apply: {started_at: "2026-12-03T06:40:39Z", driver: fab-fff, iterations: 4, completed_at: "2026-12-03T06:41:39Z"}
+    review: {started_at: "2026-12-03T06:41:39Z", driver: fab-fff, iterations: 4, completed_at: "2026-12-03T06:44:23Z"}
+    hydrate: {started_at: "2026-12-03T06:44:23Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T06:50:30Z"}
+    ship: {started_at: "2026-12-03T06:50:30Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T06:52:39Z"}
+prs:
+    - https://github.com/sahil87/gig/pull/13
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 1686
+    deleted: 69
+    net: 1617
+    excluding:
+        added: 709
+        deleted: 35
+        net: 674
+    tests:
+        added: 484
+        deleted: 4
+        net: 480
+    computed_at: "2026-12-03T06:52:39Z"
+    computed_at_stage: ship
+summary: Document the roster shown by bare gig and gig who --all, including table rendering, per-role JSON sources and context hook execution.
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-03T06:52:39Z

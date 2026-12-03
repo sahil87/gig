@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Context hooks — hooks.d file format, when hooks run (who, start, run without --preset), the exec/env/cwd/stdin contract, the 300 ms limit with process-group kill, the outcome table (silent on empty, warn on failure, next hook on an undefined preset), name order, no cache, and the hook layer in the lookup."
+description: "Context hook registration and execution, including per-role hook lookups for a bare gig and gig who --all, preset overrides, hook ordering, process inputs, timeouts, outcomes and source reporting."
 ---
 # Context Hooks
 
@@ -8,7 +8,7 @@ description: "Context hooks — hooks.d file format, when hooks run (who, start,
 
 ## Overview
 
-A context hook is a command a tool registers so that gig can ask it, on every lookup without `--preset`, "which preset applies here?". It is how a caller such as hexokit says "this tab, group or workspace uses preset X" without gig knowing anything about the caller (Constitution IV) and without an environment override (Constitution VI). A hook is one source in resolver step 2, between `--preset` and `config.yaml` ([roles-and-resolver](/resolution/roles-and-resolver.md)). Loading, running and the file helpers live in `src/internal/hooks`; the resolver reaches hooks only through the `HookRunner` interface in `src/internal/resolve`, so it spawns no process itself. The commands that manage hooks are in [commands](/cli/commands.md); the `hook` layer they produce is in [json-envelope](/cli/json-envelope.md).
+A context hook is a command a tool registers so that gig can ask which preset applies to a role when the preset override is empty or omitted. It is how a caller such as hexokit says "this tab, group or workspace uses preset X" through a generic input (Constitution IV) without an environment override (Constitution VI). A hook is one source in resolver step 2, between `--preset` and `config.yaml` ([roles-and-resolver](/resolution/roles-and-resolver.md)). Loading, running and file helpers live in `src/internal/hooks`. The resolver calls the `HookRunner` interface in `src/internal/resolve`, and the command layer supplies the runner. Hook management and the `hook` source layer are documented in [commands](/cli/commands.md) and [json-envelope](/cli/json-envelope.md).
 
 ## Requirements
 
@@ -19,7 +19,7 @@ A hook SHALL be a file `~/.config/gig/hooks.d/<name>.yaml`, one hook per file, t
 argv: [xk, gig-context]
 ```
 
-Any other key is ignored with `<path>: key "x" ignored`. A file that does not parse, has no usable `argv`, or whose stem is not a valid name is skipped whole with `skipping <path>: …`. Reading is fail-open (Constitution III): it never fails a lookup, and a missing `hooks.d/` is empty. Hooks are read only by `who`, `start`, `run` and the `gig hook` commands; `gig preset`, `gig role` and `gig clis` never read or warn about `hooks.d/`.
+Any other key is ignored with `<path>: key "x" ignored`. A file that does not parse, has no usable `argv`, or whose stem is not a valid name is skipped whole with `skipping <path>: …`. Reading is fail-open (Constitution III) and a missing `hooks.d/` is treated as empty. Bare `gig`, `gig who` in either mode, `gig start`, `gig run` and `gig hook ls` load hook registrations. `gig hook add` and `gig hook rm` manage the named registration file.
 
 #### Scenario: Malformed hook file
 - **GIVEN** `hooks.d/x.yaml` containing `argv: []`
@@ -27,7 +27,9 @@ Any other key is ignored with `<path>: key "x" ignored`. A file that does not pa
 - **THEN** exit 0, a warning names the file, and resolution continues without that hook
 
 ### Requirement: When hooks run
-Hooks SHALL run on `gig who`, `gig start` and `gig run` when no `--preset` is given, and on no other command. With `--preset`, no hook process is started. Hooks run sequentially in byte-wise name order, each with its own time limit, and the first hook whose answer names a usable preset wins: no later hook runs. A hook answer is one more candidate for the preset, so the order is `--preset`, hooks, `config.yaml`, the nearest `gig.yaml`, then the shipped `claude`. Nothing is cached: every such lookup runs the hooks again.
+Hook execution SHALL be limited to single-role `gig who`, `gig start` and `gig run` lookups and the roster lookups from `gig who --all` and bare `gig`. A roster runs the hook stage once per role in order (`session`, `worker`, `review`, `quick`, then registered roles by name), with that role in the request. A non-empty `--preset` skips hook execution for every role. An omitted preset or `--preset=` enables it.
+
+For each role, hooks run sequentially in byte-wise name order, each at most once with its own time limit. The first answer naming a usable preset ends the hook stage for that role. Preset precedence is `--preset`, hooks, `config.yaml`, the nearest `gig.yaml`, then the shipped `claude`. Every eligible lookup asks the hooks afresh.
 
 #### Scenario: First usable answer wins
 - **GIVEN** hooks `a` and `b` that both answer, and `config.yaml` naming `codex`
@@ -78,7 +80,7 @@ Unknown keys in the answer are ignored. The optional `source` is free text shown
 - **THEN** the preset is `codex` and the `hook` layer still shows `name` and `set: {preset: nope}`
 
 ### Requirement: Hook layer in the decision
-The lookup SHALL report the hook stage as the `hook` layer of `sources`, always present: the winning hook, else the first hook that named an undefined preset, else nothing. `gig who` labels a hook-selected preset `hook <name>` or `hook <name> (<source>)`. The layer's shape is in [json-envelope](/cli/json-envelope.md).
+Each role's `sources` SHALL include a `hook` layer for the winning hook, the first hook that named an undefined preset when no hook wins, or an empty result when neither applies. The single-role preset line and the roster's `SOURCE` cell label a hook-selected preset `hook <name>` or `hook <name> (<source>)`. See [json-envelope](/cli/json-envelope.md).
 
 ## Design Decisions
 

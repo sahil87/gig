@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "The commands gig ships — gig who, start, run, clis, clis show, models, every gig preset, gig hook and gig role subcommand: arguments, flags, the -- passthrough, how an agent is launched (exec, prompt modes, env, signals), human and JSON output, exit codes, unknown-subcommand and bad-flag reporting, and how --json is detected from the raw arguments."
+description: "Gig commands and their contracts. Covers the bare gig roster, gig who and who --all, agent launch with start and run, clis and models, preset, hook and role subcommands, plus arguments, flags, human and JSON output, exit codes and help."
 ---
 # CLI Commands
 
@@ -8,12 +8,18 @@ description: "The commands gig ships — gig who, start, run, clis, clis show, m
 
 ## Overview
 
-gig answers "which agent CLI, model and effort plays this role, here?" and keeps the presets that answer it. Each command is a thin `cobra.Command` constructor in `src/cmd/gig/` that parses flags and calls into `src/internal/`. `who`, `clis`, `models`, `preset ls`/`show`, `hook ls` and `role ls` only read (`models` also writes its droppable cache); the other `preset` subcommands write user presets or the machine default; `hook add`/`rm` write `hooks.d/` and `role add`/`rm` write `roles.d/`; `start` and `run` launch the agent a lookup names. Beside them the binary carries the toolkit plumbing commands (`update`, `skill`, `help-dump`). `models` lists the models each CLI offers ([model-discovery](/resolution/model-discovery.md)). Preset semantics are in [presets](/resolution/presets.md), hooks in [context-hooks](/resolution/context-hooks.md) and registered roles in [role-registration](/resolution/role-registration.md).
+gig answers "which agent CLI, model and effort plays this role, here?" and keeps the presets that answer it. Each command is a thin `cobra.Command` constructor in `src/cmd/gig/` that parses flags and calls into `src/internal/`.
+
+A bare `gig` and `gig who --all` show the roster for the current directory. `who`, `clis`, `models`, `preset ls`/`show`, `hook ls` and `role ls` read configuration. `models` lists the models each CLI offers and maintains a droppable cache. See [model-discovery](/resolution/model-discovery.md).
+
+The other `preset` subcommands write user presets or the machine default. `hook add`/`rm` write `hooks.d/` and `role add`/`rm` write `roles.d/`. `start` and `run` launch the agent a lookup names. The binary also carries the toolkit plumbing commands (`update`, `skill`, `help-dump`). Configuration details are in [presets](/resolution/presets.md), [context-hooks](/resolution/context-hooks.md) and [role-registration](/resolution/role-registration.md).
 
 ## Requirements
 
 ### Requirement: `gig who [role]`
-`gig who` SHALL print the decision for one role without starting anything. The optional positional `role` defaults to `session`. Flags: `--preset P`, `--cli C`, `--model M`, `--effort E` (one-lookup overrides, never saved) and `--json`. `--preset` picks the preset for this lookup ahead of hooks, `config.yaml` and `gig.yaml` and starts no hook; an undefined or unusable one is exit 1, an invalid name exit 2. Without `--preset`, the lookup runs the registered context hooks ([context-hooks](/resolution/context-hooks.md)); hook, registry and hook-file warnings go to stderr and `warnings`. A role name failing `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$` is a usage error. More than one positional argument is a usage error. Flag values pass through verbatim; they are not checked against the CLI's `can.effort`. The role and flag parsing is one shared helper (`src/cmd/gig/lookup.go`) that `who`, `start` and `run` all use, so the three resolve identically.
+In single-role mode, `gig who` SHALL print the decision for one role without launching an agent. The optional positional `role` defaults to `session`. It accepts `--preset P`, `--cli C`, `--model M` and `--effort E` as unsaved lookup overrides, plus `--json`. A non-empty `--preset` value picks the preset ahead of hooks, `config.yaml` and `gig.yaml` and skips hook execution. An undefined or unusable preset is exit 1 and an invalid name is exit 2. An omitted or empty `--preset=` value lets the lookup run registered context hooks. See [context-hooks](/resolution/context-hooks.md).
+
+Hook, registry and hook-file warnings go to stderr and `warnings`. A role name failing `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$` or more than one positional argument is a usage error. Flag values pass through verbatim without validation against the CLI's `can.effort`. `who`, `start` and `run` share role and flag parsing in `src/cmd/gig/lookup.go` and use the same resolver.
 
 Resolution rules are in [roles-and-resolver](/resolution/roles-and-resolver.md); the definitions it reads are in [agent-cli-definitions](/resolution/agent-cli-definitions.md).
 
@@ -27,8 +33,36 @@ Resolution rules are in [roles-and-resolver](/resolution/roles-and-resolver.md);
 - **WHEN** `gig who --cli nope` runs
 - **THEN** exit 1 with `gig: unknown CLI "nope" (known: agy, claude, codex, kimi)` on stderr and empty stdout
 
+### Requirement: `gig who --all [--preset P] [--json]`
+`gig who --all` SHALL resolve every known role in registry order. The shipped roles appear first (`session`, `orchestrator`, `worker`, `review`, `quick`), followed by registered roles sorted by name. Each decision follows the same lookup as `gig who <role>` for the same inputs. The command loads the lookup context and hook set once and resolves roles in sequence. Each role gets its own hook lookup. A non-empty `--preset` skips hook execution, and `--preset=` is treated as omitted, as in a single-role lookup. See [context-hooks](/resolution/context-hooks.md).
+
+`--all` accepts `--preset` and `--json` as its only lookup options. A positional role or the presence of `--cli`, `--model` or `--effort` with `--all` is a usage error (exit 2), including when one of those flags has an empty value. With `--json`, these errors produce a schema-1 error envelope with code `usage` on stdout.
+
+The roster resolves all roles before writing a table or a success envelope. The first resolution error fails the whole command with the single-role lookup's error and exit code. Warnings gathered before the error go to stderr. Stdout is empty on failure unless `--json` requests the error envelope. For a successful roster, each distinct warning goes to stderr once, in order of first appearance. See [json-envelope](/cli/json-envelope.md).
+
+#### Human roster table
+
+The table has a header with `ROLE`, `CLI`, `MODEL`, `EFFORT`, `PRESET` and `SOURCE`. Empty model and effort cells show `-`. `SOURCE` uses the single-role `preset` source labels `--preset`, `hook <name>` (with `(<source>)` when present), `config`, `repo <path-to-gig.yaml>` and `built-in`.
+
+Every role occupies one line. Cells escape control characters as `\n`, `\r`, `\t` or `\xNN` and escape Unicode line and paragraph separators as `\u2028` and `\u2029`. The shared `columns` helper in `src/internal/render/render.go` pads each column except the last to its widest cell (including the header) plus three spaces and strips trailing spaces. It sums the widths of the displayed runes, using the first matching rule for each rune.
+
+1. Zero cells for Unicode `Mn`, `Me` and `Cf`, and Hangul medial and final jamo in U+1160–U+11FF and U+D7B0–U+D7FF.
+2. Two cells for the ranges in `isWideRune`, including Hangul leading jamo and syllables, CJK, kana, Yi, compatibility and full-width forms, enclosed ideographs (U+1F200–U+1F2FF), emoji (U+1F300–U+1FAFF) and supplementary ideographs.
+3. One cell for all other runes.
+
+A nonspacing mark such as U+3099 is zero cells even within a wide range. Spacing combining marks (`Mc`) such as U+302E inside a wide range are two cells, and those outside the wide ranges are one cell. Terminal-specific widths for ambiguous runes and multi-rune emoji sequences can differ from this per-rune rule.
+
+### Requirement: Bare `gig`
+With no arguments, `gig` SHALL print the same human roster to stdout as `gig who --all` for the same configuration and working directory. On success it prints the following hint line to stderr after any warnings and exits 0.
+
+```text
+gig <role> starts one; gig preset use <name> changes the default; gig -h lists commands
+```
+
+If the roster fails, `gig` reports the roster error and exit code and skips the hint. The root's supported flags are `-h`/`--help` and `-v`/`--version`. Other root flags such as `--preset` and `--json` are usage errors (exit 2). `gig -h`, `gig --help` and `gig help` display command help.
+
 ### Requirement: `gig start [role] [-- args...]` and `gig run [role] [-- args...]`
-`gig start` and `gig run` SHALL launch the agent that `gig who` would name. They accept the same optional `role` (default `session`) and the same flags as `gig who`: `--preset`, `--cli`, `--model`, `--effort`, `--json`. They share its preset and CLI selection, model and effort precedence, and warnings. At most one positional argument may precede `--`; more is a usage error, as are an invalid role name and an unknown flag before `--`. Every argument after `--` is appended verbatim after the resolved argument list; `--` with nothing after it is allowed, and gig never interprets a token after it, `--json` included.
+`gig start` and `gig run` SHALL launch the agent that a single-role `gig who` lookup would name. They accept the same optional `role` (default `session`) and the flags `--preset`, `--cli`, `--model`, `--effort` and `--json`. They share its preset and CLI selection, hook stage, model and effort precedence, and warnings. At most one positional argument may precede `--`; more is a usage error, as are an invalid role name and an unknown flag before `--`. Every argument after `--` is appended verbatim after the resolved argument list; `--` with nothing after it is allowed, and gig never interprets a token after it, `--json` included.
 
 gig runs the resolved argument list directly, never through a shell, finding `argv[0]` on the caller's `PATH` (a name containing `/` is checked as a path) and keeping the caller's working directory. A caller that launches from a non-interactive context and needs the user's rc exports runs gig under `$SHELL -i -c` itself. On every path that launches the agent gig writes nothing to stdout: warnings go to stderr as `warning: <text>` before launch.
 
@@ -65,8 +99,8 @@ With `--json` before `--`, a gig failure before the agent starts (usage error, u
 - **WHEN** `gig start --cli <that>` runs
 - **THEN** exit 1, stderr names `SOURCE_KEY` and `AGENT_KEY`, and the agent never starts
 
-### Requirement: `gig who` human output
-Without `--json`, `gig who` SHALL print aligned columns of field, value and source for `role`, `preset`, `cli`, `model`, `effort` and `prompt`, then a `start` line and a `run` line carrying the shell-quoted argument list. Columns are separated by three spaces.
+### Requirement: `gig who` single-role human output
+In single-role mode without `--json`, `gig who` SHALL print aligned columns of field, value and source for `role`, `preset`, `cli`, `model`, `effort` and `prompt`, then a `start` line and a `run` line carrying the shell-quoted argument list. Columns are separated by three spaces.
 
 Source labels: `role` is `shipped`, `registered` (a role a tool registered) or `unregistered`; `preset` is `--preset`, `hook <name>` or `hook <name> (<source>)` when a hook's answer won, `config`, `repo <path-to-gig.yaml>`, or `built-in` (the `claude` fallback when no source named a preset); `cli` is `--cli`, `preset <name>` (the selected preset's real name), or `cli default` when the fallback CLI applies; `model` and `effort` are `--model`/`--effort`, `preset <name>` when the preset set them, `cli <name>`, or `cli default` when empty; `prompt` is `cli <name>`. An empty model or effort prints `-`. A CLI with no headless form prints the `run` line as `run      -        (CLI has no headless form)`. Warnings go to stderr as `warning: <text>` and never to stdout.
 
@@ -176,13 +210,13 @@ Exit codes follow the toolkit convention from `src/internal/toolkit/exit.go`:
 |------|---------|-------|
 | 0 | success | |
 | 1 | operational failure | unknown CLI (including `gig models <cli>`), unknown preset, unknown `clis show` name, a refused preset write (shipped name, unknown CLI, role or parent, effort not offered, cycle, chain too long, existing target, still extended), `hook rm` of a missing hook, `gig models` when no requested CLI answered, `role add` of a shipped role, `role rm` of a role the tool did not register, a role file that cannot be safely rewritten, `$HOME` unset or empty, and for `start`/`run` before the agent starts: no headless form, binary not on `PATH`, unset env reference, a failed `Exec` or child start |
-| 2 | usage error | bad or unknown flag, wrong argument count, invalid role or preset name, bad preset field path, malformed `put` input, `use` with a name and `--clear` or neither, `hook add` without exactly one name and an argv after `--`, an invalid hook, role or tool name, `role add`/`rm` without `--by`, an over-long or multi-line `--about`, unknown subcommand |
+| 2 | usage error | bad or unknown flag, wrong argument count, invalid role or preset name, `who --all` with a role or any of `--cli`, `--model` or `--effort`, bad preset field path, malformed `put` input, `use` with a name and `--clear` or neither, `hook add` without exactly one name and an argv after `--`, an invalid hook, role or tool name, `role add`/`rm` without `--by`, an over-long or multi-line `--about`, unknown subcommand |
 | agent's | `gig run` after the agent started | the agent's own exit code (`128 + N` when signal `N` killed it); `gig start` has the agent's exit code too, since the agent is the process |
 
 A usage error is any `*envelope.Error` with code `usage`; every other error is operational. Stdout stays empty on failure unless `--json` is on. Once `gig run` has started the agent, a non-zero agent exit is carried to `main` as an exit-code error that exits silently with that code, never as a gig failure.
 
 ### Requirement: Unknown subcommand
-A first positional token that names no subcommand SHALL be a usage error (exit 2) of the form `unknown command "bogus" for "gig"`, reported ahead of any flag error, so `gig bogus --json` and `gig bogus --cli x` both name `bogus`. A bare `gig` prints help.
+A first positional token that names no subcommand SHALL be a usage error (exit 2) of the form `unknown command "bogus" for "gig"`, reported ahead of any flag error, so `gig bogus --json` and `gig bogus --cli x` both name `bogus`.
 
 ### Requirement: `--json` detection
 On failure the root decides from the raw arguments whether `--json` is on, because cobra raises flag-parse and argument-count errors before any command runs. `--json` is on for a bare `--json` or `--json=<bool>` with a true value (`strconv.ParseBool`), anywhere before a `--` terminator. It is not on when `--json` is the separate value of a preceding `--cli`, `--model`, `--effort` or `--preset`. Because tokens after `--` are never looked at, `gig start worker -- --json` hands `--json` to the agent. The error envelope itself is in [json-envelope](/cli/json-envelope.md).
@@ -193,7 +227,9 @@ On failure the root decides from the raw arguments whether `--json` is on, becau
 - **THEN** stdout stays empty and no envelope is printed
 
 ### Requirement: Help text
-Command help puts a short summary first and usage examples after the flags (the toolkit help standard). The root `Long` text names `who`, `start`, `run`, `clis`, `models`, `preset`, `hook` and `role`, and refers to fab and hexokit as tools.
+Command help puts a short summary first and usage examples after the flags (the toolkit help standard). The root `Long` text says that a bare `gig` prints the current directory's roster, the same as `gig who --all`. It names `who`, `start`, `run`, `clis`, `models`, `preset`, `hook` and `role`, and refers to fab and hexokit as tools.
+
+`gig who` help lists `--all` under Flags, describes in `Long` that it lists every known role and accepts only `--preset` and `--json` as lookup options, and shows `gig who --all` in Examples. The command's `Use` string is `who [role]`. Help and `help-dump` display its usage as `gig who [role] [flags]`, with `help-dump` carrying the same root and `who` help text as `-h`.
 
 `gig who`, `start` and `run` help document `--preset` and the lookup order, hook included. `gig start` and `gig run` help state the default role, that the lookup is `gig who`'s, the `--` passthrough, the prompt modes (`run`), the exit codes, and that gig execs the CLI directly with no shell (a non-interactive caller runs gig under `$SHELL -i -c`), with `Example:` blocks after the flags. `gig models` help puts the summary first, then the cache location (`$XDG_STATE_HOME/gig/`, default `~/.local/state/gig/`), the 24 h lifetime, `--refresh`, that definition models are always listed, that `who`, `start` and `run` never discover or read the cache, and the exit codes, with examples after the flags. `gig preset`, `gig hook`, `gig role` and each subcommand carry a short summary first, examples after the flags, and exit codes in `Long`. `gig hook` help also states the hook contract (stdin, stdout, 300 ms, silent on empty).
 
@@ -246,3 +282,39 @@ Command help puts a short summary first and usage examples after the flags (the 
 **Why**: A caller can register before its binary is on `PATH`, and a check would make `add` depend on the caller's environment; a missing binary is a lookup-time warning, keeping the resolve path fail-open.
 **Rejected**: Verifying `argv[0]` on `add`.
 *Introduced by*: 261201-0sb9-context-hooks-role-registration
+
+### The roster shares the single-role lookup
+**Decision**: `gig who --all` and bare `gig` share a roster function that loads the context and hook set once and calls `resolve.Resolve` for each role in `roles.Registry.List()` order.
+**Why**: The same resolver keeps each row consistent with `gig who <role>` and lets hook answers vary by role.
+**Rejected**: A separate `gig roster` command duplicates the lookup entry point. Picking a preset once for the whole roster loses per-role hook answers.
+*Introduced by*: 261203-x93w-roster-who-all-bare-gig
+
+### Roster entries carry their own sources
+**Decision**: Each schema-1 roster entry places its `sources` alongside the flattened `resolve.Decision` fields.
+**Why**: Each role can have different hook, preset and CLI sources. The decision fields retain the names and types that single-role consumers parse.
+**Rejected**: A top-level `sources` map keyed by role changes the type of an existing key. Omitting sources hides how the preset and other values were selected.
+*Introduced by*: 261203-x93w-roster-who-all-bare-gig
+
+### Roster roles resolve in sequence
+**Decision**: The roster finishes the lookup for each role before starting the next role.
+**Why**: Sequential resolution preserves hook and warning order. A measured HexoKit hook call takes about 25 ms per role.
+**Rejected**: Parallel lookups can interleave hook side effects and add coordination overhead for a small roster.
+*Introduced by*: 261203-x93w-roster-who-all-bare-gig
+
+### An empty `--preset=` uses normal preset selection
+**Decision**: An empty preset flag is treated as omitted in both roster and single-role lookups, so hooks run.
+**Why**: Empty lookup overrides represent an absent value, and a roster entry must match a single-role decision for the same input.
+**Rejected**: A roster-only usage error breaks lookup parity. Rejecting an empty value on every lookup would break callers that pass one to use normal preset selection.
+*Introduced by*: 261203-x93w-roster-who-all-bare-gig
+
+### The shared table renderer measures display width
+**Decision**: `columns` uses a bounded per-rune display-width rule, and the roster escapes control characters in every cell before layout.
+**Why**: The explicit rule keeps the columns aligned for common wide and combining characters. Escapes keep a role on one line when a value contains a line break or terminal control.
+**Rejected**: Counting runes shifts columns for wide text. A width library adds a dependency for a table whose model IDs and preset names are usually ASCII.
+*Introduced by*: 261203-x93w-roster-who-all-bare-gig
+
+### A bare `gig` shows the current roster
+**Decision**: With no arguments, `gig` runs the human roster and prints a hint on stderr after success. `gig -h` and `gig help` show command help.
+**Why**: A bare invocation answers who plays each role in the current directory and gives the user a way to find the command list.
+**Rejected**: Defaulting to help puts the roster behind a flag the user has to discover.
+*Introduced by*: 261203-x93w-roster-who-all-bare-gig

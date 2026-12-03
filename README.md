@@ -54,7 +54,8 @@ Built so far:
   to say), so a hook can never stop an agent from starting.
 - **One lookup that other tools call:** `gig who <role> --json` prints a
   versioned JSON envelope with the CLI, model, effort, the start and run
-  commands, and where each value came from.
+  commands, and where each value came from. Bare `gig` and `gig who --all`
+  print the roster for the current directory.
 - **Launching:** `gig start [role]` replaces the gig process with the agent's
   interactive command, in the current directory. `gig run [role]` reads a prompt
   from stdin, runs the headless command and passes its output and exit code
@@ -96,6 +97,8 @@ toolkit.
 ## Commands
 
 ```bash
+gig                          # the roster for the current directory
+gig who --all                # every known role with its preset and source
 gig who                      # the session role: CLI, model, effort and where each came from
 gig who review --cli codex   # one-launch override; nothing is saved
 gig who worker --preset claude-codex   # resolve against a preset for this lookup

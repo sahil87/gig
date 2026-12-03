@@ -45,6 +45,96 @@ func TestPresetLabel(t *testing.T) {
 	}
 }
 
+func TestRoster_AlignsColumnsAndLabelsThePresetSource(t *testing.T) {
+	decisions := []resolve.Decision{
+		{Role: "session", CLI: "claude", Model: "opus", Effort: "high", Preset: "base",
+			Origin: resolve.Origin{Preset: resolve.OriginFlag}},
+		{Role: "worker", CLI: "kimi", Preset: "base",
+			Origin: resolve.Origin{Preset: resolve.OriginHook, PresetHook: "context"}},
+		{Role: "review", CLI: "claude", Model: "sonnet", Effort: "medium", Preset: "base",
+			Origin: resolve.Origin{Preset: resolve.OriginHook, PresetHook: "context", PresetDetail: "group infra"}},
+		{Role: "quick", CLI: "claude", Model: "sonnet", Effort: "low", Preset: "base",
+			Origin: resolve.Origin{Preset: resolve.OriginConfig}},
+		{Role: "alpha", CLI: "claude", Model: "sonnet", Effort: "high", Preset: "base",
+			Origin: resolve.Origin{Preset: resolve.OriginRepo, PresetPath: "/r/gig.yaml"}},
+		{Role: "zeta", CLI: "claude", Model: "sonnet", Effort: "high", Preset: "base",
+			Origin: resolve.Origin{Preset: resolve.OriginBuiltin}},
+	}
+	const want = "ROLE      CLI      MODEL    EFFORT   PRESET   SOURCE\n" +
+		"session   claude   opus     high     base     --preset\n" +
+		"worker    kimi     -        -        base     hook context\n" +
+		"review    claude   sonnet   medium   base     hook context (group infra)\n" +
+		"quick     claude   sonnet   low      base     config\n" +
+		"alpha     claude   sonnet   high     base     repo /r/gig.yaml\n" +
+		"zeta      claude   sonnet   high     base     built-in\n"
+	if got := Roster(decisions); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestRoster_AlignsByDisplayWidth(t *testing.T) {
+	decisions := []resolve.Decision{
+		{Role: "session", CLI: "claude", Model: "模型模型模型", Effort: "high", Preset: "base"},
+		{Role: "worker", CLI: "claude", Model: "Cafe\u0301", Effort: "medium", Preset: "base"},
+		{Role: "review", CLI: "claude", Model: "ＡＢ", Effort: "low", Preset: "base"},
+		{Role: "quick", CLI: "claude", Model: "sonnet", Effort: "low", Preset: "base"},
+	}
+	const want = "ROLE      CLI      MODEL          EFFORT   PRESET   SOURCE\n" +
+		"session   claude   模型模型模型   high     base     built-in\n" +
+		"worker    claude   Cafe\u0301           medium   base     built-in\n" +
+		"review    claude   ＡＢ           low      base     built-in\n" +
+		"quick     claude   sonnet         low      base     built-in\n"
+	if got := Roster(decisions); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestRoster_AlignsUnicodeModelWidths(t *testing.T) {
+	cases := []struct {
+		name  string
+		model string
+		cells int
+	}{
+		{"enclosed ideograph", "\U0001f200", 2},
+		{"decomposed Hangul", "\u1112\u1161\u11ab\u1100\u1173\u11af", 4},
+		{"extended Hangul jamo", "\u1100\ud7b0\ud7cb", 2},
+		{"nonspacing mark", "e\u0301", 1},
+		{"nonspacing mark in wide range", "\u3099", 0},
+		{"enclosing mark", "e\u20dd", 1},
+		{"spacing mark", "\u0915\u093e", 2},
+		{"spacing mark in wide range", "A\u302e", 3},
+		{"spacing mark outside wide ranges", "\u0903", 1},
+		{"zero-width joiner", "\u200d", 0},
+		{"emoji", "\U0001f600", 2},
+	}
+	const header = "ROLE      CLI      MODEL   EFFORT   PRESET   SOURCE\n"
+	const modelWidthWithGap = 8
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			decisions := []resolve.Decision{
+				{Role: "session", CLI: "claude", Model: c.model, Effort: "high", Preset: "base"},
+			}
+			padding := strings.Repeat(" ", modelWidthWithGap-c.cells)
+			want := header + "session   claude   " + c.model + padding + "high     base     built-in\n"
+			if got := Roster(decisions); got != want {
+				t.Errorf("Roster = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestRoster_EscapesControlCharactersWithinCells(t *testing.T) {
+	decisions := []resolve.Decision{
+		{Role: "session", CLI: "claude", Model: "m\t1", Effort: "high", Preset: "base",
+			Origin: resolve.Origin{Preset: resolve.OriginRepo, PresetPath: "/r\n\r\t\x1b\u0085\u2028/gig.yaml"}},
+	}
+	const want = "ROLE      CLI      MODEL   EFFORT   PRESET   SOURCE\n" +
+		`session   claude   m\t1    high     base     repo /r\n\r\t\x1b\x85\u2028/gig.yaml` + "\n"
+	if got := Roster(decisions); got != want {
+		t.Errorf("Roster = %q, want %q", got, want)
+	}
+}
+
 func TestPresetList_AlignsColumnsAndMarksTheDefault(t *testing.T) {
 	out := PresetList([]presets.Listing{
 		{Name: "claude", Source: "shipped", Description: "one"},
