@@ -132,6 +132,14 @@ func runEnv(t *testing.T, o opts, args ...string) result {
 	return startEnv(t, o, args...).wait()
 }
 
+func runFromRemovedWorkingDirectory(t *testing.T, o opts, args ...string) result {
+	t.Helper()
+	o.dir = t.TempDir()
+	// Enter the directory while it exists. The child removes it before exec.
+	shellArgs := []string{"-c", `rmdir "$1" || exit; shift; exec "$@"`, "remove-cwd", o.dir, gigBinary}
+	return startBinaryEnv(t, o, "/bin/sh", append(shellArgs, args...)...).wait()
+}
+
 // run runs gig with an empty temp HOME.
 func run(t *testing.T, args ...string) result {
 	t.Helper()

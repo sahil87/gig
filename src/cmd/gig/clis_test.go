@@ -244,21 +244,13 @@ func TestClis_InstalledUsesTheExecutableThatSurvivesSubstitution(t *testing.T) {
 func TestClis_ListFromRemovedWorkingDirectory(t *testing.T) {
 	f := doctorAgents(t)
 	o := f.opts("PATH=" + f.bin + ":/usr/bin:/bin")
-	runFromRemovedDir := func(args ...string) result {
-		t.Helper()
-		o.dir = t.TempDir()
-		// Set the cwd while it exists, then remove it in the child before
-		// replacing the shell with gig. An ordinary chdir would fail first.
-		shellArgs := []string{"-c", `rmdir "$1" || exit; shift; exec "$@"`, "remove-cwd", o.dir, gigBinary}
-		return startBinaryEnv(t, o, "/bin/sh", append(shellArgs, args...)...).wait()
-	}
-	human := runFromRemovedDir("clis")
+	human := runFromRemovedWorkingDirectory(t, o, "clis")
 	if human.exit != 0 || human.stderr != "" || !strings.Contains(human.stdout, "INSTALLED") {
 		t.Errorf("human clis from removed cwd = %+v", human)
 	}
 	checkJSON := func(wantCount int) {
 		t.Helper()
-		r := runFromRemovedDir("clis", "--json")
+		r := runFromRemovedWorkingDirectory(t, o, "clis", "--json")
 		var env clisEnvelope
 		if r.exit != 0 || r.stderr != "" || json.Unmarshal([]byte(r.stdout), &env) != nil || len(env.Result) != wantCount {
 			t.Errorf("clis --json from removed cwd = %+v, want %d definitions", r, wantCount)
