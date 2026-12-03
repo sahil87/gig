@@ -130,6 +130,47 @@ func TestShorthand_CommandsWinOverRegisteredRoles(t *testing.T) {
 	}
 }
 
+func TestShorthand_LeavesCommandFlagValuesAlone(t *testing.T) {
+	for _, tc := range []struct {
+		args        []string
+		tool, about string
+	}{
+		{[]string{"--by", "review", "role", "add", "widget"}, "review", ""},
+		{[]string{"--about", "review", "role", "add", "widget", "--by", "t"}, "t", "review"},
+	} {
+		t.Run(tc.args[0], func(t *testing.T) {
+			f := newFake(t)
+			f.agent("claude")
+			o := f.opts()
+			got := runEnv(t, o, tc.args...)
+			if got.exit != 0 || got.stderr != "" || !strings.HasPrefix(got.stdout, `registered role "widget" for `) {
+				t.Fatalf("gig %v = %+v, want successful registration", tc.args, got)
+			}
+			list := roleList(t, o)
+			entry := list[len(list)-1]
+			if entry.Name != "widget" || len(entry.By) != 1 || entry.By[0] != tc.tool || entry.About != tc.about {
+				t.Errorf("role = %+v, want widget registered by %q with about %q", entry, tc.tool, tc.about)
+			}
+			f.wantNotRun()
+		})
+	}
+}
+
+func TestShorthand_LeavesUnknownRoleToResolvedStart(t *testing.T) {
+	f := newFake(t)
+	f.agent("claude")
+	o := f.opts("GIG_FAKE_EXIT=7")
+	got := runEnv(t, o, "--json", "typo", "start")
+	if got.exit != 7 || got.stdout != "out" || !f.ran() {
+		t.Fatalf("gig --json typo start = %+v, want the agent's output and exit 7", got)
+	}
+	argv := f.argv()
+	if want := runEnv(t, o, "start", "--json", "typo"); got != want {
+		t.Errorf("gig --json typo start = %+v, gig start --json typo = %+v", got, want)
+	}
+	f.wantArgv(argv...)
+}
+
 func TestShorthand_NoHome(t *testing.T) {
 	o := opts{noHome: true}
 	want := runEnv(t, o, "start", "review")
