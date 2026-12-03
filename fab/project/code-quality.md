@@ -25,4 +25,4 @@
 <!-- How tests relate to implementation.
      Values: test-alongside (default) | test-after | tdd -->
 
-test-alongside
+tdd

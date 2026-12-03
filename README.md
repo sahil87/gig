@@ -81,8 +81,15 @@ and `--effort` flags.
 
 ## Install
 
-There is no release yet. See [the install guide](docs/site/install.md) to build
-from source.
+```sh
+curl -fsSL https://hexokit.com/install | sh -s -- gig
+```
+
+Installs gig (plus the `shll` toolkit manager) through Homebrew, handling tap
+trust for you. If you already have `shll`, `shll install gig` does the same, and
+`gig update` upgrades it later. See [the install guide](docs/site/install.md)
+for building from source, and [hexokit.com](https://hexokit.com) for the whole
+toolkit.
 
 ## Commands
 
@@ -109,9 +116,9 @@ gig hook ls                  # hooks in the order they run (also: rm)
 
 Also `gig --version`, `gig skill` and `gig update`. Exit codes: `0` success, `1`
 operational failure, `2` usage error; `start` and `run` exit with the agent's
-own code once it runs. Once there is a release, every command
-and flag will be listed in the generated
-[command reference](https://shll.ai/gig/commands/).
+own code once it runs. `gig -h` and `gig <command> -h` list every command and
+flag, as does the generated
+[command reference](https://hexokit.com/gig/commands/).
 
 ## Development
 

@@ -2,45 +2,75 @@
 
 ## Overview
 
-`gig` is the agent CLI roster for the HexoKit toolkit: the one place that answers "which agent CLI, model and effort plays this role, here?" and knows how to start that agent. It exists so that `fab` (fab-kit) and `hexokit` stop each holding part of that answer. As of 2026-12-01 the repo is a scaffold: only the toolkit plumbing commands exist. The design is settled and the build order is in `fab/plans/sahil/26-12-01-gig-first-cut.md`, whose "Reference: the contracts" section is the specification. Changes are developed tests first (Constitution IX).
+`gig` is the agent CLI roster for the HexoKit toolkit: the one place that answers "which agent CLI, model and effort plays this role, here?" and knows how to start that agent. It exists so that `fab` (fab-kit) and `hexokit` stop each holding part of that answer.
+
+The first cut is built and released (`v0.2.0`, in the Homebrew tap and the `shll` roster). It ships:
+
+- **Lookup**: `gig who [role]` resolves a role to a CLI, model, effort and the start and run commands, with where each value came from.
+- **Launching**: `gig start [role]` replaces gig with the agent's interactive command; `gig run [role]` runs it headless on a prompt from stdin.
+- **Agent CLI definitions**: `gig clis`, `gig clis show`. Four ship in the binary (`claude`, `codex`, `agy`, `kimi`); user files add or replace them.
+- **Presets**: every `gig preset` subcommand (`ls`, `show`, `use`, `cp`, `mv`, `rm`, `set`, `unset`, `put`). Four ship (`claude`, `codex`, `claude-codex`, `claude-kimi`).
+- **Roles**: four shipped (`session`, `worker`, `review`, `quick`), plus `gig role ls|add|rm` for the roles tools register.
+- **Context hooks**: `gig hook ls|add|rm`. A hook names the preset for where you are.
+- **Model discovery**: `gig models [cli]`, cached for 24 hours.
+- **Toolkit plumbing**: `gig skill`, `gig update`, `gig --version`, the hidden `help-dump`.
+
+Plans are in `fab/plans/sahil/`. `26-12-01-gig-first-cut.md` is the specification of what is built ("Reference: the contracts"); `26-12-03-gig-quality-of-life.md` is the work in progress and wins where the two disagree. Changes are developed tests first (Constitution IX).
 
 ## Tech Stack
 
 - **Language**: Go (module root `src/`, module path `github.com/sahil87/gig`)
 - **CLI framework**: `github.com/spf13/cobra`
-- **Testing**: Go stdlib `testing`; command tests build the binary and run it
+- **Config format**: YAML (`gopkg.in/yaml.v3`)
+- **Testing**: Go stdlib `testing`; command tests build the binary and run it against a temporary `$HOME` and fake agent CLIs on a temporary `PATH`
 - **Build**: `just` recipes that delegate to `scripts/`
 
 ## Repository Layout
 
 ```
 src/
-  cmd/gig/          # main.go + one file per subcommand; skill.md is an embedded copy
+  cmd/gig/          # main.go + one file per command; lookup.go is the path who, start and run share;
+                    # skill.md is an embedded copy
   internal/
+    clis/           # agent CLI definitions: load, validate, flatten `extends`, substitute placeholders; shipped/*.yaml
+    config/         # the config root (~/.config/gig), config.yaml, atomic file writes
+    envelope/       # the schema-1 JSON envelope and the typed error that carries an exit code
+    hooks/          # context hooks: hooks.d files, running them with the 300 ms limit
+    launch/         # builds the agent's argv and env, finds the binary, execs it (start) or runs it (run)
+    models/         # model discovery for `gig models`: per-CLI readers, merge with the definition, 24 h cache
+    presets/        # presets: load, flatten, validate, write; the repo's gig.yaml; shipped/*.yaml
+    proc/           # what the child-process runners share (exit status, process-group isolation)
+    render/         # human (non-JSON) output
+    resolve/        # the resolver: picks the preset, then the role's CLI, model and effort
+    roles/          # the four shipped roles, the name rule, the roles.d registry
     toolkit/        # help-dump builder, exit codes
     update/         # `gig update` (Homebrew self-update)
 docs/
   site/             # published pages: install.md, skill.md (canonical skill bundle)
   specs/            # design intent, human-written
-  memory/           # what was built, maintained by fab hydrate
+  memory/           # what was built, maintained by fab hydrate (domains: cli, resolution)
+  wiki/             # design studies (HTML)
 fab/plans/sahil/    # plans for the operator
 scripts/            # build.sh, install.sh, release.sh, render-formula.sh, sync-skill.sh
+.github/            # ci.yml, release.yml, formula-template.rb
 ```
 
 ## Conventions
 
-- Each command is an `xxxCmd() *cobra.Command` constructor registered in `main.go`; commands return errors from `RunE`.
+- Each command is an `xxxCmd() *cobra.Command` constructor registered in `main.go`; commands return errors from `RunE`. Commands parse flags and call into `internal/`; logic lives there (Constitution VIII).
 - Exit codes are the constants in `internal/toolkit/exit.go`.
 - `docs/site/skill.md` is the canonical skill bundle. `just sync-skill` copies it to `src/cmd/gig/skill.md` for embedding, and a test fails if the two differ.
-- Stdout is data, stderr is diagnostics.
+- Stdout is data, stderr is diagnostics. Anything a tool parses is the schema-1 JSON envelope (`--json`).
+- Resolving a role (`who`, `start`, `run`) never discovers models, never reads the model cache and never touches the network (Constitution III).
+- Tests never read or write the real `~/.config/gig/` or `~/.local/state/gig/`.
 
 ## Commands
 
 - `just build`, `just test`, `just local-install`, `just sync-skill`
-- `just release [patch|minor|major]` tags and pushes; CI builds the release and updates the Homebrew tap. No release has been cut yet, and the release workflow's tap token is not configured for this repo.
+- `just release [patch|minor|major]` tags and pushes; CI builds the release and updates the Homebrew tap (`sahil87/tap/gig`). Releasing is the user's action.
 
 ## Related repos
 
-- `sahil87/fab-kit`: today holds the agent CLI table, roles and presets (`fab agent`, `agent.*`, `agent_presets`, `clis`). These are meant to move here.
-- `sahil87/hexokit`: today holds per-group and per-workspace preset choices and the Settings > Agents page.
-- `sahil87/shll`: the toolkit manager and the source of the standards this repo follows.
+- `sahil87/fab-kit`: a consumer. `fab` resolves and starts agents through gig.
+- `sahil87/hexokit`: a consumer. Its spawn path and Settings > Agents page read and write through gig, and it registers a context hook.
+- `sahil87/shll`: the toolkit manager (gig is in its roster) and the source of the standards this repo follows.
