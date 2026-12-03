@@ -127,12 +127,13 @@ func checkNarrowedMenu(t *testing.T, marker string, width uint16, redraw, reflow
 	if err := pty.Setsize(p.input.slave, &pty.Winsize{Cols: width, Rows: height}); err != nil {
 		t.Fatal(err)
 	}
-	if width < 80 || redraw {
+	if width < 80 {
 		if err := p.cmd.Process.Signal(syscall.SIGWINCH); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if redraw {
+		// A key can cause a redraw before the resize notification arrives.
 		p.input.keys(t, "j")
 		p.input.see(t, "typed    gig orchestrator")
 		after := p.input.text()
@@ -234,6 +235,8 @@ func (s *menuScreen) control(sequence string) string {
 			s.row = max(0, s.row-max(1, n))
 		case 'B':
 			s.row += max(1, n)
+		case 'C':
+			s.col = min(s.width-1, s.col+max(1, n))
 		case 'K':
 			s.line().text = nil
 			s.line().continuation = false
