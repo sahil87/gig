@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Gig commands and their contracts. Covers the bare gig roster, gig who and who --all, agent launch with start and run, clis and models, preset, hook and role subcommands, near-miss suggestions, arguments, flags, human and JSON output, exit codes and help."
+description: "gig command contracts, including the bare roster and who --all, role shorthand and command precedence, start and run, clis and models, preset, hook and role subcommands, reserved role names, near-miss suggestions, flags, human and JSON output, exit codes and help."
 ---
 # CLI Commands
 
@@ -62,6 +62,13 @@ gig <role> starts one; gig preset use <name> changes the default; gig -h lists c
 ```
 
 If the roster fails, `gig` reports the roster error and exit code and skips the hint. The root's supported flags are `-h`/`--help` and `-v`/`--version`. Other root flags such as `--preset` and `--json` are usage errors (exit 2). `gig -h`, `gig --help` and `gig help` display command help.
+
+### Requirement: Role shorthand `gig <role>`
+For a known role, shipped or registered, `gig <role>` SHALL run `gig start <role>` when the role is eligible for shorthand. Before Cobra dispatches, gig prepends the registered start command's `Name()` to the entire argument list and passes it to `root.SetArgs`. Flags preceding the role reach `start` as well, so `gig --json review` behaves as `gig start --json review`. The shorthand uses `start`'s flags, passthrough, output and exit codes. Piped input goes directly to the interactive agent. Error reporting still detects `--json` in the raw arguments. (tsr2)
+
+`unknownCommand` first lets Cobra search for a subcommand with `root.Find`. The early search includes Cobra's default `help` and `completion` commands and resolves `__complete` and its alias `__completeNoDesc` using a temporary hidden command. When the search finds no subcommand, `unknownCommand` scans for the first positional token, skipping flags and separate values of `--cli`, `--model`, `--effort` and `--preset`, and stopping at `--`. Command dispatch takes precedence over shorthand, and a token in the [reserved command-name set](/resolution/role-registration.md#requirement-adding-and-removing) is ineligible for rewriting.
+
+The pre-dispatch check consults `config.Root()` and loads the registry with `roles.Load` only when `unknownCommand` returns a token outside the reserved set. If `$HOME` is unset or empty, or `roles.d/` is absent or unreadable, the check recognizes the five shipped roles. For example, with `$HOME` unset, `gig review` reaches `start` and reports its exit 1 config error. On the rewrite path, the early load is silent and `start` reports registry loading warnings once during its own lookup.
 
 ### Requirement: `gig start [role] [-- args...]` and `gig run [role] [-- args...]`
 `gig start` and `gig run` SHALL launch the agent that a single-role `gig who` lookup would name. They accept the same optional `role` (default `session`) and the flags `--preset`, `--cli`, `--model`, `--effort` and `--json`. They share its preset and CLI selection, hook stage, model and effort precedence, and warnings. At most one positional argument may precede `--`; more is a usage error, as are an invalid role name and an unknown flag before `--`. Every argument after `--` is appended verbatim after the resolved argument list; `--` with nothing after it is allowed, and gig never interprets a token after it, `--json` included.
@@ -203,7 +210,7 @@ run      codex exec --dangerously-bypass-approvals-and-sandbox -m gpt-5.6-sol -c
 
 **`ls`**: human form is aligned `NAME`, `SOURCE`, `BY`, `ABOUT` columns under a header row, shipped roles first, then registered roles alphabetically; `BY` is `gig` for a shipped role and the comma-joined sorted tools otherwise. JSON `result` is an array of `{name, source: "shipped"|"registered", by: [<tool>…], about}`, one entry per role.
 
-**`add`** requires `--by`. A missing `--by`, an invalid role or tool name, or an `--about` that spans lines or exceeds 256 characters is a usage error. A shipped role or a tool file the reader skipped parts of causes exit 1 and no write. For example, `"orchestrator" is a shipped role and cannot be registered`. Re-adding is idempotent. Success prints `registered role "<name>" for "<tool>" (<path>)`. The JSON `result` is the role's `ls` entry after the write. The help includes `gig role add hydrate --by fab --about "writes the docs after a change" --json`.
+**`add`** requires `--by`. A missing `--by`, an invalid role or tool name, or an `--about` that spans lines or exceeds 256 characters is a usage error. A shipped role name, a reserved command name or a tool file the reader skipped parts of causes exit 1 and no write. The command-name error is `gig: "<name>" is a gig command and cannot be registered as a role` on stderr, including when the tool already has a registration for that name. With `--json`, the error envelope has code `operational` and the same message without the `gig:` prefix. Re-adding an allowed name is idempotent for the same `--about`. Success prints `registered role "<name>" for "<tool>" (<path>)`. The JSON `result` is the role's `ls` entry after the write. The help includes `gig role add hydrate --by fab --about "writes the docs after a change" --json`.
 
 **`rm`**: `--by` is required (usage error when missing, as for an invalid name). A role the tool did not register is exit 1, `role "<name>" is not registered by "<tool>"`; a shipped role is exit 1. Removal succeeds while user presets still assign the role; when no tool registers it any more, it warns `role "<name>" is no longer known; user presets still assign it: <a, b>` (stderr and `warnings`) and edits no preset. Prints `removed role "<name>" for "<tool>"`; JSON `result` is `{name, by: "<tool>", removed: true}`.
 
@@ -213,16 +220,18 @@ Exit codes follow the toolkit convention from `src/internal/toolkit/exit.go`:
 | Code | Meaning | Cases |
 |------|---------|-------|
 | 0 | success | |
-| 1 | operational failure | unknown CLI (including `gig models <cli>`), unknown preset, unknown `clis show` name, a refused preset write (shipped name, unknown CLI, role or parent, effort not offered, cycle, chain too long, existing target, still extended), `hook rm` of a missing hook, `gig models` when no requested CLI answered, `role add` of a shipped role, `role rm` of a role the tool did not register, a role file that cannot be safely rewritten, `$HOME` unset or empty, and for `start`/`run` before the agent starts: no headless form, binary not on `PATH`, unset env reference, a failed `Exec` or child start |
-| 2 | usage error | bad or unknown flag, wrong argument count, invalid role or preset name, an unknown role that is a near miss of a known role in `who`, `start` or `run`, `who --all` with a role or any of `--cli`, `--model` or `--effort`, bad preset field path, malformed `put` input, `use` with a name and `--clear` or neither, `hook add` without exactly one name and an argv after `--`, an invalid hook, role or tool name, `role add`/`rm` without `--by`, an over-long or multi-line `--about`, unknown subcommand |
-| agent's | `gig run` after the agent started | the agent's own exit code (`128 + N` when signal `N` killed it); `gig start` has the agent's exit code too, since the agent is the process |
+| 1 | operational failure | unknown CLI (including `gig models <cli>`), unknown preset, unknown `clis show` name, a refused preset write (shipped name, unknown CLI, role or parent, effort not offered, cycle, chain too long, existing target, still extended), `hook rm` of a missing hook, `gig models` when no requested CLI answered, `role add` of a shipped role or gig command name, `role rm` of a role the tool did not register, a role file that cannot be safely rewritten, `$HOME` unset or empty, and before launch: no headless form (`run`), binary not on `PATH`, unset env reference, a failed `Exec` or child start |
+| 2 | usage error | bad or unknown flag, wrong argument count, invalid role or preset name, an unknown role that is a near miss of a known role in `who`, `start` or `run`, `who --all` with a role or any of `--cli`, `--model` or `--effort`, bad preset field path, malformed `put` input, `use` with a name and `--clear` or neither, `hook add` without exactly one name and an argv after `--`, an invalid hook, role or tool name, `role add`/`rm` without `--by`, an over-long or multi-line `--about`, unknown command at the root or in a command group |
+| agent's | after launch through `start`, `run` or role shorthand | `start` and shorthand replace gig with the agent process. `run` returns the child's exit code, or `128 + N` when signal `N` killed it. |
 
 A usage error is any `*envelope.Error` with code `usage`; every other error is operational. Stdout stays empty on failure unless `--json` is on. Once `gig run` has started the agent, a non-zero agent exit is carried to `main` as an exit-code error that exits silently with that code, never as a gig failure.
 
 ### Requirement: Unknown subcommand
-A first positional token that names no root command SHALL be a usage error (exit 2), reported ahead of any root flag error. `gig wh`, `gig wh --json` and `gig wh --cli x` report `unknown command "wh" for "gig"; did you mean "who"?`. Without a near miss, the message is `unknown command "<name>" for "gig"`.
+When Cobra finds no subcommand and the first positional token names neither a command nor a known role, gig SHALL report `unknown command "<name>" for "gig"` as a usage error (exit 2). Both the root argument handler and the root flag-error handler use `unknownCommandError`. An unknown command found in the raw arguments takes precedence over a root flag error. The handler writes any registry loading warnings to stderr as `warning: <text>` before the error and suggests a near miss when one qualifies. For example, `gig sesion` reports `gig: unknown command "sesion" for "gig"; did you mean "session"?`. With `--json`, stdout carries the `usage` error envelope. This path ends before preset selection, hooks or worker fallback. (tsr2)
 
-Candidates are the non-hidden root commands in the live command tree, sorted by name, including `help` and `completion`. The `preset`, `hook` and `role` groups report their own unknown subcommands with the plain `unknown command "<name>" for "gig <group>"` message and exit 2.
+After parsing the root flags, Cobra answers `-h`/`--help` and `-v`/`--version` before running the root argument handler. `gig sesion --help` prints root help and `gig sesion --version` prints the version, both with exit 0. When Cobra resolves a subcommand, that command handles the arguments. For example, Cobra reads `gig --json typo start` as `gig start --json typo`, so `typo` follows `start`'s explicit role lookup rules.
+
+Suggestion candidates are the visible root commands (including `help` and `completion`), then shipped roles, then registered roles. Each group is alphabetical, and the earliest candidate wins a tie. Registered names reserved for commands are excluded. The `preset`, `hook` and `role` groups report their own unknown subcommands with the plain `unknown command "<name>" for "gig <group>"` message and exit 2.
 
 ### Requirement: Near-miss suggestions
 The shared helper in `src/internal/suggest` uses unrestricted Damerau-Levenshtein distance. It compares runes case-sensitively and counts an insertion, deletion, substitution or adjacent swap as one edit. Edits can overlap, so `sessni` is two edits from `session`.
@@ -238,11 +247,13 @@ On failure the root decides from the raw arguments whether `--json` is on, becau
 - **THEN** stdout stays empty and no envelope is printed
 
 ### Requirement: Help text
-Command help puts a short summary first and usage examples after the flags (the toolkit help standard). The root `Long` text says that a bare `gig` prints the current directory's roster, the same as `gig who --all`. It names `who`, `start`, `run`, `clis`, `models`, `preset`, `hook` and `role`, and refers to fab and hexokit as tools.
+Command help puts a short summary first and usage examples after the flags (the toolkit help standard). The root `Long` text says that a bare `gig` prints the current directory's roster, the same as `gig who --all`. It describes `gig <role>` as shorthand for `gig start <role>` for a known role, gives commands precedence and calls an unknown first word a usage error. Its Examples include `gig review` and `gig review --cli codex -- --resume`. It names `who`, `start`, `run`, `clis`, `models`, `preset`, `hook` and `role`, and refers to fab and hexokit as tools.
 
 `gig who` help lists `--all` under Flags, describes in `Long` that it lists every known role and accepts only `--preset` and `--json` as lookup options, and shows `gig who --all` in Examples. The command's `Use` string is `who [role]`. Help and `help-dump` display its usage as `gig who [role] [flags]`, with `help-dump` carrying the same root and `who` help text as `-h`.
 
 `gig who`, `start` and `run` help document `--preset` and the lookup order, hook included. Their shared role paragraph describes the near-miss threshold, the exit 2 suggestion and the worker fallback with a warning for other unknown roles. `gig start` and `gig run` help state the default role, that the lookup is `gig who`'s, the `--` passthrough, the prompt modes (`run`), the exit codes, and that gig execs the CLI directly with no shell (a non-interactive caller runs gig under `$SHELL -i -c`), with `Example:` blocks after the flags. `gig models` help puts the summary first, then the cache location (`$XDG_STATE_HOME/gig/`, default `~/.local/state/gig/`), the 24 h lifetime, `--refresh`, that definition models are always listed, that `who`, `start` and `run` never discover or read the cache, and the exit codes, with examples after the flags. `gig preset`, `gig hook`, `gig role` and each subcommand carry a short summary first, examples after the flags, and exit codes in `Long`. `gig hook` help also states the hook contract (stdin, stdout, 300 ms, silent on empty).
+
+`gig start` help names the shorthand. `gig role` and `gig role add` help explain the refusal to register shipped role names and gig command names, and `role add` lists the command-name refusal under exit 1. `help-dump` includes this help text in its command tree, whose nodes represent commands only. (tsr2)
 
 ## Design Decisions
 
@@ -253,10 +264,22 @@ Command help puts a short summary first and usage examples after the flags (the 
 *Introduced by*: 261201-k9eh-cli-definitions-roles-who
 
 ### Unknown subcommand is a usage error
-**Decision**: The root runs `RunE` with `cobra.ArbitraryArgs` and turns any stray positional into a usage error. The root flag-error handler first checks the raw arguments for an unknown command name. Both paths use `unknownCommandError` to add the nearest root command when one qualifies (lc1o).
+**Decision**: The root runs `RunE` with `cobra.ArbitraryArgs` and turns a stray positional into a usage error. The root flag-error handler first checks the raw arguments for an unknown command name. Both paths use `unknownCommandError` to suggest the nearest candidate from visible commands and known roles eligible for shorthand. (lc1o) (tsr2)
 **Why**: Cobra reports an unknown command as a plain error, which would exit 1; a misspelt command is a usage mistake (exit 2) and the message must name the command even when flags follow it.
 **Rejected**: Letting cobra's default handling stand — exit 1 would claim an operational failure and `gig bogus --json` would report the unrelated unknown flag.
 *Introduced by*: 261201-k9eh-cli-definitions-roles-who
+
+### Role shorthand expands the argument list
+**Decision**: Prepend `start` before Cobra dispatch when `unknownCommand` finds a known role eligible for shorthand.
+**Why**: `start` supplies the flags, output and exit codes. The help-dump tree stays independent of local registrations.
+**Rejected**: A Cobra command per role makes the published tree depend on `roles.d`. Inserting `start` immediately before the role breaks `gig --json review` because Cobra treats the token after `--json` as a flag value during command search.
+*Introduced by*: 261203-tsr2-role-shorthand-reserved-role-names
+
+### Reserved names come from the command tree
+**Decision**: One function derives the reserved set for shorthand, `role add` and command suggestions from the root command names and aliases, including hidden commands and Cobra's help, completion and completion-request names.
+**Why**: The set automatically covers each new command and protects help and shell completion from role name collisions.
+**Rejected**: A hand-maintained command list drifts. Skipping registrations on read would discard a role that still resolves through `gig start <name>`.
+*Introduced by*: 261203-tsr2-role-shorthand-reserved-role-names
 
 ### One near-miss helper serves roles, commands and presets
 **Decision**: `internal/suggest` owns the distance, threshold and suggestion wording. Each caller supplies its ordered candidate list.

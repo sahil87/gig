@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Role registration — roles.d/<tool>.yaml format, fail-open reading, known roles as shipped plus registered, multiple owners, shipped names refused, add and rm refusing files the reader skipped parts of, and the effects on preset validation, the registered flag and near-miss refusal."
+description: "Role registration files in roles.d/<tool>.yaml, fail-open reading and multiple owners. Covers shipped and command names reserved on add, existing command-named registrations, atomic writes and removal, and how known roles affect preset validation and lookup."
 ---
 # Role Registration
 
@@ -21,7 +21,7 @@ roles:
   triage: {}
 ```
 
-`about` is optional text. A role key SHALL pass the name rule. All five shipped names, including `orchestrator`, are reserved. Writes sort roles by name and render an empty `about` as `{}`.
+`about` is optional text. A role key SHALL pass the name rule. The reader skips shipped names and retains otherwise valid entries whose names match gig commands without emitting a warning for the match. Writes sort roles by name and render an empty `about` as `{}`.
 
 ### Requirement: Fail-open reading
 Reading registrations SHALL never fail a lookup (Constitution III), and a missing `roles.d/` is empty. A file that does not parse, is not a mapping with the key `roles`, or whose stem is not a valid tool name is skipped whole with `skipping <path>: …`. An entry whose key fails the name rule or is a shipped role is skipped alone (`roles.d/fab.yaml: "review" is a shipped role; ignored`); an unknown top-level key, an unknown per-role key and a non-text `about` are ignored with a warning. Reading is structural: an `about` that is long or spans lines is kept as read.
@@ -62,12 +62,26 @@ The role list SHALL hold one entry per role. Shipped roles appear first, each wi
 Registered roles follow in alphabetical order, with `by` listing the owning tools in alphabetical order. A registered role's `about` is the first non-empty `about` among its owners in that order, or `""` when none. A role registered by several tools appears once.
 
 ### Requirement: Adding and removing
-`Add` SHALL write only `roles.d/<tool>.yaml`, atomically (`config.AtomicWrite`), and be idempotent: re-adding an existing role with the same `about` writes nothing, a different `about` replaces the stored one. A shipped role name is refused (`"review" is a shipped role and cannot be registered`). `Remove` drops the role from that tool's file and deletes the file when its last role goes; a role the tool did not register is `role "x" is not registered by "fab"`, and a shipped role is refused. Presets are never edited by either.
+`Add` SHALL write only `roles.d/<tool>.yaml`, atomically (`config.AtomicWrite`). Re-adding an allowed role with the same `about` writes nothing. A different `about` replaces the stored one. `Add` refuses shipped names (`"review" is a shipped role and cannot be registered`) and reserved command names (`"<name>" is a gig command and cannot be registered as a role`). `gig role add` exits 1 without writing for either refusal, including a repeat add of a command-named role. (tsr2)
+
+The CLI passes `roles.Add` the reserved set from the root command tree. It includes all root command names and aliases, hidden commands included, Cobra's default `help` and `completion`, and the completion-request names `__complete` and `__completeNoDesc`. A valid file with a command-named registration remains writable when adding a different, allowed role.
+
+`Remove` drops the role from that tool's file and deletes the file when its last role goes. It accepts registered command-named roles. A role the tool did not register returns `role "x" is not registered by "fab"`, and a shipped role is refused. Both operations leave presets intact.
 
 #### Scenario: Add is idempotent and isolated
 - **GIVEN** `roles.d/hexokit.yaml` exists
 - **WHEN** `gig role add triage --by fab` runs twice
 - **THEN** both exit 0, `roles.d/fab.yaml` has the same bytes after each, and `hexokit.yaml` is untouched
+
+#### Scenario: A registration shares a command name
+- **GIVEN** `roles.d/fab.yaml` contains `roles: { models: {} }`
+- **WHEN** gig reads the registration
+- **THEN** `gig role ls` and the roster list `models`, and `gig who models --json` reports `registered: true` with no warning about the name. `gig start models` and `gig run models` resolve the role. `gig models` runs the command.
+
+#### Scenario: A repeat add uses a reserved name
+- **GIVEN** `roles.d/fab.yaml` contains `roles: { models: {} }`
+- **WHEN** `gig role add models --by fab` runs
+- **THEN** exit 1 with `gig: "models" is a gig command and cannot be registered as a role` and the file's bytes stay the same. Adding `triage` and removing `models` with `gig role rm models --by fab` both succeed.
 
 ### Requirement: Refuse to rewrite what the reader skipped
 `Add` and `Remove` over an existing file SHALL refuse when it cannot be parsed or when reading it produced any warning (a shipped or invalid role name, an unknown key, a `roles` that is not a mapping): `cannot update <path>: <first warning>; fix or remove the file first`. Nothing is written. A missing file is an empty base.
@@ -90,6 +104,12 @@ Registered roles follow in alphabetical order, with `by` listing the owning tool
 **Why**: It is meaningless and would blur which roles are gig's; refusing tells the tool its assumption is wrong.
 **Rejected**: Accepting it as a no-op.
 *Introduced by*: 261201-0sb9-context-hooks-role-registration
+
+### Command-named registrations remain readable
+**Decision**: Apply the command-name reservation on `Add`. Keep existing registrations available to listings, explicit role lookups and removal.
+**Why**: Root commands retain precedence, and tools that explicitly name a registered role can still resolve it when the command tree includes that name.
+**Rejected**: Skipping command-named roles during loading would hide an existing registration and prevent normal removal through `role rm`.
+*Introduced by*: 261203-tsr2-role-shorthand-reserved-role-names
 
 ### Removing a role never edits presets
 **Decision**: `Remove` succeeds while user presets still assign the role; the command layer warns which presets do.

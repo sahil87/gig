@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "The five shipped roles and registered roles, near-miss refusal and worker fallback for unknown roles, preset selection and flattening, session and worker fallbacks for CLI selection and definition defaults, one-lookup overrides, command construction, and the fixed config root at $HOME/.config/gig."
+description: "Shipped and registered roles, near-miss refusal and worker fallback for explicit role lookups, preset selection and flattening, session and worker defaults, lookup overrides, command construction, and the fixed config root at $HOME/.config/gig."
 ---
 # Roles and Resolver
 
@@ -18,7 +18,9 @@ gig SHALL ship five roles in this order: `session` (who you talk to), `orchestra
 ### Requirement: Unknown roles
 `who`, `start` and `run` validate the role name before loading the lookup context. After loading, they SHALL refuse a well-formed unknown role that is a [near miss](/cli/commands.md#requirement-near-miss-suggestions) of a known role with exit 2 and `unknown role "<typed>"; did you mean "<known>"?`. Candidates are `orchestrator`, `quick`, `review`, `session` and `worker` in that order, followed by registered names alphabetically. The check runs before the resolver selects a preset or starts a context hook.
 
-Every other well-formed unknown role reaches the resolver and uses the worker fallbacks, as registered names do. The resolver warns `role "<R>" is not registered; resolving it as a worker` (stderr as `warning: …`, and in `warnings`) and reports `registered: false`. Known roles resolve directly and report `registered: true` without an unknown-role warning.
+Every other well-formed unknown role passed to `gig who`, `gig start` or `gig run` reaches the resolver and uses worker fallbacks, as registered names do. The resolver warns `role "<R>" is not registered; resolving it as a worker` (stderr as `warning: …`, and in `warnings`) and reports `registered: false`. Known roles resolve directly and report `registered: true` without an unknown-role warning.
+
+The unknown-role worker fallback requires a role argument to one of those commands. Shorthand `gig <role>` expands only for known roles eligible for shorthand. An unknown first word on the root's command-error path exits 2 as an unknown command. See [root command dispatch and errors](/cli/commands.md#requirement-unknown-subcommand). (tsr2)
 
 #### Scenario: Near miss of a known role
 - **GIVEN** only the shipped roles
@@ -138,8 +140,8 @@ The config root SHALL be `$HOME/.config/gig`. `$XDG_CONFIG_HOME` is never read a
 **Rejected**: Failing on a stale stored name — a deleted preset would break every lookup in that scope.
 *Introduced by*: 261201-s9gn-presets-extends-preset-commands
 
-### Unknown roles resolve as workers
-**Decision**: The CLI refuses an unknown role that is a near miss of a known role with a suggestion and exit 2. Every other well-formed unknown role resolves with worker rules and a warning (k9eh).
+### Explicit role lookups can resolve unknown roles as workers
+**Decision**: `who`, `start` and `run` refuse an unknown role that is a near miss of a known role with a suggestion and exit 2. Every other well-formed unknown role passed to those commands resolves with worker rules and a warning. (k9eh) (tsr2)
 **Why**: Refusing typos avoids starting the wrong agent. The worker fallback lets tools use role names before registering them (Constitution III).
 **Rejected**: Refusing every unknown role blocks tools that use unregistered names. Warning on a near miss while keeping the fallback lets the wrong agent start.
 *Introduced by*: 261203-lc1o-near-miss-names-suggestions

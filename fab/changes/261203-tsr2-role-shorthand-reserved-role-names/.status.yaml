@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-03T08:09:27Z", driver: fab-new, iterations: 1, completed_at: "2026-12-03T08:41:12Z"}
     apply: {started_at: "2026-12-03T09:07:40Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-03T09:11:31Z"}
     review: {started_at: "2026-12-03T09:11:31Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-03T09:15:58Z"}
-    hydrate: {started_at: "2026-12-03T09:15:58Z", driver: fab-fff, iterations: 1}
+    hydrate: {started_at: "2026-12-03T09:15:58Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T09:22:07Z"}
+    ship: {started_at: "2026-12-03T09:22:07Z", driver: fab-fff, iterations: 1}
 prs: []
 base_branch: 261203-lc1o-near-miss-names-suggestions
 change_type_source: explicit
 true_impact:
-    added: 1445
-    deleted: 72
-    net: 1373
+    added: 4606
+    deleted: 159
+    net: 4447
     excluding:
-        added: 576
-        deleted: 62
-        net: 514
+        added: 1707
+        deleted: 92
+        net: 1615
     tests:
-        added: 439
-        deleted: 14
-        net: 425
-    computed_at: "2026-12-03T09:11:31Z"
-    computed_at_stage: apply
+        added: 1213
+        deleted: 12
+        net: 1201
+    computed_at: "2026-12-03T09:22:07Z"
+    computed_at_stage: hydrate
+summary: Adds the gig <role> shorthand for gig start <role> and refuses gig command names in gig role add.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-03T09:15:58Z
+last_updated: 2026-12-03T09:22:07Z
