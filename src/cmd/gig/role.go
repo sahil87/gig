@@ -28,7 +28,8 @@ can assign them and lookups resolve without a warning.
 
 A tool's registrations live in ~/.config/gig/roles.d/<tool>.yaml, one file per
 tool, written only by gig role add and rm. A role stays registered until every
-tool that registered it has removed it. Shipped role names cannot be registered.
+tool that registered it has removed it. Shipped role names and gig command names
+cannot be registered.
 
 Exit codes: 0 success, 1 refused or not found, 2 usage error.`,
 		Example: `  gig role ls
@@ -112,12 +113,13 @@ func roleAddCmd() *cobra.Command {
 		Long: `Register <name> as a role the tool --by uses, in ~/.config/gig/roles.d/<tool>.yaml.
 Only that tool's file is written, atomically. Registering again is fine: a
 different --about replaces the stored one, and identical input changes nothing.
+Shipped role names and gig command names cannot be registered.
 A registered role may be assigned in presets and resolves without a warning;
 it takes the worker's CLI settings unless a preset or CLI says otherwise.
 --about is one line of at most 256 characters.
 
-Exit codes: 0 success, 1 a shipped role name or no $HOME, 2 usage error (no
---by, an invalid name, a bad --about).`,
+Exit codes: 0 success, 1 a shipped role name, a gig command name or no $HOME,
+2 usage error (no --by, an invalid name, a bad --about).`,
 		Example: `  gig role add triage --by fab
   gig role add hydrate --by fab --about "writes the docs after a change" --json`,
 		Args: usageArgs(cobra.ExactArgs(1)),
@@ -133,7 +135,7 @@ Exit codes: 0 success, 1 a shipped role name or no $HOME, 2 usage error (no
 			if err != nil {
 				return err
 			}
-			if err := roles.Add(root, t.name, t.by, about); err != nil {
+			if err := roles.Add(root, t.name, t.by, about, reservedCommandNames(cmd.Root())); err != nil {
 				return err
 			}
 			reg := roles.Load(root)
