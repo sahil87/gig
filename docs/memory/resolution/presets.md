@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Preset file format, the four shipped presets and their five-role defaults, user/repo/shipped locations and name precedence, extends flattening, config.yaml and gig.yaml discovery, write validation and atomic writes, unknown-preset suggestions, and how mv, rm and use treat references."
+description: "Preset file format, the four shipped presets and their five-role defaults, user/repo/shipped locations and name precedence, extends flattening, config.yaml and gig.yaml discovery, write validation including cached model efforts, atomic writes, unknown-preset suggestions, and how mv, rm and use treat references."
 ---
 # Presets
 
@@ -99,14 +99,25 @@ Every preset write (`put`, `set`, `unset`, `cp`, `mv`) SHALL validate the result
 4. Every `cli` has a definition (exit 1).
 5. `extends` names an existing user or shipped preset (exit 1). A preset defined only in a repo's `gig.yaml` is refused with `preset "x" is defined only in <path>; user presets can extend only user or shipped presets`.
 6. The chain has no cycle and is at most 5 long, and so are the chains of the existing user presets that extend the one written (exit 1): `preset "d" would become unusable: …`.
-7. Each `effort` is in `can.effort` of the role's effective CLI when that CLI lists efforts (exit 1). For example, `roles.<r>.effort: CLI "codex" does not offer effort "ultra" (offers: …)`. Validation uses the flattened preset's CLI for the role, the flattened preset's CLI for the fallback role, or `claude`, in that order. See [roles-and-resolver](/resolution/roles-and-resolver.md).
+7. For each non-empty effort in the flattened preset, the effective CLI is the first name set for the role or its fallback role, with `claude` as the default. The effort check accepts the value if that CLI has no definition, if its `can.effort` is empty, or if `can.effort` contains the value, regardless of model. Otherwise it accepts the value only if the cached row for the role's model on that CLI lists it. An effort that fails the check is an operational error (exit 1).
+
+The cache check uses the flattened preset's `roles.<role>.model` when set. Otherwise it uses the effective CLI definition's entry for the role, with the parent's entry used only if the role entry is absent. This is the same [definition role-entry rule that lookup uses](/resolution/roles-and-resolver.md#requirement-model-and-effort). With no model, only the definition's effort list applies.
+
+The check uses a [read-only cache lookup](/resolution/model-discovery.md#requirement-preset-writes-read-the-cache). It accepts a cache entry of any age for the current discovery spec. No discovery spec, no usable state directory, a missing or unreadable entry, corrupt data, a different schema or discovery spec, and a missing model all leave `can.effort` as the only source of accepted levels. These cases produce no cache error or warning.
+
+The refusal is `roles.<role>.effort: CLI "<cli>" does not offer effort "<effort>" (offers: <list>)`. The list starts with `can.effort` in definition order, then includes each additional effort from the model's cached list in row order. A CLI with a discovery reader or command gets the suffix `; gig models <cli> lists each model's efforts`.
 
 A refused write changes no file.
 
 #### Scenario: Refused write leaves the file alone
 - **GIVEN** an existing `presets/mine.yaml`
-- **WHEN** `gig preset put mine` is fed an unknown CLI, an unknown role, an effort the CLI lacks, a 129-character model, a missing parent, a self-cycle, a six-long chain or a repo-only parent
+- **WHEN** `gig preset put mine` is fed an unknown CLI, an unknown role, an effort rejected by rule 7, a 129-character model, a missing parent, a self-cycle, a six-long chain or a repo-only parent
 - **THEN** each exits non-zero (2 for the model, 1 for the rest) and the file's bytes are unchanged
+
+#### Scenario: A cached effort applies to its model
+- **GIVEN** a valid Codex cache entry that lists `ultra` for `gpt-6.2-sol` and omits it for `gpt-6-luna`
+- **WHEN** a preset write sets a Codex role's effort to `ultra`
+- **THEN** the write succeeds for `gpt-6.2-sol` and exits 1 for `gpt-6-luna`
 
 ### Requirement: Exit-code split
 Malformed input — a bad name, a bad field path, bad JSON, an unknown JSON key, an over-long or multi-line model, a wrong argument count — SHALL be a usage error (exit 2). A well-formed value that refers to something missing or forbidden — a shipped name, an unknown CLI, role or preset, an effort not offered, a cycle, a chain too long, an existing target, a preset still extended — SHALL be an operational error (exit 1).
@@ -126,6 +137,8 @@ Every file gig writes is replaced atomically: a temp file in the same directory,
 
 ### Requirement: `mv`, `rm` and references
 `mv` SHALL write the new file, repoint every reference, then remove the old file; each file replace is atomic. The references are `config.yaml` when it named the old name and the `extends` of every user preset that named it. A repo's `gig.yaml` is never touched.
+
+Only the renamed preset goes through effort validation. The dependent presets that `mv` repoints keep their flattened role settings and are subject only to chain checks.
 
 `rm` SHALL refuse (exit 1, naming them) while any user preset extends the target. When `config.yaml` named it, the file is removed and the warning `machine default "x" cleared` is emitted.
 
@@ -167,10 +180,16 @@ Every file gig writes is replaced atomically: a temp file in the same directory,
 *Introduced by*: 261201-s9gn-presets-extends-preset-commands
 
 ### Effort is checked against the effective CLI
-**Decision**: A write validates each `effort` against the CLI the role uses after flattening and applying the CLI selection rule.
-**Why**: The role's own `cli` field may be unset. The effective CLI determines which effort values apply.
-**Rejected**: Checking only an explicitly set `cli` — an inherited or fallback CLI would accept efforts it cannot take.
-*Introduced by*: 261201-s9gn-presets-extends-preset-commands
+**Decision**: A write validates effort against the CLI the role uses after flattening and applying the CLI selection rule (s9gn). If that CLI lists levels and omits the value, the write accepts it when the cached model list has it for the role's model.
+**Why**: A role can inherit its CLI or use the fallback role's CLI. The model check aligns preset writes with the per-model efforts shown by `gig models` and offered by HexoKit for pinned models.
+**Rejected**: Checking only an explicitly assigned CLI would skip inherited or fallback CLIs. Widening the shipped `can.effort` lists would offer model-specific efforts for every model. Warning on a write would save typos.
+*Introduced by*: 261203-4z3w-effort-checks-warning-preset-writes
+
+### Cache availability can affect preset writes
+**Decision**: The model cache can only widen what a write accepts. Without a usable entry, writes that would store a cache-only effort fail until a successful `gig models <cli>` populates the entry. This can include an edit to an unrelated field of a preset that already stores such an effort. Loading and resolving the preset still work because effort validation runs on write.
+**Why**: The cache supplies per-model efforts without running discovery during a write.
+**Rejected**: Running discovery during writes would add latency and could depend on the network. Storing accepted efforts in the preset or config would duplicate the cache.
+*Introduced by*: 261203-4z3w-effort-checks-warning-preset-writes
 
 ### One atomic-write helper for every file
 **Decision**: `config.AtomicWrite` serves preset files and `config.yaml`.

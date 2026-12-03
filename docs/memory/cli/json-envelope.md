@@ -25,6 +25,8 @@ A success envelope SHALL contain `schema: 1`, `result` and `warnings`. The `warn
 - `preset` is the selected preset's name (`claude` when no source named one; the hook's preset when a hook won).
 - `registered` is `true` for a shipped or registered role and `false` for an unknown one.
 
+When the resolver [warns about an unlisted override](/resolution/roles-and-resolver.md#requirement-effort-override-warnings), `warnings` includes `CLI "<cli>" does not list effort "<value>" (lists: <a, b, c>); passing it through`. The success envelope carries the effective value in `result.effort` and the substituted command arguments.
+
 ### Requirement: `gig who --all` result
 `gig who --all --json` SHALL print one schema-1 envelope with `result` as an array in roster order. For the same inputs, each entry carries the fields and values from `gig who <role> --json`'s `result` plus that lookup's six-layer `sources` array. Every entry has `registered: true`. The envelope omits top-level `sources`.
 

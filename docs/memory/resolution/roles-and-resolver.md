@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Shipped and registered roles, near-miss refusal and worker fallback for explicit role lookups, preset selection and flattening, session and worker defaults, lookup overrides, command construction, and the fixed config root at $HOME/.config/gig."
+description: "Shipped and registered roles, near-miss refusal and worker fallback for explicit role lookups, preset selection and flattening, session and worker defaults, lookup overrides and effort warnings, command construction, and the fixed config root at $HOME/.config/gig."
 ---
 # Roles and Resolver
 
@@ -67,9 +67,9 @@ A CLI with no valid definition is an operational error (exit 1). The message is 
 - **THEN** it resolves to Codex. Adding `roles.orchestrator.cli: agy` to `split` makes it resolve to agy.
 
 ### Requirement: Model and effort
-Model and effort are chosen independently. Each uses the first non-empty value from its flag, the flattened preset's `roles.R` field, and the selected CLI definition's entry. Only preset fields for `R` participate. The preset values apply when `--cli` is omitted or names the CLI that would resolve without the flag, including the implicit `claude` default. A flag that changes the CLI bypasses the preset's model and effort. `--model` and `--effort` pass through verbatim, subject to the effort warning below.
+Model and effort are chosen independently. Each uses the first non-empty value from its flag, the flattened preset's `roles.R` field, and the selected CLI definition's entry. Only preset fields for `R` participate. The preset values apply when `--cli` is omitted or names the CLI that would resolve without the flag, including the implicit `claude` default. A flag that changes the CLI bypasses the preset's model and effort. `--model` passes through verbatim, as does `--effort` on a CLI that takes effort.
 
-The definition supplies both defaults from `roles.R` when that entry exists. When the entire entry is absent, it uses the fallback role's entry, if present. Any field still empty uses the CLI's own default. A partial `orchestrator` entry supplies only its own fields, and the `session` entry supplies defaults when the `orchestrator` entry is absent.
+The definition supplies both defaults from `roles.R` when that entry exists. When the entire entry is absent, it uses the fallback role's entry, if present. The resolver and [preset write validation](/resolution/presets.md#requirement-write-validation) share `clis.Definition.RoleEntry` for this rule. Any field still empty uses the CLI's own default at launch. A partial `orchestrator` entry supplies only its own fields, and the `session` entry supplies defaults when the `orchestrator` entry is absent.
 
 #### Scenario: Pinned worker model
 - **GIVEN** a user preset `pin` with `extends: claude` and `roles.worker: { model: haiku }`
@@ -106,8 +106,18 @@ On the default preset (`claude`):
 - **WHEN** the five shipped roles are resolved against it without preset model or effort pins
 - **THEN** `worker`, `review` and `quick` resolve `w` and `low`, while `session` and `orchestrator` resolve an empty model and effort
 
-### Requirement: Effort on a CLI without effort
-When `--effort` is given and neither `start` nor `run` of the resolved CLI contains `{effort}`, the resolver SHALL warn `CLI "<c>" takes no effort; --effort ignored` and report `effort` as empty. One-lookup values are not checked against `can.effort`.
+### Requirement: Effort override warnings
+For a non-empty `--effort`, the resolver SHALL check the resolved CLI's definition alone.
+
+- When either `start` or `run` contains `{effort}`, the resolver substitutes the value verbatim wherever the placeholder appears. If `can.effort` is non-empty and omits the value, the resolver adds `CLI "<cli>" does not list effort "<value>" (lists: <a, b, c>); passing it through`, with levels joined by comma and space in definition order. A listed value or an empty list leaves the override silent.
+- When neither command contains `{effort}`, the resolver clears the effort and adds only `CLI "<cli>" takes no effort; --effort ignored`, regardless of the list.
+
+An effort supplied by a preset or the definition's role entry produces no effort warning. The resolver never reads the model cache or runs discovery. `who`, `start` and `run` print the warning as `warning: <text>` on stderr, with `start` printing it before launch. `gig who --json` also includes the warning text in `warnings` and exits 0 when the lookup succeeds.
+
+#### Scenario: An unlisted effort on Claude
+- **GIVEN** the shipped definitions and default preset
+- **WHEN** `gig who review --effort ultra --json` runs
+- **THEN** exit 0, `result.effort` is `ultra`, both command lists contain `--effort ultra`, and stderr and `warnings` carry `CLI "claude" does not list effort "ultra" (lists: low, medium, high, xhigh, max); passing it through`
 
 ### Requirement: Commands
 `start` and, when the definition has `run`, `run` are substituted with `{model}`, `{effort}`, `{dir}` (basename of the working directory) and `{role}` (the role as given, registered or not), applying the empty-placeholder drop rule from [agent-cli-definitions](/resolution/agent-cli-definitions.md). The decision also carries `prompt`, `env`, `can` and `skill_prefix` from the definition. `gig who` shows the decision; `gig start` and `gig run` launch it ([commands](/cli/commands.md)).
@@ -121,6 +131,12 @@ The config root SHALL be `$HOME/.config/gig`. `$XDG_CONFIG_HOME` is never read a
 - **THEN** `zzz` is not listed, and a file at `/tmp/h/.config/gig/clis/yyy.yaml` is
 
 ## Design Decisions
+
+### Unlisted one-launch efforts pass through with a warning
+**Decision**: The resolver warns about an unlisted `--effort` on a CLI that takes effort and lists levels. The value passes through verbatim. Preset writes apply the [stored effort rules](/resolution/presets.md#requirement-write-validation).
+**Why**: A CLI's effort list can be out of date, so a launch should still reach the CLI (Constitution III). A saved typo would affect every later launch, so writes refuse it when the CLI lists efforts and neither source offers the value.
+**Rejected**: Refusing on lookup would let an outdated list block a launch. Consulting the model cache during lookup would make warnings depend on droppable state.
+*Introduced by*: 261203-4z3w-effort-checks-warning-preset-writes
 
 ### `orchestrator` is a shipped role that follows `session`
 **Decision**: A coordinating chat has its own shipped role. It follows the session's CLI by default and can use separate model and effort defaults from that CLI's definition.
