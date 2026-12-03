@@ -120,7 +120,7 @@ Exit 0 if any CLI answered, else 1. `who`, `start`, `run` never discover.
 `0` success. `1` operational failure (unknown CLI or preset, refused write,
 shipped role name, no CLI answering `gig models`, `$HOME` unset). `2` usage error
 (bad flag, argument count, field path, stdin JSON, invalid name or near-miss role).
-Unknown command or preset errors suggest the closest name when it is a near miss.
+An unknown top-level command or preset suggests the closest near-miss name.
 Names use 1–64 letters, digits, `_` or `-` and start with a letter, digit or `_`.
 `start` and `run` return the agent's code. Errors go to stderr. With `--json`
 as a flag before `--`, failures also print `{ "schema": 1, "error": {
