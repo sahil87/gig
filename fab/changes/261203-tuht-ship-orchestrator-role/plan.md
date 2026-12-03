@@ -86,13 +86,13 @@ The design study SHALL retain its structure and two themes, add a 2026-12-03 dec
 
 ### Phase 1: Tests first
 
-- [x] T001 Write and run the red contract tests in `src/cmd/gig/{role,who,preset,preset_resolve}_test.go`, and update the shipped expectations in `src/internal/roles/{roles,registry}_test.go` and `src/internal/presets/{flatten,write}_test.go`. Commit them together before implementation. <!-- R5 -->
+- [x] T001 Write and run the red contract tests in `src/cmd/gig/{role,who,preset,preset_resolve}_test.go`, and update the shipped expectations in `src/internal/roles/{roles,registry}_test.go` and `src/internal/presets/{flatten,write}_test.go`. Commit them together before implementation. <!-- R5 --> <!-- rework: the "different CLI flag" case in preset_resolve_test.go asserts that --cli claude drops the orchestrator pins when claude is already the CLI the role resolves to; assert the pins are KEPT there and add a genuinely different --cli (codex) that drops them -->
 
 ### Phase 2: Implementation
 
 - [x] T002 Add the shipped constant, order, and description in `src/internal/roles/{roles,registry}.go`. Verify registry, rendering, and preset validation use the shipped roster. <!-- R1 -->
 - [x] T003 Add the shared fallback rule in `src/internal/roles/roles.go` and use it for CLI selection in `src/internal/presets/flatten.go`. <!-- R2 -->
-- [x] T004 Use the fallback rule for a missing definition entry in `src/internal/resolve/resolve.go`. Preserve exact-role preset values and the existing flag logic. <!-- R3 -->
+- [x] T004 Use the fallback rule for a missing definition entry in `src/internal/resolve/resolve.go`. Preserve exact-role preset values and the existing flag logic. <!-- R3 --> <!-- rework: resolve.go computes `replaced` against presetCLI, which is empty when the role falls back to the default CLI, so --cli naming that same CLI drops the preset pins; compare the flag against the CLI the role resolves to without the flag (preset CLI, else the default) -->
 - [x] T005 Set defaults in `src/internal/clis/shipped/{claude,codex,agy}.yaml` and update descriptions in `src/internal/presets/shipped/{claude-codex,claude-kimi}.yaml`. Run the affected tests and commit the implementation. <!-- R4 -->
 
 ### Phase 3: Documentation and verification
@@ -100,45 +100,49 @@ The design study SHALL retain its structure and two themes, add a 2026-12-03 dec
 - [x] T006 Update `src/cmd/gig/{main,role,skill}.go` for the help and caller wording. <!-- R6 -->
 - [x] T007 Update `README.md` and `docs/site/skill.md`. Run `just sync-skill` to update `src/cmd/gig/skill.md`. <!-- R7 -->
 - [x] T008 Update `docs/wiki/gig-default-roles.html`, `docs/specs/index.md` and `fab/project/constitution.md`. <!-- R8 -->
-- [x] T009 Verify with `just test` and `cd src && go vet ./...`, then commit the documentation and current Fab change artifacts. <!-- R5 -->
+- [x] T009 Verify with `just test` and `cd src && go vet ./...`, then commit the documentation and current Fab change artifacts. <!-- R5 --> <!-- rework: re-run just test and go vet after the fix; commit the test change before the code change -->
 
 ## Acceptance
 
 ### Functional Completeness
 
-- [ ] A-001 R1: The CLI lists five shipped roles in the specified order, reserves `orchestrator`, and accepts its preset fields.
-- [ ] A-002 R2: One shared rule makes `orchestrator` follow `session` for preset CLI selection.
-- [ ] A-003 R3: Definition fallback applies only when the role's entry is absent. Flags and exact-role preset values take precedence independently per field.
-- [ ] A-004 R4: Defaults match the intake's preset and CLI tables. Both hybrid preset descriptions match the requested text.
-- [ ] A-005 R5: A single failing test commit precedes the feature commit, and the full test and vet commands pass at completion.
-- [ ] A-006 R6: CLI help and the skill helper comment use the specified wording.
-- [ ] A-007 R7: README and the synchronized canonical and embedded skill bundles explain the five roles and their CLI inheritance.
-- [ ] A-008 R8: The dated design study, chart, specs index and Constitution IV agree about the fifth role.
+- [x] A-001 R1: The CLI lists five shipped roles in the specified order, reserves `orchestrator`, and accepts its preset fields.
+- [x] A-002 R2: One shared rule makes `orchestrator` follow `session` for preset CLI selection.
+- [ ] A-003 R3: Definition fallback applies only when the role's entry is absent. Flags and exact-role preset values take precedence independently per field. An explicit `--cli claude` drops the orchestrator's model and effort pins when Claude is the implicit fallback (`src/internal/resolve/resolve.go:145`).
+- [x] A-004 R4: Defaults match the intake's preset and CLI tables. Both hybrid preset descriptions match the requested text.
+- [x] A-005 R5: A single failing test commit precedes the feature commit, and the full test and vet commands pass at completion.
+- [x] A-006 R6: CLI help and the skill helper comment use the specified wording.
+- [x] A-007 R7: README and the synchronized canonical and embedded skill bundles explain the five roles and their CLI inheritance.
+- [x] A-008 R8: The dated design study, chart, specs index and Constitution IV agree about the fifth role.
 
 ### Behavioral Correctness
 
-- [ ] A-009 R2: The session CLI wins over a different worker CLI, and an explicit role assignment wins over both.
-- [ ] A-010 R3: Pins on session and worker remain local to those roles. A different `--cli` suppresses the role's preset model and effort.
-- [ ] A-011 R5: Schema 1, existing roles, the no-argument default and the unknown-role warning retain their contracts.
+- [x] A-009 R2: The session CLI wins over a different worker CLI, and an explicit role assignment wins over both.
+- [ ] A-010 R3: Pins on session and worker remain local to those roles. A different `--cli` suppresses the role's preset model and effort. The resolver also suppresses these pins when the flag names the same implicit Claude CLI (`src/internal/resolve/resolve.go:145`).
+- [x] A-011 R5: Schema 1, existing roles, the no-argument default and the unknown-role warning retain their contracts.
 
 ### Scenario Coverage
 
-- [ ] A-012 R4: Built-binary tests cover all four shipped presets, omitted preset, and each shipped CLI override.
-- [ ] A-013 R3: Built-binary tests cover flag precedence, a pinned session model and effort, and definitions with only a session or worker entry.
+- [x] A-012 R4: Built-binary tests cover all four shipped presets, omitted preset, and each shipped CLI override.
+- [x] A-013 R3: Built-binary tests cover flag precedence, a pinned session model and effort, and definitions with only a session or worker entry.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-014 R1: A legacy registration of `orchestrator` warns, preserves the other registrations and allows successful resolution.
-- [ ] A-015 R3: A partial role entry uses only its own defaults. A definition with neither the role nor its parent leaves model and effort empty.
+- [x] A-014 R1: A legacy registration of `orchestrator` warns, preserves the other registrations and allows successful resolution.
+- [x] A-015 R3: A partial role entry uses only its own defaults. A definition with neither the role nor its parent leaves model and effort empty.
 
 ### Code Quality
 
-- [ ] A-016 Pattern consistency: The implementation follows the existing package layout and data format.
-- [ ] A-017 No unnecessary duplication: Registry, preset, and rendering paths reuse the existing shipped-role checks.
-- [ ] A-018 Readability: The fallback rule is explicit and the affected functions remain focused.
-- [ ] A-019 Composition: Preset and definition resolution share the roles package's rule.
-- [ ] A-020 Named values: Code uses role constants and keeps CLI defaults in shipped definitions.
+- [x] A-016 Pattern consistency: The implementation follows the existing package layout and data format.
+- [x] A-017 No unnecessary duplication: Registry, preset, and rendering paths reuse the existing shipped-role checks.
+- [x] A-018 Readability: The fallback rule is explicit and the affected functions remain focused.
+- [x] A-019 Composition: Preset and definition resolution share the roles package's rule.
+- [x] A-020 Named values: Code uses role constants and keeps CLI defaults in shipped definitions.
 
 ## Assumptions
 
 0 assumptions.
+
+## Deletion Candidates
+
+None. All existing role resolution paths still have callers.
