@@ -33,11 +33,14 @@ var tableHeaders = []string{"ROLE", "CLI", "MODEL", "EFFORT"}
 // Frame returns explicitly broken lines for the current view. startArgv is
 // the resolver's preview for an override, or nil to use the unmodified row's argv.
 func (s *State) Frame(width int, color bool, startArgv []string) []string {
+	// Leave one column free at the narrowest supported width so a terminal
+	// cannot rewrap a painted row while the menu still fits.
+	width = min(width, minWidth) - 1
 	var lines []string
 	if s.picker != nil {
-		lines = s.modelFrame(width-1, color)
+		lines = s.modelFrame(width, color)
 	} else {
-		lines = s.tableFrame(width-1, color, startArgv)
+		lines = s.tableFrame(width, color, startArgv)
 	}
 	return append(lines, make([]string, max(0, fixedRows+len(s.tabs[0].rows)-len(lines)))...)
 }

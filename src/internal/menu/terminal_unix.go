@@ -26,13 +26,9 @@ const (
 	showCursor  = "\x1b[?25h"
 	cursorUpFmt = "\x1b[%dA"
 	eraseLine   = "\x1b[2K"
-	cursorRight = "\x1b[C"
-	eraseToEnd  = "\x1b[J"
+	cursorDown  = "\x1b[B"
+	toBottom    = "\x1b[65535B" // a terminal's row count is a uint16
 )
-
-// Clear from column two so terminals that save a full-screen erase to history
-// do not move the visible menu to scrollback. Handle column one separately.
-const clearMenu = eraseLine + cursorRight + eraseToEnd + "\r"
 
 // Services supplies the effects requested by the menu. Preview uses the
 // displayed row's preset with the selected overrides.
@@ -54,7 +50,8 @@ type Terminal struct {
 	minHeight     int
 	width, height int
 	color         bool
-	active        bool // the hidden cursor is parked at the top of the menu
+	painted       int  // the hidden cursor is parked at the start of these rows
+	frameMoved    bool // a resize may have moved those rows out of our reach
 }
 
 // OpenTerminal checks the streams without changing their state.
@@ -82,7 +79,11 @@ func OpenTerminal(stdin io.Reader, stdout, stderr io.Writer, roleCount int) *Ter
 func (t *Terminal) sizeFits() bool {
 	var err error
 	t.width, t.height, err = term.GetSize(int(t.output.Fd()))
-	return err == nil && t.width >= minWidth && t.height >= t.minHeight
+	fits := err == nil && t.width >= minWidth && t.height >= max(t.minHeight, t.painted)
+	if !fits && t.painted > 0 {
+		t.frameMoved = true
+	}
+	return fits
 }
 
 // Run owns raw mode and the screen only while the menu is open. In particular,
@@ -100,8 +101,8 @@ func (t *Terminal) Run(s *State, services Services) (result Result, err error) {
 	defer func() {
 		rawErr := term.Restore(fd, saved)
 		var screenErr error
-		if t.active {
-			_, screenErr = io.WriteString(t.output, clearMenu+showCursor)
+		if t.painted > 0 {
+			_, screenErr = io.WriteString(t.output, t.finishScreen())
 		}
 		err = errors.Join(err, rawErr, screenErr)
 	}()
@@ -138,6 +139,9 @@ func (t *Terminal) loop(s *State, services Services, signals <-chan os.Signal) (
 			return Result{}, fmt.Errorf("reading menu input: %w", err)
 		}
 		if key != 0 {
+			if !t.sizeFits() {
+				return Result{PrintRoster: true}, nil
+			}
 			result, done := applyAction(s, services, s.Handle(key))
 			if done {
 				return result, nil
@@ -181,18 +185,31 @@ func (t *Terminal) draw(s *State, services Services) (bool, error) {
 	if len(lines) > t.height {
 		return false, nil
 	}
-	prefix := clearMenu
-	if !t.active {
-		// Preserve output that ended without a newline before gig was run.
-		prefix = "\r\n" + hideCursor
+	prefix := "\r\n" + hideCursor // preserve any unterminated output
+	if t.painted > 0 {
+		prefix = t.erasePainted()
 	}
-	// Park the hidden cursor at the top of the frame while it is still
-	// measured at this width. The next draw or cleanup uses that position
-	// directly, even if a resize reflows the rows below it.
-	park := fmt.Sprintf(cursorUpFmt, len(lines)-1) + "\r"
-	t.active = true
+	// End the last row explicitly without advancing past it, which could
+	// scroll the first row out of view when the frame fills the window.
+	t.painted = len(lines)
+	park := "\r" + fmt.Sprintf(cursorUpFmt, t.painted-1)
 	_, err := io.WriteString(t.output, prefix+strings.Join(lines, "\r\n")+park)
 	return true, err
+}
+
+// erasePainted clears only the rows of the old frame and returns to its start.
+func (t *Terminal) erasePainted() string {
+	steps := t.painted - 1
+	return strings.Repeat(eraseLine+cursorDown, steps) + eraseLine + fmt.Sprintf(cursorUpFmt, steps)
+}
+
+func (t *Terminal) finishScreen() string {
+	if t.sizeFits() && !t.frameMoved {
+		return t.erasePainted() + showCursor
+	}
+	// The old frame's rows are no longer known. Append output on a fresh
+	// line so the fallback cannot overwrite or erase text from the shell.
+	return toBottom + "\r\n" + showCursor
 }
 
 type keyInput struct {

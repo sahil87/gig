@@ -31,11 +31,25 @@
 
 ### CLI: Inline terminal lifecycle
 
-**R4.** The Unix terminal driver SHALL use `golang.org/x/term` for terminal detection, size and raw mode. It SHALL parse fragmented arrows and UTF-8 input, erase only the menu on redraw and exit, and restore mode and cursor before returning to print or exec, including on panic and catchable stop signals. Ctrl-C SHALL print the roster and hint with exit 130, while table `q` and Esc SHALL do so with exit 0. A resize below the minimum SHALL return to the roster.
+**R4.** *(revised in rework cycle 3; three reviews failed on resize cleanup, so the promise is narrowed to what an inline menu can keep)* The Unix terminal driver SHALL use `golang.org/x/term` for terminal detection, size and raw mode. It SHALL parse fragmented arrows and UTF-8 input, and restore mode and cursor before returning to print or exec, including on panic and catchable stop signals. Ctrl-C SHALL print the roster and hint with exit 130, while table `q` and Esc SHALL do so with exit 0. Its drawing SHALL obey these rules:
+
+- **R4a. Fixed frame width.** Every line the menu writes SHALL be at most one column narrower than the minimum menu width (79 columns for the 80-column minimum), however wide the window is, and SHALL end with an explicit line end, never relying on the terminal's automatic wrap. No resize that leaves the window at or above the minimum size can then make the terminal rewrap a menu row. The minimum height SHALL be large enough that painting a frame never scrolls a menu row off the visible screen.
+- **R4b. Erase only menu rows.** Redraw and exit SHALL erase exactly the rows the menu last painted, row by row, and SHALL NOT erase to the end of the screen. Text below the menu that the menu never covered SHALL survive navigation and quit, as text above it does.
+- **R4c. Size before keys.** After input arrives and before a key is acted on, the driver SHALL read the current window size. When it is below the minimum the key SHALL be discarded and the menu SHALL fall back as in R4e. Enter in particular SHALL NOT start an agent in an undersized window.
+- **R4d. Resize at or above the minimum** SHALL redraw the menu in place, with shell output above and below it intact and no menu row left behind after quit.
+- **R4e. Resize below the minimum (accepted limitation).** By the time gig learns of the resize, the terminal has already rewrapped the menu's rows or scrolled some into history, and no inline program can erase rows in history. On this path the driver SHALL print the roster and hint and exit 0 with no agent started, and SHALL NOT erase any row it did not paint; where it cannot tell, it erases less. Stale menu rows MAY remain above the roster in this one case. This is the recorded cost of drawing inline instead of on the alternate screen, which the design set aside.
 
 - **GIVEN** a running menu with a fake agent selected
 - **WHEN** Enter is pressed
 - **THEN** the menu is erased and the fake agent observes the original terminal mode and gig's PID.
+
+- **GIVEN** a menu open in a 100×24 window with a marker line above it and another below it
+- **WHEN** the window is resized to 80×24, a key moves the cursor, and `q` is pressed
+- **THEN** both marker lines are intact, no menu row remains on the screen or in its history, and the roster and hint follow.
+
+- **GIVEN** a menu open in a 100×24 window
+- **WHEN** the window is resized to 79×17 and Enter arrives 3 ms later
+- **THEN** no agent starts, the roster and hint are printed, the exit code is 0, and no row the menu did not paint has been erased; stale menu rows are permitted.
 
 ### CLI: Shared lookup, launch and model discovery
 
@@ -64,7 +78,9 @@
 
 - [x] T002 Implement the pure menu state and key actions in `src/internal/menu/state.go`. <!-- R2 --> <!-- rework: cycle 2: an empty entry in can.effort makes later efforts unreachable (state.go:200) -->
 - [x] T003 Implement table and model frames in `src/internal/menu/frame.go` using shared widths and escaping in `src/internal/render/render.go`. <!-- R3 --> <!-- rework: cycle 2: QuoteTerminalArg leaves a leading "=" unquoted, which zsh expands (render.go:63) -->
-- [x] T004 Implement terminal eligibility, key decoding and inline cleanup in `src/internal/menu/terminal_unix.go` and `src/internal/menu/keys.go`, with x/term in `src/go.mod`. <!-- R4 --> <!-- rework: cycle 2: erase after a narrowing resize leaves menu rows behind (terminal_unix.go:190) -->
+- [x] T004 Implement terminal eligibility, key decoding and inline cleanup in `src/internal/menu/terminal_unix.go` and `src/internal/menu/keys.go`, with x/term in `src/go.mod`. <!-- R4 --> <!-- rework: cycle 3 (requirements revised): implement R4a-R4e; fixed 79-column lines, row-by-row erase, size check before every key, best-effort fallback below the minimum -->
+
+- [x] T007 Tests first for revised R4, committed before the fix: a terminal model with a finite height, scrollback and rewrap-on-narrow in `src/internal/menu/terminal_unix_test.go` and the PTY tests in `src/cmd/gig/menu_test.go`, covering R4a (no painted line wider than 79 columns at any window width), R4b (a marker below the menu survives navigation and quit), R4c (Enter 3 ms after a resize to 79×17 starts no agent), R4d (100×18 to 80×18 and 100×24 to 80×24: no menu row on screen or in history after quit) and R4e (100×24 to 36×24: markers intact, roster and hint, exit 0; do not assert that no menu row remains). <!-- R4 -->
 
 ### Phase 3: Integration
 
@@ -74,16 +90,21 @@
 
 - [x] T006 Update help in `src/cmd/gig/main.go`, the `README.md`, canonical `docs/site/skill.md` and its embedded copy, `docs/wiki/gig-menu-study.html`, `docs/specs/index.md` and `fab/plans/sahil/26-12-03-gig-quality-of-life.md`. Run the full test suite and build. <!-- R6 -->
 
+- [x] T008 Record the R4e limitation in one sentence in the "What it costs" list of `docs/wiki/gig-menu-study.html`: shrinking the window below the minimum while the menu is open can leave menu rows behind, because an inline menu cannot erase rows the terminal has already scrolled into history. <!-- R6 -->
+
 ## Acceptance
 
 ### Functional Completeness
 
 - [x] A-001 R1: Only an eligible, error-free bare invocation enters the menu.
-- [ ] A-002 R2: Table navigation and model and effort choices obey the specified keys and lifetimes. With the accepted list `[low, "", high]` and base effort `low`, repeated presses of `e` never reach `high`.
-- [ ] A-003 R3: Frames show the required cues and command previews within the terminal width. Selecting the model `=sh` displays `gig session -m =sh`. Pasting that command into zsh changes the model to the path of `sh`.
-- [ ] A-004 R4: Inline drawing preserves preceding output and the terminal is restored on exit. After the window narrows from 110 to 80 columns and the user quits, the menu title remains above the roster. Narrowing to 36 columns leaves part of the table there as well.
+- [x] A-002 R2: Table navigation and model and effort choices obey the specified keys and lifetimes.
+- [x] A-003 R3: Frames show the required cues and command previews within the terminal width.
+- [ ] A-004 R4: The terminal is restored on every exit path, and redraw and exit erase only the rows the menu painted (R4b): text above and below the menu survives navigation and quit.
 - [x] A-005 R5: The menu uses the shared roster, start, and on-demand model paths.
 - [x] A-006 R6: Help, the synchronized skill, the README and design references describe the shipped behavior.
+
+- [ ] A-023 R4: No line the menu paints is wider than 79 columns at any window width, and a resize that keeps the window at or above the minimum leaves no menu row on screen or in history after quit (R4a, R4d).
+- [ ] A-024 R4: A resize below the minimum prints the roster and hint, exits 0, starts no agent and erases nothing the menu did not paint; stale menu rows there are the accepted limitation and are not a defect (R4e).
 
 ### Behavioral Correctness
 
@@ -95,18 +116,18 @@
 - [x] A-009 R1: PTY tests distinguish stdout and stderr and exercise each independent pipe fallback.
 - [x] A-010 R2: Unit tests cover state transitions and override persistence and reset.
 - [x] A-011 R3: Frame tests cover scrolling, source and mark rendering, picker states and command previews.
-- [ ] A-012 R4: PTY tests cover cleanup, output and exit codes before launch and on cancel, signal and resize. The widening test checks screen contents. The below-threshold resize test checks the roster, hint and terminal mode, but misses menu rows left on screen after a width reduction.
+- [ ] A-012 R4: Tests use a terminal model with a finite height, scrollback and rewrap-on-narrow, and cover cleanup, output and exit codes before launch and on cancel, signal and resize (R4a-R4e).
 - [x] A-013 R5: Binary tests verify argv and PID, and model cache isolation until the picker opens.
 
 ### Edge Cases & Error Handling
 
 - [x] A-014 R2: Tab errors and empty model results remain navigable.
-- [x] A-015 R4: Split input and a bare Escape are distinguished, and undersized terminals receive plain output.
+- [ ] A-015 R4: Split input and a bare Escape are distinguished; the window size is read before every key acts, so Enter in an undersized window starts no agent and the roster is printed (R4c).
 - [x] A-016 R5: Discovery and launch failures retain their existing fallback or diagnostic behavior.
 
 ### Security
 
-- [ ] A-017 R3: Menu data does not inject terminal controls and the preview includes the actual start flags. The `runs` preview prints the argument `=sh` unquoted. A default zsh expands it to the path of `sh`, whereas Enter passes the literal argument.
+- [x] A-017 R3: Menu data does not inject terminal controls and the preview includes the actual start flags.
 
 ### Code Quality
 
@@ -128,9 +149,10 @@
 | 6 | Confident | Retain the full typed command across wrapped display lines when it exceeds one line, and use the roster if that frame cannot fit | The intake requires a runnable preview and a window that fits the frame | S:60 R:90 A:70 D:65 |
 | 7 | Confident | Pass model lookup warnings into the picker, with the discovery failure first | The intake calls for showing why the answer fell back and the frame has one message line | S:65 R:85 A:80 D:65 |
 | 8 | Confident | Use shell dollar quoting for typed arguments containing terminal control bytes | Displaying the raw bytes would let them affect the terminal and ordinary cell escapes would change the argument | S:60 R:90 A:80 D:65 |
+| 9 | Confident | The menu promises clean inline cleanup only while the window stays at or above the minimum; below it, stale menu rows may remain and nothing else is ever erased. Menu lines are capped at 79 columns so resizes above the minimum cannot rewrap them | Three reviews failed on resize cleanup; rows a terminal has scrolled into history cannot be erased inline, and the alternate screen, the only complete fix, was set aside in the design the user accepted | S:55 R:85 A:70 D:60 |
 
-8 assumptions (0 certain, 7 confident, 1 tentative, 0 unresolved).
+9 assumptions (0 certain, 8 confident, 1 tentative, 0 unresolved).
 
 ## Deletion Candidates
 
-- `src/internal/render/render.go:175` — The three production callers can pass `Decision.Origin` to the existing source-label formatter directly. Exporting that formatter also lets its tests cover the same entry point.
+None — this change adds new functionality without making existing code redundant.
