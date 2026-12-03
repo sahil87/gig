@@ -21,6 +21,8 @@ is given), then replaces itself with the CLI's interactive start command, in
 the current directory, with the same PID, stdin, stdout and stderr. Everything
 after -- is appended to the agent's arguments unchanged.
 
+` + lookupRoleHelp + `
+
 gig runs the CLI directly, not through a shell, and from your PATH. From a
 non-interactive caller that needs your shell's rc exports, run gig under
 "$SHELL -i -c". A CLI definition's env references (NAME: "$OTHER") are read

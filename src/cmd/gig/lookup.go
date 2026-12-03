@@ -1,13 +1,21 @@
 package main
 
 import (
+	"slices"
+
 	"github.com/spf13/cobra"
 
 	"github.com/sahil87/gig/internal/envelope"
 	"github.com/sahil87/gig/internal/hooks"
 	"github.com/sahil87/gig/internal/resolve"
 	"github.com/sahil87/gig/internal/roles"
+	"github.com/sahil87/gig/internal/suggest"
 )
+
+const lookupRoleHelp = `A near miss of a known role is a usage error (exit 2) with a "did you mean"
+suggestion. One edit qualifies, or two if the typed name has at least six
+characters. An adjacent swap counts as one edit. Other unknown roles resolve
+as a worker with a warning.`
 
 // lookupRequest is what `who`, `start` and `run` share: the one-launch
 // overrides, --json, and the optional role they all resolve the same way.
@@ -73,6 +81,12 @@ func (r *lookupRequest) resolve(cmd *cobra.Command, role string) (*resolve.Outco
 	if err != nil {
 		return nil, nil, err
 	}
+	if !lookup.roles.Known(role) {
+		if name, ok := suggest.Nearest(role, roleSuggestionCandidates(lookup.roles)); ok {
+			printWarnings(cmd, lookup.loadingWarnings)
+			return nil, nil, envelope.Usage("unknown role %q%s", role, suggest.Clause(name))
+		}
+	}
 	out, err := lookup.resolve(role, r.flags)
 	if err != nil {
 		printWarnings(cmd, lookup.loadingWarnings)
@@ -81,6 +95,14 @@ func (r *lookupRequest) resolve(cmd *cobra.Command, role string) (*resolve.Outco
 	warnings := append(lookup.loadingWarnings, out.Warnings...)
 	printWarnings(cmd, warnings)
 	return out, warnings, nil
+}
+
+// roleSuggestionCandidates gives shipped roles priority on a tie and sorts
+// each group alphabetically without changing the roster's display order.
+func roleSuggestionCandidates(registry *roles.Registry) []string {
+	shipped := slices.Clone(roles.Shipped)
+	slices.Sort(shipped)
+	return append(shipped, registry.RegisteredNames()...)
 }
 
 // launchArgs splits a `start`/`run` command line at `--`: at most one

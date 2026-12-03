@@ -20,6 +20,8 @@ command in the current directory and passes the agent's stdout, stderr and exit
 code through. Everything after -- is appended to the agent's arguments before
 the prompt.
 
+` + lookupRoleHelp + `
+
 The CLI definition's prompt mode says how the prompt arrives: stdin streams
 gig's stdin to the agent; argument reads all of stdin, strips trailing
 newlines and passes it as the last argument; flag:<name> passes it after

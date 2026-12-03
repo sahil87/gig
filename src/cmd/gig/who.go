@@ -23,6 +23,8 @@ func whoCmd() *cobra.Command {
 		Long: `Print which agent CLI, model and effort plays a role here, with where each
 value came from. The role defaults to session. Nothing is started.
 
+` + lookupRoleHelp + `
+
 Use --all to list every known role. The only lookup options it accepts are
 --preset and --json.
 
