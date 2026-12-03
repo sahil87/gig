@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gig Usability Study — design study</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: the verdict, the two questions as selectable options, the findings as one table with evidence, then the steps that fix them. */
+:root {
+  --bg: #f6f7f5; --panel: #ffffff; --ink: #1c211d; --dim: #5d665f; --line: #d6dbd4;
+  --accent: #1f6f4a; --accent-soft: #e2f0e7; --warn: #8a5a00;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121512; --panel: #1a1f1b; --ink: #e6ebe5; --dim: #98a39a; --line: #313a33;
+  --accent: #6fcf9a; --accent-soft: #1d3327; --warn: #e0b45a; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #121512; --panel: #1a1f1b; --ink: #e6ebe5; --dim: #98a39a; --line: #313a33;
+  --accent: #6fcf9a; --accent-soft: #1d3327; --warn: #e0b45a; color-scheme: dark }
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.55 var(--sans); margin: 0;
+  padding-block: 28px 56px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+main { max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+header { display: flex; flex-direction: column; gap: 8px; }
+h1 { font-size: 26px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
+h2 { font-size: 17px; font-weight: 600; margin: 0; text-wrap: balance; }
+p { margin: 0; max-width: 68ch; }
+.lede, .why { color: var(--dim); }
+.why { font-size: 14px; }
+code { font-family: var(--mono); font-size: 13px; background: var(--accent-soft); padding: 1px 5px; border-radius: 4px; }
+.block { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.pad { padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.num { font: 500 11px var(--mono); color: var(--dim); letter-spacing: .08em; text-transform: uppercase; }
+/* tables */
+.tw { overflow-x: auto; border-top: 1px solid var(--line); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 500 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--dim); white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td.r { font-family: var(--mono); font-weight: 500; white-space: nowrap; }
+td.e { min-width: 250px; }
+.tier { font: 500 11px var(--mono); border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; white-space: nowrap; }
+.tier.s { border-color: var(--accent); color: var(--accent); }
+.tier.w { border-color: var(--warn); color: var(--warn); }
+/* options */
+.opts { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.opt { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 3px 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.opt:last-child { border-bottom: 0; }
+.opt:hover { background: var(--accent-soft); }
+.opt input { margin: 4px 0 0; accent-color: var(--accent); width: 16px; height: 16px; }
+.opt:has(input:checked) { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.opt:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ot { font-weight: 500; }
+.rec { font: 500 10px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--accent); border: 1px solid var(--accent); border-radius: 4px; padding: 1px 5px; margin-left: 8px; white-space: nowrap; }
+.od { grid-column: 2; color: var(--dim); font-size: 14px; }
+.ex { font: 12.5px/1.5 var(--mono); white-space: pre; overflow-x: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 8px 10px; margin: 2px 0 0; }
+.opt .ex { grid-column: 2; }
+.sum { background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.two > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+ul, ol { margin: 0; padding-left: 20px; font-size: 14px; }
+li { margin: 3px 0; max-width: 72ch; }
+a { color: var(--accent); overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>gig usability study</h1>
+    <p class="lede">How gig feels to a person typing it in a shell, as opposed to a tool calling it. Written on 3 December 2026 from a session that built <code>main</code> at <code>9e2530d</code> and ran every command. It answers two questions (what a bare <code>gig</code> should do, and whether <code>gig &lt;role&gt;</code> should start that role), lists what else gets in the way, and ends with the steps that fix it.</p>
+    <p class="lede">The plan an operator executes is <a href="../../fab/plans/sahil/26-12-03-gig-quality-of-life.md">fab/plans/sahil/26-12-03-gig-quality-of-life.md</a>. Where this page and the plan disagree, the plan wins.</p>
+  </header>
+
+  <section class="sum">
+    <h2>The finding</h2>
+    <p>gig is comfortable for the tools that call it and bare for a person. Three gaps account for most of it:</p>
+    <ol>
+      <li><b>No whole-roster view.</b> Seeing who plays every role here takes four <code>gig who</code> calls.</li>
+      <li><b>A typo can start the wrong agent.</b> <code>gig start sesion</code> warns and starts a worker, with permission prompts off.</li>
+      <li><b>Everything is long-hand.</b> No short flags, no completion of names, and the prompt for <code>gig run</code> must be piped.</li>
+    </ol>
+    <p class="why">None of the fixes changes a JSON shape a tool parses. Nine steps, U1 to U9, in the plan.</p>
+  </section>
+
+  <section class="block">
+    <div class="pad">
+      <span class="num">Question 1</span>
+      <h2>What should a bare <code>gig</code> do?</h2>
+      <p class="why">Today it prints help. The plan takes the recommended option.</p>
+    </div>
+    <div class="opts">
+      <label class="opt"><input type="radio" name="q1" checked><span class="ot">Print the roster for where you are <span class="rec">Recommended</span></span>
+        <span class="od">Every role, who plays it, which preset and why. It is the one question the tool exists to answer, it is safe to run anywhere, and the view does not exist today. The same output is <code>gig who --all</code>, with <code>--json</code> for tools. Help stays at <code>gig -h</code>.</span>
+        <pre class="ex">$ gig
+ROLE      CLI      MODEL                                 EFFORT   PRESET             SOURCE
+session   claude   claude-fable-5-2                      high     fable-codex-kimi   hook hexokit (group infra)
+worker    codex    gpt-6.2-sol                           xhigh    fable-codex-kimi   hook hexokit (group infra)
+review    codex    gpt-6.2-astra                         xhigh    fable-codex-kimi   hook hexokit (group infra)
+quick     kimi     openrouter/moonshotai/kimi-k3.1-pro   -        fable-codex-kimi   hook hexokit (group infra)</pre></label>
+      <label class="opt"><input type="radio" name="q1"><span class="ot">Print help (today)</span>
+        <span class="od">The cobra default. Costs nothing, tells you nothing about this directory, and <code>gig -h</code> already does it.</span></label>
+      <label class="opt"><input type="radio" name="q1"><span class="ot">Start the session agent</span>
+        <span class="od">What <code>claude</code> and <code>codex</code> do when typed bare. But gig's start commands turn permission prompts off, and a tool named for a roster starting an agent on an empty command line is a surprise. <code>gig session</code> covers it under question 2.</span></label>
+    </div>
+    <div class="pad">
+      <p class="why">A context hook is asked once per role, so rows can differ in preset. The layout keeps the preset and its source on each row for that reason.</p>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="pad">
+      <span class="num">Question 2</span>
+      <h2>Should <code>gig &lt;role&gt;</code> be short for <code>gig start &lt;role&gt;</code>?</h2>
+      <p class="why">Yes, for roles gig knows. Note that <code>fast</code> is not a role here: fab's <code>fast</code> became <code>quick</code> in the first cut, so the short form is <code>gig quick</code>.</p>
+    </div>
+    <div class="opts">
+      <label class="opt"><input type="radio" name="q2" checked><span class="ot">Known roles only <span class="rec">Recommended</span></span>
+        <span class="od">The four shipped roles and any a tool registered. A command name always means the command, and <code>gig role add</code> refuses a role named like one. Anything else stays an unknown command, exit 2. Start only: a pipe on stdin never turns it into <code>run</code>.</span>
+        <pre class="ex">gig review                      = gig start review
+gig review -c codex -- --resume = gig start review --cli codex -- --resume
+gig sesion                      → unknown command "sesion" for "gig"; did you mean "session"?</pre></label>
+      <label class="opt"><input type="radio" name="q2"><span class="ot">Any name</span>
+        <span class="od">Simplest to build, since an unknown role already resolves as a worker. It would turn every mistyped command into a launch: <code>gig stat</code> would start a worker with permission prompts off.</span></label>
+      <label class="opt"><input type="radio" name="q2"><span class="ot">No shorthand (today)</span>
+        <span class="od">Keeps "does this command start something" readable from the verb alone. The cost is typing <code>start</code> every time for the most common thing a person does with gig.</span></label>
+    </div>
+    <div class="pad">
+      <p class="why">The one real cost of the recommended option: <code>gig review</code> no longer says in its name that it starts something. The root help has to say it.</p>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="pad">
+      <h2>What else gets in the way</h2>
+      <p class="why">Most valuable first. "Seen" is what the build printed on 3 December 2026; the step is the plan step that fixes it.</p>
+    </div>
+    <div class="tw"><table>
+      <thead><tr><th>#</th><th>Finding</th><th>Seen</th><th>Change</th><th>Step</th></tr></thead>
+      <tbody>
+        <tr><td class="r">1</td><td>A near-miss role name starts a worker</td><td class="e"><code>gig start sesion</code> printed <code>warning: role "sesion" is not registered; resolving it as a worker</code> and started Claude on <code>sonnet</code></td><td>Refuse a name one or two edits from a known role, with a suggestion. Names near nothing keep the worker fallback, which tools rely on</td><td class="r">U2</td></tr>
+        <tr><td class="r">2</td><td>No completion of names</td><td class="e"><code>gig completion</code> exists; the source registers no completion for roles, presets, CLIs or models</td><td>Complete roles, presets, CLIs, models, efforts and preset field paths. Never runs a hook or discovery</td><td class="r">U5</td></tr>
+        <tr><td class="r">3</td><td>No short flags</td><td class="e"><code>--preset</code>, <code>--cli</code>, <code>--model</code>, <code>--effort</code> only</td><td><code>-p</code>, <code>-c</code>, <code>-m</code>, <code>-e</code></td><td class="r">U4</td></tr>
+        <tr><td class="r">4</td><td>The prompt for <code>gig run</code> must be piped</td><td class="e"><code>gig run quick "hello"</code>: <code>accepts at most 1 arg(s) before --, received 2</code>, exit 2. On a terminal with no pipe it waits on stdin with no hint (from the code; not run)</td><td><code>gig run &lt;role&gt; &lt;prompt&gt;</code>, and a one-line hint when stdin is a terminal</td><td class="r">U4</td></tr>
+        <tr><td class="r">5</td><td>Effort checks disagree</td><td class="e"><code>gig who review --effort ultra</code> passed <code>--effort ultra</code> to Claude silently. <code>gig preset set m worker.effort ultra</code> on Codex was refused (<code>offers: low, medium, high, xhigh</code>) while <code>gig models codex</code> listed <code>max</code> and <code>ultra</code> for <code>gpt-6.2-sol</code></td><td>Warn on a flag value the CLI does not list. Let a preset save an effort the model list shows</td><td class="r">U6</td></tr>
+        <tr><td class="r">6</td><td>A missing agent shows only at launch</td><td class="e"><code>gig start --cli agy</code>: <code>CLI "agy" runs "agy", which is not on PATH</code>. <code>gig clis</code> lists it like the others, with descriptions such as <code>flags from fab 2.31.1 defaults.yaml (clis.agy)</code></td><td><code>gig doctor</code>; an <code>INSTALLED</code> column in <code>gig clis</code>; one plain line per description</td><td class="r">U7</td></tr>
+        <tr><td class="r">7</td><td>No way to see why a preset won</td><td class="e">With two user presets and the hexokit hook registered, <code>gig who</code> said <code>preset claude built-in</code>, with no sign the hook ran and had nothing to say</td><td>A "Here" section in <code>gig doctor</code>: each source in lookup order and what each hook did</td><td class="r">U7</td></tr>
+        <tr><td class="r">8</td><td><code>gig models</code> is unbounded</td><td class="e">Over 50 rows, most of them one CLI's OpenRouter catalogue, in a table padded to the longest model id</td><td>Bare <code>gig models</code> prints one row per CLI; <code>gig models &lt;cli&gt;</code> lists them. JSON unchanged</td><td class="r">U8</td></tr>
+        <tr><td class="r">9</td><td>Editing a preset is one field per command</td><td class="e"><code>gig preset set mine review.cli codex</code> per field, or JSON on stdin with <code>put</code></td><td><code>gig preset edit &lt;name&gt;</code>: your editor, validated on save</td><td class="r">U9</td></tr>
+        <tr><td class="r">10</td><td>Mistyped commands and presets get no suggestion</td><td class="e"><code>gig wh</code>: <code>unknown command "wh" for "gig"</code>. An unknown preset already lists the known ones</td><td>"did you mean" for both</td><td class="r">U2</td></tr>
+        <tr><td class="r">11</td><td>A copied preset keeps the source's description</td><td class="e">A copy of <code>claude</code> still reads "the built-in default" in <code>gig preset ls</code></td><td>The copy's description is <code>Copy of &lt;from&gt;</code></td><td class="r">U9</td></tr>
+        <tr><td class="r">12</td><td>Docs lag the build</td><td class="e">README and the install guide say there is no release; Homebrew has <code>v0.2.0</code>. The project context calls the repo a scaffold. The code-quality file says <code>test-alongside</code>; the constitution requires tests first</td><td>Bring them in line</td><td class="r">D1</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section class="block">
+    <div class="pad">
+      <h2>What already works well</h2>
+      <ul>
+        <li><b>Refusals say what to do.</b> <code>"claude" is a shipped preset and cannot be changed; run `gig preset cp claude &lt;new&gt;` to make an editable copy</code>.</li>
+        <li><b>Unknown names list the known ones.</b> An unknown preset, CLI or role in a preset write prints the valid set.</li>
+        <li><b><code>gig who</code> shows where each value came from</b>, and the exact <code>start</code> and <code>run</code> command lines, so it doubles as a dry run.</li>
+        <li><b>Help has examples on every command</b>, after the flags, as the toolkit standard asks.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="pad">
+      <h2>Two of the changes, before and after</h2>
+      <div class="two">
+        <div><span class="num">A near-miss role, today</span>
+<pre class="ex">$ gig start sesion
+warning: role "sesion" is not registered;
+  resolving it as a worker
+(Claude starts on sonnet)</pre></div>
+        <div><span class="num">After U2</span>
+<pre class="ex">$ gig start sesion
+gig: unknown role "sesion"; did you mean "session"?
+(exit 2, nothing starts)</pre></div>
+        <div><span class="num">Why this preset, today</span>
+<pre class="ex">$ gig who
+role     session   shipped
+preset   claude    built-in
+…</pre></div>
+        <div><span class="num">After U7</span>
+<pre class="ex">$ gig doctor
+…
+Here (session)
+  --preset       not given
+  hook hexokit   nothing to say
+  config.yaml    not set
+  gig.yaml       none found
+  built-in       claude          used</pre></div>
+      </div>
+      <p class="why">The doctor layout is a sketch; the plan fixes the checks and the JSON, and leaves the exact text to the step.</p>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="pad">
+      <h2>The steps</h2>
+      <p class="why">A chain, because every step edits the same root command file, the skill page, the README and the commands memory. Each is one fab change, tests committed first. Briefs, the behavior each must test and the operator's rules are in the <a href="../../fab/plans/sahil/26-12-03-gig-quality-of-life.md">plan</a>.</p>
+    </div>
+    <div class="tw"><table>
+      <thead><tr><th>ID</th><th>Step</th><th>After</th><th>Size</th><th>Gate</th></tr></thead>
+      <tbody>
+        <tr><td class="r">D1</td><td>Docs catch-up: README, install guide, project context, test strategy</td><td>—</td><td>S</td><td>—</td></tr>
+        <tr><td class="r">U1</td><td>The roster: <code>gig who --all</code>, and a bare <code>gig</code> prints it</td><td>—</td><td>M</td><td>—</td></tr>
+        <tr><td class="r">U2</td><td>Near-miss role names refused; suggestions for commands and presets</td><td class="r">U1</td><td>S</td><td>—</td></tr>
+        <tr><td class="r">U3</td><td>Role shorthand <code>gig &lt;role&gt;</code>; reserved role names</td><td class="r">U2</td><td>M</td><td>—</td></tr>
+        <tr><td class="r">U4</td><td>Short flags; a prompt argument for <code>gig run</code></td><td class="r">U3</td><td>S</td><td>—</td></tr>
+        <tr><td class="r">U5</td><td>Completion of roles, presets, CLIs, models, efforts and fields</td><td class="r">U4</td><td>M</td><td>—</td></tr>
+        <tr><td class="r">U6</td><td>Effort checks agree</td><td class="r">U5</td><td>S</td><td><span class="tier w">open decision</span></td></tr>
+        <tr><td class="r">U7</td><td><code>gig doctor</code>; <code>INSTALLED</code> in <code>gig clis</code>; plain descriptions</td><td class="r">U6</td><td>M</td><td>—</td></tr>
+        <tr><td class="r">U8</td><td>Bounded <code>gig models</code></td><td class="r">U7</td><td>S</td><td>—</td></tr>
+        <tr><td class="r">U9</td><td><code>gig preset edit</code>; the copy's description</td><td class="r">U8</td><td>M</td><td><span class="tier w">open decision</span></td></tr>
+        <tr><td class="r">RU</td><td>Release gig and update the installed binary</td><td class="r">U9</td><td>S</td><td><span class="tier s">user action</span></td></tr>
+      </tbody>
+    </table></div>
+    <div class="pad">
+      <p class="why">After U4 the daily typing is fixed. A release cut at any point after U3 is coherent.</p>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="pad">
+      <h2>Still open</h2>
+      <ul>
+        <li><b>U6, an effort the model list shows but the CLI definition does not.</b> Three ways: accept it when the cached model list has it for that model (recommended); widen the shipped definitions, which is wrong per model since <code>gpt-6-luna</code> has no <code>ultra</code>; or turn the refusal into a warning.</li>
+        <li><b>U9, whether gig may read <code>$EDITOR</code>.</b> The constitution and the config-home standard forbid environment variables as preference overrides. The recommendation is that the user's editor is not a gig preference, as in git. If the standards check says otherwise, <code>edit</code> is dropped.</li>
+        <li><b>U1, a slow hook.</b> A hook is asked once per role, so the roster costs up to four times its time. Resolve in sequence first and measure with the hexokit hook.</li>
+        <li><b>U5, where completion is enabled:</b> a documented <code>gig completion</code> line, or the toolkit's shell-init, whichever the standard asks.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="pad">
+      <h2>Considered and set aside</h2>
+      <ul>
+        <li><b>Role aliases</b> such as <code>fast</code> for <code>quick</code>: a second name for a role is a second vocabulary.</li>
+        <li><b>A bare <code>gig</code> that starts the session.</b> See question 1.</li>
+        <li><b>Guessing <code>run</code> from a pipe</b> in the shorthand: the same command line would do two different things depending on how it was called.</li>
+        <li><b>gig writing a repo's <code>gig.yaml</code></b> (<code>gig preset use --repo</code>): the first cut decided gig never writes that file.</li>
+        <li><b>A resume verb.</b> <code>gig start -- --resume</code> works; a portable form needs every CLI definition to describe resuming.</li>
+        <li><b>Colors and pagers.</b> Output that changes with the terminal is harder to test and nothing here needs it.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="pad">
+      <h2>How this was checked</h2>
+      <ul>
+        <li>Built from <code>main</code> at <code>9e2530d</code>. Read-only commands ran against the real <code>~/.config/gig</code> (two user presets, the hexokit hook, no machine default). Writes and launches ran in a throwaway <code>$HOME</code> with a fake <code>claude</code> on <code>PATH</code>.</li>
+        <li>The <code>gig run</code> wait on a terminal was read from the code, not run.</li>
+        <li>The roster shown under question 1 is the proposed layout filled with this machine's presets. The hook source text in it (<code>group infra</code>) is an example, not something the hook printed.</li>
+        <li>Callers in fab-kit and hexokit were not searched. The plan has the operator do that before each step that changes human output or an exit code.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+</body>
+</html>
