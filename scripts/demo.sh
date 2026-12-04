@@ -71,7 +71,8 @@ build_gig() (
   cd "$source" || return 1
   version="$(git describe --tags --always 2>/dev/null || printf 'dev')"
   cd src || return 1
-  # Keep Go telemetry out of the caller HOME while reusing the build caches.
+  # Use Go's internal telemetry hook to keep telemetry in the scratch directory.
+  # The Go build and module caches under the caller's HOME are reused by design.
   TEST_TELEMETRY_DIR="$scratch/go-telemetry" go build -ldflags "-X main.version=${version}" -o "$binary" ./cmd/gig
 )
 
@@ -89,14 +90,14 @@ FAKE
 
 run_command() (
   local rig="$1" command="$2"
-  local limiter=()
+  local runner=(env)
   if command -v timeout >/dev/null; then
-    limiter=(timeout "$COMMAND_LIMIT")
+    runner=(timeout "$COMMAND_LIMIT" env)
   elif command -v gtimeout >/dev/null; then
-    limiter=(gtimeout "$COMMAND_LIMIT")
+    runner=(gtimeout "$COMMAND_LIMIT" env)
   fi
   cd "$rig/work" || return 1
-  "${limiter[@]}" env -i HOME="$rig/home" PATH="$rig/bin:$SYSTEM_PATH" \
+  "${runner[@]}" -i HOME="$rig/home" PATH="$rig/bin:$SYSTEM_PATH" \
     TERM="$DEMO_TERM" LANG="$DEMO_LANG" NO_COLOR=1 bash -c "$command" </dev/null
 )
 
@@ -112,8 +113,9 @@ print_stream() {
 
 transcript() {
   local rig="$1" output="$2" command exit_code
+  local ignored_line='^[[:space:]]*(#|$)'
   while IFS= read -r command || [[ -n "$command" ]]; do
-    [[ "$command" =~ ^[[:space:]]*(#|$) ]] && continue
+    [[ "$command" =~ $ignored_line ]] && continue
     exit_code=0
     run_command "$rig" "$command" > "$rig/stdout" 2> "$rig/stderr" || exit_code=$?
     printf '$ %s\n' "$command" || return 1
