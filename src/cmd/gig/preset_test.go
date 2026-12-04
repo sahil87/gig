@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -1118,8 +1119,8 @@ func TestPresetCp_CopiesTheRawDefinition(t *testing.T) {
 	if got["extends"] != "claude" || !reflect.DeepEqual(got["roles"], map[string]any{"worker": map[string]any{"cli": "codex"}}) {
 		t.Errorf("mine.yaml = %v, want extends claude and worker on codex (raw, not flattened)", got)
 	}
-	if got["description"] == "" || got["description"] == nil {
-		t.Errorf("the description is copied too: %v", got)
+	if got["description"] != "Copy of claude-codex" {
+		t.Errorf("mine.yaml description = %v, want Copy of claude-codex", got["description"])
 	}
 	// A copied shipped preset is editable.
 	if r := runEnv(t, opts{home: home}, "preset", "set", "mine", "review.cli", "claude"); r.exit != 0 {
@@ -1142,13 +1143,14 @@ func TestPresetCp_CopiesUserAndRepoPresets(t *testing.T) {
 	if r := runEnv(t, opts{home: home}, "preset", "cp", "base", "baby"); r.exit != 0 {
 		t.Fatalf("user copy: exit %d, stderr %q", r.exit, r.stderr)
 	}
-	if got := readYAML(t, presetPath(home, "baby")); !reflect.DeepEqual(got["roles"], map[string]any{"worker": map[string]any{"cli": "agy"}}) {
+	if got := readYAML(t, presetPath(home, "baby")); got["description"] != "Copy of base" ||
+		!reflect.DeepEqual(got["roles"], map[string]any{"worker": map[string]any{"cli": "agy"}}) {
 		t.Errorf("baby.yaml = %v", got)
 	}
 	if r := runEnv(t, opts{home: home, dir: repo}, "preset", "cp", "team", "mine"); r.exit != 0 {
 		t.Fatalf("repo copy: exit %d, stderr %q", r.exit, r.stderr)
 	}
-	if got := readYAML(t, presetPath(home, "mine")); got["description"] != "repo team" {
+	if got := readYAML(t, presetPath(home, "mine")); got["description"] != "Copy of team" {
 		t.Errorf("mine.yaml = %v", got)
 	}
 	// A copied repo preset whose extends names a repo-only preset fails validation.
@@ -1184,6 +1186,62 @@ func TestPresetCp_JSON(t *testing.T) {
 	}
 	if e.Name != "mine" || e.Source != "user" || e.Extends != "claude" || e.Roles["worker"]["cli"] != "codex" {
 		t.Errorf("result = %+v", e)
+	}
+}
+
+func TestPresetCp_Description(t *testing.T) {
+	m := newModelsEnv(t)
+	o := m.opts()
+	for _, tc := range []struct {
+		to, want string
+		flags    []string
+	}{
+		{"mine", "Copy of claude", nil},
+		{"night", "Night shift", []string{"--description", "Night shift"}},
+		{"literal", "--", []string{"--description", "--"}},
+	} {
+		t.Run(tc.to, func(t *testing.T) {
+			env, _ := presetOK(t, o, append([]string{"cp", "claude", tc.to}, tc.flags...)...)
+			doc := decodePresetDocument(t, env)
+			want := map[string]any{
+				"description": tc.want,
+				"roles": map[string]any{
+					"session": map[string]any{"cli": "claude"},
+					"worker":  map[string]any{"cli": "claude"},
+				},
+			}
+			if got := readYAML(t, presetPath(m.home, tc.to)); !reflect.DeepEqual(got, want) || doc.Description != tc.want {
+				t.Errorf("stored copy = %v, result = %s, want %v", got, env.Result, want)
+			}
+		})
+	}
+}
+
+func TestPresetCp_DescriptionRefusals(t *testing.T) {
+	m := newModelsEnv(t)
+	o := m.opts()
+	writePreset(t, m.home, "taken", mineBody)
+	root := filepath.Dir(configPath(m.home))
+	before := snapshotFiles(t, root)
+	for _, tc := range []struct {
+		from, to, description, message string
+		exit                           int
+	}{
+		{"claude", "mine", "", `the value of "description" must not be empty (use unset to remove it)`, 2},
+		{"missing", "mine", "--json", `unknown preset "missing" (known: claude, claude-codex, claude-kimi, codex, taken)`, 1},
+		{"claude", "taken", "New", `user preset "taken" already exists`, 1},
+		{"claude", "codex", "New", `"codex" is a shipped preset name and cannot be used`, 1},
+		{"claude", "bad/name", "New", `invalid preset name "bad/name" (letters, digits, _ and -; at most 64 characters, not starting with -)`, 2},
+	} {
+		t.Run(tc.message, func(t *testing.T) {
+			r := fail(t, o, tc.exit, "preset", "cp", tc.from, tc.to, "--description", tc.description)
+			if r.stderr != "gig: "+tc.message+"\n" {
+				t.Errorf("stderr = %q, want %q", r.stderr, "gig: "+tc.message+"\n")
+			}
+		})
+	}
+	if !reflect.DeepEqual(before, snapshotFiles(t, root)) {
+		t.Error("refused copies changed the config root")
 	}
 }
 
@@ -1285,6 +1343,49 @@ func TestPresetMv_JSON(t *testing.T) {
 	}
 	if e.Name != "core" || e.Source != "user" || e.Path != presetPath(home, "core") {
 		t.Errorf("result = %+v", e)
+	}
+}
+
+func TestPresetMv_JSONReflectsPostMoveNamespace(t *testing.T) {
+	for _, shadowed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("shadowed=%t", shadowed), func(t *testing.T) {
+			m := newModelsEnv(t)
+			o := m.opts()
+			o.dir = gitRepo(t)
+			repoBody := "presets:\n  team: {extends: sample}\n"
+			if shadowed {
+				// The revealed repo sample is usable only if the user
+				// child's parent was repointed to the new name.
+				repoBody += "  sample: {extends: child}\n"
+			}
+			repoFile := writeFile(t, filepath.Join(o.dir, "gig.yaml"), repoBody)
+			writePreset(t, m.home, "sample", "extends: claude\n")
+			writePreset(t, m.home, "child", "extends: sample\n")
+			writeConfig(t, m.home, "preset: sample\nignored: key\n")
+
+			moved, moveResult := presetOK(t, o, "mv", "sample", "renamed")
+			shown, showResult := presetOK(t, o, "show", "renamed")
+			if string(moved.Result) != string(shown.Result) || !decodePresetDocument(t, moved).Default {
+				t.Errorf("mv result = %s, want the default preset shown by show: %s", moved.Result, shown.Result)
+			}
+			wantWarnings := []string{}
+			if !shadowed {
+				wantWarnings = append(wantWarnings, fmt.Sprintf(`preset "team" in %s is unusable: extends unknown preset "sample"`, repoFile))
+			}
+			if !reflect.DeepEqual(shown.Warnings, wantWarnings) {
+				t.Errorf("show warnings = %v, want %v", shown.Warnings, wantWarnings)
+			}
+			if !reflect.DeepEqual(moved.Warnings, shown.Warnings) || moveResult.stderr != showResult.stderr {
+				t.Errorf("mv warnings = %v, stderr %q; want show warnings %v and stderr %q",
+					moved.Warnings, moveResult.stderr, shown.Warnings, showResult.stderr)
+			}
+			if got := readYAML(t, presetPath(m.home, "child"))["extends"]; got != "renamed" {
+				t.Errorf("child extends %v, want renamed", got)
+			}
+			if got := readFile(t, repoFile); got != repoBody {
+				t.Errorf("gig.yaml was modified: %q", got)
+			}
+		})
 	}
 }
 

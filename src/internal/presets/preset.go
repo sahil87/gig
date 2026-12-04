@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -122,7 +123,10 @@ func friendly(err error) string {
 // object with the preset's keys. Empty input, malformed JSON, an unknown key or
 // a wrong type is a usage error.
 func ParseJSON(data []byte) (Preset, error) {
-	data = bytes.TrimSpace(data)
+	if !utf8.Valid(data) {
+		return Preset{}, envelope.Usage("invalid preset JSON: input contains invalid UTF-8")
+	}
+	data = bytes.Trim(data, " \t\n\r")
 	if len(data) == 0 {
 		return Preset{}, envelope.Usage("no preset on stdin: expected one JSON object")
 	}
@@ -135,7 +139,8 @@ func ParseJSON(data []byte) (Preset, error) {
 	if err := dec.Decode(&p); err != nil {
 		return Preset{}, envelope.Usage("invalid preset JSON: %v", err)
 	}
-	if dec.More() {
+	// The input is trimmed, so the decoded object must end at its last byte.
+	if dec.InputOffset() != int64(len(data)) {
 		return Preset{}, envelope.Usage("invalid preset JSON: unexpected data after the object")
 	}
 	return p, nil
@@ -145,11 +150,11 @@ func ParseJSON(data []byte) (Preset, error) {
 // the names a preset holds must follow the name rule.
 func (p Preset) checkStructure() error {
 	if p.Extends != "" && !roles.ValidName(p.Extends) {
-		return fmt.Errorf("extends %q is not a valid preset name", p.Extends)
+		return envelope.FieldError(envelope.CodeUsage, fieldExtends, "extends %q is not a valid preset name", p.Extends)
 	}
 	for _, r := range roleNames(p.Roles) {
 		if !roles.ValidName(r) {
-			return fmt.Errorf("roles: %q is not a valid role name", r)
+			return envelope.FieldError(envelope.CodeUsage, roleFieldPrefix+r, "roles: %q is not a valid role name", r)
 		}
 	}
 	return nil

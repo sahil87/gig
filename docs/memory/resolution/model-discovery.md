@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Model discovery for gig models and the menu picker, including configured readers, bounded concurrent runs, process cancellation, model merge order, the 24 h per-CLI cache, source labels and fallback behavior. Covers read-only cache access for completion and preset writes and cache-free role resolution."
+description: "Configured model discovery, bounded runs, cancellation, merge order, the 24-hour cache and fallback modes for gig models and the menu picker. Covers read-only cache use by completion, preset documents and validation, and cache-free role resolution."
 ---
 # Model Discovery
 
@@ -10,7 +10,7 @@ description: "Model discovery for gig models and the menu picker, including conf
 
 `gig models` lists, per agent CLI, the models it offers and the efforts each accepts, so a settings page can offer them as choices. Which models a CLI offers is found by *discovery*, declared as data in the CLI's definition (the `discover` key, [agent-cli-definitions](/resolution/agent-cli-definitions.md)) and run by `src/internal/models`. The readers are ported from fab-kit's `agentmodels` package but are chosen by the definition's `discover` value, never by the CLI's name (Constitution V). Discovery is slow and can fail, so the answer is cached per CLI and a failure is a warning, never a reason to blank the rest. The command's arguments, flags, output and exit rule are in [commands](/cli/commands.md); the JSON shape is in [json-envelope](/cli/json-envelope.md).
 
-The role menu looks up the highlighted CLI's models on demand. Shell completion uses the read-only cache API for `--model` and `-m`, and preset writes use it to check the efforts offered for a role's model.
+The role menu looks up the highlighted CLI's models on demand. Shell completion reads cached model IDs. Preset documents and write validation read cached effort levels for the role's effective model.
 
 ## Requirements
 
@@ -92,8 +92,11 @@ A CLI **answered** when its `from` is `discovered`, `cache` or `stale-cache`, or
 
 A CLI without discovery, a missing, unreadable, corrupt or mismatched entry, or an unusable state directory yields only the rows for distinct models named in the definition's `roles`, sorted by ID. `models.Known` SHALL NOT run a reader or discovery command, write or refresh an entry, or report a warning about the state directory or cache.
 
-### Requirement: Preset writes read the cache
-Preset write validation uses `models.KnownEfforts` to find the matching model ID in the same merged rows and use its efforts. Matching cache entries of any age are eligible. Definition-only rows supply no additional levels beyond `can.effort`. A cache miss or read failure adds no warning. Preset writes SHALL NOT run discovery, start the agent CLI, access the network or create or change any files in the state directory. The lookup is used only when the [preset's effort needs model-level validation](/resolution/presets.md#requirement-write-validation).
+### Requirement: Preset documents and validation read the cache
+
+`models.KnownEfforts` finds the effective model's ID in the same merged rows and returns its efforts. A cache entry matching the CLI's discovery spec is eligible at any age. Definition-only rows contribute only the levels in `can.effort`. A cache miss or read failure adds no warning.
+
+`preset show --json` and stored or checked preset documents use this lookup when a role has a model and its effective CLI declares `can.effort`. Preset validation uses it when a stored effort needs a model-level check. Both paths use the same [effort list](/resolution/presets.md#requirement-write-validation). These cache readers SHALL NOT run discovery, start the agent CLI, use the network or modify the state directory.
 
 ### Requirement: Resolution never discovers
 Ordinary execution of `who`, `start`, `run`, `hook`, `role` and `clis` SHALL NOT run discovery, call into `internal/models` or access the state directory (Constitution III). A binary test uses a CLI whose `discover.argv` writes a marker file and a corrupt `models/<cli>.json` under `XDG_STATE_HOME`. Resolving that CLI with `gig who`, `gig start` or `gig run` leaves the marker absent and the state directory untouched, with no cache warning.

@@ -49,10 +49,13 @@ func (ed *Editor) knownRoles() []string {
 	return known
 }
 
-// Written is the outcome of an operation that stores a preset.
+// Written describes a stored or checked user preset.
 type Written struct {
 	View     View
 	Warnings []string
+
+	movedFrom string
+	repointed map[string]Preset
 }
 
 // Preset names that exist only as a hint in messages.
@@ -83,16 +86,20 @@ func (ed *Editor) store(name string, p Preset) (Written, error) {
 	if err != nil {
 		return Written{}, err
 	}
-	path := ed.userPath(name)
-	if err := config.AtomicWrite(path, data); err != nil {
-		return Written{}, fmt.Errorf("cannot write %s: %w", path, err)
+	w := ed.written(name, p)
+	if err := config.AtomicWrite(w.View.Path, data); err != nil {
+		return Written{}, fmt.Errorf("cannot write %s: %w", w.View.Path, err)
 	}
-	view := Entry{name, SourceUser, path, p}.View(ed.Presets.IsDefault(name))
-	return Written{View: view}, nil
+	return w, nil
 }
 
-// put validates p as the user preset name and writes it.
-func (ed *Editor) put(name string, p Preset) (Written, error) {
+func (ed *Editor) written(name string, p Preset) Written {
+	entry := Entry{name, SourceUser, ed.userPath(name), p}
+	return Written{View: entry.View(ed.Presets.IsDefault(name))}
+}
+
+// put validates p as the user preset name and optionally writes it.
+func (ed *Editor) put(name string, p Preset, checkOnly bool) (Written, error) {
 	p = p.clone()
 	p.normalize()
 	ns := ed.Presets.writeNamespace()
@@ -100,11 +107,17 @@ func (ed *Editor) put(name string, p Preset) (Written, error) {
 	if err := ed.check(name, p, ns); err != nil {
 		return Written{}, err
 	}
+	if checkOnly {
+		return ed.written(name, p), nil
+	}
 	return ed.store(name, p)
 }
 
 // Put creates or replaces the user preset name wholesale.
-func (ed *Editor) Put(name string, p Preset) (Written, error) { return ed.put(name, p) }
+func (ed *Editor) Put(name string, p Preset) (Written, error) { return ed.put(name, p, false) }
+
+// Check validates the replacement of the user preset name without saving it.
+func (ed *Editor) Check(name string, p Preset) (Written, error) { return ed.put(name, p, true) }
 
 // editable returns the user preset name as stored (empty when it does not
 // exist yet) after refusing names that cannot be edited.
@@ -113,7 +126,8 @@ func (ed *Editor) editable(name string) (Preset, error) {
 		return Preset{}, checkMalformed(name, Preset{})
 	}
 	if isShippedName(name) {
-		return Preset{}, fmt.Errorf("%q is a shipped preset and cannot be changed; "+hintCopy, name, name)
+		return Preset{}, envelope.FieldError(envelope.CodeOperational, fieldName,
+			"%q is a shipped preset and cannot be changed; "+hintCopy, name, name)
 	}
 	if e, ok := ed.userEntry(name); ok {
 		return e.preset.clone(), nil
@@ -128,14 +142,14 @@ func (ed *Editor) SetField(name, path, value string) (Written, error) {
 		return Written{}, err
 	}
 	if value == "" {
-		return Written{}, envelope.Usage("the value of %q must not be empty (use unset to remove it)", path)
+		return Written{}, f.emptyValue()
 	}
 	p, err := ed.editable(name)
 	if err != nil {
 		return Written{}, err
 	}
 	f.apply(&p, value)
-	return ed.put(name, p)
+	return ed.Put(name, p)
 }
 
 // UnsetField removes one field of the user preset name, creating the preset
@@ -150,11 +164,17 @@ func (ed *Editor) UnsetField(name, path string) (Written, error) {
 		return Written{}, err
 	}
 	f.clear(&p)
-	return ed.put(name, p)
+	return ed.Put(name, p)
 }
 
-// Copy copies the raw definition of any usable preset into a new user preset.
-func (ed *Editor) Copy(from, to string) (Written, error) {
+const copyDescriptionPrefix = "Copy of "
+
+// Copy copies a preset's raw roles and parent into a new user preset. A nil
+// description selects the default description.
+func (ed *Editor) Copy(from, to string, description *string) (Written, error) {
+	if description != nil && *description == "" {
+		return Written{}, (Field{top: fieldDescription}).emptyValue()
+	}
 	if err := checkMalformed(to, Preset{}); err != nil {
 		return Written{}, err
 	}
@@ -165,16 +185,21 @@ func (ed *Editor) Copy(from, to string) (Written, error) {
 	if err := ed.checkNewName(to); err != nil {
 		return Written{}, err
 	}
-	return ed.put(to, src.Preset)
+	p := src.Preset
+	p.Description = copyDescriptionPrefix + from
+	if description != nil {
+		p.Description = *description
+	}
+	return ed.Put(to, p)
 }
 
 // checkNewName refuses a target that is a shipped name or an existing user preset.
 func (ed *Editor) checkNewName(name string) error {
 	if isShippedName(name) {
-		return fmt.Errorf("%q is a shipped preset name and cannot be used", name)
+		return envelope.FieldError(envelope.CodeOperational, fieldName, "%q is a shipped preset name and cannot be used", name)
 	}
 	if ed.userExists(name) {
-		return fmt.Errorf("user preset %q already exists", name)
+		return envelope.FieldError(envelope.CodeOperational, fieldName, "user preset %q already exists", name)
 	}
 	return nil
 }
@@ -257,13 +282,14 @@ func (ed *Editor) commitMove(from, to string, moved Preset, repointed map[string
 	if err := os.Remove(ed.userPath(from)); err != nil {
 		return Written{}, err
 	}
+	w.movedFrom, w.repointed = from, repointed
 	return w, nil
 }
 
 // Remove deletes the user preset name. It refuses while another user preset
 // extends it, and clears the machine default (with a warning) when that named it.
 func (ed *Editor) Remove(name string) ([]string, error) {
-	if err := checkMalformed(name, Preset{}); err != nil {
+	if err := checkName(name); err != nil {
 		return nil, err
 	}
 	if isShippedName(name) || !ed.userExists(name) {
@@ -301,7 +327,7 @@ func (ed *Editor) extenders(name string) []string {
 // preset: the machine default applies in every directory, and a preset defined
 // only in one repo's gig.yaml exists only there.
 func (ed *Editor) Use(name string) error {
-	if err := checkMalformed(name, Preset{}); err != nil {
+	if err := checkName(name); err != nil {
 		return err
 	}
 	e, ok := ed.Presets.Entry(name)

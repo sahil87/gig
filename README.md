@@ -87,11 +87,15 @@ Built so far:
   whose discovery fails, lists the models named in its definition, with a warning
   in the failing case, so one broken CLI never blanks the rest. `gig who`,
   `start` and `run` never discover and never read the cache.
-- **Validated writes for tools and people:** `gig preset put` replaces a whole
-  preset from JSON on stdin, and `gig preset set` edits one field. Writes are
-  validated and atomic. When the role's CLI lists effort levels, a write
-  accepts those and any in the cached model list (`gig models`) for the role's
-  model.
+- **Validated preset writes.** `gig preset put` replaces a preset from JSON on
+  stdin, and `gig preset put <name> --check` validates and previews it without
+  saving. `gig preset set` edits one field. `gig preset cp <from> <to> --description <text>`
+  copies a preset with the given description. Writes save atomically.
+  `gig preset show <name> --json` and successful preset edits return the raw
+  preset, `editable`, resolved role picks (`applies`) and the effort choices
+  (`options`). For CLIs that declare `can.effort`, the choices include those
+  levels and any additional levels for the role's model in the cached model list
+  (`gig models`). Field-specific refusals include `error.field`.
 
 `gig` reads no preference from environment variables (the model cache's state
 directory aside). One-launch overrides are `--preset` (`-p`), `--cli` (`-c`),

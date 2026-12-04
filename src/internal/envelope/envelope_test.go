@@ -36,7 +36,7 @@ func TestFailureAndClassify(t *testing.T) {
 		Schema int
 		Error  struct{ Code, Message string }
 	}
-	if err := json.Unmarshal(Failure(CodeUsage, "bad"), &m); err != nil || m.Schema != 1 || m.Error.Code != "usage" || m.Error.Message != "bad" {
+	if err := json.Unmarshal(Failure(CodeUsage, "bad", ""), &m); err != nil || m.Schema != 1 || m.Error.Code != "usage" || m.Error.Message != "bad" {
 		t.Errorf("failure = %+v, %v", m, err)
 	}
 	if code, exit := Classify(Usage("x %d", 1)); code != CodeUsage || exit != toolkit.ExitInvalidArgs {
@@ -47,5 +47,23 @@ func TestFailureAndClassify(t *testing.T) {
 	}
 	if code, exit := Classify(errors.New("boom")); code != CodeOperational || exit != toolkit.ExitGeneralError {
 		t.Errorf("plain -> %s %d", code, exit)
+	}
+}
+
+func TestFailure_FieldIsOptional(t *testing.T) {
+	for _, field := range []string{"", "roles.review.effort"} {
+		var env struct {
+			Schema int               `json:"schema"`
+			Error  map[string]string `json:"error"`
+		}
+		out := Failure(CodeOperational, "refused", field)
+		if err := json.Unmarshal(out, &env); err != nil {
+			t.Fatal(err)
+		}
+		got, present := env.Error["field"]
+		if env.Schema != 1 || env.Error["code"] != CodeOperational || env.Error["message"] != "refused" ||
+			got != field || present != (field != "") {
+			t.Errorf("Failure with field %q = %s", field, out)
+		}
 	}
 }

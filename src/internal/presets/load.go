@@ -3,8 +3,10 @@ package presets
 import (
 	"embed"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -31,6 +33,12 @@ type entry struct {
 	path   string // user and repo presets
 }
 
+type loadWarning struct {
+	source  string
+	message string
+	file    string // path of a file whose replacement clears this warning
+}
+
 // Set is every preset visible from one working directory: shipped, the repo's
 // and the user's, with the user's winning a name over the repo's and neither
 // able to redefine a shipped one.
@@ -42,9 +50,11 @@ type Set struct {
 	Machine      config.Machine // config.yaml
 	Repo         RepoFile       // the nearest gig.yaml
 
-	root    string
-	entries map[string]*entry // every effective definition, usable or not
-	flat    map[string]Flat   // the usable ones, flattened
+	root         string
+	entries      map[string]*entry // every effective definition, usable or not
+	repoEntries  map[string]*entry // includes definitions shadowed by user presets
+	flat         map[string]Flat   // the usable ones, flattened
+	loadWarnings []loadWarning     // diagnostics from reading files, before flattening
 }
 
 // Load reads the shipped presets, <root>/presets/*.yaml, <root>/config.yaml
@@ -56,15 +66,16 @@ func Load(root, cwd string) (*Set, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Set{Warnings: []string{}, root: root, entries: shipped}
+	s := &Set{root: root, entries: shipped}
 	user := s.loadUser(filepath.Join(root, userDirName))
 	s.Machine = config.ReadMachine(root)
-	s.Warnings = append(s.Warnings, s.Machine.Warnings...)
-	var repo map[string]*entry
-	if cwd != "" {
-		repo = s.loadRepo(cwd)
+	for _, message := range s.Machine.Warnings {
+		s.loadWarnings = append(s.loadWarnings, loadWarning{message: message, file: s.Machine.Path})
 	}
-	for _, layer := range []map[string]*entry{repo, user} { // later layers win a name
+	if cwd != "" {
+		s.repoEntries = s.loadRepo(cwd)
+	}
+	for _, layer := range []map[string]*entry{s.repoEntries, user} { // later layers win a name
 		for name, e := range layer {
 			s.entries[name] = e
 		}
@@ -74,7 +85,10 @@ func Load(root, cwd string) (*Set, error) {
 }
 
 func (s *Set) warn(source, format string, args ...any) {
-	warning := fmt.Sprintf(format, args...)
+	s.loadWarnings = append(s.loadWarnings, loadWarning{source: source, message: fmt.Sprintf(format, args...)})
+}
+
+func (s *Set) addWarning(source, warning string) {
 	s.Warnings = append(s.Warnings, warning)
 	switch source {
 	case SourceUser:
@@ -145,7 +159,9 @@ func (s *Set) loadUser(dir string) map[string]*entry {
 		default:
 			p, err := readUserFile(path)
 			if err != nil {
-				s.warn(SourceUser, "skipping %s: %v", path, err)
+				s.loadWarnings = append(s.loadWarnings, loadWarning{
+					source: SourceUser, message: fmt.Sprintf("skipping %s: %v", path, err), file: path,
+				})
 				continue
 			}
 			out[name] = &entry{preset: p, source: SourceUser, path: path}
@@ -165,16 +181,55 @@ func readUserFile(path string) (Preset, error) {
 // flattenAll resolves every definition through `extends`; one that cannot be
 // resolved is left out of the usable set with a warning.
 func (s *Set) flattenAll() {
+	s.Warnings, s.UserWarnings, s.RepoWarnings = []string{}, nil, nil
+	for _, warning := range s.loadWarnings {
+		s.addWarning(warning.source, warning.message)
+	}
 	s.flat = map[string]Flat{}
 	for _, name := range sortedNames(s.entries) {
 		flat, err := flatten(name, s.get)
 		if err != nil {
 			entry := s.entries[name]
-			s.warn(entry.source, "preset %q%s is unusable: %v", name, entry.where(), err)
+			s.addWarning(entry.source, fmt.Sprintf("preset %q%s is unusable: %v", name, entry.where(), err))
 			continue
 		}
 		s.flat[name] = flat
 	}
+}
+
+// AfterWrite returns the preset set and warnings as they are after a write
+// or as they would be after saving a checked draft.
+func (s *Set) AfterWrite(w Written) *Set {
+	view := w.View
+	next := *s
+	next.entries = maps.Clone(s.entries)
+	var updatedConfig string
+	if from := w.movedFrom; from != "" {
+		if repo := s.repoEntries[from]; repo != nil {
+			next.entries[from] = repo
+		} else {
+			delete(next.entries, from)
+		}
+		for name, p := range w.repointed {
+			repointed := *s.entries[name]
+			repointed.preset = p
+			next.entries[name] = &repointed
+		}
+		if s.IsDefault(from) {
+			updatedConfig = s.Machine.Path
+			next.Machine = config.Machine{Preset: view.Name, Path: updatedConfig}
+		}
+	}
+	next.entries[view.Name] = &entry{
+		preset: Preset{Description: view.Description, Extends: view.Extends, Roles: maps.Clone(view.Roles)},
+		source: SourceUser,
+		path:   view.Path,
+	}
+	next.loadWarnings = slices.DeleteFunc(slices.Clone(s.loadWarnings), func(warning loadWarning) bool {
+		return warning.file != "" && (warning.file == view.Path || warning.file == updatedConfig)
+	})
+	next.flattenAll()
+	return &next
 }
 
 // where renders " in <path>" for presets that live in a file.

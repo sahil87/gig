@@ -107,7 +107,9 @@ func presetShowCmd() *cobra.Command {
 		Use:   "show <name>",
 		Short: "Show one preset as defined, with where it comes from",
 		Long: `Show one preset as it is written (extends is not resolved), preceded by where
-it comes from. To see what a role gets from it, run gig who <role> --preset <name>.
+it comes from. With --json, the preset document also includes editable, the
+resolved cli/model/effort for each role (applies), and the available effort
+levels (options).
 
 Exit codes: 0 success, 1 unknown preset or no $HOME, 2 usage error.`,
 		Example: `  gig preset show claude-codex
@@ -123,12 +125,14 @@ Exit codes: 0 success, 1 unknown preset or no $HOME, 2 usage error.`,
 			if !ok {
 				return ctx.presets.UnknownError(args[0])
 			}
+			if asJSON {
+				return emitPresetDocument(cmd, ctx, entry.View(ctx.presets.IsDefault(entry.Name)), ctx.warnings())
+			}
 			text, err := render.PresetShow(entry)
 			if err != nil {
 				return err
 			}
-			view := entry.View(ctx.presets.IsDefault(entry.Name))
-			return emit(cmd, asJSON, view, ctx.presets.Warnings, text)
+			return emit(cmd, false, nil, ctx.presets.Warnings, text)
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the preset as a schema-1 JSON envelope")
@@ -188,11 +192,11 @@ Exit codes: 0 success, 1 unknown or repo-only preset or no $HOME, 2 usage error
 	return cmd
 }
 
-// writeOp stores or changes one user preset.
+// writeOp stores or checks one user preset.
 type writeOp func(ed *presets.Editor, cmd *cobra.Command, args []string) (presets.Written, error)
 
-// presetWriteCmd builds a command that changes one user preset and reports the
-// stored preset. confirm renders the human confirmation line.
+// presetWriteCmd builds a command that reports a stored or checked user
+// preset. confirm renders the human confirmation line.
 func presetWriteCmd(use, short, long, example string, args cobra.PositionalArgs, op writeOp,
 	confirm func(w presets.Written, args []string) string) *cobra.Command {
 	var asJSON bool
@@ -208,8 +212,14 @@ func presetWriteCmd(use, short, long, example string, args cobra.PositionalArgs,
 			if err != nil {
 				return err
 			}
+			if asJSON {
+				overlaid := *ctx
+				overlaid.presets = ctx.presets.AfterWrite(w)
+				warnings := append(overlaid.warnings(), w.Warnings...)
+				return emitPresetDocument(cmd, &overlaid, w.View, warnings)
+			}
 			warnings := append(append([]string{}, ctx.presets.Warnings...), w.Warnings...)
-			return emit(cmd, asJSON, w.View, warnings, confirm(w, args))
+			return emit(cmd, false, nil, warnings, confirm(w, args))
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the stored preset as a schema-1 JSON envelope")
@@ -227,8 +237,11 @@ shipped preset, with no cycle and a chain of at most 5. When the role's CLI
 lists effort levels, the effort must be among them or in the cached model
 list (gig models) for the role's model. A refused write changes nothing.`
 
+const presetCheckConfirmation = "preset %q is valid; nothing saved\n"
+
 func presetPutCmd() *cobra.Command {
-	return presetWriteCmd("put <name>",
+	var checkOnly bool
+	cmd := presetWriteCmd("put <name>",
 		"Create or replace a preset from a JSON preset on stdin",
 		`Create or replace one of your presets (~/.config/gig/presets/<name>.yaml) from
 a JSON object on stdin: {"description"?, "extends"?, "roles"?: {<role>:
@@ -236,7 +249,10 @@ a JSON object on stdin: {"description"?, "extends"?, "roles"?: {<role>:
 
 `+writeRules+`
 
-Exit codes: 0 saved, 1 refused (shipped name, unknown CLI, role or parent,
+Use --check to run the same validation without saving. With --json, it
+returns the preset document as it would be stored.
+
+Exit codes: 0 saved or valid with --check, 1 refused (shipped name, unknown CLI, role or parent,
 effort not offered, cycle, chain too long) or no $HOME, 2 malformed input.`,
 		`  echo '{"extends":"claude","roles":{"worker":{"cli":"codex"}}}' | gig preset put mine`,
 		cobra.ExactArgs(1),
@@ -249,8 +265,18 @@ effort not offered, cycle, chain too long) or no $HOME, 2 malformed input.`,
 			if err != nil {
 				return presets.Written{}, err
 			}
+			if checkOnly {
+				return ed.Check(args[0], p)
+			}
 			return ed.Put(args[0], p)
-		}, saved)
+		}, func(w presets.Written, args []string) string {
+			if checkOnly {
+				return fmt.Sprintf(presetCheckConfirmation, w.View.Name)
+			}
+			return saved(w, args)
+		})
+	cmd.Flags().BoolVar(&checkOnly, "check", false, "validate the preset without saving")
+	return cmd
 }
 
 func presetSetCmd() *cobra.Command {
@@ -295,21 +321,31 @@ Exit codes: 0 saved, 1 refused or no $HOME, 2 malformed field.`,
 	return cmd
 }
 
+const presetDescriptionFlag = "description"
+
 func presetCpCmd() *cobra.Command {
+	var description string
 	cmd := presetWriteCmd("cp <from> <to>",
 		"Copy a preset into a new user preset of your own",
 		`Copy any preset (shipped, the repo's or yours) as it is defined into a new
-preset of yours, so a shipped preset becomes editable. extends is kept. The new
-name must not be a shipped name or one of your presets.
+preset of yours, so a shipped preset becomes editable. extends and roles are
+kept. The new name must not be a shipped name or one of your presets.
+The description defaults to "Copy of <from>". Use --description to set it.
 
 `+writeRules+`
 
-Exit codes: 0 saved, 1 refused or unknown preset or no $HOME, 2 invalid name.`,
-		`  gig preset cp claude-codex mine`,
+Exit codes: 0 saved, 1 refused or unknown preset or no $HOME, 2 invalid name
+or empty description.`,
+		`  gig preset cp claude-codex mine --description "Night shift"`,
 		cobra.ExactArgs(2),
-		func(ed *presets.Editor, _ *cobra.Command, args []string) (presets.Written, error) {
-			return ed.Copy(args[0], args[1])
+		func(ed *presets.Editor, cmd *cobra.Command, args []string) (presets.Written, error) {
+			var override *string
+			if cmd.Flags().Changed(presetDescriptionFlag) {
+				override = &description
+			}
+			return ed.Copy(args[0], args[1], override)
 		}, saved)
+	cmd.Flags().StringVar(&description, presetDescriptionFlag, "", "description for the copy (default: Copy of <from>)")
 	cmd.ValidArgsFunction = firstArgCompletion(completePresets)
 	return cmd
 }

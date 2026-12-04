@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "gig command contracts for the roster, bare invocation and terminal menu eligibility, role shorthand, lookup flags and effort warnings, agent launches and prompt delivery, CLI installation status, doctor diagnostics, models, presets, hooks and roles. Covers completion, reserved names, near-miss suggestions, human and JSON output, exit codes and help."
+description: "gig commands for role lookup, the terminal roster and menu, agent launches, CLI installation status, doctor, models, presets, hooks and roles. Covers preset documents, put previews, copy descriptions, completion, suggestions, output, exit codes and help."
 ---
 # CLI Commands
 
@@ -14,7 +14,7 @@ A bare `gig` opens the [role menu](/cli/menu.md) on an eligible terminal and pri
 
 `gig doctor` checks the local setup and explains which preset applies to `session` in the current directory.
 
-The other `preset` subcommands write user presets or the machine default. `hook add`/`rm` write `hooks.d/` and `role add`/`rm` write `roles.d/`. `start` and `run` launch the agent a lookup names. The binary also carries the toolkit plumbing commands (`update`, `skill`, `help-dump`). Configuration details are in [presets](/resolution/presets.md), [context-hooks](/resolution/context-hooks.md) and [role-registration](/resolution/role-registration.md).
+Preset writes manage user presets or the machine default. `preset put --check` previews a validated user preset without saving. `hook add`/`rm` write `hooks.d/` and `role add`/`rm` write `roles.d/`. `start` and `run` launch the agent a lookup names. The binary also carries the toolkit plumbing commands (`update`, `skill`, `help-dump`). Configuration details are in [presets](/resolution/presets.md), [context-hooks](/resolution/context-hooks.md) and [role-registration](/resolution/role-registration.md).
 
 ## Requirements
 
@@ -246,35 +246,38 @@ After the summary the command prints one line on stderr, `gig models <cli> lists
 - **THEN** exit 1, stderr names `a` and the error, and stdout is the error envelope; `gig models --json` with other CLIs answering exits 0 with `a` at `from: "definition"` and a warning
 
 ### Requirement: `gig preset`
-`gig preset` is a group with nine subcommands; bare `gig preset` prints its help. Every subcommand accepts `--json`. Warnings go to stderr as `warning: <text>` and, with `--json`, into the envelope's `warnings`. A write's human success output is one confirmation line on stdout. With `--json`, a success prints a schema-1 envelope with `result` and no `sources`; a failure prints the error envelope. Presets written are user presets in `~/.config/gig/presets/<name>.yaml`; validation and its exit-code split are in [presets](/resolution/presets.md).
+
+`gig preset` groups nine subcommands. Bare `gig preset` prints help. Every subcommand accepts `--json`, which emits a schema-1 success or error envelope on stdout. Human write confirmations occupy one line on stdout. Warnings go to stderr as `warning: <text>` and also appear in a JSON success envelope's `warnings`. The files that store user presets and their validation rules are documented in [presets](/resolution/presets.md).
 
 | Command | Does | Exit codes |
 |---|---|---|
 | `gig preset ls` | List every effective preset, sorted by name | 0; 1 no `$HOME`; 2 |
-| `gig preset show <name>` | Show one preset as defined (not flattened) | 0; 1 unknown; 2 |
+| `gig preset show <name>` | Show the raw definition and include effective roles and effort options in JSON | 0, 1 unknown or no `$HOME`, 2 |
 | `gig preset use <name>` / `use --clear` | Set or clear the machine default | 0; 1; 2 |
-| `gig preset put <name>` | Create or replace a user preset from JSON on stdin | 0; 1; 2 |
+| `gig preset put <name> [--check]` | Create, replace or preview a user preset from JSON on stdin | 0, 1, 2 |
 | `gig preset set <name> <field> <value>` | Set one field, creating the preset when missing | 0; 1; 2 |
 | `gig preset unset <name> <field>` | Remove one field, creating the preset when missing | 0; 1; 2 |
-| `gig preset cp <from> <to>` | Copy any preset into a new user preset | 0; 1; 2 |
+| `gig preset cp <from> <to> [--description <text>]` | Copy a preset into a new user preset and set its description | 0, 1, 2 |
 | `gig preset mv <from> <to>` | Rename a user preset | 0; 1; 2 |
 | `gig preset rm <name>` | Delete a user preset | 0; 1; 2 |
 
 **`ls`**: lists user, repo (from the working directory) and shipped presets; a shadowed or ignored definition is not listed. Human form is aligned `NAME`, `SOURCE`, `DEFAULT`, `DESCRIPTION` columns under a header row, `DEFAULT` showing `*` for the machine default. JSON `result` is an array of `{name, source: "shipped"|"user"|"repo", path? (user and repo), description, extends?, default}`. Skipped-file warnings go to stderr and `warnings`.
 
-**`show`**: human form is `# <name> (<source>)` or `# <name> (<source>: <path>)` followed by the preset as YAML, `extends` unresolved. JSON `result` is `{name, source, path?, default, description, extends?, roles}`. The effective per-role answer is `gig who <role> --preset <name>`. Exactly one argument.
+`show` takes exactly one name. Human output starts with `# <name> (<source>)` or `# <name> (<source>: <path>)` and renders the raw definition as YAML. With `--json`, `result` is a preset document with the raw definition, `editable`, effective role assignments in `applies` and effort choices in `options`. A role resolution failure omits the role and produces a warning. `show --json` reads effort options from the local model cache and runs without hooks or discovery. See [preset results](/cli/json-envelope.md#requirement-gig-preset-results).
 
 **`use`**: `use <name>` writes `config.yaml` after checking the name is a usable user or shipped preset and prints `machine default set to "<name>" (<path>)`; `use --clear` removes `config.yaml`, prints `machine default cleared`, and succeeds when there is none. A name with `--clear`, or neither, is a usage error. JSON `result` is `{preset: "<name>"}`, `""` when cleared.
 
-**`put`**: reads one JSON object from stdin, `{"description"?, "extends"?, "roles"?: {<role>: {"cli"?, "model"?, "effort"?}}}`, and replaces the whole preset. Empty stdin, malformed JSON, a non-object, an unknown key or trailing data is a usage error.
+`put` reads one UTF-8 JSON object from stdin and replaces the whole preset. The input has optional `description`, `extends` and `roles` keys. Both modes follow the same [JSON input rules](/resolution/presets.md#requirement-json-input-for-preset-replacement).
+
+`put --check` runs the same parsing and validation as `put`. It exits 0 for a valid draft, whose human confirmation is `preset "<name>" is valid; nothing saved` followed by a newline. With `--json` it returns the preset document as it would be stored, including its destination path. A refusal carries the same exit code, message and optional `error.field` as the corresponding write. The config root and state directory remain byte-for-byte intact.
 
 **`set` and `unset`**: `<field>` is `description`, `extends` or `<role>.<cli|model|effort>`; any other path is a usage error. `set` requires a non-empty value (`unset` removes a field). Both create the preset when missing; a role left with no fields is removed. A shipped name is refused (exit 1) with a hint to run `gig preset cp <shipped> <new>`. Only the user file is edited; a repo preset of the same name is untouched and is then shadowed.
 
-**`cp`**: copies the source's raw definition (`extends` kept) into a new user preset. An unknown source, an existing user target or a shipped-name target is exit 1; an invalid target name is exit 2.
+`cp` copies the source's raw `extends` and `roles` into a new user preset. The description is `Copy of <from>` by default or the text supplied with `--description`. An explicit empty value is an exit 2 error on `description` before source or target checks. An invalid target name exits 2. An unknown source, existing user target or shipped target name exits 1.
 
-**`mv` and `rm`**: see [presets](/resolution/presets.md) for the repointing, refusal and `machine default "x" cleared` rules. `rm --json` result is `{name, removed: true}`.
+`mv --json` uses the full post-move state for the renamed preset's document and warnings. `rm --json` returns `{name, removed: true}` and warns when it clears the machine default. See [rename and remove rules](/resolution/presets.md#requirement-mv-rm-and-references).
 
-**Writes** (`put`, `set`, `unset`, `cp`, `mv`) validate stored effort against the role's effective CLI. When it lists effort levels, the value must occur in the CLI's `can.effort` or in the cached list from `gig models` for that role's model. A refusal exits 1 before changing any file. On success the confirmation line is `saved preset "<name>" (<path>)` or, for `mv`, `renamed preset "<from>" to "<to>" (<path>)`. `rm` prints `removed preset "<name>"`. JSON `result` for a write is the stored preset in the `show` shape.
+`put`, `set`, `unset`, `cp` and `mv` share [preset validation](/resolution/presets.md#requirement-write-validation). Successful writes return the stored preset in the same document shape as `show --json`. In human mode the confirmation is `saved preset "<name>" (<path>)`. The rename confirmation is `renamed preset "<from>" to "<to>" (<path>)` and the removal confirmation is `removed preset "<name>"`. JSON refusals for a specific field carry `error.field`. See [error envelope](/cli/json-envelope.md#requirement-error-envelope).
 
 ### Requirement: `gig hook`
 `gig hook` is a group with three subcommands; bare `gig hook` prints its help. Every subcommand accepts `--json`; success prints a schema-1 envelope with `result` and no `sources`, a failure the error envelope. Hook files are `~/.config/gig/hooks.d/<name>.yaml` ([context-hooks](/resolution/context-hooks.md)); skipped-file warnings go to stderr and `warnings`.
@@ -334,7 +337,7 @@ The shared helper in `src/internal/suggest` uses unrestricted Damerau-Levenshtei
 A near miss has distance 1, or distance 2 when the typed name contains six or more runes. The smallest positive distance wins, with ties going to the earliest candidate. The helper supplies `; did you mean "<name>"?` for unknown role, root command and preset errors.
 
 ### Requirement: `--json` detection
-On failure the root decides from the raw arguments whether `--json` is on, so the envelope is available for Cobra's flag-parse and argument-count errors. The scan recognizes a bare `--json` or `--json=<bool>` with a true value (`strconv.ParseBool`) and stops at the `--` terminator. Like the unknown-command scan, it uses the global `valueFlags` set to skip the separate value after each exact override token (`--preset`, `--cli`, `--model`, `--effort`, `-p`, `-c`, `-m`, `-e`), even on commands that lack those flags. Attached spellings carry their value in one token, so `-ccodex --json` reaches the `--json` token. These scans give shorthand clusters such as `-hc` no special handling. `gig start worker -- --json` hands `--json` to the agent. The error envelope itself is in [json-envelope](/cli/json-envelope.md).
+On failure the root decides from the raw arguments whether `--json` is on, so the envelope is available for Cobra's flag-parse and argument-count errors. The scan recognizes a bare `--json` or `--json=<bool>` with a true value (`strconv.ParseBool`) and stops at the `--` terminator. Like the unknown-command scan, it uses the global `valueFlags` set to skip the separate value after each exact override token (`--preset`, `--cli`, `--model`, `--effort`, `-p`, `-c`, `-m`, `-e`), even on commands that lack those flags. For `preset cp` the error reporter also skips the separate value after `--description`, including a literal `--json` or `--`. Attached spellings carry their value in one token, so `-ccodex --json` reaches the `--json` token. These scans give shorthand clusters such as `-hc` no special handling. `gig start worker -- --json` hands `--json` to the agent. The error envelope itself is in [json-envelope](/cli/json-envelope.md).
 
 #### Scenario: `--json` consumed as a flag value
 - **GIVEN** `gig who -c --json`, `gig who -c=--json` or `gig who -c--json`
@@ -385,7 +388,7 @@ Command help puts a short summary first and usage examples after the flags (the 
 
 `gig models` help puts the summary first, says that the bare form prints one summary row per CLI, that naming a CLI lists its models and efforts and that `--json` carries every model, then gives the cache location (`$XDG_STATE_HOME/gig/`, default `~/.local/state/gig/`), the 24 h lifetime, `--refresh`, that definition models are always listed, that `who`, `start` and `run` never discover or read the cache, and the exit codes, with examples after the flags, `gig models codex` among them. `gig preset`, `gig hook`, `gig role` and each subcommand carry a short summary first, examples after the flags, and exit codes in `Long`. `gig hook` help also states the hook contract (stdin, stdout, 300 ms, silent on empty).
 
-The preset write help describes both the CLI's listed levels and the cached model list (`gig models`) for the role's model.
+Preset write help describes the CLI's listed levels and the cached model list (`gig models`) for the role's model. `preset show` documents `editable`, `applies` and `options`. `preset put` documents validation and JSON previews with `--check`. `preset cp` documents `--description` and the `Copy of <from>` default.
 
 `gig start` help names the shorthand. `gig role` and `gig role add` help explain the refusal to register shipped role names and gig command names, and `role add` lists the command-name refusal under exit 1. `help-dump` includes this help text in its command tree and excludes `help`, `completion` and hidden commands as nodes. (tsr2)
 
@@ -438,6 +441,13 @@ The preset write help describes both the CLI's listed levels and the cached mode
 **Why**: A UI that calls every write must parse a refusal as well as a success (Constitution II).
 **Rejected**: `--json` on reads only — a failed `put` or `rm` would be unparsable.
 *Introduced by*: 261201-s9gn-presets-extends-preset-commands
+
+### Preset documents use the command layer's roster
+
+**Decision**: `src/cmd/gig/preset_doc.go` assembles the document from `presets.View`, the role outcomes from `loadedLookup.roster` and the preset validator's effort list.
+**Why**: The command layer has access to both preset storage and role resolution. `internal/resolve` already depends on `internal/presets`.
+**Rejected**: A separate package for document assembly adds a layer around the existing roster.
+*Introduced by*: 261204-c2a6-preset-write-contract
 
 ### Exec the agent directly, no shell
 **Decision**: `gig start` replaces itself with the resolved argument list via `syscall.Exec`, and `gig run` starts it with `exec.Cmd`; neither wraps the agent in `$SHELL -i -c`. A caller that launches from a non-interactive context wraps gig itself.
