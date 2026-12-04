@@ -788,6 +788,21 @@ func TestModels_SummaryKeepsARowForAFailedCLI(t *testing.T) {
 	}
 }
 
+func TestModels_SummaryKeepsADefaultWithALineBreakOnOneRow(t *testing.T) {
+	m := newModelsEnv(t)
+	m.cli("odd", m.script("odd-disc", `printf '%s\n' '[{"id":"bad\nid","default":true}]'`+"\n"))
+	r := runEnv(t, m.opts(), "models")
+	if r.exit != 0 {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if lines := strings.Split(strings.TrimRight(r.stdout, "\n"), "\n"); len(lines) != 6 {
+		t.Fatalf("want a header and one row for each of 5 CLIs, got %d lines:\n%s", len(lines), r.stdout)
+	}
+	if row := summaryRow(t, r.stdout, "odd"); !reflect.DeepEqual(row, []string{"odd", "2", `bad\nid`, "discovered"}) {
+		t.Errorf("odd row = %q, want the line break shown escaped", row)
+	}
+}
+
 func TestModels_SummaryShowsAStaleCacheSource(t *testing.T) {
 	m := newModelsEnv(t)
 	script := m.script("a-disc", "exit 1\n")
@@ -880,6 +895,12 @@ func TestModels_JSONFormsAreByteForByteUnchanged(t *testing.T) {
 	for _, name := range readers {
 		m.writeEntryFor(name, fmt.Sprintf(`{"reader":%q}`, name), time.Hour)
 	}
+	// Read what the test seeded before gig runs, so a gig that rewrote an
+	// entry's timestamp could not make the comparison agree with itself.
+	want := map[string]string{}
+	for _, golden := range []string{"models-all.json", "models-codex.json"} {
+		want[golden] = m.goldenJSON(golden, readers...)
+	}
 	for _, tc := range []struct {
 		golden string
 		args   []string
@@ -888,7 +909,7 @@ func TestModels_JSONFormsAreByteForByteUnchanged(t *testing.T) {
 		{"models-codex.json", []string{"models", "codex", "--json"}},
 	} {
 		r := runEnv(t, m.opts(), tc.args...)
-		if want := m.goldenJSON(tc.golden, readers...); r.exit != 0 || r.stdout != want {
+		if r.exit != 0 || r.stdout != want[tc.golden] {
 			t.Errorf("gig %v: exit %d, stdout differs from testdata/%s:\n%s", tc.args, r.exit, tc.golden, r.stdout)
 		}
 		if r.stderr != "" {
