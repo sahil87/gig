@@ -69,8 +69,10 @@ Built so far:
   non-interactive caller, run gig under `$SHELL -i -c`. A definition's `env` references
   (`NAME: "$OTHER"`) are read from your environment, and an unset one fails the
   launch, naming the variable.
-- **Model discovery:** `gig models [cli]` lists the models each CLI offers and
-  the efforts each accepts, for a settings page to offer as choices. A
+- **Model discovery:** `gig models` prints one summary row per CLI: how many
+  models it offers, the one it defaults to and where the answer came from.
+  `gig models <cli>` lists that CLI's models and the efforts each accepts, and
+  `--json` carries every model, for a settings page to offer as choices. A
   definition's `discover` key says how a CLI is asked (one of the built-in
   readers for `claude`, `codex` and `kimi`, or a command of your own that prints
   JSON); the answer is cached for 24 hours in `$XDG_STATE_HOME/gig/` (default
