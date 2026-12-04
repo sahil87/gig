@@ -7,12 +7,13 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/sahil87/gig/internal/clis"
+	"github.com/sahil87/gig/internal/envelope"
 	"github.com/sahil87/gig/internal/models"
 	"github.com/sahil87/gig/internal/render"
 )
 
 func modelsCmd() *cobra.Command {
-	var asJSON, refresh bool
+	var asJSON, cached, refresh bool
 	cmd := &cobra.Command{
 		Use:   "models [cli]",
 		Short: "List the models each agent CLI offers and the efforts each accepts",
@@ -31,15 +32,23 @@ key lists just those; one whose discovery fails is listed the same way, with
 a warning, so one broken CLI never blanks the rest. gig who, start or run
 never discover and never read the cache.
 
+--cached skips discovery and serves a fresh entry as cache, an older entry as
+stale-cache, or the CLI's definition as definition when no entry matches.
+Use --cached or --refresh on a single invocation.
+
 Exit codes: 0 when at least one CLI answered, 1 when none did, an unknown CLI
 or no $HOME, 2 usage error.`,
 		Example: `  gig models
   gig models codex
   gig models codex --json
+  gig models --json --cached
   gig models --refresh`,
 		Args:              usageArgs(cobra.MaximumNArgs(1)),
 		ValidArgsFunction: firstArgCompletion(completeCLIs),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if cached && refresh {
+				return envelope.Usage("--cached cannot be combined with --refresh")
+			}
 			defs, err := loadDefinitions()
 			if err != nil {
 				return err
@@ -48,7 +57,7 @@ or no $HOME, 2 usage error.`,
 			if err != nil {
 				return err
 			}
-			answers := models.Lookup(list, models.Options{Refresh: refresh})
+			answers := models.Lookup(list, models.Options{Cached: cached, Refresh: refresh})
 			warnings := append([]string{}, defs.Warnings...)
 			for _, a := range answers {
 				warnings = append(warnings, a.Warnings...)
@@ -68,6 +77,7 @@ or no $HOME, 2 usage error.`,
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the models as a schema-1 JSON envelope")
+	cmd.Flags().BoolVar(&cached, "cached", false, "list models from the cache and definitions without running discovery")
 	cmd.Flags().BoolVar(&refresh, "refresh", false, "ask each CLI again instead of using a cached answer")
 	return cmd
 }
