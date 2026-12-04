@@ -297,3 +297,80 @@ func TestDemoBeforeRejectsOptionAsRef(t *testing.T) {
 	}
 	requireDemoText(t, r.stderr, "Usage:", "ref must not start with")
 }
+
+func TestDemoMissingRecordingTools(t *testing.T) {
+	root := demoFixture(t, map[string]string{
+		"menu.tape": "Type \"gig\"\nEnter\n",
+		"both.tape": "Type \"gig\"\nEnter\n",
+		"both.demo": "gig\n",
+	})
+	for _, name := range []string{"menu", "both"} {
+		t.Run(name, func(t *testing.T) {
+			r := runDemo(t, root, opts{}, name)
+			if r.exit != 1 {
+				t.Fatalf("exit = %d, stdout = %q, stderr = %q", r.exit, r.stdout, r.stderr)
+			}
+			requireDemoText(t, r.stderr, "vhs", "ttyd", "ffmpeg", "brew install vhs", "author")
+			if name == "both" {
+				requireDemoText(t, r.stdout, "### After (working tree)", "$ gig\nfixture gig\n[exit 0]")
+			} else if r.stdout != "" {
+				t.Errorf("tape-only stdout = %q, want empty", r.stdout)
+			}
+			if _, err := os.Stat(filepath.Join(root, ".demo", name+"-after.gif")); !os.IsNotExist(err) {
+				t.Errorf("unexpected GIF or stat error: %v", err)
+			}
+		})
+	}
+}
+
+func fakeRecordingPath(t *testing.T) string {
+	t.Helper()
+	path := demoPath(t)
+	const fakeVHS = `#!/bin/bash
+set -eu
+test -z "${FAKE_API_KEY:-}"
+output=$(sed -n 's/^Output //p' "$1")
+# Keep a copy for the test, and use its own content as the nonempty GIF fixture.
+cat "$1" > "$output"
+`
+	for _, tool := range []string{"vhs", "ttyd", "ffmpeg"} {
+		script := "#!/bin/sh\nexit 0\n"
+		if tool == "vhs" {
+			script = fakeVHS
+		}
+		file := writeFile(t, filepath.Join(path, tool), script)
+		if err := os.Chmod(file, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return path
+}
+
+func TestDemoRecording(t *testing.T) {
+	root := demoFixture(t, map[string]string{"menu.tape": "Type \"gig\"\nEnter\n"})
+	sha := commitDemo(t, root)
+	o := opts{env: []string{"PATH=" + fakeRecordingPath(t), "FAKE_API_KEY=caller-env-sentinel"}}
+
+	r := runDemo(t, root, o, "menu")
+	if r.exit != 0 {
+		t.Fatalf("exit = %d, stderr = %s", r.exit, r.stderr)
+	}
+	requireDemoText(t, r.stdout, "### After (working tree)", "![menu after](./.demo/menu-after.gif)",
+		"gh pr edit --attach ./.demo/menu-after.gif\n")
+	tape := readDemoFile(t, filepath.Join(root, ".demo", "menu-after.gif"))
+	requireDemoText(t, tape, "Output .demo/menu-after.gif\n", "Hide\nType ", "export HOME=",
+		"PATH=", "/bin:/usr/bin:/bin", "PS1='$ '", "clear", "Show\nSource docs/demos/menu.tape")
+	if strings.Contains(tape, "caller-env-sentinel") {
+		t.Error("the wrapper includes the caller's environment")
+	}
+
+	r = runDemo(t, root, o, "menu", "--before", "HEAD")
+	if r.exit != 0 {
+		t.Fatalf("exit = %d, stderr = %s", r.exit, r.stderr)
+	}
+	requireDemoText(t, r.stdout, "### Before ("+sha+")", "![menu before](./.demo/menu-before.gif)",
+		"![menu after](./.demo/menu-after.gif)",
+		"gh pr edit --attach ./.demo/menu-before.gif --attach ./.demo/menu-after.gif\n")
+	requireDemoText(t, readDemoFile(t, filepath.Join(root, ".demo", "menu-before.gif")), "Output .demo/menu-before.gif\n")
+	checkDemoWorktrees(t, root)
+}
