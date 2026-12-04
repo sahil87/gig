@@ -107,7 +107,9 @@ func presetShowCmd() *cobra.Command {
 		Use:   "show <name>",
 		Short: "Show one preset as defined, with where it comes from",
 		Long: `Show one preset as it is written (extends is not resolved), preceded by where
-it comes from. To see what a role gets from it, run gig who <role> --preset <name>.
+it comes from. With --json, the preset document also includes editable, the
+resolved cli/model/effort for each role (applies), and the available effort
+levels (options).
 
 Exit codes: 0 success, 1 unknown preset or no $HOME, 2 usage error.`,
 		Example: `  gig preset show claude-codex
@@ -123,12 +125,14 @@ Exit codes: 0 success, 1 unknown preset or no $HOME, 2 usage error.`,
 			if !ok {
 				return ctx.presets.UnknownError(args[0])
 			}
+			if asJSON {
+				return emitPresetDocument(cmd, ctx, entry.View(ctx.presets.IsDefault(entry.Name)), ctx.warnings())
+			}
 			text, err := render.PresetShow(entry)
 			if err != nil {
 				return err
 			}
-			view := entry.View(ctx.presets.IsDefault(entry.Name))
-			return emit(cmd, asJSON, view, ctx.presets.Warnings, text)
+			return emit(cmd, false, nil, ctx.presets.Warnings, text)
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the preset as a schema-1 JSON envelope")
@@ -208,8 +212,14 @@ func presetWriteCmd(use, short, long, example string, args cobra.PositionalArgs,
 			if err != nil {
 				return err
 			}
+			if asJSON {
+				warnings := append(ctx.warnings(), w.Warnings...)
+				overlaid := *ctx
+				overlaid.presets = ctx.presets.WithUserPreset(w.View)
+				return emitPresetDocument(cmd, &overlaid, w.View, warnings)
+			}
 			warnings := append(append([]string{}, ctx.presets.Warnings...), w.Warnings...)
-			return emit(cmd, asJSON, w.View, warnings, confirm(w, args))
+			return emit(cmd, false, nil, warnings, confirm(w, args))
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the stored preset as a schema-1 JSON envelope")

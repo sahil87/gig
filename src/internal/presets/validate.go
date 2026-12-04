@@ -215,16 +215,23 @@ func (ed *Editor) checkEffortFor(role, cli string, pick RolePick) error {
 }
 
 func effortRefusal(def *clis.Definition, role, effort string, modelEfforts []string) error {
-	offers := slices.Clone(def.Can.Effort)
-	for _, value := range modelEfforts {
-		if !slices.Contains(offers, value) {
-			offers = append(offers, value)
-		}
-	}
+	offers := EffortOffers(def, modelEfforts)
 	hint := ""
 	if def.Discover.Configured() {
 		hint = fmt.Sprintf(modelEffortsHintFormat, def.Name)
 	}
 	return fmt.Errorf(effortRefusalFormat,
 		role, def.Name, effort, strings.Join(offers, ", "), hint)
+}
+
+// EffortOffers lists the CLI's effort levels followed by any model-specific
+// additions, in their original order. The returned slice is never nil.
+func EffortOffers(def *clis.Definition, modelEfforts []string) []string {
+	offers := append([]string{}, def.Can.Effort...)
+	for _, value := range modelEfforts {
+		if !slices.Contains(offers, value) {
+			offers = append(offers, value)
+		}
+	}
+	return offers
 }

@@ -3,8 +3,10 @@ package presets
 import (
 	"embed"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -175,6 +177,23 @@ func (s *Set) flattenAll() {
 		}
 		s.flat[name] = flat
 	}
+}
+
+// WithUserPreset returns a copy resolving a validated user preset in the
+// current directory. The view can describe either a saved preset or a draft.
+func (s *Set) WithUserPreset(view View) *Set {
+	next := *s
+	next.entries = maps.Clone(s.entries)
+	next.entries[view.Name] = &entry{
+		preset: Preset{Description: view.Description, Extends: view.Extends, Roles: maps.Clone(view.Roles)},
+		source: SourceUser,
+		path:   view.Path,
+	}
+	next.Warnings = slices.Clone(s.Warnings)
+	next.UserWarnings = slices.Clone(s.UserWarnings)
+	next.RepoWarnings = slices.Clone(s.RepoWarnings)
+	next.flattenAll()
+	return &next
 }
 
 // where renders " in <path>" for presets that live in a file.

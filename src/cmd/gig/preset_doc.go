@@ -1,0 +1,57 @@
+package main
+
+import (
+	"fmt"
+
+	"github.com/spf13/cobra"
+
+	"github.com/sahil87/gig/internal/models"
+	"github.com/sahil87/gig/internal/presets"
+	"github.com/sahil87/gig/internal/resolve"
+)
+
+type appliedPick struct {
+	CLI    string `json:"cli"`
+	Model  string `json:"model"`
+	Effort string `json:"effort"`
+}
+
+type roleOptions struct {
+	Efforts []string `json:"efforts"`
+}
+
+type presetDocument struct {
+	presets.View
+	Editable bool                   `json:"editable"`
+	Applies  map[string]appliedPick `json:"applies"`
+	Options  map[string]roleOptions `json:"options"`
+}
+
+func emitPresetDocument(cmd *cobra.Command, ctx *lookupContext, view presets.View, warnings []string) error {
+	doc := presetDocument{
+		View:     view,
+		Editable: view.Source == presets.SourceUser,
+		Applies:  make(map[string]appliedPick),
+		Options:  make(map[string]roleOptions),
+	}
+	lookup := loadedLookup{
+		lookupContext: ctx,
+		deps:          resolve.Deps{Known: ctx.roles.Known},
+	}
+	for role := range lookup.roster(resolve.Flags{Preset: view.Name}) {
+		if role.Err != nil {
+			warnings = append(warnings, fmt.Sprintf("role %q: %v", role.Name, role.Err))
+			continue
+		}
+		d := role.Outcome.Decision
+		doc.Applies[role.Name] = appliedPick{CLI: d.CLI, Model: d.Model, Effort: d.Effort}
+		def, _ := ctx.defs.Lookup(d.CLI) // successful resolution found this definition
+		var modelEfforts []string
+		if d.Model != "" {
+			modelEfforts = models.KnownEfforts(def, d.Model)
+		}
+		doc.Options[role.Name] = roleOptions{Efforts: presets.EffortOffers(def, modelEfforts)}
+		warnings = append(warnings, role.Outcome.Warnings...)
+	}
+	return emit(cmd, true, doc, uniqueWarnings(warnings), "")
+}
