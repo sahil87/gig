@@ -26,3 +26,5 @@
 {"cmd":"fab-continue","event":"command","ts":"2026-12-04T20:19:59Z"}
 {"action":"end","cli":"codex","duration_s":180,"effort":"xhigh","event":"dispatch","kind":"reuse","model":"gpt-6.2-sol","run":"63fba55d","rung":"pane","stage":"hydrate","state":"done","ts":"2026-12-04T20:20:57Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-04T20:21:16Z"}
+{"action":"start","cli":"kimi","event":"dispatch","kind":"fresh","model":"openrouter/moonshotai/kimi-k3.1-pro","run":"1de54efe","rung":"pane","stage":"ship","ts":"2026-12-04T20:22:00Z"}
+{"cmd":"git-pr","event":"command","ts":"2026-12-04T20:22:17Z"}
