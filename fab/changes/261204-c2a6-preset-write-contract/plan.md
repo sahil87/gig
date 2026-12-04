@@ -38,7 +38,7 @@ The specification is the plan doc `/home/sahil/code/sahil87/gig/fab/plans/sahil/
 - **THEN** neither recorder ran and the config root and state dir are unchanged
 
 #### R3: `options.<role>.efforts` is the write rule's list
-`options` SHALL hold one `{efforts: [...]}` entry per role in `applies`. `efforts` SHALL be the effective CLI's `can.effort`, followed by the efforts the model cache lists for the role's effective model that are not already in it — produced by the **same function** that builds the `offers:` list of today's effort refusal (`effortRefusal`, `src/internal/presets/validate.go`), exposed once. The effective model is the flattened preset's `roles.<role>.model`, else the CLI definition's role entry model (`def.RoleEntry(role).Model`) — the same choice `checkEffortFor` makes. The cache is read via `models.KnownEfforts` (any age, never refreshed, no discovery). A CLI with no `can.effort` and no cached model efforts yields `[]` (never `null`).
+`options` SHALL hold one `{efforts: [...]}` entry per role in `applies`. `efforts` SHALL be the effective CLI's `can.effort`, followed by the efforts the model cache lists for the role's effective model that are not already in it — produced by the **same function** that builds the `offers:` list of today's effort refusal (`effortRefusal`, `src/internal/presets/validate.go`), exposed once. The effective model is the flattened preset's `roles.<role>.model`, else the CLI definition's role entry model (`def.RoleEntry(role).Model`) — the same choice `checkEffortFor` makes. The cache is read via `models.KnownEfforts` (any age, never refreshed, no discovery). **The condition is the write check's own condition**: when the effective CLI declares no `can.effort`, a write checks no effort for that role (`checkEffortFor` returns early), so `efforts` SHALL be `[]` (never `null`) whatever the model cache lists; when it declares `can.effort`, `efforts` SHALL be exactly the list the refusal would print after `offers:`. The `{effort}` placeholder in the start/run commands is NOT consulted — the document and the refusal MUST always agree. (Settled at rework cycle 2.) <!-- clarified: options.efforts gated on can.effort, matching checkEffortFor; placeholder not consulted -->
 
 - **GIVEN** a role on a CLI with `can.effort: [low, medium, high]`
 - **WHEN** `show --json`
@@ -48,11 +48,15 @@ The specification is the plan doc `/home/sahil/code/sahil87/gig/fab/plans/sahil/
 - **WHEN** `show --json`
 - **THEN** `efforts` is `["low","medium","high","max"]`
 
-- **GIVEN** a CLI that takes no effort
+- **GIVEN** a CLI that declares no `can.effort` (e.g. extending agy), with a populated model cache listing efforts for the role's model
 - **THEN** `efforts` is `[]`
 
+- **GIVEN** a CLI with `can.effort: [low, high]` and no `{effort}` placeholder in its commands
+- **WHEN** `show --json` and `set <p> review.effort bogus`
+- **THEN** `options.review.efforts` is `["low","high"]` and the refusal prints `(offers: low, high)` — the two lists are equal
+
 #### R4: Every preset write returns the document as stored
-`put`, `set`, `unset`, `cp` and `mv` with `--json` SHALL return the same document shape as `show`, describing the preset **as stored by that write**: `applies`/`options` are resolved against the preset set with the written preset laid over it in memory (same overlay path as `--check`, R6). `mv` keeps `default: true` when it repointed the machine default. Human confirmation lines of every write MUST be byte-for-byte unchanged.
+`put`, `set`, `unset`, `cp` and `mv` with `--json` SHALL return the same document shape as `show`, describing the preset **as stored by that write**: `applies`/`options` are resolved against the preset set with the written preset laid over it in memory (same overlay path as `--check`, R6). `mv` keeps `default: true` when it repointed the machine default. For `mv`, the post-write state SHALL be the full post-move namespace: the old name removed (revealing any repo definition of it), the new name added, repointed user presets updated; the result's `warnings` SHALL be computed from that state (so a repo preset that extended the old name and is now unusable is warned about, exactly as an immediate `show` would warn). The repo's `gig.yaml` is never written. (Settled at rework cycle 2.) Human confirmation lines of every write MUST be byte-for-byte unchanged.
 
 - **GIVEN** `gig preset set mine worker.cli codex --json`
 - **THEN** `result.applies.worker.cli` is `codex`, `result.editable` is `true`, and the human form still prints `saved preset "mine" (<path>)`
@@ -67,7 +71,7 @@ Because `internal/resolve` imports `internal/presets`, the document SHALL be ass
 ### Presets: Check without saving
 
 #### R6: `gig preset put <name> --check [--json]`
-`put` SHALL accept `--check`. It reads the same stdin, runs the same parsing and validation against the same namespace as `put`, and stops before the file write. On a valid preset: exit 0; `--json` returns the document as it would be stored (`path` is the path it would be written to, `source: user`, `editable: true`); human output is `preset "<name>" is valid; nothing saved\n`. On a refusal: the same exit code, `message` and `field` the real `put` gives. Malformed input: exit 2 as `put`. Nothing under the config root or the state directory changes. Only `put` has `--check`; its help documents it.
+`put` SHALL accept `--check`. It reads the same stdin, runs the same parsing and validation against the same namespace as `put`, and stops before the file write. On a valid preset: exit 0; `--json` returns the document as it would be stored (`path` is the path it would be written to, `source: user`, `editable: true`); human output is `preset "<name>" is valid; nothing saved\n`. On a refusal: the same exit code, `message` and `field` the real `put` gives. Malformed input: exit 2 as `put`. **Malformed** means anything other than exactly one JSON object in valid UTF-8, surrounded only by JSON whitespace (space, tab, LF, CR — RFC 8259): trailing delimiters (`{}]`), other bytes (form feed, U+00A0) around the object, and invalid UTF-8 anywhere (including inside a string) are all usage errors, for `put` and `put --check` alike, and leave an existing file intact. (Settled at rework cycle 2.) Nothing under the config root or the state directory changes. Only `put` has `--check`; its help documents it.
 
 - **GIVEN** a valid preset on stdin
 - **WHEN** `gig preset put mine --check --json`
@@ -146,18 +150,18 @@ Constitution IX / plan Rule 4: each part's failing tests are written, run (and s
 - [x] T001 Write failing binary tests for the document in `src/cmd/gig/preset_test.go` (or a new `src/cmd/gig/preset_doc_test.go`): show on `claude-codex` (today's fields unchanged, `editable:false`, `applies` equals `who <role> --preset claude-codex --json` for each shipped role); registered role in `applies`; user preset `editable:true`; unresolvable role omitted with a warning naming it and exit 0; `options.efforts` = `can.effort`, plus cached model efforts after them (model inherited via `extends`/CLI definition), and `[]` for a no-effort CLI; `show` runs no hook and no discovery and writes nothing (recording hook + recording discover command, config root/state dir snapshot); `put`/`set`/`unset`/`cp`/`mv --json` return the same shape describing the stored preset; human output of `show` and each write byte-for-byte as before. Run them, confirm they fail, commit `test: the preset document on show and every write`. <!-- R1 -->
 - [x] T002 In `src/internal/presets/validate.go` extract the offers list from `effortRefusal` into one exported function (e.g. `EffortOffers(def *clis.Definition, modelEfforts []string) []string`, never nil) and have `effortRefusal` use it; export the effective-model choice used by `checkEffortFor` if the document needs it. <!-- R3 -->
 - [x] T003 In `src/internal/presets/load.go` (or a new small file) add a way to get an overlaid copy of a `Set`: the same set with one user preset `name` replaced/added (source `user`, path `<root>/presets/<name>.yaml`) and re-flattened, leaving the original untouched; add `Editable` to the view or carry it in the command-layer document. <!-- R4 -->
-- [x] T004 Add the document builder in `src/cmd/gig/` (new file, e.g. `preset_doc.go`): a `presetDocument` struct embedding/copying `presets.View` fields in today's order plus `editable`, `applies map[string]appliedPick{cli,model,effort}`, `options map[string]roleOptions{efforts}`; build `applies` by iterating `loadedLookup.roster(resolve.Flags{Preset: name})` over a lookup whose `presets` is the (possibly overlaid) set — errors become omitted roles + a warning; build `options` per applied role with the exported offers function and `models.KnownEfforts`. No hooks run (non-empty preset flag), no discovery. <!-- R2 -->
-- [x] T005 Wire the document into `presetShowCmd` and `presetWriteCmd` in `src/cmd/gig/preset.go` (the `--json` path only; human text unchanged), using the overlay of the stored preset for writes; keep `mv`'s `default` behavior. Run tests green; commit `feat: preset show and every write return the preset document`. <!-- R4 -->
+- [x] T004 Add the document builder in `src/cmd/gig/` (new file, e.g. `preset_doc.go`): a `presetDocument` struct embedding/copying `presets.View` fields in today's order plus `editable`, `applies map[string]appliedPick{cli,model,effort}`, `options map[string]roleOptions{efforts}`; build `applies` by iterating `loadedLookup.roster(resolve.Flags{Preset: name})` over a lookup whose `presets` is the (possibly overlaid) set — errors become omitted roles + a warning; build `options` per applied role with the exported offers function and `models.KnownEfforts`. No hooks run (non-empty preset flag), no discovery. <!-- R2 --> <!-- rework: options.efforts must be [] for a CLI that takes no effort, even when the model cache lists efforts --> <!-- rework cycle 2: gate efforts on can.effort (as checkEffortFor does), not the {effort} placeholder — R3 -->
+- [x] T005 Wire the document into `presetShowCmd` and `presetWriteCmd` in `src/cmd/gig/preset.go` (the `--json` path only; human text unchanged), using the overlay of the stored preset for writes; keep `mv`'s `default` behavior. Run tests green; commit `feat: preset show and every write return the preset document`. <!-- R4 --> <!-- rework: JSON warnings after a write/--check must reflect the stored/previewed state (no stale 'unusable' warning for the preset just repaired); keep unrelated-file diagnostics --> <!-- rework cycle 2: mv result/warnings from the full post-move namespace (old name removed, repo definition revealed) — R4 -->
 
 ### Phase 2: Part 2 — `put --check`
 
 - [x] T006 Write failing tests: valid preset → exit 0, document as it would be stored, human line `preset "mine" is valid; nothing saved`, config root unchanged (recursive snapshot) and state dir unchanged; each refusal `put` makes (shipped name, unknown CLI, unknown role, unknown parent, cycle, effort not offered) gives the same exit code and message under `--check`; malformed JSON exits 2; `--check` on an existing preset leaves it byte-for-byte intact. Run, confirm failing, commit `test: preset put --check validates without saving`. <!-- R6 -->
-- [x] T007 Add a validate-only path in `src/internal/presets/write.go` (e.g. `Editor.Check(name, p) (Written, error)` sharing `put`'s normalize + namespace + `check` steps, returning the view without calling `store`), add the `--check` flag to `presetPutCmd` in `src/cmd/gig/preset.go` with the human line and the document via the same overlay path, and document `--check` in `put`'s Long help. Tests green; commit `feat: preset put --check`. <!-- R6 -->
+- [x] T007 Add a validate-only path in `src/internal/presets/write.go` (e.g. `Editor.Check(name, p) (Written, error)` sharing `put`'s normalize + namespace + `check` steps, returning the view without calling `store`), add the `--check` flag to `presetPutCmd` in `src/cmd/gig/preset.go` with the human line and the document via the same overlay path, and document `--check` in `put`'s Long help. Tests green; commit `feat: preset put --check`. <!-- R6 --> <!-- rework: ParseJSON accepts '{}]' and '{}}' — require end of input after the single object; put and put --check exit 2 and leave an existing file intact --> <!-- rework cycle 2: ParseJSON allows only JSON whitespace around the object and requires valid UTF-8 in the raw bytes — R6 -->
 
 ### Phase 3: Part 3 — `cp --description`
 
 - [x] T008 Write failing tests: `cp claude mine` stores `Copy of claude` with raw `extends`/roles; a source with no description gets `Copy of <from>`; `--description "Night shift"` stores it and `--json` shows it; empty `--description` exits 2 and writes nothing; existing refusals (unknown source, existing target, shipped target name, invalid name) unchanged. Change the description assertion in `TestPresetCp_CopiesTheRawDefinition` (`src/cmd/gig/preset_test.go:1121`) to expect `Copy of claude-codex`. Run, confirm failing, commit `test: preset cp --description and the Copy of default`. <!-- R7 -->
-- [x] T009 Change `Editor.Copy` in `src/internal/presets/write.go` to take the description (default `Copy of <from>`), add `--description` to `presetCpCmd` (`cmd.Flags().Changed` distinguishes absent from empty; empty → usage error with the same wording rule `SetField` uses), update `cp`'s Long help. Tests green; commit `feat: preset cp --description`. <!-- R7 -->
+- [x] T009 Change `Editor.Copy` in `src/internal/presets/write.go` to take the description (default `Copy of <from>`), add `--description` to `presetCpCmd` (`cmd.Flags().Changed` distinguishes absent from empty; empty → usage error with the same wording rule `SetField` uses), update `cp`'s Long help. Tests green; commit `feat: preset cp --description`. <!-- R7 --> <!-- rework: an explicit empty --description must be a usage error (exit 2, field description) checked before source/target lookups -->
 
 ### Phase 4: Part 4 — `field` on refused writes
 
@@ -177,45 +181,53 @@ Constitution IX / plan Rule 4: each part's failing tests are written, run (and s
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `preset show --json` returns today's fields unchanged plus `editable`, `applies`, `options`; human output unchanged
-- [ ] A-002 R2: `applies` matches `who <role> --preset <name> --json` per role, includes registered roles, omits unresolvable roles with a warning, exit 0
-- [ ] A-003 R3: `options.<role>.efforts` equals the refusal's `offers:` list from one shared function; `[]` for a no-effort CLI; inherited model used
-- [ ] A-004 R4: `put`, `set`, `unset`, `cp`, `mv` return the document describing the stored preset; human confirmations unchanged
-- [ ] A-005 R5: One function builds the offers list; the document is assembled in `src/cmd/gig/`; `presets` exposes an overlaid `Set` copy
-- [ ] A-006 R6: `put --check` validates exactly like `put` and writes nothing; valid human line matches the Reference
-- [ ] A-007 R7: `cp --description` stores the text; default description is `Copy of <from>`; empty value exits 2 with nothing written
-- [ ] A-008 R8: Refused writes carry `error.field` with the Reference's values; message, code, stderr and exit unchanged; no `field` for non-field errors
+- [x] A-001 R1: `preset show --json` returns today's fields unchanged plus `editable`, `applies`, `options`; human output unchanged
+- [x] A-002 R2: `applies` matches `who <role> --preset <name> --json` per role, includes registered roles, omits unresolvable roles with a warning, exit 0
+- [x] A-003 R3: `options.<role>.efforts` equals the refusal's `offers:` list from one shared function; `[]` for a no-effort CLI; inherited model used
+- [x] A-004 R4: `put`, `set`, `unset`, `cp`, `mv` return the document describing the stored preset; human confirmations unchanged
+- [x] A-005 R5: One function builds the offers list; the document is assembled in `src/cmd/gig/`; `presets` exposes an overlaid `Set` copy
+- [x] A-006 R6: `put --check` validates exactly like `put` and writes nothing; valid human line matches the Reference
+- [x] A-007 R7: `cp --description` stores the text; default description is `Copy of <from>`; empty value exits 2 with nothing written
+- [x] A-008 R8: Refused writes carry `error.field` with the Reference's values; message, code, stderr and exit unchanged; no `field` for non-field errors
 
 ### Behavioral Correctness
 
-- [ ] A-009 R7: `TestPresetCp_CopiesTheRawDefinition` now asserts the `Copy of <from>` description instead of a copied one
+- [x] A-009 R7: `TestPresetCp_CopiesTheRawDefinition` now asserts the `Copy of <from>` description instead of a copied one
 
 ### Scenario Coverage
 
-- [ ] A-010 R2: A test proves `show` runs no hook, no discovery and writes nothing
-- [ ] A-011 R6: Tests prove every listed `put` refusal is reproduced by `--check` with the same exit code and message, and the config root is unchanged
-- [ ] A-012 R8: One test per `field` value, plus a `--check` refusal carrying `field`
+- [x] A-010 R2: A test proves `show` runs no hook, no discovery and writes nothing
+- [x] A-011 R6: Tests prove every listed `put` refusal is reproduced by `--check` with the same exit code and message, and the config root is unchanged
+- [x] A-012 R8: One test per `field` value, plus a `--check` refusal carrying `field`
 
 ### Edge Cases & Error Handling
 
-- [ ] A-013 R6: Malformed JSON under `--check` exits 2; `--check` on an existing preset leaves it byte-for-byte intact
-- [ ] A-014 R8: Errors with no field (no `$HOME`, unknown preset on `show`) have no `field` key in the envelope
+- [x] A-013 R6: Malformed JSON under `--check` exits 2; `--check` on an existing preset leaves it byte-for-byte intact
+- [x] A-014 R8: Errors with no field (no `$HOME`, unknown preset on `show`) have no `field` key in the envelope
+
+- [x] A-022 R6: `put` and `put --check` exit 2 for form feed / U+00A0 around the object and for invalid UTF-8 inside a string, leaving an existing preset intact
+- [x] A-023 R4: `mv` JSON warnings equal what an immediate `show` warns about the post-move state (repo preset extending the old name)
+- [x] A-024 R3: For any CLI definition, `options.<role>.efforts` and the effort refusal's `offers:` list agree; `[]` exactly when `can.effort` is empty
 
 ### Code Quality
 
-- [ ] A-015 Pattern consistency: New code follows the naming and structure of `src/cmd/gig/` and `src/internal/presets/` (thin commands, logic in `internal/`, Constitution VIII)
-- [ ] A-016 No unnecessary duplication: The effort rule, the roster iteration and the write validation are reused, not re-implemented
-- [ ] A-017 Readability over cleverness: The document builder and overlay are small, named functions
-- [ ] A-018 No god functions: No new function exceeds ~50 lines without clear reason
-- [ ] A-019 No magic strings: The `Copy of %s` default, the `--check` human line and field names are named constants or derived from existing constants (`FieldCLI`, etc.)
-- [ ] A-020 Tests first: The history shows four `test:` commits, each before the code commit of its part (Constitution IX, plan Rule 4)
-- [ ] A-021 Docs: `docs/site/skill.md` stays ≤150 lines and identical to `src/cmd/gig/skill.md`; README and help text describe the new flags and JSON
+- [x] A-015 Pattern consistency: New code follows the naming and structure of `src/cmd/gig/` and `src/internal/presets/` (thin commands, logic in `internal/`, Constitution VIII)
+- [x] A-016 No unnecessary duplication: The effort rule, the roster iteration and the write validation are reused, not re-implemented
+- [x] A-017 Readability over cleverness: The document builder and overlay are small, named functions
+- [x] A-018 No god functions: No new function exceeds ~50 lines without clear reason
+- [x] A-019 No magic strings: The `Copy of %s` default, the `--check` human line and field names are named constants or derived from existing constants (`FieldCLI`, etc.)
+- [x] A-020 Tests first: The history shows four `test:` commits, each before the code commit of its part (Constitution IX, plan Rule 4)
+- [x] A-021 Docs: `docs/site/skill.md` stays ≤150 lines and identical to `src/cmd/gig/skill.md`; README and help text describe the new flags and JSON
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None. The existing resolver, write validator and human renderers still have callers.
 
 ## Assumptions
 
@@ -232,5 +244,7 @@ Constitution IX / plan Rule 4: each part's failing tests are written, run (and s
 | 9 | Confident | Preset documents include CLI and role-registry loading warnings | Those loaders supply the resolved assignments in the document | S:75 R:90 A:85 D:80 |
 | 10 | Confident | Error reporting treats a separate `--description` value as text when Cobra selects `preset cp` | Literal values such as `--json` and `--` follow Cobra's string flag parsing | S:85 R:90 A:90 D:85 |
 | 11 | Confident | An empty `set <name> extends ""` value carries `field: extends` | The error identifies the parent field directly | S:80 R:90 A:90 D:85 |
+| 12 | Confident | `options.efforts` is gated on `can.effort` (the write check's condition), not the `{effort}` placeholder | Plan Reference: efforts is "the list a write would accept ... built by the same code"; the write check skips effort only when `can.effort` is empty, so this is the only rule under which document and refusal always agree (rework cycle 2) | S:75 R:85 A:80 D:70 |
+| 13 | Confident | Malformed JSON = not exactly one object in valid UTF-8 with only RFC 8259 whitespace around it | Reference: malformed input exits 2; a preset write must never save from input it did not fully parse (rework cycle 2) | S:70 R:85 A:85 D:80 |
 
-11 assumptions (2 certain, 8 confident, 1 tentative).
+13 assumptions (2 certain, 10 confident, 1 tentative).
