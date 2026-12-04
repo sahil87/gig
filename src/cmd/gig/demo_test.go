@@ -280,7 +280,7 @@ func checkDemoScratchEmpty(t *testing.T, tmp string) {
 func demoPath(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	for _, name := range []string{"bash", "cat", "chmod", "dirname", "env", "git", "go",
+	for _, name := range []string{"bash", "cat", "chmod", "dirname", "env", "git", "go", "ln",
 		"mkdir", "mktemp", "mv", "rm", "sed", "tail", "tr", "wc", "timeout", "gtimeout"} {
 		binary, err := exec.LookPath(name)
 		if err != nil {
@@ -401,6 +401,8 @@ func fakeRecordingPath(t *testing.T) string {
 set -eu
 output=$(sed -n 's/^Output //p' "$1")
 env > "$output.env"
+mkdir -p "$HOME/.cache/rod"
+printf '%s\n' "$HOME" > "$HOME/.cache/rod/${output##*/}.marker"
 # Keep a copy for the test, and use its own content as the nonempty GIF fixture.
 cat "$1" > "$output"
 `
@@ -467,6 +469,40 @@ func TestDemoRecordingEnvironment(t *testing.T) {
 		}
 	}
 	requireDemoText(t, readFile(t, output), `cd "${HOME%/home}/work" && unset OLDPWD && clear`)
+}
+
+func TestDemoPersistentBrowserCache(t *testing.T) {
+	root := demoFixture(t, map[string]string{
+		"menu.tape": "Type \"gig\"\nEnter\n",
+		"x.demo":    "gig\n",
+	})
+	commitDemo(t, root)
+	cache := filepath.Join(t.TempDir(), "cache home")
+	mkdir(t, cache)
+	o := opts{env: []string{"PATH=" + fakeRecordingPath(t), "XDG_CACHE_HOME=" + cache}}
+	r := runDemo(t, root, o, "x")
+	if r.exit != 0 {
+		t.Fatalf("transcript exit = %d, stderr = %s", r.exit, r.stderr)
+	}
+	entries, err := os.ReadDir(cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("transcript created browser cache entries: %v", entries)
+	}
+
+	r = runDemo(t, root, o, "menu", "--before", "HEAD")
+	if r.exit != 0 {
+		t.Fatalf("recording exit = %d, stderr = %s", r.exit, r.stderr)
+	}
+	for _, pass := range []string{"before", "after"} {
+		marker := filepath.Join(cache, "rod", "menu-"+pass+".gif.marker")
+		home := strings.TrimSpace(readFile(t, marker))
+		if filepath.Base(home) != "home" || filepath.Base(filepath.Dir(home)) != pass {
+			t.Errorf("%s marker contains %q, want the %s rig's home", marker, home, pass)
+		}
+	}
 }
 
 func preserveDemoTranscript(t *testing.T, root string) {
