@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,14 +32,15 @@ stage_metrics:
     intake: {started_at: "2026-12-04T18:42:45Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-04T19:12:17Z"}
     apply: {started_at: "2026-12-04T19:53:39Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-04T20:06:43Z"}
     review: {started_at: "2026-12-04T20:06:43Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-04T20:17:27Z"}
-    hydrate: {started_at: "2026-12-04T20:17:27Z", driver: fab-fff, iterations: 1}
+    hydrate: {started_at: "2026-12-04T20:17:27Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T20:21:16Z"}
+    ship: {started_at: "2026-12-04T20:21:16Z", driver: fab-fff, iterations: 1}
 prs: []
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 1461
+    added: 1493
     deleted: 2
-    net: 1459
+    net: 1491
     excluding:
         added: 897
         deleted: 0
@@ -48,8 +49,9 @@ true_impact:
         added: 554
         deleted: 0
         net: 554
-    computed_at: "2026-12-04T20:06:43Z"
-    computed_at_stage: apply
+    computed_at: "2026-12-04T20:21:16Z"
+    computed_at_stage: hydrate
+summary: documents the just demo recipe for isolated before-and-after transcripts and VHS recordings with browser cache reuse
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-04T20:17:27Z
+last_updated: 2026-12-04T20:21:16Z
