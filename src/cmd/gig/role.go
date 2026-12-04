@@ -23,7 +23,7 @@ func roleCmd() *cobra.Command {
 		Use:   "role",
 		Short: "List, register and remove the roles tools define",
 		Long: `List, register and remove roles. gig ships five roles (session, orchestrator,
-worker, review, quick) for resolution. A tool can register more here so presets
+worker, review, fast) for resolution. A tool can register more here so presets
 can assign them and lookups resolve without a warning.
 
 A tool's registrations live in ~/.config/gig/roles.d/<tool>.yaml, one file per

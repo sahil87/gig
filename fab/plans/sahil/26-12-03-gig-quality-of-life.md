@@ -517,6 +517,8 @@ roster and `gig doctor` exits 0 on this machine.
 
 - Role aliases such as `fast` for `quick`. fab's `fast` became `quick` in the first cut; a second name
   for a role is a second vocabulary.
+  *Amended 2026-12-04:* the role itself was renamed `quick` → `fast`, with no alias, in a release
+  shared with fab-kit and hexokit. That settles the `gig fast` wish; role aliases stay a non-goal.
 - gig writing a repo's `gig.yaml` (`gig preset use --repo`). The first cut decided gig never writes
   it.
 - A resume or continue verb. `gig start -- --resume` works; a portable form needs each definition to

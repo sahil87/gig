@@ -9,11 +9,11 @@ const (
 	Orchestrator = "orchestrator" // who coordinates the work
 	Worker       = "worker"       // who does the work
 	Review       = "review"       // who checks the work
-	Quick        = "quick"        // who does the small stuff
+	Fast         = "fast"         // who does the small stuff
 )
 
 // Shipped lists the shipped roles in display order.
-var Shipped = []string{Session, Orchestrator, Worker, Review, Quick}
+var Shipped = []string{Session, Orchestrator, Worker, Review, Fast}
 
 // Parent returns the fallback role for a preset CLI or a CLI definition entry.
 // Session has no fallback. Orchestrator follows session and other roles use worker.

@@ -38,7 +38,7 @@ var shippedAbout = map[string]string{
 	Orchestrator: "who coordinates the work",
 	Worker:       "who does the work",
 	Review:       "who checks the work",
-	Quick:        "who does the small stuff",
+	Fast:         "who does the small stuff",
 }
 
 // Entry is one role as `gig role ls` shows it.

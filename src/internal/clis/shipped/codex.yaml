@@ -8,7 +8,7 @@ roles:
   orchestrator: { model: gpt-6-astra, effort: medium }
   worker: { model: gpt-6-astra, effort: high }
   review: { model: gpt-5.6-sol, effort: xhigh }
-  quick: { model: gpt-5.6-luna, effort: low }
+  fast: { model: gpt-5.6-luna, effort: low }
 can: { run: true, effort: [low, medium, high, xhigh], resume: false, native: false }
 skill_prefix: "$"
 discover: { reader: codex }
