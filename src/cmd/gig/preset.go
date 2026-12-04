@@ -321,21 +321,31 @@ Exit codes: 0 saved, 1 refused or no $HOME, 2 malformed field.`,
 	return cmd
 }
 
+const presetDescriptionFlag = "description"
+
 func presetCpCmd() *cobra.Command {
+	var description string
 	cmd := presetWriteCmd("cp <from> <to>",
 		"Copy a preset into a new user preset of your own",
 		`Copy any preset (shipped, the repo's or yours) as it is defined into a new
-preset of yours, so a shipped preset becomes editable. extends is kept. The new
-name must not be a shipped name or one of your presets.
+preset of yours, so a shipped preset becomes editable. extends and roles are
+kept. The new name must not be a shipped name or one of your presets.
+The description defaults to "Copy of <from>". Use --description to set it.
 
 `+writeRules+`
 
-Exit codes: 0 saved, 1 refused or unknown preset or no $HOME, 2 invalid name.`,
-		`  gig preset cp claude-codex mine`,
+Exit codes: 0 saved, 1 refused or unknown preset or no $HOME, 2 invalid name
+or empty description.`,
+		`  gig preset cp claude-codex mine --description "Night shift"`,
 		cobra.ExactArgs(2),
-		func(ed *presets.Editor, _ *cobra.Command, args []string) (presets.Written, error) {
-			return ed.Copy(args[0], args[1])
+		func(ed *presets.Editor, cmd *cobra.Command, args []string) (presets.Written, error) {
+			var override *string
+			if cmd.Flags().Changed(presetDescriptionFlag) {
+				override = &description
+			}
+			return ed.Copy(args[0], args[1], override)
 		}, saved)
+	cmd.Flags().StringVar(&description, presetDescriptionFlag, "", "description for the copy (default: Copy of <from>)")
 	cmd.ValidArgsFunction = firstArgCompletion(completePresets)
 	return cmd
 }

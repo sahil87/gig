@@ -9,7 +9,6 @@ import (
 
 	"github.com/sahil87/gig/internal/clis"
 	"github.com/sahil87/gig/internal/config"
-	"github.com/sahil87/gig/internal/envelope"
 	"github.com/sahil87/gig/internal/roles"
 )
 
@@ -138,7 +137,7 @@ func (ed *Editor) SetField(name, path, value string) (Written, error) {
 		return Written{}, err
 	}
 	if value == "" {
-		return Written{}, envelope.Usage("the value of %q must not be empty (use unset to remove it)", path)
+		return Written{}, emptyFieldValue(path)
 	}
 	p, err := ed.editable(name)
 	if err != nil {
@@ -163,8 +162,11 @@ func (ed *Editor) UnsetField(name, path string) (Written, error) {
 	return ed.Put(name, p)
 }
 
-// Copy copies the raw definition of any usable preset into a new user preset.
-func (ed *Editor) Copy(from, to string) (Written, error) {
+const copyDescriptionPrefix = "Copy of "
+
+// Copy copies a preset's raw roles and parent into a new user preset. A nil
+// description selects the default description.
+func (ed *Editor) Copy(from, to string, description *string) (Written, error) {
 	if err := checkMalformed(to, Preset{}); err != nil {
 		return Written{}, err
 	}
@@ -175,7 +177,15 @@ func (ed *Editor) Copy(from, to string) (Written, error) {
 	if err := ed.checkNewName(to); err != nil {
 		return Written{}, err
 	}
-	return ed.Put(to, src.Preset)
+	p := src.Preset
+	p.Description = copyDescriptionPrefix + from
+	if description != nil {
+		if *description == "" {
+			return Written{}, emptyFieldValue(fieldDescription)
+		}
+		p.Description = *description
+	}
+	return ed.Put(to, p)
 }
 
 // checkNewName refuses a target that is a shipped name or an existing user preset.

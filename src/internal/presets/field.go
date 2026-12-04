@@ -56,6 +56,10 @@ func badField(path string) error {
 	return envelope.Usage("invalid field %q (use description, extends or <role>.<cli|model|effort>)", path)
 }
 
+func emptyFieldValue(path string) error {
+	return envelope.Usage("the value of %q must not be empty (use unset to remove it)", path)
+}
+
 // apply sets the field to value on p.
 func (f Field) apply(p *Preset, value string) {
 	switch {

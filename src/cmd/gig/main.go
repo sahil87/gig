@@ -18,12 +18,12 @@ var version = "dev"
 
 func main() {
 	root := newRootCmd(os.Args[1:])
-	if err := root.Execute(); err != nil {
+	if cmd, err := root.ExecuteC(); err != nil {
 		var exit *exitCodeError
 		if errors.As(err, &exit) {
 			os.Exit(exit.code)
 		}
-		os.Exit(report(err, os.Args[1:], os.Stdout, os.Stderr))
+		os.Exit(report(cmd, err, os.Args[1:], os.Stdout, os.Stderr))
 	}
 }
 
@@ -128,10 +128,10 @@ func examplesAfterFlags(tmpl string) string {
 // also printed as an error envelope on stdout, so even failures raised by
 // cobra before a command runs (bad flags, wrong argument counts) stay
 // machine-readable.
-func report(err error, args []string, stdout, stderr *os.File) int {
+func report(cmd *cobra.Command, err error, args []string, stdout, stderr *os.File) int {
 	code, exit := envelope.Classify(err)
 	fmt.Fprintf(stderr, "gig: %s\n", err)
-	if jsonRequested(args) {
+	if jsonRequested(cmd, args) {
 		stdout.Write(envelope.Failure(code, err.Error()))
 	}
 	return exit
@@ -207,14 +207,15 @@ var valueFlags = map[string]bool{
 
 // jsonRequested reports whether --json is on in the raw arguments: bare
 // `--json`, or `--json=<bool>` with a true value, before any "--" terminator.
-// The scan skips separate values of both long and short override flags.
-func jsonRequested(args []string) bool {
+// The scan skips separate values of lookup overrides and cp's description.
+func jsonRequested(cmd *cobra.Command, args []string) bool {
+	hasDescription := cmd != nil && cmd.Flags().Lookup(presetDescriptionFlag) != nil
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
 		case a == "--":
 			return false
-		case valueFlags[a]:
+		case valueFlags[a], hasDescription && a == "--"+presetDescriptionFlag:
 			i++ // the next token is this flag's value
 		case a == "--json":
 			return true
