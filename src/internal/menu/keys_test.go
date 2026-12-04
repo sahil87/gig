@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/sahil87/gig/internal/proc"
 )
@@ -193,5 +194,33 @@ func TestCtrlCUnderEveryLockState(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// unknownBytes is input as Bubble Tea's decoder hands on bytes it does not
+// take for text: one event per byte, each the rune of the byte's value.
+func unknownBytes(p *program, data string) {
+	for i := 0; i < len(data); i++ {
+		update(p, uv.UnknownEvent(string(rune(data[i]))))
+	}
+}
+
+func TestReplacementCharacterThroughTheDecoder(t *testing.T) {
+	for _, tc := range []struct {
+		name, input, want string
+	}{
+		{"valid U+FFFD", "\xef\xbf\xbd", "filter: o\ufffd_"},
+		{"a lone continuation byte", "\xbf", "filter: o_"},
+		{"a truncated character", "\xef\xbf", "filter: o_"},
+		{"an overlong encoding", "\xc0\xaf", "filter: o_"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := matrixProgram(t, modelView)
+			unknownBytes(p, tc.input)
+			update(p, text('x')) // a key between bytes ends any partial character
+			if want := strings.Replace(tc.want, "_", "x_", 1); !strings.Contains(screen(p), want) {
+				t.Errorf("screen lacks %q:\n%s", want, screen(p))
+			}
+		})
 	}
 }
