@@ -172,6 +172,14 @@ func TestRoster_AlignsUnicodeModelWidths(t *testing.T) {
 		{"spacing mark outside wide ranges", "\u0903", 1},
 		{"zero-width joiner", "\u200d", 0},
 		{"emoji", "\U0001f600", 2},
+		// East Asian Wide and emoji-presentation symbols outside the CJK and
+		// emoji blocks, per Unicode's EastAsianWidth.txt.
+		{"hot beverage", "☕", 2},
+		{"watch", "⌚", 2},
+		{"high voltage", "⚡", 2},
+		{"white medium star", "⭐", 2},
+		{"mahjong tile", "\U0001f004", 2},
+		{"narrow symbol near wide ones", "❤", 1},
 	}
 	const header = "ROLE      CLI      MODEL   EFFORT   PRESET   SOURCE\n"
 	const modelWidthWithGap = 8

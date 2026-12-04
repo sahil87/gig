@@ -1,0 +1,345 @@
+package menu
+
+import (
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/sahil87/gig/internal/render"
+)
+
+// window is the terminal size the program measures before a key acts.
+type window struct{ width, height int }
+
+func (w *window) size() (int, int, error) { return w.width, w.height, nil }
+
+func testProgram(t *testing.T, services Services) (*program, *window) {
+	t.Helper()
+	win := &window{80, 24}
+	p := newProgram(New("test", fixtureRows(), []string{"claude"}), services, false, fixedRows+2, win.size)
+	if cmd := update(p, tea.WindowSizeMsg{Width: win.width, Height: win.height}); cmd != nil {
+		t.Fatalf("a fitting window returned a command: %v", cmd())
+	}
+	return p, win
+}
+
+func update(p *program, msg tea.Msg) tea.Cmd {
+	model, cmd := p.Update(msg)
+	if model != p {
+		panic("Update replaced the model")
+	}
+	return cmd
+}
+
+func screen(p *program) string { return p.View().Content }
+
+func key(code rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: code} }
+
+func text(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Text: string(r)} }
+
+var ctrlC = tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
+
+// messages runs a command and the commands of any batch it returns.
+func messages(cmd tea.Cmd) []tea.Msg {
+	if cmd == nil {
+		return nil
+	}
+	msg := cmd()
+	if batch, ok := msg.(tea.BatchMsg); ok {
+		var out []tea.Msg
+		for _, c := range batch {
+			out = append(out, messages(c)...)
+		}
+		return out
+	}
+	return []tea.Msg{msg}
+}
+
+func quits(cmd tea.Cmd) bool {
+	msgs := messages(cmd)
+	return len(msgs) == 1 && msgs[0] == tea.QuitMsg{}
+}
+
+func TestProgramDrawsOnTheAlternateScreen(t *testing.T) {
+	p, _ := testProgram(t, Services{})
+	view := p.View()
+	if !view.AltScreen {
+		t.Error("the menu is not on the alternate screen")
+	}
+	if view.Cursor != nil {
+		t.Error("the menu shows the terminal cursor")
+	}
+	if want := strings.Join(p.state.Frame(80, false, nil), "\n"); view.Content != want {
+		t.Errorf("view =\n%s\nwant the state's frame:\n%s", view.Content, want)
+	}
+}
+
+func TestProgramMapsKeysToActions(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		keys []tea.KeyPressMsg
+		want string
+	}{
+		{"down", []tea.KeyPressMsg{key(tea.KeyDown)}, "> quick"},
+		{"up wraps", []tea.KeyPressMsg{key(tea.KeyUp)}, "> quick"},
+		{"j", []tea.KeyPressMsg{text('j')}, "> quick"},
+		{"k", []tea.KeyPressMsg{text('k')}, "> quick"},
+		{"row number", []tea.KeyPressMsg{text('2')}, "> quick"},
+		{"right", []tea.KeyPressMsg{key(tea.KeyRight)}, "[claude]"},
+		{"l", []tea.KeyPressMsg{text('l')}, "[claude]"},
+		{"left wraps", []tea.KeyPressMsg{key(tea.KeyLeft)}, "[claude]"},
+		{"h", []tea.KeyPressMsg{text('h')}, "[claude]"},
+		{"effort", []tea.KeyPressMsg{text('e')}, "max*"},
+		{"reset", []tea.KeyPressMsg{text('e'), text('x')}, "typed    gig session\n"},
+		{"unbound keys change nothing", []tea.KeyPressMsg{text('z'), key(tea.KeyTab), {Code: 'z', Mod: tea.ModCtrl}}, "> session"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var tabs []string
+			p, _ := testProgram(t, Services{Tab: func(preset string) ([]Row, error) {
+				tabs = append(tabs, preset)
+				return fixtureRows(), nil
+			}})
+			for _, k := range tc.keys {
+				if cmd := update(p, k); cmd != nil {
+					t.Fatalf("key %v returned a command", k)
+				}
+			}
+			if !strings.Contains(screen(p)+"\n", tc.want) {
+				t.Errorf("screen missing %q:\n%s", tc.want, screen(p))
+			}
+			if strings.Contains(tc.want, "claude]") && (len(tabs) != 1 || tabs[0] != "claude") {
+				t.Errorf("tab lookups = %q, want one for claude", tabs)
+			}
+		})
+	}
+}
+
+func TestProgramExitKeys(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		key  tea.KeyPressMsg
+		want Result
+	}{
+		{"q", text('q'), Result{PrintRoster: true}},
+		{"Escape", key(tea.KeyEscape), Result{PrintRoster: true}},
+		{"Ctrl-C", ctrlC, Result{PrintRoster: true, ExitCode: 130}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, _ := testProgram(t, Services{})
+			if cmd := update(p, tc.key); !quits(cmd) {
+				t.Fatal("the key did not quit")
+			}
+			if p.result.Selection != nil || p.result.PrintRoster != tc.want.PrintRoster || p.result.ExitCode != tc.want.ExitCode {
+				t.Errorf("result = %+v, want %+v", p.result, tc.want)
+			}
+		})
+	}
+
+	t.Run("Enter", func(t *testing.T) {
+		p, _ := testProgram(t, Services{})
+		update(p, text('e'))
+		if cmd := update(p, key(tea.KeyEnter)); !quits(cmd) {
+			t.Fatal("Enter did not quit")
+		}
+		// A key that arrives after Enter cannot change what starts.
+		update(p, text('q'))
+		sel := p.result.Selection
+		if sel == nil || sel.Role != "session" || sel.Effort != "max" || p.result.PrintRoster || p.result.ExitCode != 0 {
+			t.Errorf("result = %+v, selection %+v", p.result, sel)
+		}
+	})
+}
+
+func TestProgramStopSignals(t *testing.T) {
+	for _, tc := range []struct {
+		sig    syscall.Signal
+		code   int
+		roster bool
+	}{
+		{syscall.SIGINT, 130, true},
+		{syscall.SIGTERM, 143, false},
+		{syscall.SIGHUP, 129, false},
+		{syscall.SIGTSTP, 128 + int(syscall.SIGTSTP), false},
+	} {
+		t.Run(tc.sig.String(), func(t *testing.T) {
+			p, _ := testProgram(t, Services{})
+			if cmd := update(p, stopSignal{tc.sig}); !quits(cmd) {
+				t.Fatal("the signal did not quit")
+			}
+			if p.result.ExitCode != tc.code || p.result.PrintRoster != tc.roster || p.result.Selection != nil {
+				t.Errorf("result = %+v, want exit %d, roster %v", p.result, tc.code, tc.roster)
+			}
+		})
+	}
+}
+
+func TestProgramWindowSize(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		width, height int
+	}{
+		{"narrow", 79, 24},
+		{"short", 80, fixedRows + 1},
+	} {
+		t.Run(tc.name+" closes to the roster", func(t *testing.T) {
+			p, _ := testProgram(t, Services{})
+			if cmd := update(p, tea.WindowSizeMsg{Width: tc.width, Height: tc.height}); !quits(cmd) {
+				t.Fatal("an undersized window did not close the menu")
+			}
+			if !p.result.PrintRoster || p.result.ExitCode != 0 || p.result.Selection != nil {
+				t.Errorf("result = %+v", p.result)
+			}
+		})
+	}
+
+	t.Run("a wider window widens the frame", func(t *testing.T) {
+		rows := fixtureRows()
+		rows[0].Command.Start = []string{"agent", "--label", strings.Repeat("long argument ", 20)}
+		win := &window{120, 30}
+		p := newProgram(New("test", rows, nil), Services{}, false, fixedRows+2, win.size)
+		if cmd := update(p, tea.WindowSizeMsg{Width: 120, Height: 30}); cmd != nil {
+			t.Fatal("a fitting window returned a command")
+		}
+		widest := 0
+		for _, line := range strings.Split(screen(p), "\n") {
+			widest = max(widest, render.DisplayWidth(line))
+		}
+		if widest <= 80 || widest > 120 {
+			t.Errorf("widest line at 120 columns = %d", widest)
+		}
+	})
+}
+
+func TestProgramMeasuresTheWindowBeforeAKeyActs(t *testing.T) {
+	for _, k := range []tea.KeyPressMsg{key(tea.KeyEnter), text('j')} {
+		p, win := testProgram(t, Services{})
+		// The window shrank, and the resize notification has not arrived.
+		win.width = 79
+		if cmd := update(p, k); !quits(cmd) {
+			t.Fatalf("key %v acted in an undersized window", k)
+		}
+		if p.result.Selection != nil || !p.result.PrintRoster || p.result.ExitCode != 0 {
+			t.Errorf("result after key %v = %+v", k, p.result)
+		}
+	}
+}
+
+// slowModels blocks the model lookup until release is closed.
+func slowModels(release <-chan struct{}) Services {
+	return Services{Models: func(string) ModelList {
+		<-release
+		return fixtureModels()
+	}}
+}
+
+func pressModels(t *testing.T, p *program) tea.Cmd {
+	t.Helper()
+	done := make(chan tea.Cmd, 1)
+	go func() { done <- update(p, text('m')) }()
+	select {
+	case cmd := <-done:
+		if cmd == nil {
+			t.Fatal("m returned no command")
+		}
+		return cmd
+	case <-time.After(time.Second):
+		t.Fatal("m waited for the model lookup")
+		return nil
+	}
+}
+
+// lookupResult runs the commands m returned and keeps the lookup's answer.
+func lookupResult(t *testing.T, cmd tea.Cmd) tea.Msg {
+	t.Helper()
+	for _, msg := range messages(cmd) {
+		if _, ok := msg.(modelsLoaded); ok {
+			return msg
+		}
+	}
+	t.Fatal("m started no model lookup")
+	return nil
+}
+
+func TestProgramShowsLoadingWhileTheModelLookupRuns(t *testing.T) {
+	release := make(chan struct{})
+	p, _ := testProgram(t, slowModels(release))
+	cmd := pressModels(t, p)
+	if s := screen(p); !strings.Contains(s, "loading") || !strings.Contains(s, spinnerFrames[0]) || strings.Contains(s, "enter start") {
+		t.Fatalf("loading screen:\n%s", s)
+	}
+	if tick := update(p, spinTick{request: p.state.loading.id}); tick == nil || !strings.Contains(screen(p), spinnerFrames[1]) {
+		t.Errorf("the spinner did not advance:\n%s", screen(p))
+	}
+	close(release)
+	update(p, lookupResult(t, cmd))
+	if s := screen(p); !strings.Contains(s, "12 models, from the 24-hour cache") || strings.Contains(s, "loading") {
+		t.Errorf("model list after loading:\n%s", s)
+	}
+}
+
+func TestProgramEscapeDuringLoadingDropsTheLateResult(t *testing.T) {
+	release := make(chan struct{})
+	p, _ := testProgram(t, slowModels(release))
+	cmd := pressModels(t, p)
+	request := p.state.loading.id
+	if cmd := update(p, key(tea.KeyEscape)); cmd != nil {
+		t.Fatal("Escape during loading quit the menu")
+	}
+	if s := screen(p); !strings.Contains(s, "enter start") || strings.Contains(s, "loading") {
+		t.Fatalf("Escape did not return to the table:\n%s", s)
+	}
+	if tick := update(p, spinTick{request: request}); tick != nil {
+		t.Error("the spinner kept ticking after Escape")
+	}
+	close(release)
+	update(p, lookupResult(t, cmd))
+	if s := screen(p); !strings.Contains(s, "enter start") || strings.Contains(s, "models, from") {
+		t.Errorf("the late result changed the screen:\n%s", s)
+	}
+	if cmd := update(p, text('q')); !quits(cmd) {
+		t.Error("q did not quit from the table after the late result")
+	}
+}
+
+func TestProgramLoadingIgnoresOtherKeysAndHonorsCtrlC(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	p, _ := testProgram(t, slowModels(release))
+	pressModels(t, p)
+	for _, k := range []tea.KeyPressMsg{text('q'), key(tea.KeyEnter), text('j')} {
+		if cmd := update(p, k); cmd != nil {
+			t.Fatalf("key %v acted during loading", k)
+		}
+	}
+	if !strings.Contains(screen(p), "loading") {
+		t.Fatalf("a key left the loading screen:\n%s", screen(p))
+	}
+	if cmd := update(p, ctrlC); !quits(cmd) || p.result.ExitCode != 130 || !p.result.PrintRoster {
+		t.Errorf("Ctrl-C during loading: %+v", p.result)
+	}
+}
+
+func TestProgramPickerKeys(t *testing.T) {
+	p, _ := testProgram(t, Services{Models: func(string) ModelList { return fixtureModels() }})
+	update(p, lookupResult(t, pressModels(t, p)))
+	for _, k := range []tea.KeyPressMsg{text('S'), text('T'), text('A'), text('R'), text('q'), key(tea.KeyBackspace)} {
+		update(p, k)
+	}
+	if !strings.Contains(screen(p), "filter: STAR_") || !strings.Contains(screen(p), "> étoile") {
+		t.Fatalf("filter:\n%s", screen(p))
+	}
+	update(p, tea.KeyPressMsg{Code: 'h', Mod: tea.ModCtrl}) // ^H is Backspace on some terminals
+	update(p, text('é'))
+	if !strings.Contains(screen(p), "filter: STAé_") {
+		t.Fatalf("filter after ^H and é:\n%s", screen(p))
+	}
+	update(p, key(tea.KeyBackspace))
+	update(p, text('R'))
+	update(p, key(tea.KeyEnter))
+	if !strings.Contains(screen(p), "étoile*") {
+		t.Errorf("Enter did not choose the model:\n%s", screen(p))
+	}
+}

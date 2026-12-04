@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/sahil87/gig/internal/render"
 )
 
 func TestHereFrame(t *testing.T) {
@@ -145,7 +147,7 @@ func TestTypedCommandWrapsWithoutChangingArguments(t *testing.T) {
 	_, typed, _ := strings.Cut(frame, " typed    ")
 	command, _, _ := strings.Cut(typed, "\n runs     ")
 	for _, line := range strings.Split(command, "\n") {
-		if len(line) >= 80 {
+		if len(line) > 80 {
 			t.Errorf("typed command contains an overlong terminal line: %q", line)
 		}
 	}
@@ -213,5 +215,74 @@ func TestCommandPreviewsQuoteShellExpansionCharacters(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestFrameUsesTheWindowWidth(t *testing.T) {
+	rows := fixtureRows()
+	rows[0].Command.Start = []string{"agent", "--label", strings.Repeat("long argument ", 20)}
+	s := New(strings.Repeat("directory", 24), rows, nil)
+	for _, width := range []int{80, 100, 180} {
+		widest := 0
+		for _, line := range s.Frame(width, false, nil) {
+			widest = max(widest, render.DisplayWidth(line))
+		}
+		if widest > width {
+			t.Errorf("at %d columns, the widest line is %d columns", width, widest)
+		}
+		if widest < width-1 {
+			t.Errorf("at %d columns, the widest line is only %d columns: the frame is capped", width, widest)
+		}
+	}
+	s.Handle('m')
+	s.SetModels(ModelList{Models: []Model{{ID: strings.Repeat("id", 32), Label: strings.Repeat("label", 32)}}})
+	for _, line := range s.Frame(180, false, nil) {
+		if cells := render.DisplayWidth(line); cells > 180 {
+			t.Errorf("model picker painted a line %d columns wide: %q", cells, line)
+		}
+	}
+}
+
+func TestModelHeaderKeepsCLICountAndSourceForLongRole(t *testing.T) {
+	for _, tc := range []struct {
+		name, role, cli string
+	}{
+		{"long role", strings.Repeat("r", 64), "claude"},
+		{"long role and CLI", strings.Repeat("r", 64), strings.Repeat("c", 64)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows := fixtureRows()
+			rows[0].Role, rows[0].CLI = tc.role, tc.cli
+			s := New("test", rows, nil)
+			s.Handle('m')
+			s.SetModels(fixtureModels())
+			header := s.Frame(80, false, nil)[0]
+			if cells := render.DisplayWidth(header); cells > 80 {
+				t.Errorf("header is %d columns wide: %q", cells, header)
+			}
+			if !strings.HasSuffix(header, "   12 models, from the 24-hour cache") {
+				t.Errorf("header lost the count or source: %q", header)
+			}
+			cli := strings.TrimSuffix(strings.SplitN(header, " on ", 2)[1], "   12 models, from the 24-hour cache")
+			if cli != tc.cli && (!strings.HasSuffix(cli, "…") || len(cli) < len("claude")) {
+				t.Errorf("header CLI = %q, want %q or a clipped form of it", cli, tc.cli)
+			}
+			if !strings.Contains(header, " model for rrr") || !strings.Contains(header, "… on ") {
+				t.Errorf("header does not clip the role: %q", header)
+			}
+		})
+	}
+}
+
+func TestWideSymbolsAlignInTheTable(t *testing.T) {
+	rows := fixtureRows()
+	rows[0].Model = "cup\u2615" // three cells and one wide symbol: five cells
+	rows[1].Model = "abcde"
+	frame := New("test", rows, nil).Frame(80, false, nil)
+	if want := " > session   claude   cup\u2615   high"; frame[5] != want {
+		t.Errorf("session row = %q, want %q", frame[5], want)
+	}
+	if want := "   quick     kimi     abcde   -"; frame[6] != want {
+		t.Errorf("quick row = %q, want %q", frame[6], want)
 	}
 }

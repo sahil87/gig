@@ -6,22 +6,29 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/vt"
 	"github.com/creack/pty"
 )
 
+// ttyCapture is one PTY. It keeps the raw bytes written to the terminal and
+// draws them on a terminal emulator of the same size, which also answers the
+// queries a terminal answers.
 type ttyCapture struct {
 	master, slave *os.File
 	mu            sync.Mutex
 	output        bytes.Buffer
+	emulator      *vt.Emulator
 }
 
 func openMenuTTY(t *testing.T, size pty.Winsize) *ttyCapture {
@@ -37,13 +44,16 @@ func openMenuTTY(t *testing.T, size pty.Winsize) *ttyCapture {
 	if err := pty.Setsize(slave, &size); err != nil {
 		t.Fatal(err)
 	}
-	tty := &ttyCapture{master: master, slave: slave}
+	tty := &ttyCapture{master: master, slave: slave, emulator: vt.NewEmulator(int(size.Cols), int(size.Rows))}
+	t.Cleanup(func() { tty.emulator.Close() })
+	go func() { _, _ = io.Copy(master, tty.emulator) }()
 	go func() {
 		var buf [4096]byte
 		for {
 			n, err := master.Read(buf[:])
 			tty.mu.Lock()
 			tty.output.Write(buf[:n])
+			_, _ = tty.emulator.Write(buf[:n])
 			tty.mu.Unlock()
 			if err != nil {
 				return
@@ -53,22 +63,46 @@ func openMenuTTY(t *testing.T, size pty.Winsize) *ttyCapture {
 	return tty
 }
 
-func (tty *ttyCapture) text() string {
+// raw is everything written to the terminal, byte for byte.
+func (tty *ttyCapture) raw() string {
 	tty.mu.Lock()
 	defer tty.mu.Unlock()
-	return strings.ReplaceAll(tty.output.String(), "\r\n", "\n")
+	return tty.output.String()
 }
 
+func (tty *ttyCapture) text() string { return strings.ReplaceAll(tty.raw(), "\r\n", "\n") }
+
+// screen is what the terminal shows now: the alternate screen while the menu
+// is up, the normal screen otherwise.
+func (tty *ttyCapture) screen() string {
+	tty.mu.Lock()
+	defer tty.mu.Unlock()
+	return tty.emulator.String()
+}
+
+// see waits for text in the byte stream, for output written as plain lines.
 func (tty *ttyCapture) see(t *testing.T, want string) {
+	t.Helper()
+	tty.waitFor(t, want, tty.text)
+}
+
+// show waits for text on the screen, for the menu, whose renderer redraws
+// only the cells that change.
+func (tty *ttyCapture) show(t *testing.T, want string) {
+	t.Helper()
+	tty.waitFor(t, want, tty.screen)
+}
+
+func (tty *ttyCapture) waitFor(t *testing.T, want string, read func() string) {
 	t.Helper()
 	deadline := time.Now().Add(4 * time.Second)
 	for time.Now().Before(deadline) {
-		if strings.Contains(tty.text(), want) {
+		if strings.Contains(read(), want) {
 			return
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	t.Fatalf("terminal missing %q, got %q", want, tty.text())
+	t.Fatalf("terminal missing %q, got %q", want, read())
 }
 
 func (tty *ttyCapture) keys(t *testing.T, data string) {
@@ -76,6 +110,17 @@ func (tty *ttyCapture) keys(t *testing.T, data string) {
 	if _, err := tty.master.WriteString(data); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// resize changes the window without notifying the process.
+func (tty *ttyCapture) resize(t *testing.T, cols, rows uint16) {
+	t.Helper()
+	if err := pty.Setsize(tty.slave, &pty.Winsize{Cols: cols, Rows: rows}); err != nil {
+		t.Fatal(err)
+	}
+	tty.mu.Lock()
+	tty.emulator.Resize(int(cols), int(rows))
+	tty.mu.Unlock()
 }
 
 func ttyMode(t *testing.T, tty *os.File) string {
@@ -91,9 +136,16 @@ func ttyMode(t *testing.T, tty *os.File) string {
 
 var menuWindow = pty.Winsize{Cols: 80, Rows: 24}
 
+const (
+	enterAltScreen = "\x1b[?1049h"
+	leaveAltScreen = "\x1b[?1049l"
+	showCursor     = "\x1b[?25h"
+)
+
 type menuProcess struct {
 	proc
 	input, output *ttyCapture
+	prefix        string // written to the terminal before gig started
 	initialMode   string
 }
 
@@ -131,7 +183,7 @@ func startMenuWithPrefix(t *testing.T, o opts, size pty.Winsize, piped int, pref
 	cmd.Env = append(cmd.Env, o.env...)
 	p := &menuProcess{
 		proc:  proc{t: t, args: args, cmd: cmd, out: &bytes.Buffer{}, errb: &bytes.Buffer{}},
-		input: stdio, output: stdout, initialMode: initialMode,
+		input: stdio, output: stdout, prefix: prefix, initialMode: initialMode,
 	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdio.slave, stdout.slave, stdio.slave
 	switch piped {
@@ -152,6 +204,59 @@ func (p *menuProcess) restored(t *testing.T) {
 	t.Helper()
 	if mode := ttyMode(t, p.input.slave); mode != p.initialMode {
 		t.Errorf("terminal mode = %q, want %q", mode, p.initialMode)
+	}
+}
+
+// opened waits for the first frame of the menu.
+func (p *menuProcess) opened(t *testing.T) {
+	t.Helper()
+	p.input.show(t, "enter start")
+	if out := p.output.raw(); out != "" {
+		t.Fatalf("stdout while the menu is up = %q", out)
+	}
+}
+
+// bracketed checks that every byte of the menu is drawn on the alternate
+// screen: outside it gig writes only terminal modes and queries, and after
+// leaving it only the text in after (the hint, or nothing before a launch).
+func (p *menuProcess) bracketed(t *testing.T, after string) {
+	t.Helper()
+	gig, ok := strings.CutPrefix(p.input.raw(), strings.ReplaceAll(p.prefix, "\n", "\r\n"))
+	if !ok {
+		t.Fatalf("terminal output does not start with the prefix: %q", p.input.raw())
+	}
+	enter := strings.Index(gig, enterAltScreen)
+	leave := strings.LastIndex(gig, leaveAltScreen)
+	if enter < 0 || leave < enter {
+		t.Fatalf("alternate screen entered at %d and left at %d: %q", enter, leave, gig)
+	}
+	if text := stripControls(gig[:enter]); text != "" {
+		t.Errorf("drawn before entering the alternate screen: %q", text)
+	}
+	if text := stripControls(gig[leave:]); text != strings.ReplaceAll(after, "\n", "\r\n") {
+		t.Errorf("drawn after leaving the alternate screen: %q, want %q", text, after)
+	}
+	if !strings.Contains(gig[leave:], showCursor) {
+		t.Errorf("cursor not shown after the menu: %q", gig[leave:])
+	}
+	if strings.Count(gig, enterAltScreen) != 1 {
+		t.Errorf("entered the alternate screen %d times", strings.Count(gig, enterAltScreen))
+	}
+}
+
+var controlSequence = regexp.MustCompile("\x1b(\\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]|[\x40-\x5f])")
+
+// stripControls removes escape sequences, keeping text, CR and LF.
+func stripControls(s string) string { return controlSequence.ReplaceAllString(s, "") }
+
+// noColor checks that a NO_COLOR menu sets no colors or attributes: the only
+// select-graphic-rendition sequence allowed is the bare reset.
+func noColor(t *testing.T, output string) {
+	t.Helper()
+	for _, sgr := range regexp.MustCompile("\x1b\\[([0-9;:]*)m").FindAllStringSubmatch(output, -1) {
+		if sgr[1] != "" {
+			t.Errorf("NO_COLOR output carries the style %q", sgr[0])
+		}
 	}
 }
 
@@ -192,6 +297,9 @@ func TestMenuTerminalFallbacks(t *testing.T) {
 			if got != want {
 				t.Errorf("terminal result = %+v, want %+v", got, want)
 			}
+			if strings.Contains(p.input.raw(), "\x1b") {
+				t.Errorf("fallback wrote terminal controls: %q", p.input.raw())
+			}
 			p.restored(t)
 		})
 	}
@@ -214,72 +322,107 @@ func TestMenuQuitAndRestore(t *testing.T) {
 		name, keys string
 		exit       int
 	}{
-		{"q", "eq", 0}, {"Escape", "\x1b", 0}, {"Ctrl-C", "\x03", 130},
+		{"q", "q", 0}, {"Escape", "\x1b", 0}, {"Ctrl-C", "\x03", 130},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			o := opts{home: t.TempDir(), dir: t.TempDir()}
 			want := runEnv(t, o)
 			p := startMenu(t, o, menuWindow, -1)
-			p.input.see(t, "enter start")
-			if p.output.text() != "" {
-				t.Fatalf("stdout while menu is open = %q", p.output.text())
-			}
-			p.input.see(t, "[here]")
-			p.input.see(t, "> session")
+			p.opened(t)
+			p.input.show(t, "[here]")
+			p.input.show(t, "> session")
+			p.input.keys(t, "e")
+			p.input.show(t, "typed    gig session -e")
 			p.input.keys(t, tc.keys)
 			got := p.wait()
 			p.output.see(t, want.stdout)
 			p.input.see(t, wantBareRosterHint)
-			stderr := p.input.text()
-			if got.exit != tc.exit || p.output.text() != want.stdout || !strings.HasSuffix(stderr, wantBareRosterHint) {
-				t.Errorf("quit = %d, %q, %q", got.exit, p.output.text(), stderr)
+			if got.exit != tc.exit || p.output.text() != want.stdout {
+				t.Errorf("quit = %d, %q", got.exit, p.output.text())
 			}
-			if !strings.Contains(stderr, "\x1b[?25h") {
-				t.Errorf("missing cursor restore: %q", stderr)
-			}
-			if strings.Contains(stderr, "\x1b[1049") || strings.Contains(stderr, "\x1b[?1049") {
-				t.Error("used an alternate screen")
-			}
-			if tc.name == "q" && !strings.Contains(stderr, " -e ") {
-				t.Errorf("effort change did not appear: %q", stderr)
-			}
-			if strings.Contains(stderr, "\x1b[0m") {
-				t.Error("NO_COLOR frame includes styling")
-			}
+			p.bracketed(t, wantBareRosterHint)
+			noColor(t, p.input.raw())
 			p.restored(t)
 		})
 	}
 }
 
-func TestMenuExternalSignalAndResize(t *testing.T) {
-	t.Run("SIGTERM", func(t *testing.T) {
-		p := startMenu(t, opts{}, menuWindow, -1)
-		p.input.see(t, "enter start")
-		if err := p.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+func TestMenuStopSignals(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT, syscall.SIGTSTP} {
+		t.Run(sig.String(), func(t *testing.T) {
+			p := startMenu(t, opts{}, menuWindow, -1)
+			p.opened(t)
+			if err := p.cmd.Process.Signal(sig); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := p.wait().exit, 128+int(sig); got != want {
+				t.Errorf("exit = %d, want %d", got, want)
+			}
+			p.bracketed(t, "")
+			if out := p.output.raw(); out != "" {
+				t.Errorf("stdout after a stop signal = %q", out)
+			}
+			p.restored(t)
+		})
+	}
+
+	t.Run("SIGINT", func(t *testing.T) {
+		o := opts{home: t.TempDir(), dir: t.TempDir()}
+		want := runEnv(t, o)
+		p := startMenu(t, o, menuWindow, -1)
+		p.opened(t)
+		if err := p.cmd.Process.Signal(syscall.SIGINT); err != nil {
 			t.Fatal(err)
 		}
-		if got := p.wait().exit; got != 143 {
-			t.Errorf("SIGTERM exit = %d", got)
+		if got := p.wait().exit; got != 130 {
+			t.Errorf("exit = %d, want 130", got)
 		}
-		p.input.see(t, "\x1b[?25h")
-		p.restored(t)
-	})
-	t.Run("resize below threshold", func(t *testing.T) {
-		p := startMenu(t, opts{}, menuWindow, -1)
-		p.input.see(t, "enter start")
-		if err := pty.Setsize(p.input.slave, &pty.Winsize{Rows: 17, Cols: 79}); err != nil {
-			t.Fatal(err)
-		}
-		if err := p.cmd.Process.Signal(syscall.SIGWINCH); err != nil {
-			t.Fatal(err)
-		}
-		if got := p.wait().exit; got != 0 {
-			t.Errorf("resize exit = %d", got)
-		}
-		p.output.see(t, "ROLE")
+		p.output.see(t, want.stdout)
 		p.input.see(t, wantBareRosterHint)
+		p.bracketed(t, wantBareRosterHint)
 		p.restored(t)
 	})
+}
+
+func TestMenuResizeBelowMinimum(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		event func(t *testing.T, p *menuProcess)
+	}{
+		{"resize notification", func(t *testing.T, p *menuProcess) {
+			if err := p.cmd.Process.Signal(syscall.SIGWINCH); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		// This PTY has no foreground process group, so a size change sends
+		// no SIGWINCH by itself: Enter reaches gig before any notification.
+		{"Enter before the notification", func(t *testing.T, p *menuProcess) { p.input.keys(t, "\r") }},
+		{"Enter right after the notification", func(t *testing.T, p *menuProcess) {
+			if err := p.cmd.Process.Signal(syscall.SIGWINCH); err != nil {
+				t.Fatal(err)
+			}
+			p.input.keys(t, "\r")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFake(t)
+			recordMenuStart(t, f, "claude")
+			p := startMenu(t, f.opts(), pty.Winsize{Cols: 100, Rows: 24}, -1)
+			p.opened(t)
+			p.input.resize(t, 79, 17)
+			tc.event(t, p)
+			if got := p.wait().exit; got != 0 {
+				t.Fatalf("exit = %d", got)
+			}
+			if f.ran() {
+				t.Fatalf("the agent started with argv %q", f.argv())
+			}
+			p.output.see(t, "ROLE")
+			p.input.see(t, wantBareRosterHint)
+			p.bracketed(t, wantBareRosterHint)
+			p.restored(t)
+		})
+	}
 }
 
 func trackedMenuHook(t *testing.T, home, preset string) string {
@@ -312,27 +455,29 @@ func TestMenuLaunchUsesStart(t *testing.T) {
 		wantHooks                      int
 		startArgs                      []string
 	}{
-		{"here", "codex", "codex", "\r", "typed    gig session", 6, []string{"session"}},
-		{"preset tab", "codex", "claude", "\x1b[C\r", "typed    gig session -p claude", 5, []string{"session", "-p", "claude"}},
+		{"here", "codex", "codex", "", "typed    gig session", 6, []string{"session"}},
+		{"preset tab", "codex", "claude", "\x1b[C", "typed    gig session -p claude", 5, []string{"session", "-p", "claude"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFake(t)
 			recordMenuStart(t, f, tc.cli)
 			marker := trackedMenuHook(t, f.home, tc.preset)
 			p := startMenu(t, f.opts(), menuWindow, -1)
-			p.input.see(t, "hook picker (workspace)")
+			p.opened(t)
+			p.input.show(t, "hook picker (workspace)")
 			if count := strings.Count(readFile(t, marker), "\n"); count != 5 {
 				t.Fatalf("initial roster hook calls = %d", count)
 			}
 			p.input.keys(t, tc.keys)
+			p.input.show(t, tc.typed)
+			p.input.keys(t, "\r")
 			if got := p.wait(); got.exit != 0 {
-				t.Fatalf("menu launch exit %d, terminal %q", got.exit, p.input.text())
+				t.Fatalf("menu launch exit %d, terminal %q", got.exit, p.input.raw())
 			}
-			p.input.see(t, tc.typed)
-			p.input.see(t, "\x1b[?25h")
-			if p.output.text() != "" || f.read("pid") != fmt.Sprintf("%d\n", p.pid()) ||
+			p.bracketed(t, "")
+			if p.output.raw() != "" || f.read("pid") != fmt.Sprintf("%d\n", p.pid()) ||
 				strings.TrimSpace(f.read("mode")) != p.initialMode {
-				t.Errorf("launch stdout %q, pid %q, mode %q (want %q)", p.output.text(), f.read("pid"), f.read("mode"), p.initialMode)
+				t.Errorf("launch stdout %q, pid %q, mode %q (want %q)", p.output.raw(), f.read("pid"), f.read("mode"), p.initialMode)
 			}
 			if count := strings.Count(readFile(t, marker), "\n"); count != tc.wantHooks {
 				t.Errorf("menu hook calls = %d, want %d", count, tc.wantHooks)
@@ -347,11 +492,11 @@ func TestMenuLaunchUsesStart(t *testing.T) {
 	}
 }
 
-func TestMenuModelDiscoveryAndOverrides(t *testing.T) {
-	f := newFake(t)
-	state := filepath.Join(t.TempDir(), "state")
-	marker := filepath.Join(t.TempDir(), "discovered")
-	discovery := writeFile(t, filepath.Join(f.bin, "discover"), fmt.Sprintf("#!/bin/sh\necho ran >> %q\necho '[{\"id\":\"test model\",\"label\":\"Custom Choice\",\"default\":true}]'\n", marker))
+// modelCLI writes an agent CLI whose model discovery runs the given script.
+func modelCLI(t *testing.T, f *fakeEnv, script string) (marker string) {
+	t.Helper()
+	marker = filepath.Join(t.TempDir(), "discovered")
+	discovery := writeFile(t, filepath.Join(f.bin, "discover"), fmt.Sprintf("#!/bin/sh\necho ran >> %q\n%s\necho '[{\"id\":\"test model\",\"label\":\"Custom Choice\",\"default\":true}]'\n", marker, script))
 	if err := os.Chmod(discovery, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -363,30 +508,37 @@ roles: {session: {model: base, effort: low}}
 `, discovery))
 	writePreset(t, f.home, "agent", "roles: {session: {cli: agent}}\n")
 	writeConfig(t, f.home, "preset: agent\n")
+	return marker
+}
+
+func TestMenuModelDiscoveryAndOverrides(t *testing.T) {
+	f := newFake(t)
+	state := filepath.Join(t.TempDir(), "state")
+	marker := modelCLI(t, f, "")
 	o := f.opts("XDG_STATE_HOME=" + state)
 
 	p := startMenu(t, o, menuWindow, -1)
-	p.input.see(t, "typed    gig session")
+	p.input.show(t, "typed    gig session")
 	p.input.keys(t, "l")
-	p.input.see(t, "typed    gig session -p agent")
+	p.input.show(t, "typed    gig session -p agent")
 	p.input.keys(t, "q")
 	if got := p.wait().exit; got != 0 || exists(marker) || exists(state) {
 		t.Fatalf("exit %d, discovered %v, state exists %v", got, exists(marker), exists(state))
 	}
 
 	p = startMenu(t, o, menuWindow, -1)
-	p.input.see(t, "typed    gig session")
+	p.input.show(t, "typed    gig session")
 	p.input.keys(t, "m")
-	p.input.see(t, "from discovery")
-	p.input.see(t, "the CLI's default")
+	p.input.show(t, "from discovery")
+	p.input.show(t, "the CLI's default")
 	p.input.keys(t, "CHoice\r")
-	p.input.see(t, "typed    gig session -m 'test model'")
+	p.input.show(t, "typed    gig session -m 'test model'")
 	p.input.keys(t, "e")
-	p.input.see(t, "high*")
-	p.input.see(t, "runs     agent --model 'test model' --effort high")
+	p.input.show(t, "high*")
+	p.input.show(t, "runs     agent --model 'test model' --effort high")
 	p.input.keys(t, "\r")
 	if got := p.wait().exit; got != 0 {
-		t.Fatalf("exit %d, terminal %q", got, p.input.text())
+		t.Fatalf("exit %d, terminal %q", got, p.input.raw())
 	}
 	f.wantArgv("--model", "test model", "--effort", "high")
 	if readFile(t, marker) != "ran\n" || !exists(filepath.Join(state, "gig", "models", "agent.json")) {
@@ -395,12 +547,51 @@ roles: {session: {model: base, effort: low}}
 	p.restored(t)
 
 	p = startMenu(t, o, menuWindow, -1)
-	p.input.see(t, "typed    gig session")
+	p.input.show(t, "typed    gig session")
 	p.input.keys(t, "m")
-	p.input.see(t, "from the 24-hour cache")
+	p.input.show(t, "from the 24-hour cache")
 	p.input.keys(t, "\x03")
 	if got := p.wait().exit; got != 130 || readFile(t, marker) != "ran\n" {
 		t.Fatalf("cached model picker exit %d, discovery count %q", got, readFile(t, marker))
+	}
+	p.output.see(t, "ROLE")
+	p.input.see(t, wantBareRosterHint)
+	p.restored(t)
+}
+
+func TestMenuSlowModelLookupDoesNotBlockEscape(t *testing.T) {
+	const lookup = 2 * time.Second
+	f := newFake(t)
+	marker := modelCLI(t, f, fmt.Sprintf("sleep %d", int(lookup/time.Second)))
+	state := t.TempDir()
+	o := f.opts("XDG_STATE_HOME=" + state)
+
+	p := startMenu(t, o, menuWindow, -1)
+	p.opened(t)
+	pressed := time.Now()
+	p.input.keys(t, "m")
+	p.input.show(t, "loading")
+	p.input.keys(t, "\x1b")
+	p.input.show(t, "enter start")
+	if elapsed := time.Since(pressed); elapsed > lookup/2 {
+		t.Fatalf("the table came back after %v", elapsed)
+	}
+	// Once the lookup has answered, the table is still up: q quits rather
+	// than going into a model filter.
+	deadline := time.Now().Add(3 * time.Second)
+	for !exists(filepath.Join(state, "gig", "models", "agent.json")) && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if strings.Contains(p.input.screen(), "models, from") {
+		t.Fatalf("the late result opened the model list:\n%s", p.input.screen())
+	}
+	p.input.keys(t, "q")
+	if got := p.wait().exit; got != 0 {
+		t.Fatalf("exit %d", got)
+	}
+	if readFile(t, marker) != "ran\n" {
+		t.Errorf("discovery ran %q", readFile(t, marker))
 	}
 	p.output.see(t, "ROLE")
 	p.input.see(t, wantBareRosterHint)
@@ -411,34 +602,11 @@ func TestMenuReservedRoleUsesExplicitStart(t *testing.T) {
 	o := opts{home: t.TempDir(), dir: t.TempDir()}
 	writeRoles(t, o.home, "legacy", "roles: {who: {}}\n")
 	p := startMenu(t, o, menuWindow, -1)
-	p.input.see(t, "> session")
+	p.input.show(t, "> session")
 	p.input.keys(t, "6")
-	p.input.see(t, "typed    gig start who")
+	p.input.show(t, "typed    gig start who")
 	p.input.keys(t, "q")
 	if got := p.wait().exit; got != 0 {
 		t.Errorf("exit = %d", got)
 	}
-}
-
-func TestMenuEnterAfterUndersizedResizeDoesNotLaunch(t *testing.T) {
-	f := newFake(t)
-	recordMenuStart(t, f, "claude")
-	p := startMenu(t, f.opts(), pty.Winsize{Cols: 100, Rows: 24}, -1)
-	waitForMenuPaints(t, p, 1)
-	if err := pty.Setsize(p.input.slave, &pty.Winsize{Cols: 79, Rows: 17}); err != nil {
-		t.Fatal(err)
-	}
-	// This PTY has no foreground group, so the size changes without SIGWINCH.
-	// Enter simulates a key reaching gig before the resize notification.
-	time.Sleep(3 * time.Millisecond)
-	p.input.keys(t, "\r")
-	if out := p.wait(); out.exit != 0 {
-		t.Fatalf("fallback exit = %d", out.exit)
-	}
-	if f.ran() {
-		t.Fatalf("Enter launched the agent with argv %q", f.argv())
-	}
-	p.output.see(t, "ROLE")
-	p.input.see(t, wantBareRosterHint)
-	p.restored(t)
 }

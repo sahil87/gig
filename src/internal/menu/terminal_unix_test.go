@@ -3,94 +3,131 @@
 package menu
 
 import (
-	"bufio"
+	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/vt"
 	"github.com/creack/pty"
-	"github.com/sahil87/gig/internal/render"
 )
 
-func TestTerminalRestoresAfterPanic(t *testing.T) {
+// testTerminal is a PTY whose output a terminal emulator draws. The emulator
+// answers the program's terminal queries, as a terminal would.
+type testTerminal struct {
+	master, slave *os.File
+	mu            sync.Mutex
+	raw           strings.Builder
+	screen        *vt.Emulator
+}
+
+func openTestTerminal(t *testing.T) *testTerminal {
+	t.Helper()
 	t.Setenv("TERM", "xterm")
 	master, slave, err := pty.Open()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer master.Close()
-	defer slave.Close()
+	t.Cleanup(func() {
+		slave.Close()
+		master.Close()
+	})
 	if err := pty.Setsize(slave, &pty.Winsize{Cols: 80, Rows: 24}); err != nil {
 		t.Fatal(err)
 	}
-	mode := func(f *os.File) string {
-		cmd := exec.Command("stty", "-g")
-		cmd.Stdin = f
-		data, err := cmd.Output()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(data)
-	}
-	before := mode(slave)
-	tty := OpenTerminal(slave, slave, slave, 2)
-	if tty == nil {
-		t.Fatal("PTY was rejected")
-	}
-	scanner := bufio.NewScanner(master)
-	feed := make(chan error, 1)
+	tt := &testTerminal{master: master, slave: slave, screen: vt.NewEmulator(80, 24)}
+	t.Cleanup(func() { tt.screen.Close() })
+	go func() { _, _ = io.Copy(master, tt.screen) }()
 	go func() {
-		for scanner.Scan() {
-			if strings.Contains(scanner.Text(), "enter start") {
-				_, err := master.WriteString("m")
-				feed <- err
+		var buf [4096]byte
+		for {
+			n, err := master.Read(buf[:])
+			tt.mu.Lock()
+			tt.raw.Write(buf[:n])
+			_, _ = tt.screen.Write(buf[:n])
+			tt.mu.Unlock()
+			if err != nil {
 				return
 			}
 		}
-		feed <- scanner.Err()
 	}()
-
-	done := make(chan any, 1)
-	go func() {
-		defer func() { done <- recover() }()
-		_, _ = tty.Run(New("test", fixtureRows(), nil), Services{
-			Models: func(string) ModelList { panic("model loader failed") },
-		})
-	}()
-	select {
-	case got := <-done:
-		if got != "model loader failed" {
-			t.Fatalf("recovered %v", got)
-		}
-	case <-time.After(4 * time.Second):
-		t.Fatal("terminal driver did not return")
-	}
-	if err := <-feed; err != nil {
-		t.Fatal(err)
-	}
-	if after := mode(slave); after != before {
-		t.Errorf("terminal after panic = %q, want %q", after, before)
-	}
+	return tt
 }
 
-func TestMenuPaintedLinesFitMinimumWidth(t *testing.T) {
-	rows := fixtureRows()
-	rows[0].Command.Start = []string{"agent", "--label", strings.Repeat("long argument ", 20)}
-	s := New(strings.Repeat("directory", 24), rows, nil)
-	for _, width := range []int{80, 100, 180} {
-		for _, line := range s.Frame(width, false, nil) {
-			if cells := render.DisplayWidth(line); cells > 79 {
-				t.Errorf("at %d columns, painted a line %d columns wide: %q", width, cells, line)
-			}
+func (tt *testTerminal) show(t *testing.T, want string) {
+	t.Helper()
+	deadline := time.Now().Add(4 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.mu.Lock()
+		got := tt.screen.String()
+		tt.mu.Unlock()
+		if strings.Contains(got, want) {
+			return
 		}
+		time.Sleep(5 * time.Millisecond)
 	}
-	s.Handle('m')
-	s.SetModels(ModelList{Models: []Model{{ID: strings.Repeat("id", 32), Label: strings.Repeat("label", 32)}}})
-	for _, line := range s.Frame(180, false, nil) {
-		if cells := render.DisplayWidth(line); cells > 79 {
-			t.Errorf("model picker painted a line %d columns wide: %q", cells, line)
-		}
+	t.Fatalf("screen missing %q", want)
+}
+
+func (tt *testTerminal) mode(t *testing.T) string {
+	t.Helper()
+	cmd := exec.Command("stty", "-g")
+	cmd.Stdin = tt.slave
+	data, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestTerminalRestoresAfterPanic(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		keys     string
+		services Services
+	}{
+		{"in a model lookup", "m", Services{Models: func(string) ModelList { panic("model loader failed") }}},
+		{"in a tab lookup", "l", Services{Tab: func(string) ([]Row, error) { panic("tab loader failed") }}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tt := openTestTerminal(t)
+			before := tt.mode(t)
+			tty := OpenTerminal(tt.slave, tt.slave, tt.slave, 2)
+			if tty == nil {
+				t.Fatal("PTY was rejected")
+			}
+			done := make(chan error, 1)
+			go func() {
+				_, err := tty.Run(New("test", fixtureRows(), []string{"claude"}), tc.services)
+				done <- err
+			}()
+			tt.show(t, "enter start")
+			if _, err := tt.master.WriteString(tc.keys); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case err := <-done:
+				if !errors.Is(err, tea.ErrProgramPanic) {
+					t.Errorf("Run error = %v, want a panic", err)
+				}
+			case <-time.After(4 * time.Second):
+				t.Fatal("the menu did not return after the panic")
+			}
+			if after := tt.mode(t); after != before {
+				t.Errorf("terminal after panic = %q, want %q", after, before)
+			}
+			tt.mu.Lock()
+			raw := tt.raw.String()
+			altScreen := tt.screen.IsAltScreen()
+			tt.mu.Unlock()
+			if altScreen || !strings.Contains(raw, "\x1b[?1049l") {
+				t.Error("the panic left the terminal on the alternate screen")
+			}
+		})
 	}
 }
