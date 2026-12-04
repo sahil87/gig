@@ -35,6 +35,7 @@ type failure struct {
 type errorBody struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	Field   string `json:"field,omitempty"`
 }
 
 // Success renders one success envelope. sources may be nil (list commands
@@ -46,9 +47,9 @@ func Success(result, sources any, warnings []string) ([]byte, error) {
 	return marshal(success{Schema, result, sources, warnings})
 }
 
-// Failure renders one error envelope.
-func Failure(code, message string) []byte {
-	out, _ := marshal(failure{Schema, errorBody{code, message}}) // plain strings cannot fail to encode
+// Failure renders one error envelope. An empty field is omitted.
+func Failure(code, message, field string) []byte {
+	out, _ := marshal(failure{Schema, errorBody{code, message, field}}) // plain strings cannot fail to encode
 	return out
 }
 
@@ -64,13 +65,19 @@ func marshal(v any) ([]byte, error) {
 type Error struct {
 	Code    string
 	Message string
+	Field   string
 }
 
 func (e *Error) Error() string { return e.Message }
 
 // Usage builds a usage error (exit 2).
 func Usage(format string, args ...any) error {
-	return &Error{CodeUsage, fmt.Sprintf(format, args...)}
+	return &Error{Code: CodeUsage, Message: fmt.Sprintf(format, args...)}
+}
+
+// FieldError builds an error that identifies the refused field.
+func FieldError(code, field, format string, args ...any) error {
+	return &Error{Code: code, Message: fmt.Sprintf(format, args...), Field: field}
 }
 
 // Classify returns the error code and exit status for err. An error that is

@@ -9,6 +9,7 @@ import (
 
 	"github.com/sahil87/gig/internal/clis"
 	"github.com/sahil87/gig/internal/config"
+	"github.com/sahil87/gig/internal/envelope"
 	"github.com/sahil87/gig/internal/roles"
 )
 
@@ -122,7 +123,8 @@ func (ed *Editor) editable(name string) (Preset, error) {
 		return Preset{}, checkMalformed(name, Preset{})
 	}
 	if isShippedName(name) {
-		return Preset{}, fmt.Errorf("%q is a shipped preset and cannot be changed; "+hintCopy, name, name)
+		return Preset{}, envelope.FieldError(envelope.CodeOperational, fieldName,
+			"%q is a shipped preset and cannot be changed; "+hintCopy, name, name)
 	}
 	if e, ok := ed.userEntry(name); ok {
 		return e.preset.clone(), nil
@@ -137,7 +139,7 @@ func (ed *Editor) SetField(name, path, value string) (Written, error) {
 		return Written{}, err
 	}
 	if value == "" {
-		return Written{}, emptyFieldValue(path)
+		return Written{}, f.emptyValue()
 	}
 	p, err := ed.editable(name)
 	if err != nil {
@@ -181,7 +183,7 @@ func (ed *Editor) Copy(from, to string, description *string) (Written, error) {
 	p.Description = copyDescriptionPrefix + from
 	if description != nil {
 		if *description == "" {
-			return Written{}, emptyFieldValue(fieldDescription)
+			return Written{}, (Field{top: fieldDescription}).emptyValue()
 		}
 		p.Description = *description
 	}
@@ -191,10 +193,10 @@ func (ed *Editor) Copy(from, to string, description *string) (Written, error) {
 // checkNewName refuses a target that is a shipped name or an existing user preset.
 func (ed *Editor) checkNewName(name string) error {
 	if isShippedName(name) {
-		return fmt.Errorf("%q is a shipped preset name and cannot be used", name)
+		return envelope.FieldError(envelope.CodeOperational, fieldName, "%q is a shipped preset name and cannot be used", name)
 	}
 	if ed.userExists(name) {
-		return fmt.Errorf("user preset %q already exists", name)
+		return envelope.FieldError(envelope.CodeOperational, fieldName, "user preset %q already exists", name)
 	}
 	return nil
 }
@@ -283,7 +285,7 @@ func (ed *Editor) commitMove(from, to string, moved Preset, repointed map[string
 // Remove deletes the user preset name. It refuses while another user preset
 // extends it, and clears the machine default (with a warning) when that named it.
 func (ed *Editor) Remove(name string) ([]string, error) {
-	if err := checkMalformed(name, Preset{}); err != nil {
+	if err := checkName(name); err != nil {
 		return nil, err
 	}
 	if isShippedName(name) || !ed.userExists(name) {
@@ -321,7 +323,7 @@ func (ed *Editor) extenders(name string) []string {
 // preset: the machine default applies in every directory, and a preset defined
 // only in one repo's gig.yaml exists only there.
 func (ed *Editor) Use(name string) error {
-	if err := checkMalformed(name, Preset{}); err != nil {
+	if err := checkName(name); err != nil {
 		return err
 	}
 	e, ok := ed.Presets.Entry(name)

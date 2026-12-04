@@ -145,11 +145,11 @@ func ParseJSON(data []byte) (Preset, error) {
 // the names a preset holds must follow the name rule.
 func (p Preset) checkStructure() error {
 	if p.Extends != "" && !roles.ValidName(p.Extends) {
-		return fmt.Errorf("extends %q is not a valid preset name", p.Extends)
+		return envelope.FieldError(envelope.CodeUsage, fieldExtends, "extends %q is not a valid preset name", p.Extends)
 	}
 	for _, r := range roleNames(p.Roles) {
 		if !roles.ValidName(r) {
-			return fmt.Errorf("roles: %q is not a valid role name", r)
+			return envelope.FieldError(envelope.CodeUsage, roleFieldPrefix+r, "roles: %q is not a valid role name", r)
 		}
 	}
 	return nil

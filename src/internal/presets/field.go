@@ -11,6 +11,8 @@ import (
 const (
 	fieldDescription = "description"
 	fieldExtends     = "extends"
+	fieldName        = "name"
+	roleFieldPrefix  = "roles."
 )
 
 // Field names one editable value of a preset: its description, its parent, or
@@ -56,8 +58,16 @@ func badField(path string) error {
 	return envelope.Usage("invalid field %q (use description, extends or <role>.<cli|model|effort>)", path)
 }
 
-func emptyFieldValue(path string) error {
-	return envelope.Usage("the value of %q must not be empty (use unset to remove it)", path)
+func roleField(role, field string) string {
+	return roleFieldPrefix + role + "." + field
+}
+
+func (f Field) emptyValue() error {
+	path, field := f.top, f.top
+	if f.top == "" {
+		path, field = f.role+"."+f.name, roleField(f.role, f.name)
+	}
+	return envelope.FieldError(envelope.CodeUsage, field, "the value of %q must not be empty (use unset to remove it)", path)
 }
 
 // apply sets the field to value on p.

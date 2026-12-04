@@ -86,24 +86,32 @@ func (ed *Editor) check(name string, p Preset, ns namespace) error {
 		return err
 	}
 	if isShippedName(name) {
-		return fmt.Errorf("%q is a shipped preset and cannot be changed", name)
+		return envelope.FieldError(envelope.CodeOperational, fieldName, "%q is a shipped preset and cannot be changed", name)
 	}
 	if err := ed.checkReferences(p); err != nil {
 		return err
 	}
 	if err := ed.checkExtends(name, p, ns); err != nil {
-		return err
+		return envelope.FieldError(envelope.CodeOperational, fieldExtends, "%v", err)
 	}
 	return ed.checkEffort(name, ns)
 }
 
-// checkMalformed covers what is wrong with the input itself.
-func checkMalformed(name string, p Preset) error {
+// checkName validates a preset name without assigning it to a write field.
+func checkName(name string) error {
 	if !roles.ValidName(name) {
 		return envelope.Usage("invalid preset name %q (letters, digits, _ and -; at most 64 characters, not starting with -)", name)
 	}
+	return nil
+}
+
+// checkMalformed covers what is wrong with the input itself.
+func checkMalformed(name string, p Preset) error {
+	if err := checkName(name); err != nil {
+		return envelope.FieldError(envelope.CodeUsage, fieldName, "%v", err)
+	}
 	if err := p.checkStructure(); err != nil {
-		return envelope.Usage("%v", err)
+		return err
 	}
 	for _, r := range roleNames(p.Roles) {
 		if err := checkModel(r, p.Roles[r].Model); err != nil {
@@ -114,11 +122,12 @@ func checkMalformed(name string, p Preset) error {
 }
 
 func checkModel(role, model string) error {
+	field := roleField(role, FieldModel)
 	if strings.ContainsAny(model, "\r\n") {
-		return envelope.Usage("roles.%s.model must be one line", role)
+		return envelope.FieldError(envelope.CodeUsage, field, "%s must be one line", field)
 	}
 	if n := utf8.RuneCountInString(model); n > MaxModelLen {
-		return envelope.Usage("roles.%s.model is %d characters; the limit is %d", role, n, MaxModelLen)
+		return envelope.FieldError(envelope.CodeUsage, field, "%s is %d characters; the limit is %d", field, n, MaxModelLen)
 	}
 	return nil
 }
@@ -127,11 +136,14 @@ func checkModel(role, model string) error {
 func (ed *Editor) checkReferences(p Preset) error {
 	for _, r := range roleNames(p.Roles) {
 		if !ed.knownRole(r) {
-			return fmt.Errorf("roles.%s: %q is not a known role (known: %s)", r, r, strings.Join(ed.knownRoles(), ", "))
+			field := roleFieldPrefix + r
+			return envelope.FieldError(envelope.CodeOperational, field, "%s: %q is not a known role (known: %s)",
+				field, r, strings.Join(ed.knownRoles(), ", "))
 		}
 		if cli := p.Roles[r].CLI; cli != "" {
 			if _, err := ed.CLIs.Lookup(cli); err != nil {
-				return fmt.Errorf("roles.%s.cli: %w", r, err)
+				field := roleField(r, FieldCLI)
+				return envelope.FieldError(envelope.CodeOperational, field, "%s: %v", field, err)
 			}
 		}
 	}
@@ -220,7 +232,7 @@ func effortRefusal(def *clis.Definition, role, effort string, modelEfforts []str
 	if def.Discover.Configured() {
 		hint = fmt.Sprintf(modelEffortsHintFormat, def.Name)
 	}
-	return fmt.Errorf(effortRefusalFormat,
+	return envelope.FieldError(envelope.CodeOperational, roleField(role, FieldEffort), effortRefusalFormat,
 		role, def.Name, effort, strings.Join(offers, ", "), hint)
 }
 

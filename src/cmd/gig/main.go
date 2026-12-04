@@ -132,7 +132,12 @@ func report(cmd *cobra.Command, err error, args []string, stdout, stderr *os.Fil
 	code, exit := envelope.Classify(err)
 	fmt.Fprintf(stderr, "gig: %s\n", err)
 	if jsonRequested(cmd, args) {
-		stdout.Write(envelope.Failure(code, err.Error()))
+		var tagged *envelope.Error
+		field := ""
+		if errors.As(err, &tagged) {
+			field = tagged.Field
+		}
+		stdout.Write(envelope.Failure(code, err.Error(), field))
 	}
 	return exit
 }
