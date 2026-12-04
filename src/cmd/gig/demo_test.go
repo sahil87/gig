@@ -416,7 +416,7 @@ func TestDemoSeedRoster(t *testing.T) {
 	}
 	requireDemoText(t, r.stdout, "### After (working tree)", "$ gig who worker\n",
 		"$ gig who --all\nROLE", "MODEL", "EFFORT", "\nworker ", "\nreview ", "$ gig clis\n")
-	_, usage, found := strings.Cut(r.stdout, "$ gig who nosuchrole\n")
+	_, usage, found := strings.Cut(r.stdout, "$ gig who --all worker\n")
 	if !found {
 		t.Fatalf("usage example is missing from:\n%s", r.stdout)
 	}
