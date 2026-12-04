@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -212,6 +213,68 @@ func TestDemoRigIsolation(t *testing.T) {
 	}
 }
 
+func TestDemoTranscriptEnvironment(t *testing.T) {
+	root := demoFixture(t, map[string]string{"x.demo": "env\n"})
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := runDemo(t, root, opts{env: []string{"TMPDIR=" + tmp}}, "x")
+	if r.exit != 0 {
+		t.Fatalf("exit = %d, stderr = %s", r.exit, r.stderr)
+	}
+	_, commandOutput, foundCommand := strings.Cut(r.stdout, "$ env\n")
+	dump, _, foundExit := strings.Cut(commandOutput, "\n[exit 0]\n")
+	if !foundCommand || !foundExit {
+		t.Fatalf("missing successful env command in:\n%s", r.stdout)
+	}
+	env := parseDemoEnv(t, dump)
+	home := env["HOME"]
+	if !strings.HasPrefix(home, tmp+string(os.PathSeparator)) || filepath.Base(home) != "home" {
+		t.Fatalf("HOME = %q, want a rig home under %s", home, tmp)
+	}
+	rig := filepath.Dir(home)
+	if pwd := env["PWD"]; pwd != "" && pwd != filepath.Join(rig, "work") {
+		t.Errorf("PWD = %q, want the rig's working directory", pwd)
+	}
+	// Bash contributes these variables even when started with env -i.
+	for _, name := range []string{"PWD", "SHLVL", "_"} {
+		delete(env, name)
+	}
+	want := map[string]string{
+		"HOME": home, "PATH": filepath.Join(rig, "bin") + ":/usr/bin:/bin",
+		"TERM": "xterm-256color", "LANG": "C.UTF-8", "NO_COLOR": "1",
+	}
+	if !maps.Equal(env, want) {
+		t.Errorf("demo environment = %q, want %q", env, want)
+	}
+	checkDemoScratchEmpty(t, tmp)
+}
+
+func parseDemoEnv(t *testing.T, dump string) map[string]string {
+	t.Helper()
+	env := make(map[string]string)
+	for _, line := range strings.Split(strings.TrimSuffix(dump, "\n"), "\n") {
+		name, value, ok := strings.Cut(line, "=")
+		if !ok {
+			t.Fatalf("invalid env line %q", line)
+		}
+		env[name] = value
+	}
+	return env
+}
+
+func checkDemoScratchEmpty(t *testing.T, tmp string) {
+	t.Helper()
+	entries, err := os.ReadDir(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("leftover scratch entries in %s: %v", tmp, entries)
+	}
+}
+
 // Only the named tools are visible to the script. The fixture can exercise
 // fallback behavior even on a machine with fab or VHS installed.
 func demoPath(t *testing.T) string {
@@ -286,13 +349,15 @@ func TestDemoBeforeBuildFailure(t *testing.T) {
 	commitDemo(t, root)
 	writeFile(t, main, demoFixtureMain)
 
-	r := runDemo(t, root, opts{}, "x", "--before", "HEAD")
+	tmp := t.TempDir()
+	r := runDemo(t, root, opts{env: []string{"TMPDIR=" + tmp}}, "x", "--before", "HEAD")
 	if r.exit != 0 {
 		t.Fatalf("exit = %d, stderr = %s", r.exit, r.stderr)
 	}
 	requireDemoText(t, r.stdout, "Before was not produced", "build failed",
 		"### After (working tree)", "fixture gig\n[exit 0]")
 	checkDemoWorktrees(t, root)
+	checkDemoScratchEmpty(t, tmp)
 }
 
 func TestDemoBeforeRejectsOptionAsRef(t *testing.T) {
