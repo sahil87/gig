@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,14 @@ stage_metrics:
     apply: {started_at: "2026-12-04T19:16:19Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T19:20:20Z"}
     review: {started_at: "2026-12-04T19:20:20Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T19:25:22Z"}
     hydrate: {started_at: "2026-12-04T19:25:22Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T19:26:01Z"}
-    ship: {started_at: "2026-12-04T19:26:01Z", driver: fab-fff, iterations: 1}
+    ship: {started_at: "2026-12-04T19:26:01Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T19:27:30Z"}
 prs:
     - https://github.com/sahil87/gig/pull/31
 base_branch: main
 true_impact:
-    added: 474
-    deleted: 132
-    net: 342
+    added: 504
+    deleted: 153
+    net: 351
     excluding:
         added: 127
         deleted: 125
@@ -49,10 +49,10 @@ true_impact:
         added: 109
         deleted: 107
         net: 2
-    computed_at: "2026-12-04T19:26:01Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-04T19:27:30Z"
+    computed_at_stage: ship
 change_type_source: explicit
 summary: Shipped role quick renamed to fast; quick is an unknown name with no alias
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-04T19:26:01Z
+last_updated: 2026-12-04T19:27:30Z
