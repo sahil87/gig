@@ -214,7 +214,7 @@ func presetWriteCmd(use, short, long, example string, args cobra.PositionalArgs,
 			}
 			if asJSON {
 				overlaid := *ctx
-				overlaid.presets = ctx.presets.WithUserPreset(w.View)
+				overlaid.presets = ctx.presets.AfterWrite(w)
 				warnings := append(overlaid.warnings(), w.Warnings...)
 				return emitPresetDocument(cmd, &overlaid, w.View, warnings)
 			}

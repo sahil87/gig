@@ -53,6 +53,9 @@ func (ed *Editor) knownRoles() []string {
 type Written struct {
 	View     View
 	Warnings []string
+
+	movedFrom string
+	repointed map[string]Preset
 }
 
 // Preset names that exist only as a hint in messages.
@@ -279,6 +282,7 @@ func (ed *Editor) commitMove(from, to string, moved Preset, repointed map[string
 	if err := os.Remove(ed.userPath(from)); err != nil {
 		return Written{}, err
 	}
+	w.movedFrom, w.repointed = from, repointed
 	return w, nil
 }
 

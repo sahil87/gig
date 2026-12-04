@@ -54,7 +54,7 @@ func emitPresetDocument(cmd *cobra.Command, ctx *lookupContext, view presets.Vie
 }
 
 func presetEffortOptions(def *clis.Definition, model string) []string {
-	if !def.TakesEffort() {
+	if len(def.Can.Effort) == 0 {
 		return []string{}
 	}
 	var modelEfforts []string

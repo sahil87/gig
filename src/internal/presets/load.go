@@ -34,9 +34,9 @@ type entry struct {
 }
 
 type loadWarning struct {
-	source   string
-	message  string
-	userPath string // separate user file, when replacing it clears this warning
+	source  string
+	message string
+	file    string // path of a file whose replacement clears this warning
 }
 
 // Set is every preset visible from one working directory: shipped, the repo's
@@ -52,6 +52,7 @@ type Set struct {
 
 	root         string
 	entries      map[string]*entry // every effective definition, usable or not
+	repoEntries  map[string]*entry // includes definitions shadowed by user presets
 	flat         map[string]Flat   // the usable ones, flattened
 	loadWarnings []loadWarning     // diagnostics from reading files, before flattening
 }
@@ -69,13 +70,12 @@ func Load(root, cwd string) (*Set, error) {
 	user := s.loadUser(filepath.Join(root, userDirName))
 	s.Machine = config.ReadMachine(root)
 	for _, message := range s.Machine.Warnings {
-		s.loadWarnings = append(s.loadWarnings, loadWarning{message: message})
+		s.loadWarnings = append(s.loadWarnings, loadWarning{message: message, file: s.Machine.Path})
 	}
-	var repo map[string]*entry
 	if cwd != "" {
-		repo = s.loadRepo(cwd)
+		s.repoEntries = s.loadRepo(cwd)
 	}
-	for _, layer := range []map[string]*entry{repo, user} { // later layers win a name
+	for _, layer := range []map[string]*entry{s.repoEntries, user} { // later layers win a name
 		for name, e := range layer {
 			s.entries[name] = e
 		}
@@ -160,7 +160,7 @@ func (s *Set) loadUser(dir string) map[string]*entry {
 			p, err := readUserFile(path)
 			if err != nil {
 				s.loadWarnings = append(s.loadWarnings, loadWarning{
-					source: SourceUser, message: fmt.Sprintf("skipping %s: %v", path, err), userPath: path,
+					source: SourceUser, message: fmt.Sprintf("skipping %s: %v", path, err), file: path,
 				})
 				continue
 			}
@@ -197,18 +197,36 @@ func (s *Set) flattenAll() {
 	}
 }
 
-// WithUserPreset returns a copy resolving a validated user preset in the
-// current directory. The view can describe either a saved preset or a draft.
-func (s *Set) WithUserPreset(view View) *Set {
+// AfterWrite returns the preset set and warnings as they are after a write
+// or as they would be after saving a checked draft.
+func (s *Set) AfterWrite(w Written) *Set {
+	view := w.View
 	next := *s
 	next.entries = maps.Clone(s.entries)
+	var updatedConfig string
+	if from := w.movedFrom; from != "" {
+		if repo := s.repoEntries[from]; repo != nil {
+			next.entries[from] = repo
+		} else {
+			delete(next.entries, from)
+		}
+		for name, p := range w.repointed {
+			repointed := *s.entries[name]
+			repointed.preset = p
+			next.entries[name] = &repointed
+		}
+		if s.IsDefault(from) {
+			updatedConfig = s.Machine.Path
+			next.Machine = config.Machine{Preset: view.Name, Path: updatedConfig}
+		}
+	}
 	next.entries[view.Name] = &entry{
 		preset: Preset{Description: view.Description, Extends: view.Extends, Roles: maps.Clone(view.Roles)},
 		source: SourceUser,
 		path:   view.Path,
 	}
 	next.loadWarnings = slices.DeleteFunc(slices.Clone(s.loadWarnings), func(warning loadWarning) bool {
-		return warning.userPath != "" && warning.userPath == view.Path
+		return warning.file != "" && (warning.file == view.Path || warning.file == updatedConfig)
 	})
 	next.flattenAll()
 	return &next

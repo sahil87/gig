@@ -93,8 +93,9 @@ Built so far:
   copies a preset with the given description. Writes save atomically.
   `gig preset show <name> --json` and successful preset edits return the raw
   preset, `editable`, resolved role picks (`applies`) and the effort choices
-  (`options`) from the CLI definition and the cached model list (`gig models`)
-  for each role's model. Field-specific refusals include `error.field`.
+  (`options`). For CLIs that declare `can.effort`, the choices include those
+  levels and any additional levels for the role's model in the cached model list
+  (`gig models`). Field-specific refusals include `error.field`.
 
 `gig` reads no preference from environment variables (the model cache's state
 directory aside). One-launch overrides are `--preset` (`-p`), `--cli` (`-c`),

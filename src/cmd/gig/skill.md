@@ -17,7 +17,7 @@ People and tools such as `fab` and `hexokit` use the same commands. Generate she
   The read-only report includes every check. Exit 1 if any check fails, 0 otherwise.
 - `gig preset ls` lists presets. `gig preset show <name>` shows one as written.
   `use <name>` and `use --clear` set or clear the default. `put <name> [--check]`
-  replaces a preset from JSON on stdin. `--check` validates and previews without saving.
+  replaces a preset from one UTF-8 JSON object on stdin. `--check` previews without saving.
   `set <name> <field> <value>` and `unset <name> <field>` edit one field. `mv` renames, `rm` removes.
   `cp <from> <to> [--description <text>]` defaults to `Copy of <from>`. All take `--json`.
 - `gig role ls|add <name> --by <tool> [--about T]|rm <name> --by <tool>` — list
@@ -104,7 +104,7 @@ Exit 0 if any CLI answered, else 1. `who`, `start`, `run` never discover.
 - `gig preset ls --json` lists `{name, source: shipped|user|repo, path?, description, extends?, default}`.
   `show`, `put` (including `--check`), `set`, `unset`, `cp` and `mv` return the raw
   preset, `editable` for user presets, resolved picks in `applies` and `options.<role>.efforts`
-  from the definition and cache (`[]` for a CLI without effort support). `use` gives `{preset}`, `rm` gives `{name, removed}`.
+  from `can.effort` and the model cache (`[]` when `can.effort` is empty). `use` gives `{preset}`, `rm` gives `{name, removed}`.
 - `role ls` gives `[{name, source: shipped|registered, by, about}]` (`add` the entry,
   `rm` `{name, by, removed}`). `hook ls` and `add` give `{name, argv, path}` (`rm` `{name, removed}`).
 - `gig models --json` puts an array of `{cli, discovery, from: discovered|cache|
