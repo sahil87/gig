@@ -107,19 +107,19 @@
 ### Functional Completeness
 
 - [x] A-001 R1: Only an eligible, error-free bare invocation enters the menu.
-- [ ] A-002 R2: Table navigation and model and effort choices obey the specified keys and lifetimes. The binary ignores Ctrl-C with a lock modifier, keypad arrows, keypad Enter, and U+FFFD in the model filter.
+- [ ] A-002 R2: Table navigation and model and effort choices obey the specified keys and lifetimes. With Caps Lock reported by the terminal, `m` leaves the table open. The picker also drops a typed nonbreaking space and changes a keypad decimal comma to a period.
 - [x] A-003 R3: Frames show the required cues and command previews within the terminal width; wide symbols such as U+2615 are measured as two cells; the model list header keeps the CLI, count and source visible for a 64-character role.
-- [ ] A-004 R4: The menu is drawn by Bubble Tea on the alternate screen on stderr; the normal screen is unchanged after the menu closes and the terminal is restored on every exit path (R4a-R4c). Ctrl-C reported with Num Lock or Caps Lock leaves the alternate screen active. Ordinary Ctrl-C restores the terminal and exits 130.
+- [ ] A-004 R4: The menu is drawn by Bubble Tea on the alternate screen on stderr; the normal screen is unchanged after the menu closes and the terminal is restored on every exit path (R4a-R4c). A terminal sending `q` with Caps Lock leaves gig running in raw mode on the alternate screen. Sending the same key without Caps Lock restores the terminal, prints the roster and exits 0.
 - [x] A-005 R5: The menu uses the shared roster, start, and on-demand model paths.
 - [x] A-006 R6: Help, the synchronized skill, the README and design references describe the shipped behavior.
 
-- [ ] A-023 R4: Pressing `m` never freezes the menu: a loading line shows while the lookup runs, Esc and Ctrl-C work during it, and a late result is dropped (R4e). Ctrl-C with a lock modifier leaves the loading screen open. The lookup starts before Bubble Tea executes the returned command.
+- [x] A-023 R4: Pressing `m` never freezes the menu: a loading line shows while the lookup runs, Esc and Ctrl-C work during it, and a late result is dropped (R4e).
 - [x] A-024 R4: The hand-written inline driver and its tests are gone; no cursor-up or erase arithmetic remains in `src/internal/menu` (R4a).
 
-- [x] A-025 R1: The menu opens in a 60-column window with every key in the legend visible, and a window below the minimum gets the roster preceded by a stderr line naming the needed and the measured size; off-terminal output is unchanged.
+- [ ] A-025 R1: The menu opens in a 60-column window with every key in the legend visible, and a window below the minimum gets the roster preceded by a stderr line naming the needed and the measured size; off-terminal output is unchanged. With five roles, an 80×17 terminal reports a minimum of 60×18. At exactly 60×18 gig falls back again because the wrapped legend requires 19 rows.
 
-- [ ] A-026 R4: Keys are normalised once before mapping: keypad arrows, Enter and digits act as their main-block keys, lock-state bits never change what a key does, a chord is inert unless explicitly bound, Ctrl-C cancels from both views under every lock state, and valid U+FFFD reaches the filter (R4f).
-- [ ] A-027 R4: Building the command for `m` starts no discovery and writes no cache; the lookup runs when Bubble Tea executes the command (R4e).
+- [ ] A-026 R4: Keys are normalised once before mapping: keypad arrows, Enter and digits act as their main-block keys, lock-state bits never change what a key does, a chord is inert unless explicitly bound, Ctrl-C cancels from both views under every lock state, and valid U+FFFD reaches the filter (R4f). Caps Lock disables letter bindings in the table. The filter overwrites terminal-supplied keypad text, drops U+00A0 and loses a valid U+FFFD immediately following a malformed UTF-8 prefix.
+- [x] A-027 R4: Building the command for `m` starts no discovery and writes no cache; the lookup runs when Bubble Tea executes the command (R4e).
 
 ### Behavioral Correctness
 
@@ -172,4 +172,4 @@
 
 ## Deletion Candidates
 
-- `lookupAnswer` and the forwarding goroutine in `src/internal/menu/program.go:210` — Bubble Tea runs the lookup command asynchronously and handles command panics. The command can call the model service directly and return its result.
+- `src/internal/menu/state.go:278` — The single-rune filter insertion repeats the append in `State.Type` with a different Unicode rule. Routing decoded text through `State.Type` lets this branch be removed.

@@ -7,7 +7,7 @@ issues: []
 progress:
     intake: done
     apply: done
-    review: active
+    review: failed
     hydrate: pending
     ship: pending
     review-pr: pending
@@ -15,7 +15,7 @@ plan:
     generated: true
     task_count: 10
     acceptance_count: 27
-    acceptance_completed: 22
+    acceptance_completed: 23
 confidence:
     certain: 16
     confident: 10
@@ -51,4 +51,4 @@ true_impact:
     computed_at_stage: apply
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-04T05:41:46Z
+last_updated: 2026-12-04T05:48:33Z
