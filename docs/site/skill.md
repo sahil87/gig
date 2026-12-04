@@ -23,7 +23,7 @@ People and tools such as `fab` and `hexokit` use the same commands. Generate she
 - `gig role ls|add <name> --by <tool> [--about T]|rm <name> --by <tool>` — list
   roles; register or remove a tool's role. `gig hook ls|add <name> -- <argv…>|rm
   <name>` — list, register or remove context hooks. All take `--json`.
-- `gig models [cli] [--refresh] [--json]` — a summary row per CLI; `gig models <cli>` or `--json` lists models and efforts.
+- `gig models [cli] [--cached | --refresh] [--json]` gives one summary row per CLI. `gig models <cli>` or `--json` lists models and efforts.
 
 ## Presets
 
@@ -68,9 +68,9 @@ unlisted values only if the CLI lists effort levels. A CLI that takes no effort 
 Without `--preset`, lookups and launches ask hooks in name order once per role.
 Hooks run directly in your directory and environment with
 `{"role":"<role>","cwd":"<dir>"}` plus a newline on stdin. A hook prints
-`{"preset":"<name>","source":"<one line>"}`; the first usable answer wins. Each
-gets 300 ms, then its process group is killed. One with nothing to say is silent;
-one that fails, times out, is missing or answers badly is skipped with a warning.
+`{"preset":"<name>","source":"<one line>"}` or selects the built-in preset with `{"builtin":true,"source":"<one line>"}`.
+The first usable answer wins. Each hook gets 300 ms before gig kills its process group.
+A hook with nothing to say is silent. Failed, missing, or invalid hooks warn and are skipped.
 
 `gig role add <name> --by <tool>` writes `~/.config/gig/roles.d/<tool>.yaml`
 (`roles: {<name>: {about?}}`). A role stays known until every tool removes it. A shipped
@@ -83,10 +83,10 @@ claude|codex|kimi}` (its settings, or `codex debug models`) or `{argv: [cmd,
 args…]}` (no shell or placeholders, 3 s limit, prints a JSON array of `{id,
 label?, efforts?, default?}`); `extends` inherits it, `{}` switches it off.
 `gig models` caches each answer 24 h in `$XDG_STATE_HOME/gig/models/` (absolute
-only, else `~/.local/state/gig/`); `--refresh` or a changed `discover` asks again.
-A definition's `roles` models are always listed; with no `discover`, or when it
-fails (a warning; an older cache entry is served if any), they are all it lists.
-Exit 0 if any CLI answered, else 1. `who`, `start`, `run` never discover.
+only, else `~/.local/state/gig/`). `--refresh` or a changed `discover` asks again.
+With `--cached`, gig reads a fresh matching entry as `cache`, an older one as `stale-cache`, or the definition as `definition`.
+Definition models are always listed. Failed discovery warns and serves an older matching entry if available.
+Exit 0 if any CLI answered (always with `--cached` for known CLIs), else 1. `who`, `start`, `run` never discover.
 
 ## Output contract
 
@@ -101,10 +101,10 @@ Exit 0 if any CLI answered, else 1. `who`, `start`, `run` never discover.
   `cli`; the first layer that sets a field wins, shadowed values stay. `hook`,
   `config` and `repo` always appear (`set: {}` if nothing is named); `hook` has
   `name`, `detail` (its `source` text), `set.preset`; `repo.path` needs a gig.yaml.
-- `gig preset ls --json` lists `{name, source: shipped|user|repo, path?, description, extends?, default}`.
-  `show`, `put` (including `--check`), `set`, `unset`, `cp` and `mv` return the raw
-  preset, `editable` for user presets, resolved picks in `applies` and `options.<role>.efforts`
-  from `can.effort` and the model cache (`[]` when `can.effort` is empty). `use` gives `{preset}`, `rm` gives `{name, removed}`.
+- `gig preset ls --json` lists `{name, source: shipped|user|repo, path?, description, extends?, default, builtin}`.
+  `builtin` marks the fallback preset. `default` marks the machine default. `use` gives `{preset}`, `rm` gives `{name, removed}`.
+  `show`, `put` (including `--check`), `set`, `unset`, `cp` and `mv` return the raw preset, `editable` for user presets,
+  resolved `applies` and `options.<role>.efforts` from `can.effort` and the model cache (`[]` when `can.effort` is empty).
 - `role ls` gives `[{name, source: shipped|registered, by, about}]` (`add` the entry,
   `rm` `{name, by, removed}`). `hook ls` and `add` give `{name, argv, path}` (`rm` `{name, removed}`).
 - `gig models --json` puts an array of `{cli, discovery, from: discovered|cache|
