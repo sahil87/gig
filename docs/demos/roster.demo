@@ -1,0 +1,6 @@
+# The roster, one role, installed CLIs, and a usage error.
+gig
+gig who worker
+gig who --all
+gig clis
+gig who --all worker
