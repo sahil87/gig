@@ -10,8 +10,8 @@ that tools and people ask the same question the same way.
 
 **Status: lookup, presets, launching, hooks, roles and models.** `gig who`
 answers the question, `gig clis` lists the agent CLIs it knows, `gig models`
-lists the models each one offers, `gig preset` manages the presets that assign
-them to roles, `gig start` and `gig run` launch the agent, `gig hook` registers
+summarises the models each one offers (`gig models <cli>` lists them),
+`gig preset` manages the presets that assign them to roles, `gig start` and `gig run` launch the agent, `gig hook` registers
 the context hooks that name a preset for where you are, and `gig role` lets a
 tool register the roles it uses. The design is in
 [`fab/plans/`](https://github.com/sahil87/gig/tree/main/fab/plans).
