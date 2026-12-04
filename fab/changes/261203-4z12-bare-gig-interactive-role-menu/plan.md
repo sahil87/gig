@@ -37,7 +37,13 @@
 - **R4b. Alternate screen, on stderr.** The menu SHALL run on the terminal's alternate screen, drawing on stderr and reading stdin. Every byte the menu draws SHALL fall between entering and leaving the alternate screen, so the normal screen (the text above and below the prompt, and the line the cursor is on) is exactly as it was when the menu closes. stdout SHALL receive nothing while the menu is up.
 - **R4c. Exit paths.** Table `q` and Esc SHALL leave the alternate screen, restore the terminal, then print the roster on stdout and the hint on stderr, exit 0. Ctrl-C SHALL do the same with exit 130. Enter SHALL leave the alternate screen and restore the terminal completely (cooked mode, cursor visible) before the launch replaces gig, so the agent observes the original terminal mode and gig's PID. A catchable stop signal SHALL restore the terminal and exit 128 plus the signal number. A panic SHALL NOT leave the terminal in raw mode or on the alternate screen.
 - **R4d. Size.** Eligibility is unchanged (R1). The frame SHALL use the current window width (the 79-column cap is removed). A resize SHALL repaint at the new size. A resize below the minimum SHALL close the menu as `q` does (roster, hint, exit 0) and start no agent, including when Enter arrives immediately after the resize: the size in force is checked before a key acts.
-- **R4e. The model list does not freeze the menu.** Pressing `m` SHALL start the model lookup as a Bubble Tea command and return at once. While it runs, the list SHALL show a loading line with a spinner; Esc (back to the table) and Ctrl-C SHALL work during loading, and a result that arrives after the user went back SHALL be dropped. Sources, warnings and the empty case are unchanged.
+- **R4e. The model list does not freeze the menu.** Pressing `m` SHALL start the model lookup as a Bubble Tea command and return at once. *(Clarified in rework cycle 3.)* The lookup SHALL begin when Bubble Tea runs that command, not when `Update` builds it: constructing the command starts no discovery and writes no cache, and the command returns the loaded-models message itself. While it runs, the list SHALL show a loading line with a spinner; Esc (back to the table) and Ctrl-C SHALL work during loading, and a result that arrives after the user went back SHALL be dropped. Sources, warnings and the empty case are unchanged.
+
+- **R4f. Keys are normalised once, then mapped.** *(Added in rework cycle 3, after three reviews each found another input variant.)* Every key message SHALL pass through one normalisation step before any binding is consulted, in this order: (1) lock-state modifier bits (Caps Lock, Num Lock, Scroll Lock) are cleared; (2) keypad key codes are mapped to their main-block equivalents (arrows, Enter, digits, and the printable keypad characters as text); (3) a key that still carries Ctrl, Alt, Meta, Super or Hyper is inert unless it is an explicit binding (Ctrl-C to cancel, Ctrl-H as Backspace). Shift is not a chord modifier. Bindings are then looked up by the normalised key alone, in the table and in the model list. Text typed into the filter is whatever valid UTF-8 the terminal delivered, including U+FFFD when it arrives as a valid encoding; only malformed input is dropped. Ctrl-C SHALL cancel from either view under every lock-state combination: terminal restored, roster and hint printed, exit 130.
+
+- **GIVEN** a menu open on a terminal that reports Num Lock with every key
+- **WHEN** keypad Down is pressed, then Ctrl-C
+- **THEN** the role cursor moves down one row, then the menu closes with the roster, the hint and exit 130.
 
 - **GIVEN** a terminal with a marker line above the prompt and another below it
 - **WHEN** bare `gig` opens the menu, the cursor is moved, the window is resized within the eligible range, and `q` is pressed
@@ -78,9 +84,9 @@
 
 - [x] T002 Implement the pure menu state and key actions in `src/internal/menu/state.go`. <!-- R2 --> <!-- rework: cycle 2: an empty entry in can.effort makes later efforts unreachable (state.go:200) -->
 - [x] T003 Implement table and model frames in `src/internal/menu/frame.go` using shared widths and escaping in `src/internal/render/render.go`. <!-- R3 --> <!-- rework: Bubble Tea review 2: a 64-character preset name hides the source on the preset detail line at 60 columns (frame.go:113); sweep every frame line for required fields lost to long names at the minimum width -->
-- [x] T004 Implement terminal eligibility, key decoding and inline cleanup in `src/internal/menu/terminal_unix.go` and `src/internal/menu/keys.go`, with x/term in `src/go.mod`. <!-- R4 --> <!-- rework: Bubble Tea review 2: Ctrl+Enter and Alt+Enter launch (keys.go:43); shutdown waits on a lookup blocked in a file read (program.go:117) -->
+- [x] T004 Implement terminal eligibility, key decoding and inline cleanup in `src/internal/menu/terminal_unix.go` and `src/internal/menu/keys.go`, with x/term in `src/go.mod`. <!-- R4 --> <!-- rework: cycle 3 (plan revised): start the model lookup inside the returned tea.Cmd per clarified R4e (program.go:213), keeping cancellation, reaping and the request id -->
 
-- [x] T007 Tests first for the replaced R4 and the R3 additions, committed before the code: unit tests for the Bubble Tea model in `src/internal/menu` (key message to action, window-size message, the loading state and a dropped late result) and PTY tests in `src/cmd/gig/menu_test.go` (alternate screen entered before any menu text and left before roster, hint or launch; no menu text outside it; nothing on stdout while the menu is up; exit codes for `q`, Esc, Ctrl-C and a stop signal; the fake agent sees cooked mode and gig's PID; a resize below the minimum, with and without an immediate Enter, starts no agent; a slow model lookup does not block Esc). Remove the tests that pinned the inline driver (79-column lines, row-by-row erase, the finite-height scrollback model). Add width cases for U+2615 and the 64-character role header. <!-- R4 --> <!-- rework: Bubble Tea review 2: the PTY harness in terminal_unix_test.go:30-87 duplicates src/cmd/gig/menu_test.go:35-136; share one fixture -->
+- [x] T007 Tests first for the replaced R4 and the R3 additions, committed before the code: unit tests for the Bubble Tea model in `src/internal/menu` (key message to action, window-size message, the loading state and a dropped late result) and PTY tests in `src/cmd/gig/menu_test.go` (alternate screen entered before any menu text and left before roster, hint or launch; no menu text outside it; nothing on stdout while the menu is up; exit codes for `q`, Esc, Ctrl-C and a stop signal; the fake agent sees cooked mode and gig's PID; a resize below the minimum, with and without an immediate Enter, starts no agent; a slow model lookup does not block Esc). Remove the tests that pinned the inline driver (79-column lines, row-by-row erase, the finite-height scrollback model). Add width cases for U+2615 and the 64-character role header. <!-- R4 --> <!-- rework: cycle 3: bound the wait for the discovery PID file and report the terminal output on timeout (cmd/gig/menu_test.go:557) -->
 
 ### Phase 3: Integration
 
@@ -94,21 +100,26 @@
 
 - [x] T009 Window size, tests first: lower the minimum width to 60 columns; wrap the key legend onto a second line when it does not fit, in both the table and the model list, and count that line in the minimum height; print `the menu needs a window of at least <W>x<H>; this one is <w>x<h>` on stderr before the hint line when the menu is refused or closed for size on an otherwise eligible terminal. Update the tests that pinned 80 columns. Mention the minimum size in the root help or the README where the menu is described. <!-- R1 -->
 
+- [x] T010 Key normalisation per R4f, tests first: one function in `src/internal/menu/keys.go` that normalises a Bubble Tea key message (lock bits, keypad codes, chord rule) before the table and model-list bindings are consulted, replacing the per-key modifier checks. One table-driven test over the matrix: every acting key (arrows, h/j/k/l, digits, Enter, m, e, x, q, Esc, Backspace, typed text) x {main block, keypad variant where one exists} x {no lock, Caps Lock, Num Lock, both} x {no chord, Ctrl, Alt, Meta}, in the table and in the model list, asserting the action taken; plus Ctrl-C under every lock combination from both views, and U+FFFD delivered as valid UTF-8 through Bubble Tea's own input path. <!-- R4 -->
+
 ## Acceptance
 
 ### Functional Completeness
 
 - [x] A-001 R1: Only an eligible, error-free bare invocation enters the menu.
-- [ ] A-002 R2: Table navigation and model and effort choices obey the specified keys and lifetimes. In the PTY, both Ctrl+Enter and Alt+Enter started the selected agent. The reference ignores both chords.
-- [ ] A-003 R3: Frames show the required cues and command previews within the terminal width; wide symbols such as U+2615 are measured as two cells; the model list header keeps the CLI, count and source visible for a 64-character role. At 60 columns, a 64-character preset name fills the detail line and hides its source.
-- [x] A-004 R4: The menu is drawn by Bubble Tea on the alternate screen on stderr; the normal screen is unchanged after the menu closes and the terminal is restored on every exit path (R4a-R4c).
+- [ ] A-002 R2: Table navigation and model and effort choices obey the specified keys and lifetimes. The binary ignores Ctrl-C with a lock modifier, keypad arrows, keypad Enter, and U+FFFD in the model filter.
+- [x] A-003 R3: Frames show the required cues and command previews within the terminal width; wide symbols such as U+2615 are measured as two cells; the model list header keeps the CLI, count and source visible for a 64-character role.
+- [ ] A-004 R4: The menu is drawn by Bubble Tea on the alternate screen on stderr; the normal screen is unchanged after the menu closes and the terminal is restored on every exit path (R4a-R4c). Ctrl-C reported with Num Lock or Caps Lock leaves the alternate screen active. Ordinary Ctrl-C restores the terminal and exits 130.
 - [x] A-005 R5: The menu uses the shared roster, start, and on-demand model paths.
-- [ ] A-006 R6: Help, the synchronized skill, the README and design references describe the shipped behavior. The design study says the menu writes no file. A successful lookup on a cold cache writes the model list to disk.
+- [x] A-006 R6: Help, the synchronized skill, the README and design references describe the shipped behavior.
 
-- [ ] A-023 R4: Pressing `m` never freezes the menu: a loading line shows while the lookup runs, Esc and Ctrl-C work during it, and a late result is dropped (R4e). Ctrl+C during a blocked model-settings read leaves gig waiting beyond the discovery timeout. It exits 130 only when the read completes.
+- [ ] A-023 R4: Pressing `m` never freezes the menu: a loading line shows while the lookup runs, Esc and Ctrl-C work during it, and a late result is dropped (R4e). Ctrl-C with a lock modifier leaves the loading screen open. The lookup starts before Bubble Tea executes the returned command.
 - [x] A-024 R4: The hand-written inline driver and its tests are gone; no cursor-up or erase arithmetic remains in `src/internal/menu` (R4a).
 
 - [x] A-025 R1: The menu opens in a 60-column window with every key in the legend visible, and a window below the minimum gets the roster preceded by a stderr line naming the needed and the measured size; off-terminal output is unchanged.
+
+- [ ] A-026 R4: Keys are normalised once before mapping: keypad arrows, Enter and digits act as their main-block keys, lock-state bits never change what a key does, a chord is inert unless explicitly bound, Ctrl-C cancels from both views under every lock state, and valid U+FFFD reaches the filter (R4f).
+- [ ] A-027 R4: Building the command for `m` starts no discovery and writes no cache; the lookup runs when Bubble Tea executes the command (R4e).
 
 ### Behavioral Correctness
 
@@ -126,7 +137,7 @@
 ### Edge Cases & Error Handling
 
 - [x] A-014 R2: Tab errors and empty model results remain navigable.
-- [ ] A-015 R4: A resize below the minimum closes the menu to the roster with exit 0 and starts no agent, including when Enter follows immediately (R4d). During a blocked model-settings read, shrinking the window leaves gig waiting. The size notice, roster and exit arrive only after the read completes.
+- [x] A-015 R4: A resize below the minimum closes the menu to the roster with exit 0 and starts no agent, including when Enter follows immediately (R4d).
 - [x] A-016 R5: Discovery and launch failures retain their existing fallback or diagnostic behavior.
 
 ### Security
@@ -155,8 +166,10 @@
 | 8 | Confident | Use shell dollar quoting for typed arguments containing terminal control bytes | Displaying the raw bytes would let them affect the terminal and ordinary cell escapes would change the argument | S:60 R:90 A:80 D:65 |
 | 9 | Certain | The terminal layer is Bubble Tea on the alternate screen; the inline driver and its accepted limitation are dropped. Binary size is not a concern; the experience at the terminal is | Decided by the user on 4 December 2026 after the fourth review failed, choosing between Bubble Tea and an own driver on the alternate screen | S:95 R:70 A:90 D:90 |
 
-9 assumptions (1 certain, 7 confident, 1 tentative, 0 unresolved).
+| 10 | Confident | Key handling is specified as one normalisation step (lock bits, keypad codes, chord rule) with a full test matrix, not as per-key checks | Three consecutive reviews each found another input variant (modifier chords, then lock bits and keypad codes); two rounds of spot fixes did not close the class, and the second introduced the Ctrl-C regression | S:60 R:90 A:80 D:70 |
+
+10 assumptions (1 certain, 8 confident, 1 tentative, 0 unresolved).
 
 ## Deletion Candidates
 
-- `testTerminal` in `src/internal/menu/terminal_unix_test.go:23` — the panic tests can reuse a shared version of the PTY capture in `src/cmd/gig/menu_test.go:35`, eliminating the second emulator read loop, screen polling and terminal-mode helper.
+- `lookupAnswer` and the forwarding goroutine in `src/internal/menu/program.go:210` — Bubble Tea runs the lookup command asynchronously and handles command panics. The command can call the model service directly and return its result.

@@ -6,9 +6,9 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/sahil87/gig/internal/proc"
 )
@@ -74,14 +74,6 @@ type (
 	stopSignal struct{ sig syscall.Signal }
 )
 
-// lookupAnswer is what a model lookup goroutine hands back: its list, or the
-// panic it stopped with, which is raised again where Bubble Tea recovers it.
-type lookupAnswer struct {
-	list     ModelList
-	panicked bool
-	value    any
-}
-
 // program is the Bubble Tea model of the menu. The state machine decides
 // what each key does; the program carries out the actions, follows the
 // window size and keeps the frame its View returns.
@@ -91,6 +83,7 @@ type program struct {
 	color         bool
 	measure       func() (width, height int, err error)
 	width, height int
+	text          utf8Input
 	lines         []string
 	done          bool
 	result        Result
@@ -145,7 +138,12 @@ func (p *program) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// in place of a dimension of 0.
 		return p, p.remeasure()
 	case tea.KeyPressMsg:
+		p.text.reset()
 		return p, p.press(msg)
+	case uv.UnknownEvent:
+		if key, ok := p.text.add(string(msg)); ok {
+			return p, p.press(key)
+		}
 	case modelsLoaded:
 		if p.state.ModelsLoaded(msg.request, msg.list) {
 			return p, p.refresh()
@@ -172,16 +170,15 @@ func (p *program) press(msg tea.KeyPressMsg) tea.Cmd {
 	if cmd := p.remeasure(); p.done {
 		return cmd
 	}
-	if utf8.RuneCountInString(msg.Text) > 1 && !isChord(msg) {
-		// One key that types several runes, such as an emoji with a modifier.
-		p.state.Type(msg.Text)
-		return p.refresh()
-	}
-	key, ok := keyOf(msg)
+	in, ok := normalise(msg)
 	if !ok {
 		return nil
 	}
-	return p.act(p.state.Handle(key))
+	if in.text != "" {
+		p.state.Type(in.text)
+		return p.refresh()
+	}
+	return p.act(p.state.Handle(in.key))
 }
 
 func (p *program) act(action Action) tea.Cmd {
@@ -205,26 +202,13 @@ func (p *program) act(action Action) tea.Cmd {
 	return p.refresh()
 }
 
-// lookup starts a model lookup that shutdown can end, and returns the
-// command that delivers its answer.
+// lookup returns the command that runs a model lookup. The lookup begins when
+// Bubble Tea runs the command, outside the event loop, which also recovers a
+// panic in it and restores the terminal. It runs under the program's context
+// and reaper, so shutdown can end it without waiting for it.
 func (p *program) lookup(cli string, request int) tea.Cmd {
-	answer := make(chan lookupAnswer, 1)
 	models, ctx, reaper := p.services.Models, p.lookupCtx, &p.reaper
-	go func() {
-		defer func() {
-			if r := recover(); r != nil {
-				answer <- lookupAnswer{panicked: true, value: r}
-			}
-		}()
-		answer <- lookupAnswer{list: models(ctx, reaper, cli)}
-	}()
-	return func() tea.Msg {
-		a := <-answer
-		if a.panicked {
-			panic(a.value)
-		}
-		return modelsLoaded{request, a.list}
-	}
+	return func() tea.Msg { return modelsLoaded{request, models(ctx, reaper, cli)} }
 }
 
 func spin(request int) tea.Cmd {
