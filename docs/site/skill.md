@@ -15,11 +15,11 @@ People and tools such as `fab` and `hexokit` use the same commands. Generate she
   JSON includes boolean `installed`. `gig clis show <name>` prints the flattened definition.
 - `gig doctor [--json]` checks the local setup and shows how gig picked the session preset.
   The read-only report includes every check. Exit 1 if any check fails, 0 otherwise.
-- `gig preset ls|show <name>` — presets with source and the machine default; one
-  as written. `use <name>` / `use --clear` set or clear the default. `put <name>`
-  creates or replaces one from JSON on stdin; `set <name> <field> <value>`,
-  `unset <name> <field>` edit a field (`description`, `extends`,
-  `<role>.cli|model|effort`); `cp`, `mv`, `rm`. All take `--json`.
+- `gig preset ls` lists presets. `gig preset show <name>` shows one as written.
+  `use <name>` and `use --clear` set or clear the default. `put <name> [--check]`
+  replaces a preset from JSON on stdin. `--check` validates and previews without saving.
+  `set <name> <field> <value>` and `unset <name> <field>` edit one field. `mv` renames, `rm` removes.
+  `cp <from> <to> [--description <text>]` defaults to `Copy of <from>`. All take `--json`.
 - `gig role ls|add <name> --by <tool> [--about T]|rm <name> --by <tool>` — list
   roles; register or remove a tool's role. `gig hook ls|add <name> -- <argv…>|rm
   <name>` — list, register or remove context hooks. All take `--json`.
@@ -40,11 +40,11 @@ Both hybrid presets use Claude for `session` and `orchestrator`. gig looks for
 your `~/.config/gig/presets/<name>.yaml`, then the repo's `gig.yaml` presets,
 then the shipped one. Shipped preset names are reserved.
 
-A preset file holds `description`, `extends` (one parent, chain of at most 5, no
-cycles; the child wins per field) and `roles: {<role>: {cli, model, effort}}`;
-broken ones are skipped with a warning. Atomic writes check role and CLI names, one-line models
-(≤128 characters), and user or shipped presets for `extends` and `use`. If the CLI lists efforts,
-a write accepts those and any in the cached model list (`gig models`) for the role's model.
+A preset holds `description`, `extends` (one parent, at most 5 presets, no cycles,
+child wins per field) and `roles: {<role>: {cli, model, effort}}`. Broken presets warn and are skipped.
+Editable fields are `description`, `extends` and `<role>.cli|model|effort`. Atomic writes check names
+and one-line models (≤128 characters). `extends` and `use` require user or shipped presets.
+If the CLI lists efforts, writes accept those and the role's model efforts from the cached model list (`gig models`).
 
 ## Roles and how they resolve
 
@@ -101,15 +101,15 @@ Exit 0 if any CLI answered, else 1. `who`, `start`, `run` never discover.
   `cli`; the first layer that sets a field wins, shadowed values stay. `hook`,
   `config` and `repo` always appear (`set: {}` if nothing is named); `hook` has
   `name`, `detail` (its `source` text), `set.preset`; `repo.path` needs a gig.yaml.
-- `gig preset ls --json` puts an array of `{name, source: shipped|user|repo,
-  path?, description, extends?, default}` in `result`; `show` and every write put
-  the preset as stored (plus `roles`); `use` gives `{preset}`, `rm` `{name,
-  removed}`. `role ls` gives `[{name, source: shipped|registered, by, about}]`
-  (`add` the entry, `rm` `{name, by, removed}`); `hook ls` and `add` give `{name,
-  argv, path}` (`rm` `{name, removed}`). None of these has `sources`.
+- `gig preset ls --json` lists `{name, source: shipped|user|repo, path?, description, extends?, default}`.
+  `show`, `put` (including `--check`), `set`, `unset`, `cp` and `mv` return the raw
+  preset, `editable` for user presets, resolved role picks in `applies` and
+  `options.<role>.efforts` from the CLI definition and model cache. `use` gives `{preset}`, `rm` gives `{name, removed}`.
+- `role ls` gives `[{name, source: shipped|registered, by, about}]` (`add` the entry,
+  `rm` `{name, by, removed}`). `hook ls` and `add` give `{name, argv, path}` (`rm` `{name, removed}`).
 - `gig models --json` puts an array of `{cli, discovery, from: discovered|cache|
   stale-cache|definition, fetched_at?, models: [{id, label, efforts, default,
-  source: tool|alias|definition}]}` in `result`; no `sources`.
+  source: tool|alias|definition}]}` in `result`. Preset, role, hook and models envelopes omit `sources`.
 - `warnings` is an array and typically also goes to stderr as `warning: …`. Doctor reports warnings in its checks.
 - Without `--json`, commands print aligned text. A write prints one line.
 
@@ -122,7 +122,7 @@ An unknown top-level command or preset can get a near-miss suggestion. Command
 suggestions include known roles. An unknown first word is a usage error with no worker fallback.
 Names use 1–64 letters, digits, `_` or `-` and start with a letter, digit or `_`.
 `start` and `run` return the agent's code. Gig errors go to stderr. A `--json` flag before `--` also
-prints `{"schema":1,"error":{"code":"usage"|"operational","message":"…"}}` on stdout.
+prints `{"schema":1,"error":{"code":"usage"|"operational","message":"…"}}` on stdout. Field-specific preset refusals add `error.field`.
 Failed checks in `gig doctor --json` cause exit 1 with the normal result envelope and empty stderr.
 `here` is `null` on a `config-root` failure for missing `$HOME` or a `working-directory` failure.
 
