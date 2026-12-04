@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Configured model discovery, bounded runs, cancellation, merge order, the 24-hour cache and fallback modes for gig models and the menu picker. Covers read-only cache use by completion, preset documents and validation, and cache-free role resolution."
+description: "Configured model discovery, bounded runs, merge order, the 24-hour cache and cached-only gig models lookups. Covers the menu picker, read-only cache use by completion and preset validation, and cache-free role resolution."
 ---
 # Model Discovery
 
@@ -10,7 +10,7 @@ description: "Configured model discovery, bounded runs, cancellation, merge orde
 
 `gig models` lists, per agent CLI, the models it offers and the efforts each accepts, so a settings page can offer them as choices. Which models a CLI offers is found by *discovery*, declared as data in the CLI's definition (the `discover` key, [agent-cli-definitions](/resolution/agent-cli-definitions.md)) and run by `src/internal/models`. The readers are ported from fab-kit's `agentmodels` package but are chosen by the definition's `discover` value, never by the CLI's name (Constitution V). Discovery is slow and can fail, so the answer is cached per CLI and a failure is a warning, never a reason to blank the rest. The command's arguments, flags, output and exit rule are in [commands](/cli/commands.md); the JSON shape is in [json-envelope](/cli/json-envelope.md).
 
-The role menu looks up the highlighted CLI's models on demand. Shell completion reads cached model IDs. Preset documents and write validation read cached effort levels for the role's effective model.
+`gig models --cached` answers from the cache and definitions alone. The role menu looks up the highlighted CLI's models on demand. Shell completion reads cached model IDs. Preset documents and write validation read cached effort levels for the role's effective model.
 
 ## Requirements
 
@@ -57,12 +57,12 @@ Per CLI, after discovery or a cache read, the shown models are the discovered ro
 - **THEN** `gpt-6.2-sol` (source `tool`, default) comes first, followed by the three definition models sorted (source `definition`, efforts from codex's `can.effort`)
 
 ### Requirement: Cache location
-The cache lives under the state dir at `$XDG_STATE_HOME/gig/` when `XDG_STATE_HOME` is set to an absolute path, else `$HOME/.local/state/gig/`. A relative `XDG_STATE_HOME` is ignored. Gig reads this XDG variable only for the model cache. The config root is `$HOME/.config/gig` ([roles-and-resolver](/resolution/roles-and-resolver.md)). Each CLI has one file, `models/<cli>.json`, replaced atomically. `gig models` locates the state dir only when some requested CLI has discovery. If the state dir is unavailable, discovery still runs and emits a warning about skipping the cache.
+The cache lives under the state dir at `$XDG_STATE_HOME/gig/` when `XDG_STATE_HOME` is set to an absolute path, else `$HOME/.local/state/gig/`. A relative `XDG_STATE_HOME` is ignored. Gig reads this XDG variable only for the model cache. The config root is `$HOME/.config/gig` ([roles-and-resolver](/resolution/roles-and-resolver.md)). Each CLI has one file, `models/<cli>.json`, replaced atomically. `gig models` locates the state dir only when some requested CLI has discovery. If the state dir is unavailable, the lookup warns and proceeds without the cache.
 
 ### Requirement: Cache entries
 An entry is `{"schema": 1, "cli", "fetched_at" (RFC3339 UTC, to the second), "discover" (the spec), "default", "models" (the raw discovered rows)}`. It stores what discovery returned *before* the merge, so a definition edit shows on the next call without `--refresh`.
 
-For `gig models`, an entry is **fresh** when it matches the definition's current `discover` spec (same reader, same argv), is less than `CacheTTL` (24 h) old and is dated at or before the current time. The command serves a fresh entry with `from: cache` and runs discovery on a miss. `--refresh` skips the freshness check for the requested CLIs and replaces the entry on successful discovery. A CLI without discovery uses only its definition models.
+For `gig models`, an entry is **fresh** when it matches the definition's current `discover` spec (same reader, same argv), is less than `CacheTTL` (24 h) old and is dated at or before the current time. A normal lookup serves a fresh entry as `cache` and runs discovery on a miss. `--refresh` skips the freshness check and replaces the entry on successful discovery. A CLI without discovery uses only its definition models.
 
 #### Scenario: Miss, then hit
 - **GIVEN** a user CLI `x` whose argv counts its invocations and prints one model
@@ -74,18 +74,28 @@ For `gig models`, an entry is **fresh** when it matches the definition's current
 - **WHEN** `gig models x` runs
 - **THEN** discovery runs again; an entry 23 h old with the same spec is served
 
+### Requirement: Cached-only model lookup
+`gig models --cached` SHALL read only the cache and definitions. It runs no discovery reader or command and creates no state directories or files. It uses the same cache reader, spec and freshness checks, and model merge as a normal lookup. A fresh matching entry gives `cache`. A matching entry outside the freshness window, including one dated in the future, gives `stale-cache` without an age warning. A missing or mismatched entry, or a CLI without discovery, gives `definition` with no cache warning. An unusable state directory or a corrupt, unreadable or wrong-schema entry gives `definition` with a cache warning.
+
 ### Requirement: Failures are never cached
 Only a discovery that returned no error writes or replaces an entry. A reader that returns rows together with an error is a failure: its rows are shown for this call with the warning but are not cached. On failure:
 
-- an existing entry for the same spec (expired) is served as `from: stale-cache` with the warning `<cli>: model discovery failed: <err>; using models cached at <fetched_at>`, and the entry is left as it was;
-- otherwise the definition's models are shown (plus any rows the failed reader returned) as `from: definition` with the warning `<cli>: model discovery failed: <err>; showing the models in its definition`, or `…; showing what it returned and the models in its definition` when the reader returned rows.
+- An existing entry for the same spec is served as `from: stale-cache` with the warning `<cli>: model discovery failed: <err>; using models cached at <fetched_at>`, leaving the file intact.
+- Otherwise the definition's models are shown (plus any rows the failed reader returned) as `from: definition` with the warning `<cli>: model discovery failed: <err>; showing the models in its definition`, or `…; showing what it returned and the models in its definition` when the reader returned rows.
 
 A corrupt, unreadable or wrong-schema entry is a miss with a warning naming the file. A cache that cannot be written (`<cli>: cannot write the model cache: <err>`) is a warning and the discovered answer is still returned.
 
 ### Requirement: Answers, `from` and the exit rule
-Each CLI's answer carries `from`: `discovered` (ran now), `cache` (fresh entry), `stale-cache` (discovery failed and an older entry was served) or `definition` (no `discover`, or discovery failed with no usable entry), and `discovery`: the reader name, `command` for argv, or `none`. `fetched_at` is present for `discovered`, `cache` and `stale-cache`.
+Each CLI answer carries `discovery` with the configured reader name, `command` for argv, or `none`, and a `from` value with the source of the models.
 
-A CLI **answered** when its `from` is `discovered`, `cache` or `stale-cache`, or it has no `discover`. `gig models` exits 0 when at least one requested CLI answered; a failed CLI is still listed with a warning. It exits 1 only when none answered, with a message naming each CLI and its error. Because shipped `agy` has no discovery, a bare `gig models` answers with the shipped set. It can exit 1 only when user definitions replace every shipped one and each fails discovery with no usable cache entry.
+- `discovered` means discovery succeeds on this lookup.
+- `cache` means the lookup serves a fresh matching entry.
+- `stale-cache` means the lookup serves a matching entry after failed discovery or uses a matching entry outside the freshness window under `--cached`.
+- `definition` means the definition supplies the fallback. This covers CLIs without discovery, cache misses under `--cached`, and failed discovery with no matching entry. In the failed-discovery case the result can include partial rows from the reader.
+
+`fetched_at` is present for `discovered`, `cache` and `stale-cache`. It comes from the entry for both cache sources.
+
+Every requested CLI **answers** under `--cached`. In a normal or `--refresh` lookup, a CLI answers when discovery succeeds, a cache entry is served, or the CLI has no discovery. The command exits 0 when at least one requested CLI answers. A CLI whose discovery failed is still listed with a warning when other CLIs answer. If no CLI answers, it exits 1 with each CLI's error. See [commands](/cli/commands.md#requirement-gig-models-cli) for command and usage errors.
 
 ### Requirement: Completion reads the cache
 `models.Known` SHALL merge a CLI's definition models with the cached rows and default ID when the CLI has discovery and its `models/<cli>.json` entry is readable, schema 1 and matches the current `discover` spec. It accepts an entry of any age. The row IDs reach the [model completion callback](/cli/commands.md#requirement-shell-completion) in merge order.
@@ -104,7 +114,7 @@ Ordinary execution of `who`, `start`, `run`, `hook`, `role` and `clis` SHALL NOT
 The bare `gig` roster and menu follow the same rule when resolving roles, visiting preset tabs, building previews or launching an agent. The model picker is the menu action that accesses the model cache and can run discovery.
 
 ### Requirement: The menu reads models on demand
-Pressing `m` in the [role menu](/cli/menu.md#requirement-model-picker-and-key-input) SHALL schedule `models.Lookup` for the selected row's CLI. It uses the same merge and cache policy as `gig models <cli>` without `--refresh`. A fresh matching entry supplies the list. On a miss the lookup runs bounded discovery and caches a successful result. On failure it uses a matching stale entry when available, or merges any partial result with definition models. The picker shows the source and the discovery error or first warning.
+Pressing `m` in the [role menu](/cli/menu.md#requirement-model-picker-and-key-input) SHALL schedule `models.Lookup` for the selected row's CLI. It uses the same merge and cache policy as `gig models <cli>` with no flags. A fresh matching entry supplies the list. On a miss the lookup runs bounded discovery and caches a successful result. On failure it uses a matching stale entry when available, or merges any partial result with definition models. The picker shows the source and the discovery error or first warning.
 
 The lookup runs outside the menu event loop. Esc leaves the loading view and makes its result ineligible for display. The lookup can still finish and update the cache while the menu is open. When the menu closes, it cancels the shared lookup context and stops its `proc.Reaper`. Process discovery inherits that context as well as its 3 s limit. The reaper refuses new process registrations and waits up to one second for registered children to be reaped. Menu shutdown can return while a file-only lookup is blocked.
 
@@ -122,10 +132,16 @@ The lookup runs outside the menu event loop. Esc leaves the loading view and mak
 **Rejected**: No expiry (new models stay hidden until someone refreshes); 7 days (upgrades take too long to show).
 *Introduced by*: 261202-51oe-gig-models-discovery-cache
 
+### Cached-only reads serve matching entries at any age
+**Decision**: `--cached` serves entries for the current discovery spec at any age and otherwise uses the definition. It shares the freshness and merge rules with normal lookup. An out-of-window timestamp alone produces no warning.
+**Why**: A settings page can load the available model choices without waiting on discovery. Cache warnings identify read failures that a caller can investigate.
+**Rejected**: Refreshing on a miss or on expiry can block the read. Warning on age alone would add a warning every time a caller opens settings with a stale cache.
+*Introduced by*: 261204-mcja-models-cached-builtin-preset-mark
+
 ### Exit 1 only when nothing answered
-**Decision**: `gig models` exits 0 when any requested CLI answered, lists failed CLIs with definition models and a warning, and exits 1 only when none answered.
-**Why**: A failing CLI must not blank the page, yet `gig models codex` with codex broken and uncached cannot be answered and should fail.
-**Rejected**: Always exiting 0 (hides a broken single-CLI request).
+**Decision**: A models lookup exits 0 when any requested CLI answers and exits 1 when none does. In cached mode, the definition alone counts as an answer.
+**Why**: A failing CLI should leave other results available. A single-CLI discovery request with a broken reader and no usable cache signals that discovery failed.
+**Rejected**: Always exiting 0 in discovery mode hides a broken single-CLI request.
 *Introduced by*: 261202-51oe-gig-models-discovery-cache
 
 ### The process-group runner is shared

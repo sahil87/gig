@@ -51,10 +51,11 @@ Built so far:
 - **Context hooks:** `gig hook add <name> -- <command> [args...]` registers a
   command (`~/.config/gig/hooks.d/<name>.yaml`) that `gig who`, `start` and `run`
   run when no `--preset` is given. It reads `{"role", "cwd"}` as JSON on stdin and
-  prints `{"preset": "<name>", "source": "<one line>"}`; hooks run in name order,
-  the first usable answer wins, and each gets 300 ms. A hook that fails, times out
-  or prints nothing usable is skipped (with a warning, except when it has nothing
-  to say), so a hook can never stop an agent from starting.
+  prints `{"preset": "<name>", "source": "<one line>"}` or selects the built-in
+  preset with `{"builtin": true, "source": "<one line>"}`. Hooks
+  run in name order, the first usable answer wins, and each gets 300 ms. A hook
+  that fails, times out or prints nothing usable is skipped (with a warning, except
+  when it has nothing to say), so a hook can never stop an agent from starting.
 - **One lookup that other tools call:** `gig who <role> --json` prints a
   versioned JSON envelope with the CLI, model, effort, the start and run
   commands, and where each value came from. Use `gig who --all` for the roster
@@ -83,10 +84,11 @@ Built so far:
   definition's `discover` key says how a CLI is asked (one of the built-in
   readers for `claude`, `codex` and `kimi`, or a command of your own that prints
   JSON); the answer is cached for 24 hours in `$XDG_STATE_HOME/gig/` (default
-  `~/.local/state/gig/`) and `--refresh` asks again. A CLI with no discovery, or
-  whose discovery fails, lists the models named in its definition, with a warning
-  in the failing case, so one broken CLI never blanks the rest. `gig who`,
-  `start` and `run` never discover and never read the cache.
+  `~/.local/state/gig/`) and `--refresh` asks again. `--cached` reads models from
+  the cache and CLI definitions without running discovery or writing the cache.
+  Definition models are always listed. Failed discovery warns and can use an
+  older matching cache entry. `gig who`, `start` and `run` never discover and
+  never read the cache.
 - **Validated preset writes.** `gig preset put` replaces a preset from JSON on
   stdin, and `gig preset put <name> --check` validates and previews it without
   saving. `gig preset set` edits one field. `gig preset cp <from> <to> --description <text>`

@@ -307,6 +307,110 @@ func TestModels_RefreshLeavesACLIWithoutDiscoveryAlone(t *testing.T) {
 	}
 }
 
+func TestModels_CachedOnly(t *testing.T) {
+	for _, tc := range []struct {
+		name, from string
+		age        time.Duration
+	}{
+		{"fresh", "cache", time.Hour},
+		{"expired", "stale-cache", 30 * time.Hour},
+		{"future", "stale-cache", -time.Hour},
+		{"missing", "definition", 0},
+		{"different spec", "definition", 0},
+		{"corrupt", "definition", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newModelsEnv(t)
+			script := m.good("x-disc")
+			m.cli("x", script)
+			stateRoot := m.state
+			path := m.cacheFile("x")
+			var fetchedAt, warning string
+			wantModels := []string{"def-model"}
+			switch tc.name {
+			case "missing":
+				m.state = filepath.Join(m.state, "absent")
+			case "different spec":
+				m.writeEntry("x", script+"-old", time.Hour)
+			case "corrupt":
+				writeFile(t, path, "not JSON")
+				warning = "ignoring the corrupt model cache entry " + path
+			default:
+				m.writeEntry("x", script, tc.age)
+				fetchedAt = entryFetchedAt(t, path).Format(time.RFC3339)
+				wantModels = []string{"cached-model", "def-model"}
+			}
+
+			before := snapshotFiles(t, stateRoot)
+			env, r := modelsJSON(t, m.opts(), "x", "--cached")
+			if r.exit != 0 || len(env.Result) != 1 {
+				t.Fatalf("exit %d, stdout %q, stderr %q", r.exit, r.stdout, r.stderr)
+			}
+			a := findAnswer(t, env, "x")
+			if a.Discovery != "command" || a.From != tc.from || a.FetchedAt != fetchedAt || !reflect.DeepEqual(modelIDs(a.Models), wantModels) {
+				t.Errorf("answer = %+v, want command from %q at %q with %v", a, tc.from, fetchedAt, wantModels)
+			}
+			if warning == "" {
+				if r.stderr != "" || len(env.Warnings) != 0 {
+					t.Errorf("unexpected stderr %q and warnings %v", r.stderr, env.Warnings)
+				}
+			} else if !strings.Contains(r.stderr, warning) || len(env.Warnings) != 1 || !strings.Contains(env.Warnings[0], warning) {
+				t.Errorf("stderr %q and warnings %v must name %q", r.stderr, env.Warnings, warning)
+			}
+			if exists(m.counter("x-disc")) {
+				t.Error("--cached ran discovery")
+			}
+			if after := snapshotFiles(t, stateRoot); !reflect.DeepEqual(before, after) {
+				t.Error("--cached changed the state directory")
+			}
+		})
+	}
+}
+
+func TestModels_CachedOnlyHumanOutput(t *testing.T) {
+	m := newModelsEnv(t)
+	script := m.good("x-disc")
+	m.cli("x", script)
+	m.writeEntry("x", script, 30*time.Hour)
+
+	summary := runEnv(t, m.opts(), "models", "--cached")
+	if summary.exit != 0 || summary.stderr != wantModelsHint+"\n" {
+		t.Fatalf("summary: %+v", summary)
+	}
+	if row := summaryRow(t, summary.stdout, "x"); !contains(row, "stale-cache") {
+		t.Errorf("summary row = %v, want stale-cache", row)
+	}
+	if row := summaryRow(t, summary.stdout, "agy"); !contains(row, "definition") {
+		t.Errorf("summary row = %v, want definition for agy (no discover)", row)
+	}
+	listing := runEnv(t, m.opts(), "models", "x", "--cached")
+	if listing.exit != 0 || listing.stderr != "" || !strings.Contains(listing.stdout, "cached-model") || !strings.Contains(listing.stdout, "def-model") {
+		t.Errorf("model listing: %+v", listing)
+	}
+}
+
+func TestModels_CachedAndRefreshAreExclusive(t *testing.T) {
+	m := newModelsEnv(t)
+	r := runEnv(t, m.opts(), "models", "--cached", "--refresh")
+	if r.exit != 2 || r.stdout != "" || !strings.Contains(r.stderr, "--cached cannot be combined with --refresh") {
+		t.Errorf("conflicting flags: %+v", r)
+	}
+	env, r := modelsJSON(t, m.opts(), "nope", "--cached", "--refresh")
+	if r.exit != 2 || env.Error == nil || env.Error.Code != "usage" || !strings.Contains(env.Error.Message, "--cached cannot be combined with --refresh") {
+		t.Errorf("conflicting flags with unknown CLI: %+v", r)
+	}
+	if exists(filepath.Join(m.state, "gig")) {
+		t.Error("conflicting flags created a state directory")
+	}
+}
+
+func TestModels_CachedHelp(t *testing.T) {
+	r := run(t, "models", "-h")
+	if r.exit != 0 || !strings.Contains(r.stdout, "--cached") || !strings.Contains(r.stdout, "gig models --json --cached") {
+		t.Errorf("help must document --cached and give an example: %+v", r)
+	}
+}
+
 // --- where the cache lives ---
 
 func TestModels_DefaultStateDirUnderHome(t *testing.T) {

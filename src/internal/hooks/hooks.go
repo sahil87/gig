@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/sahil87/gig/internal/presets"
 	"github.com/sahil87/gig/internal/proc"
 	"github.com/sahil87/gig/internal/roles"
 )
@@ -140,8 +141,9 @@ func (h Hook) ask(stdin []byte) Record {
 
 // Verdicts that make a hook's output unusable.
 const (
-	verdictInvalidOutput = "printed invalid output"
-	verdictInvalidPreset = "answered an invalid preset name"
+	verdictInvalidOutput   = "printed invalid output"
+	verdictInvalidPreset   = "answered an invalid preset name"
+	verdictAmbiguousPreset = "answered both preset and builtin"
 )
 
 // parseAnswer reads a hook's stdout. A nil answer with an empty verdict means
@@ -161,20 +163,31 @@ func parseAnswer(hook string, stdout []byte, overflow bool) (*Answer, string) {
 	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) { // trailing data
 		return nil, verdictInvalidOutput
 	}
-	raw, ok := obj["preset"]
-	if !ok {
-		return nil, ""
+	var builtin *bool
+	if raw, ok := obj["builtin"]; ok {
+		if err := json.Unmarshal(raw, &builtin); err != nil || builtin == nil {
+			return nil, verdictInvalidOutput
+		}
 	}
-	var value any // decoding null into a string would be a silent no-op
-	preset, isString := "", false
-	if err := json.Unmarshal(raw, &value); err == nil {
-		preset, isString = value.(string)
+	var preset string
+	if raw, ok := obj["preset"]; ok {
+		var value *string
+		if err := json.Unmarshal(raw, &value); err != nil || value == nil {
+			return nil, verdictInvalidPreset
+		}
+		preset = *value
 	}
-	if !isString || (preset != "" && !roles.ValidName(preset)) {
-		return nil, verdictInvalidPreset
+	if builtin != nil && *builtin {
+		if preset != "" {
+			return nil, verdictAmbiguousPreset
+		}
+		preset = presets.Default
 	}
 	if preset == "" {
 		return nil, ""
+	}
+	if !roles.ValidName(preset) {
+		return nil, verdictInvalidPreset
 	}
 	return &Answer{Hook: hook, Preset: preset, Source: sourceText(obj["source"])}, ""
 }

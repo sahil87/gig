@@ -331,6 +331,7 @@ type Listing struct {
 	Description string `json:"description"`
 	Extends     string `json:"extends,omitempty"`
 	Default     bool   `json:"default"`
+	Builtin     bool   `json:"builtin"`
 }
 
 // View is the `gig preset show` view: the preset as written, not flattened.
@@ -346,7 +347,7 @@ type View struct {
 
 // Listing returns e's list view.
 func (e Entry) Listing(isDefault bool) Listing {
-	return Listing{e.Name, e.Source, e.Path, e.Preset.Description, e.Preset.Extends, isDefault}
+	return Listing{e.Name, e.Source, e.Path, e.Preset.Description, e.Preset.Extends, isDefault, e.Name == Default}
 }
 
 // View returns e's show view.

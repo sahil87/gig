@@ -102,6 +102,85 @@ func TestHook_AnswerSelectsPreset(t *testing.T) {
 	}
 }
 
+func TestHook_BuiltinMatchesExplicitPreset(t *testing.T) {
+	h := newHookFixture(t)
+	f := doctorAgents(t)
+	h.home = f.home
+	o := h.opts("XDG_STATE_HOME=" + t.TempDir())
+	o.path = f.bin
+	writeConfig(t, h.home, "preset: codex\n")
+	h.answering("hexokit", `{"preset":"claude","source":"tab"}`)
+	_, explicit := whoJSON(t, o, "session")
+	explicitDoctor := doctorResult(t, o, 0)
+	for _, answer := range []string{`{"builtin":true,"source":"tab"}`, `{"builtin":true,"preset":"","source":"tab"}`} {
+		h.answering("hexokit", answer)
+		env, r := whoJSON(t, o, "session")
+		want := whoSource{Layer: "hook", Name: "hexokit", Detail: "tab", Set: map[string]string{"preset": "claude"}}
+		if got := src(t, env, 1); env.Result.Preset != "claude" || !reflect.DeepEqual(got, want) || r.stderr != "" {
+			t.Errorf("%s: preset %q, hook source %+v, stderr %q", answer, env.Result.Preset, got, r.stderr)
+		}
+		if r.stdout != explicit.stdout {
+			t.Errorf("%s: who output differs from the explicit answer:\n%s\nwant:\n%s", answer, r.stdout, explicit.stdout)
+		}
+		if report := doctorResult(t, o, 0); report.stdout != explicitDoctor.stdout || report.stderr != explicitDoctor.stderr {
+			t.Errorf("%s: doctor output differs from the explicit answer:\n%s\nstderr %q", answer, report.stdout, report.stderr)
+		}
+	}
+}
+
+func TestHook_BuiltinFalseIsSilent(t *testing.T) {
+	h := newHookFixture(t)
+	o := h.opts("XDG_STATE_HOME=" + t.TempDir())
+	o.path = h.bin
+	writeConfig(t, h.home, "preset: codex\n")
+	h.answering("a", `{"builtin":false}`)
+	env, r := whoJSON(t, o, "session")
+	if env.Result.Preset != "codex" || r.stderr != "" || len(env.Warnings) != 0 || len(src(t, env, 1).Set) != 0 {
+		t.Errorf("want silent fallback to config, got stdout %s and stderr %q", r.stdout, r.stderr)
+	}
+}
+
+func TestHook_BuiltinInvalidAnswerTriesNextHook(t *testing.T) {
+	for _, tc := range []struct{ name, answer, warning string }{
+		{"string", `{"builtin":"yes"}`, `hook "a" printed invalid output; skipped`},
+		{"null", `{"builtin":null}`, `hook "a" printed invalid output; skipped`},
+		{"ambiguous", `{"builtin":true,"preset":"codex"}`, `hook "a" answered both preset and builtin; skipped`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHookFixture(t)
+			o := h.opts("XDG_STATE_HOME=" + t.TempDir())
+			o.path = h.bin
+			h.answering("a", tc.answer)
+			h.answering("b", `{"preset":"claude-codex"}`)
+			env, r := whoJSON(t, o, "session")
+			if env.Result.Preset != "claude-codex" || src(t, env, 1).Name != "b" || !h.ran("b") {
+				t.Errorf("want b to select claude-codex, got %s", r.stdout)
+			}
+			if !reflect.DeepEqual(env.Warnings, []string{tc.warning}) || !strings.Contains(r.stderr, tc.warning) {
+				t.Errorf("warnings %v, stderr %q, want %q", env.Warnings, r.stderr, tc.warning)
+			}
+		})
+	}
+}
+
+func TestHook_BuiltinSkippedWithPresetFlag(t *testing.T) {
+	h := newHookFixture(t)
+	o := h.opts("XDG_STATE_HOME=" + t.TempDir())
+	o.path = h.bin
+	h.answering("a", `{"builtin":true}`)
+	env, r := whoJSON(t, o, "session", "--preset", "codex")
+	if h.ran("a") || env.Result.Preset != "codex" || r.stderr != "" {
+		t.Errorf("want the flag to select codex without running a hook, got stdout %s and stderr %q", r.stdout, r.stderr)
+	}
+}
+
+func TestHook_BuiltinHelp(t *testing.T) {
+	r := run(t, "hook", "add", "-h")
+	if r.exit != 0 || !strings.Contains(r.stdout, `"builtin": true`) {
+		t.Errorf("hook add help must document the builtin answer: %+v", r)
+	}
+}
+
 // R15: human who labels the preset row with the hook and its source text.
 func TestHook_HumanLabels(t *testing.T) {
 	h := newHookFixture(t)

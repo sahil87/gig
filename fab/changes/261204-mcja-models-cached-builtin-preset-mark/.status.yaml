@@ -1,0 +1,58 @@
+id: mcja
+name: 261204-mcja-models-cached-builtin-preset-mark
+created: 2026-12-04T08:05:36Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 6
+    acceptance_count: 26
+    acceptance_completed: 26
+confidence:
+    certain: 7
+    confident: 6
+    tentative: 0
+    unresolved: 0
+    score: 4.6
+    fuzzy: true
+    dimensions:
+        signal: 81.9
+        reversibility: 78.8
+        competence: 86.2
+        disambiguation: 83.5
+stage_metrics:
+    intake: {started_at: "2026-12-04T08:05:36Z", driver: fab-new, iterations: 1, completed_at: "2026-12-04T08:17:24Z"}
+    apply: {started_at: "2026-12-04T08:17:24Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T08:28:23Z"}
+    review: {started_at: "2026-12-04T08:28:23Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T08:34:37Z"}
+    hydrate: {started_at: "2026-12-04T08:34:37Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T08:40:34Z"}
+    ship: {started_at: "2026-12-04T08:40:34Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T08:41:50Z"}
+prs:
+    - https://github.com/sahil87/gig/pull/28
+base_branch: 261204-c2a6-preset-write-contract
+true_impact:
+    added: 1062
+    deleted: 127
+    net: 935
+    excluding:
+        added: 340
+        deleted: 78
+        net: 262
+    tests:
+        added: 260
+        deleted: 36
+        net: 224
+    computed_at: "2026-12-04T08:41:50Z"
+    computed_at_stage: ship
+change_type_source: explicit
+summary: Adds cached-only model reads and identifies the built-in preset in JSON listings and context hook answers.
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-04T08:41:50Z

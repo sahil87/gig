@@ -15,8 +15,8 @@ import (
 const (
 	FromDiscovered = "discovered"  // discovery ran now
 	FromCache      = "cache"       // a fresh cache entry
-	FromStaleCache = "stale-cache" // discovery failed; an older entry was served
-	FromDefinition = "definition"  // no discovery, or it failed with no usable entry
+	FromStaleCache = "stale-cache" // an entry for the current spec that is no longer fresh
+	FromDefinition = "definition"  // the definition is the fallback
 )
 
 // What an answer reports as its discovery.
@@ -27,6 +27,7 @@ const (
 
 // Options are the knobs of one lookup.
 type Options struct {
+	Cached  bool      // answer from the cache or definition without discovery
 	Refresh bool      // ignore freshness and discover again
 	Now     time.Time // the clock; zero means time.Now()
 	// Context ends discovery early: its processes are killed and reaped
@@ -46,8 +47,8 @@ type Answer struct {
 	Models    []Row  `json:"models"`
 
 	Warnings []string `json:"-"`
-	// Answered is true when the CLI gave a real answer: discovery succeeded,
-	// a cache entry was served, or the CLI has no discovery.
+	// Answered is true after successful discovery, when a cache entry is served,
+	// or when the definition alone answers (cached mode or no discovery).
 	Answered bool  `json:"-"`
 	Err      error `json:"-"` // why discovery failed, when it did
 }
@@ -104,9 +105,9 @@ func discoveryName(spec clis.Discover) string {
 	return DiscoveryCommand
 }
 
-// discoverOne answers for one CLI that has discovery: the fresh cache entry,
-// else a new discovery (cached when it succeeded), else the stale entry or the
-// definition's models with a warning.
+// discoverOne answers for one CLI that has discovery. Cached mode serves a
+// matching entry of any age or the definition alone. Normal lookup attempts
+// discovery on a cache miss and warns if it falls back to older data.
 func discoverOne(def *clis.Definition, dir string, dirErr error, opt Options) Answer {
 	spec := *def.Discover
 	a := Answer{CLI: def.Name, Discovery: discoveryName(spec)}
@@ -121,8 +122,15 @@ func discoverOne(def *clis.Definition, dir string, dirErr error, opt Options) An
 			a.warn("%s: %v", def.Name, err)
 		}
 	}
-	if entry != nil && !opt.Refresh && entry.fresh(spec, opt.Now) {
+	if entry != nil && (opt.Cached || !opt.Refresh) && entry.fresh(spec, opt.Now) {
 		return a.served(def, FromCache, entry)
+	}
+	if opt.Cached {
+		if entry != nil && entry.sameSpec(spec) {
+			return a.served(def, FromStaleCache, entry)
+		}
+		a.From, a.Models, a.Answered = FromDefinition, Merge(Found{}, def), true
+		return a
 	}
 	env := defaultEnvironment()
 	if opt.Context != nil {

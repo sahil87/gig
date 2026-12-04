@@ -21,6 +21,7 @@ type presetEntry struct {
 	Source      string                       `json:"source"`
 	Path        string                       `json:"path"`
 	Default     bool                         `json:"default"`
+	Builtin     *bool                        `json:"builtin"`
 	Description string                       `json:"description"`
 	Extends     string                       `json:"extends"`
 	Roles       map[string]map[string]string `json:"roles"`
@@ -128,6 +129,45 @@ func oneLine(t *testing.T, out string) {
 
 // ---- ls ----
 
+func TestPresetLs_BuiltinMark(t *testing.T) {
+	m := newModelsEnv(t)
+	o := m.opts()
+	who, _ := whoJSON(t, o, "session")
+	builtin := who.Result.Preset
+	for _, machine := range []string{"", "codex", builtin} {
+		t.Run("default="+machine, func(t *testing.T) {
+			if machine != "" {
+				presetOK(t, o, "use", machine)
+			}
+			list, _ := lsJSON(t, o)
+			marked := 0
+			for _, row := range list {
+				if row.Builtin == nil {
+					t.Errorf("%s is missing a boolean builtin field", row.Name)
+				} else if *row.Builtin {
+					marked++
+					if row.Name != builtin {
+						t.Errorf("builtin row = %q, want %q from who session", row.Name, builtin)
+					}
+				}
+				if row.Default != (row.Name == machine) {
+					t.Errorf("%s: default = %t with machine default %q", row.Name, row.Default, machine)
+				}
+			}
+			if marked != 1 {
+				t.Errorf("%d rows are marked builtin, want exactly one", marked)
+			}
+		})
+	}
+}
+
+func TestPresetLs_BuiltinHelp(t *testing.T) {
+	r := run(t, "preset", "ls", "-h")
+	if r.exit != 0 || !strings.Contains(r.stdout, "builtin") {
+		t.Errorf("preset ls help must document builtin: %+v", r)
+	}
+}
+
 func TestPresetLs_JSONMarksDefaultAndSources(t *testing.T) {
 	home := t.TempDir()
 	writeConfig(t, home, "preset: codex\n")
@@ -218,42 +258,17 @@ func TestPresetLs_InvalidFileWarnsAndIsOmitted(t *testing.T) {
 }
 
 func TestPresetLs_HumanColumns(t *testing.T) {
-	home := t.TempDir()
-	writeConfig(t, home, "preset: codex\n")
-	r := runEnv(t, opts{home: home}, "preset", "ls")
-	if r.exit != 0 || r.stderr != "" {
-		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
-	}
-	lines := strings.Split(strings.TrimRight(r.stdout, "\n"), "\n")
-	if len(lines) != 5 {
-		t.Fatalf("want a header and four rows, got %d lines:\n%s", len(lines), r.stdout)
-	}
-	header := lines[0]
-	if got := strings.Fields(header); !reflect.DeepEqual(got, []string{"NAME", "SOURCE", "DEFAULT", "DESCRIPTION"}) {
-		t.Fatalf("header = %q", header)
-	}
-	srcCol, defCol, descCol := strings.Index(header, "SOURCE"), strings.Index(header, "DEFAULT"), strings.Index(header, "DESCRIPTION")
-	for _, l := range lines[1:] {
-		name := strings.Fields(l)[0]
-		if len(l) <= descCol || !strings.HasPrefix(l[srcCol:], "shipped") {
-			t.Errorf("row %q: SOURCE column misaligned", l)
-			continue
-		}
-		wantMark := byte(' ')
-		if name == "codex" {
-			wantMark = '*'
-		}
-		if l[defCol] != wantMark {
-			t.Errorf("row %q: DEFAULT column = %q, want %q", l, l[defCol], wantMark)
-		}
-	}
-	// Names come in sorted order.
-	var got []string
-	for _, l := range lines[1:] {
-		got = append(got, strings.Fields(l)[0])
-	}
-	if want := []string{"claude", "claude-codex", "claude-kimi", "codex"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("rows = %v, want %v", got, want)
+	m := newModelsEnv(t)
+	writeConfig(t, m.home, "preset: codex\n")
+	r := runEnv(t, m.opts(), "preset", "ls")
+	const want = `NAME           SOURCE    DEFAULT   DESCRIPTION
+claude         shipped             Claude Code for session and worker; the built-in default
+claude-codex   shipped             Session and orchestrator on Claude Code; worker, review and quick on Codex
+claude-kimi    shipped             Session and orchestrator on Claude Code; worker, review and quick on Kimi
+codex          shipped   *         OpenAI Codex for session and worker
+`
+	if r.exit != 0 || r.stderr != "" || r.stdout != want {
+		t.Errorf("exit %d, stderr %q\nstdout:\n%s\nwant:\n%s", r.exit, r.stderr, r.stdout, want)
 	}
 }
 
