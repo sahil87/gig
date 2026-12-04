@@ -1,0 +1,54 @@
+id: x6iy
+name: 261204-x6iy-rename-quick-role-fast
+created: 2026-12-04T19:11:04Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 5
+    acceptance_count: 14
+    acceptance_completed: 0
+confidence:
+    certain: 7
+    confident: 4
+    tentative: 0
+    unresolved: 0
+    score: 4.9
+    fuzzy: true
+    dimensions:
+        signal: 81.5
+        reversibility: 87.7
+        competence: 86.6
+        disambiguation: 82.4
+stage_metrics:
+    intake: {started_at: "2026-12-04T19:11:04Z", driver: fab-new, iterations: 1, completed_at: "2026-12-04T19:16:19Z"}
+    apply: {started_at: "2026-12-04T19:16:19Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T19:20:20Z"}
+    review: {started_at: "2026-12-04T19:20:20Z", driver: fab-fff, iterations: 1}
+prs: []
+base_branch: main
+true_impact:
+    added: 109
+    deleted: 107
+    net: 2
+    excluding:
+        added: 109
+        deleted: 107
+        net: 2
+    tests:
+        added: 109
+        deleted: 107
+        net: 2
+    computed_at: "2026-12-04T19:20:20Z"
+    computed_at_stage: apply
+change_type_source: explicit
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-04T19:20:30Z
