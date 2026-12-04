@@ -1,12 +1,14 @@
 package models
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/sahil87/gig/internal/clis"
+	"github.com/sahil87/gig/internal/proc"
 )
 
 // Where an answer came from.
@@ -27,6 +29,12 @@ const (
 type Options struct {
 	Refresh bool      // ignore freshness and discover again
 	Now     time.Time // the clock; zero means time.Now()
+	// Context ends discovery early: its processes are killed and reaped
+	// before Lookup returns. Nil means none.
+	Context context.Context
+	// Reaper, when set, counts the discovery processes running, and once
+	// stopped lets no more start.
+	Reaper *proc.Reaper
 }
 
 // Answer is the models of one CLI and how they were found.
@@ -116,7 +124,12 @@ func discoverOne(def *clis.Definition, dir string, dirErr error, opt Options) An
 	if entry != nil && !opt.Refresh && entry.fresh(spec, opt.Now) {
 		return a.served(def, FromCache, entry)
 	}
-	found, err := discoverWith(spec, defaultEnvironment())
+	env := defaultEnvironment()
+	if opt.Context != nil {
+		env.ctx = opt.Context
+	}
+	env.reaper = opt.Reaper
+	found, err := discoverWith(spec, env)
 	if err == nil {
 		a.cache(def.Name, path, Entry{CLI: def.Name, FetchedAt: opt.Now, Discover: spec, Default: found.Default, Models: found.Models})
 		a.From, a.Answered, a.FetchedAt = FromDiscovered, true, opt.Now.UTC().Truncate(time.Second).Format(time.RFC3339)

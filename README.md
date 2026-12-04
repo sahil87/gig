@@ -57,8 +57,15 @@ Built so far:
   to say), so a hook can never stop an agent from starting.
 - **One lookup that other tools call:** `gig who <role> --json` prints a
   versioned JSON envelope with the CLI, model, effort, the start and run
-  commands, and where each value came from. Bare `gig` and `gig who --all`
-  print the roster for the current directory.
+  commands, and where each value came from. Use `gig who --all` for the roster
+  in the current directory. Bare `gig` prints that roster when any stream is
+  redirected or the terminal cannot show the menu.
+- **Role menu:** On a terminal at least 60 columns wide (and tall enough for
+  the roles), bare `gig` opens the role picker; a smaller window gets the roster
+  and a line saying what size the menu needs. Use ↑/↓ for
+  roles and ←/→ for presets. Press `m` to pick a model, `e` to cycle effort,
+  and `x` to clear the selected role’s changes. Enter starts the shown command.
+  Press `q` or Esc to leave the roster in scrollback.
 - **Launching:** `gig <role>` is shorthand for `gig start <role>` when the role
   is known. `gig start [role]` replaces the gig process with the agent's
   interactive command in the current directory. `gig run [role] [prompt]` takes
@@ -110,7 +117,7 @@ bash and fish.
 ## Commands
 
 ```bash
-gig                          # the roster for the current directory
+gig                          # role menu on a terminal, plain roster otherwise
 gig who --all                # every known role with its preset and source
 gig who                      # the session role: CLI, model, effort and where each came from
 gig who review -c codex      # one-launch override

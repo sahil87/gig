@@ -557,7 +557,7 @@ func TestRootHelp_DescribesRoster(t *testing.T) {
 		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
 	}
 	flat := strings.Join(strings.Fields(r.stdout), " ")
-	for _, want := range []string{"prints the roster for the current directory", "gig who --all"} {
+	for _, want := range []string{"on a terminal", "menu", "prints the roster", "gig who --all", "at least 60 columns"} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("root help omits %q:\n%s", want, r.stdout)
 		}
@@ -579,8 +579,10 @@ func TestWhoHelp_DescribesRoster(t *testing.T) {
 
 func TestSkillPage_DescribesRoster(t *testing.T) {
 	page := readFile(t, filepath.Join("..", "..", "..", "docs", "site", "skill.md"))
-	if !strings.Contains(page, "gig who --all") {
-		t.Error("skill page must describe gig who --all")
+	for _, want := range []string{"gig who --all", "terminal", "interactive menu"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("skill page omits %q", want)
+		}
 	}
 }
 

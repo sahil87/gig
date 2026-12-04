@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gig Menu Study — design study</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: the proposal, a working mock of the menu, how the axes map to flags, the five decisions as selectable options, then rules, costs and what was set aside. */
+:root {
+  --bg: #f6f7f5; --panel: #ffffff; --ink: #1c211d; --dim: #5d665f; --line: #d6dbd4;
+  --accent: #1f6f4a; --accent-soft: #e2f0e7; --warn: #8a5a00;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121512; --panel: #1a1f1b; --ink: #e6ebe5; --dim: #98a39a; --line: #313a33;
+  --accent: #6fcf9a; --accent-soft: #1d3327; --warn: #e0b45a; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #121512; --panel: #1a1f1b; --ink: #e6ebe5; --dim: #98a39a; --line: #313a33;
+  --accent: #6fcf9a; --accent-soft: #1d3327; --warn: #e0b45a; color-scheme: dark }
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.55 var(--sans); margin: 0;
+  padding-block: 28px 56px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+main { max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+header { display: flex; flex-direction: column; gap: 8px; }
+h1 { font-size: 26px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
+h2 { font-size: 17px; font-weight: 600; margin: 0; text-wrap: balance; }
+p { margin: 0; max-width: 68ch; }
+.lede, .why { color: var(--dim); }
+.why { font-size: 14px; }
+code { font-family: var(--mono); font-size: 13px; background: var(--accent-soft); padding: 1px 5px; border-radius: 4px; }
+.block { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.pad { padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.num { font: 500 11px var(--mono); color: var(--dim); letter-spacing: .08em; text-transform: uppercase; }
+/* tables */
+.tw { overflow-x: auto; border-top: 1px solid var(--line); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 500 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--dim); white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td.r { font-family: var(--mono); font-weight: 500; white-space: nowrap; }
+.tier { font: 500 11px var(--mono); border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; white-space: nowrap; }
+.tier.s { border-color: var(--accent); color: var(--accent); }
+.tier.w { border-color: var(--warn); color: var(--warn); }
+/* options */
+.opts { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.opt { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 3px 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.opt:last-child { border-bottom: 0; }
+.opt:hover { background: var(--accent-soft); }
+.opt input { margin: 4px 0 0; accent-color: var(--accent); width: 16px; height: 16px; }
+.opt:has(input:checked) { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.opt:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ot { font-weight: 500; }
+.rec { font: 500 10px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--accent); border: 1px solid var(--accent); border-radius: 4px; padding: 1px 5px; margin-left: 8px; white-space: nowrap; }
+.od { grid-column: 2; color: var(--dim); font-size: 14px; }
+.ex { font: 12.5px/1.5 var(--mono); white-space: pre; overflow-x: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 8px 10px; margin: 2px 0 0; }
+.opt .ex { grid-column: 2; }
+.sum { background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+ul, ol { margin: 0; padding-left: 20px; font-size: 14px; }
+li { margin: 3px 0; max-width: 72ch; }
+a { color: var(--accent); overflow-wrap: anywhere; }
+/* the mock terminal */
+.termwrap { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--bg); overflow-x: auto; }
+.term { font: 13px/1.5 var(--mono); padding: 12px 10px; min-width: 82ch; width: max-content; outline: none; cursor: default; }
+.termwrap:has(.term:focus-visible) { box-shadow: inset 0 0 0 2px var(--accent); }
+.ln { white-space: pre; min-height: 1.5em; }
+.ln.sel { background: var(--accent-soft); font-weight: 500; }
+.ln[data-row], .ln[data-pick], .tab { cursor: pointer; }
+.tab.on { background: var(--accent); color: var(--panel); font-weight: 500; border-radius: 3px; }
+.dim { color: var(--dim); }
+.chg { color: var(--accent); font-weight: 500; }
+.ovr, .msg { color: var(--warn); }
+.keys { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+button { font: 500 13px var(--mono); color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 5px 10px; min-width: 36px; cursor: pointer; }
+button:hover { background: var(--accent-soft); border-color: var(--accent); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--dim); }
+#copyout { width: 100%; font: 12.5px var(--mono); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>gig menu study</h1>
+    <p class="lede">What a bare <code>gig</code> should show on a terminal: a menu that picks the role to start, with presets across and roles down. Written against <code>b52655e</code>. The five recommendations were accepted on 3 December 2026 and implemented in change <code>4z12</code>. On 4 December 2026, after four reviews of the inline renderer failed on screen cleanup, the user changed Decision 5: the menu is drawn by Bubble Tea on the alternate screen.</p>
+    <p class="lede">This amends step U1 of the <a href="gig-usability-study.html">usability study</a> and makes bare <code>gig</code> respond to the terminal.</p>
+  </header>
+
+  <section class="sum">
+    <h2>The terminal menu</h2>
+    <p>The two axes you named are the right ones. A preset already is a column of the roster: it says who plays every role. So presets go across, roles go down, and each row shows the CLI, model and effort that role gets.</p>
+    <ol>
+      <li><b>The menu builds a command and saves nothing.</b> Moving across sets <code>-p</code>. Pressing <code>m</code> or <code>e</code> sets <code>-m</code> or <code>-e</code>. Enter is <code>gig start</code> with those flags, which last for that one launch. The one file it may write is the model cache, when <code>m</code> runs discovery.</li>
+      <li><b>The first tab is <code>here</code>,</b> the roster a bare <code>gig</code> prints today. Starting from it passes no flag, so hooks and config decide as they do now.</li>
+      <li><b>The exact command is on screen before Enter.</b> Both what you would type and what gig will run, including the flags that turn permission prompts off.</li>
+      <li><b>Model is a list you open, not an axis.</b> Kimi offers 367 models on this machine.</li>
+    </ol>
+    <p class="why">Off a terminal nothing changes: a pipe, a redirect or a tool still gets the plain roster, and <code>gig who --all</code> never shows a menu.</p>
+  </section>
+
+  <section class="block">
+    <div class="pad">
+      <span class="num">Try it</span>
+      <h2>The menu, with this workspace's presets</h2>
+      <p class="why">A mock in the browser, not the build. The rows, presets, models and command lines were read from this branch's binary in this directory. Click the terminal and use the keys, or use the buttons.</p>
+    </div>
+    <div class="termwrap"><div class="term" id="term" tabindex="0" role="application" aria-label="Mock of the gig menu. Arrow keys move between roles and presets; the sections below describe the same behavior in text."></div></div>
+    <div class="pad">
+      <div class="keys" id="keys">
+        <button type="button" data-k="ArrowLeft" aria-label="Previous preset">←</button>
+        <button type="button" data-k="ArrowRight" aria-label="Next preset">→</button>
+        <button type="button" data-k="ArrowUp" aria-label="Previous role">↑</button>
+        <button type="button" data-k="ArrowDown" aria-label="Next role">↓</button>
+        <button type="button" data-k="m">m model</button>
+        <button type="button" data-k="e">e effort</button>
+        <button type="button" data-k="x">x reset</button>
+        <button type="button" data-k="Enter">Enter</button>
+        <button type="button" data-k="Escape">Esc</button>
+      </div>
+      <div class="legend">
+        <span><span class="chg">green</span>: differs from <code>here</code></span>
+        <span><span class="ovr">amber *</span>: changed for this launch</span>
+        <span><code>•</code> on a tab: the preset <code>here</code> resolves to</span>
+      </div>
+      <p class="why">Things to try: go right to <code>codex</code> and watch the <code>typed</code> line; press <code>m</code> on the <code>quick</code> row to see a 367-model list; press Esc to see what quitting leaves behind.</p>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="pad">
+      <h2>What each movement means</h2>
+      <p class="why">Each control sets one thing <code>gig start</code> already accepts. Counts are from this machine.</p>
+    </div>
+    <div class="tw"><table>
+      <thead><tr><th>Control</th><th>Picks</th><th>Becomes</th><th>Choices here</th></tr></thead>
+      <tbody>
+        <tr><td class="r">↑ ↓</td><td>The role</td><td>The positional: <code>gig worker</code></td><td>5 shipped, plus any a tool registered</td></tr>
+        <tr><td class="r">← →</td><td>The preset</td><td><code>-p &lt;preset&gt;</code>. Nothing on the <code>here</code> tab</td><td>6 presets and <code>here</code></td></tr>
+        <tr><td class="r">m</td><td>The model, from a list with a filter</td><td><code>-m &lt;model&gt;</code></td><td>claude 14, codex 9, kimi 367</td></tr>
+        <tr><td class="r">e</td><td>The effort, cycling through the CLI's list</td><td><code>-e &lt;effort&gt;</code></td><td>claude 5, codex 4, kimi none</td></tr>
+        <tr><td class="r">Enter</td><td>Start</td><td><code>gig start &lt;role&gt;</code> with the flags above</td><td></td></tr>
+      </tbody>
+    </table></div>
+    <div class="pad">
+      <p class="why">Presets suit an axis because they are few, named and the only thing gig saves. Models do not: the list is per CLI, changes with what the CLI discovers, and is long enough to need a filter.</p>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="pad">
+      <span class="num">Decision 1</span>
+      <h2>How are presets laid out across the screen?</h2>
+      <p class="why">Seven columns of CLI, model and effort do not fit a terminal. Something has to give.</p>
+    </div>
+    <div class="opts" data-q="Preset layout">
+      <label class="opt"><input type="radio" name="q1" checked><span class="ot">Tabs, one roster at a time, with a detail strip <span class="rec">Recommended</span></span>
+        <span class="od">The mock above. The roster keeps its full model names and effort. Cells that differ from <code>here</code> are marked, so a tab answers "what changes if I start under this preset". The strip under the table shows the command. The tab row scrolls: this machine's seven labels already need 87 columns.</span></label>
+      <label class="opt"><input type="radio" name="q1"><span class="ot">A full grid, every preset a column</span>
+        <span class="od">Everything at once, and the cursor moves in two directions over real cells. But a cell has about 17 columns, so models are cut short and effort is dropped. <code>here</code> and three presets fill 80 columns; the rest scroll.</span>
+        <pre class="ex">               here               claude          claude-codex       claude-kimi      &gt;
+session        claude fable-5-2   claude opus     claude opus        claude opus
+orchestrator   claude sonnet      claude sonnet   claude sonnet      claude sonnet
+worker         codex gpt-6.2-sol  claude sonnet   codex gpt-6-astra  kimi -
+review         codex gpt-6.2-as…  claude opus     codex gpt-5.6-sol  kimi -
+quick          kimi openrouter/…  claude sonnet   codex gpt-5.6-lu…  kimi -</pre></label>
+      <label class="opt"><input type="radio" name="q1"><span class="ot">A numbered list and a typed answer</span>
+        <span class="od">What <code>wt go</code> falls back to when stdin or stdout is not a terminal; on a terminal <code>wt go</code> is an arrow-key menu drawn inline by wt's own code over <code>golang.org/x/term</code>. No raw terminal mode and no new dependency. It can pick a role and nothing else: no presets, no model.</span></label>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="pad">
+      <span class="num">Decision 2</span>
+      <h2>Where does the cursor start?</h2>
+      <p class="why">A hook is asked once per role, so the rows of <code>here</code> can come from different presets. Here they all come from <code>fable-codex-kimi</code>, named by the hexokit hook.</p>
+    </div>
+    <div class="opts" data-q="First tab">
+      <label class="opt"><input type="radio" name="q2" checked><span class="ot">On a <code>here</code> tab, always first <span class="rec">Recommended</span></span>
+        <span class="od">It is today's roster, and starting from it is exactly <code>gig &lt;role&gt;</code>: no flag, so the hook, config and repo file decide. A dot marks the preset tab it matches when all rows share one. One rule, also when rows are mixed.</span></label>
+      <label class="opt"><input type="radio" name="q2"><span class="ot">On the preset <code>here</code> resolves to</span>
+        <span class="od">One tab fewer. It breaks when rows are mixed, and Enter would then pass <code>-p</code> where a bare <code>gig &lt;role&gt;</code> would not, which skips the hook.</span></label>
+      <label class="opt"><input type="radio" name="q2"><span class="ot">On the role you started last</span>
+        <span class="od">Needs gig to remember something between runs. The constitution keeps no state besides the preset choice.</span></label>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="pad">
+      <span class="num">Decision 3</span>
+      <h2>How far does the model go?</h2>
+      <p class="why">"Show a model" has two readings: display it, or let it be changed.</p>
+    </div>
+    <div class="opts" data-q="Model">
+      <label class="opt"><input type="radio" name="q3" checked><span class="ot">Shown on every row; changeable for one launch <span class="rec">Recommended</span></span>
+        <span class="od"><code>m</code> opens the CLI's model list with a filter; <code>e</code> cycles effort. Both are the existing flags, shown on the <code>typed</code> line, and gone when the menu closes. The model list is read only when <code>m</code> is pressed, so opening the menu never touches the model cache or the network.</span></label>
+      <label class="opt"><input type="radio" name="q3"><span class="ot">Shown only</span>
+        <span class="od">Smallest menu. Changing a model stays a flag you type: <code>gig worker -m gpt-6.1-terra</code>.</span></label>
+      <label class="opt"><input type="radio" name="q3"><span class="ot">Changeable and saved into the preset</span>
+        <span class="od">Turns the menu into a preset editor. Shipped presets cannot be changed, so it needs a copy step, a name and validation. That is <code>gig preset set</code> and the planned <code>gig preset edit</code>.</span></label>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="pad">
+      <span class="num">Decision 4</span>
+      <h2>What does quitting leave behind?</h2>
+      <p class="why">Today a bare <code>gig</code> is how you look at the roster. With a menu, looking costs one keypress to leave.</p>
+    </div>
+    <div class="opts" data-q="On quit">
+      <label class="opt"><input type="radio" name="q4" checked><span class="ot">The plain roster, exit 0 <span class="rec">Recommended</span></span>
+        <span class="od"><code>q</code> or Esc erases the menu and prints what a bare <code>gig</code> prints today, hint line included. Everything the roster did still happens; it is in your scrollback. Ctrl-C leaves the same way with exit 130, as <code>hop</code> does on cancel.</span></label>
+      <label class="opt"><input type="radio" name="q4"><span class="ot">Nothing</span>
+        <span class="od">The menu erases itself and the prompt returns, as <code>fzf</code> does. Clean, but the roster you were reading is gone.</span></label>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="pad">
+      <span class="num">Decision 5</span>
+      <h2>How is it built?</h2>
+      <p class="why"><code>go.mod</code> has two dependencies today: cobra and yaml. Releases are Linux and macOS only, and <code>start</code> already uses <code>syscall.Exec</code>.</p>
+      <p class="why"><b>Decided 4 December 2026: Bubble Tea, on the alternate screen.</b> The recommended renderer was built and drew the menu inline below the prompt. Four reviews found that its cleanup left the screen wrong when the window was resized or narrowed. The user chose between Bubble Tea and gig's own driver on the alternate screen, and took Bubble Tea: binary size does not matter, the experience at the terminal does. The pure state machine, the frames and the shared column-width code stay; Bubble Tea owns raw mode, keys, resize, repainting and restoring the terminal.</p>
+    </div>
+    <div class="opts" data-q="Build">
+      <label class="opt"><input type="radio" name="q5"><span class="ot">Its own renderer over <code>golang.org/x/term</code> <span class="rec">Recommended</span></span>
+        <span class="od">One small dependency for raw mode and terminal size. The menu is a pure function from state and a key to the next state, and from state to a frame of text, in <code>src/internal/menu</code>. That part tests without a terminal. The column-width code in <code>internal/render</code> is reused. The cost is writing the key parser and the redraw by hand.</span></label>
+      <label class="opt"><input type="radio" name="q5" checked><span class="ot">Bubble Tea, on the alternate screen <span class="rec">Chosen 4 December</span></span>
+        <span class="od">The usual Go library for this. Input parsing, resize and lists come ready. It adds a dependency tree of a dozen or so modules (from memory, not checked today) to a binary that has two. Worth it if the menu grows past one screen.</span></label>
+      <label class="opt"><input type="radio" name="q5"><span class="ot"><code>fzf</code>, as <code>hop</code> does</span>
+        <span class="od">A good list with a filter and a preview, and nothing to build. It has one axis, so presets across would be a reload binding at best, and the menu would be missing wherever <code>fzf</code> is.</span></label>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="pad">
+      <h2>Your picks</h2>
+      <ul id="picks"></ul>
+      <div><button type="button" id="copy">Copy picks</button></div>
+      <textarea id="copyout" hidden aria-label="Picks as text" rows="7"></textarea>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="pad">
+      <h2>When the menu appears</h2>
+      <p class="why">A menu no one can answer is the failure the toolkit's first principle names. The rule: the menu needs a person, and everything else gets today's output.</p>
+    </div>
+    <div class="tw"><table>
+      <thead><tr><th>Situation</th><th>A bare <code>gig</code> does</th></tr></thead>
+      <tbody>
+        <tr><td>stdin, stdout and stderr are all a terminal</td><td>The menu, drawn on stderr on the alternate screen. The screen you had comes back when it closes</td></tr>
+        <tr><td>Any of the three is a pipe or a file: <code>gig | less</code>, <code>$(gig)</code>, a tool</td><td>The plain roster on stdout, exit 0, as today</td></tr>
+        <tr><td><code>TERM=dumb</code>, or the window is too small for the frame</td><td>The plain roster</td></tr>
+        <tr><td><code>NO_COLOR</code> is set</td><td>The menu without color. The cursor is a <code>&gt;</code>, the selected tab is in brackets, changes carry a <code>*</code></td></tr>
+        <tr><td><code>gig who --all</code>, with or without <code>--json</code></td><td>Never a menu. This is the form tools and agents use</td></tr>
+        <tr><td>The roster fails (a preset that does not resolve)</td><td>The roster's error and exit code, as today. No menu</td></tr>
+      </tbody>
+    </table></div>
+    <div class="pad">
+      <p class="why">The mock's frame is 80 columns by 18 rows with five roles. The build opens the menu in a window at least 60 columns wide and 13 lines plus one per role tall, plus one line when the key legend wraps, which it does below 74 columns: 18 lines at 80 columns and 19 at 60 with five roles. A smaller window gets the roster after a line on stderr naming the size the menu needs.</p>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="pad">
+      <h2>Against the constitution and the toolkit standards</h2>
+    </div>
+    <div class="tw"><table>
+      <thead><tr><th>Rule</th><th>Verdict</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td>I. No daemon, no state between runs</td><td><span class="tier s">holds</span></td><td>The menu lives for one invocation and remembers nothing</td></tr>
+        <tr><td>II. The CLI is the contract</td><td><span class="tier s">holds</span></td><td>No tool parses the menu. <code>gig who --all --json</code> is unchanged, and nothing off a terminal changes</td></tr>
+        <tr><td>III. Fast and fail-open on the resolve path</td><td><span class="tier s">holds</span></td><td>The first frame costs what the roster costs. Models load only on <code>m</code>. A preset tab skips hooks, since <code>--preset</code> does</td></tr>
+        <tr><td>VI. Presets are the only saved choice; one-launch overrides are flags</td><td><span class="tier s">holds</span></td><td>The menu saves no choice. Every choice in it is one of the four flags, and the overrides last for the one launch it starts. The only file it can write is gig's model cache: pressing <code>m</code> when the CLI's list is not cached or is stale runs discovery and caches the answer in the state directory, as <code>gig models</code> does</td></tr>
+        <tr><td>VIII and IX. Tested through the binary, tests first</td><td><span class="tier w">new work</span></td><td>The menu branch exists only on a terminal, so binary tests need a pseudo-terminal. See costs</td></tr>
+        <tr><td>Toolkit principle 1. Non-interactive by default</td><td><span class="tier s">holds</span></td><td>Only with the terminal rule above, and only on the one command with no arguments</td></tr>
+        <tr><td>Toolkit principle 2. stdout is data</td><td><span class="tier s">holds</span></td><td>The menu draws on stderr. A launch writes nothing to stdout, as <code>start</code> does today</td></tr>
+        <tr><td>Toolkit principle 8. Output degrades with the terminal</td><td><span class="tier s">holds</span></td><td>No color, a dumb terminal and a small window each have a defined answer</td></tr>
+        <tr><td>Usability study: "Colors and pagers" set aside</td><td><span class="tier w">reversed</span></td><td>That study left out output that changes with the terminal because it is harder to test. This is that output</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section class="block">
+    <div class="pad">
+      <h2>What it costs</h2>
+      <ul>
+        <li><b>Tests need a pseudo-terminal.</b> The state and the frames test as plain functions. The terminal rule, the keys reaching the binary and the launch need a pty in the test suite: a test-only dependency, or a few lines over <code>/dev/ptmx</code>. CI runs on Ubuntu only, so the macOS side is tested by hand.</li>
+        <li><b>The terminal must be put back before the launch.</b> <code>start</code> replaces gig with the agent, so nothing runs after it. The menu has to erase itself and leave raw mode first, and do the same on Ctrl-C and on a crash.</li>
+        <li><b>Shrinking the window below the menu’s minimum size closes it,</b> as <code>q</code> does: the roster and the hint, exit 0, and no agent starts, even if Enter arrives right after the resize. A line on stderr says which size the menu needs (at least 60 columns since 4 December; the key legend wraps below 74).</li>
+        <li><b>An agent in a real terminal can meet the menu.</b> Most agent shells have no terminal on stdin and get the roster. One that does would wait at the menu. The skill page has to say <code>gig who --all</code>.</li>
+        <li><b><code>gig</code>, Enter, Enter starts <code>session</code></b> with permission prompts off, because the cursor starts on the first row. The command is on screen before the second Enter. A first row that starts nothing would remove this and cost one more keypress on every launch.</li>
+        <li><b>The first frame waits for the hooks.</b> The roster took 112 ms here with the hexokit hook answering five times; a preset tab took 8 ms. One run each. A hook at its 300 ms limit would hold the first frame for 1.5 s, as it holds the roster today.</li>
+        <li><b><code>q</code> cannot be a shortcut for <code>quick</code>.</b> First-letter keys for roles collide with quit and with <code>m</code> and <code>e</code>, so roles are reached by arrows, <code>j</code>/<code>k</code> or a row number.</li>
+        <li><b>Documents and tests that say "a bare gig prints the roster"</b> change: the memory requirement, the root help text, the skill page, the README and the roster tests.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="pad">
+      <h2>What the siblings do</h2>
+    </div>
+    <div class="tw"><table>
+      <thead><tr><th>Tool</th><th>With no arguments</th><th>Without a terminal</th></tr></thead>
+      <tbody>
+        <tr><td class="r">hop</td><td>An <code>fzf</code> picker over every repo. Cancel exits 130</td><td>Exits 3 with a hint to name the repo</td></tr>
+        <tr><td class="r">wt go</td><td>An arrow-key menu drawn inline by wt's own code over <code>golang.org/x/term</code>. A numbered list and a typed answer is its fallback when stdin or stdout is not a terminal</td><td><code>--non-interactive</code> requires a name. Run with a piped stdin on 3 December, it still printed its list</td></tr>
+        <tr><td class="r">gig</td><td>The menu</td><td>The roster, exit 0. No flag needed and nothing to fail</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section class="block">
+    <div class="pad">
+      <h2>Considered and set aside</h2>
+      <ul>
+        <li><b>A key that saves the preset as your default.</b> It would run <code>gig preset use</code>, which writes the user config. A hook outranks that file, so in this workspace the key would change nothing you can see. The menu shows the command instead; saving stays a command.</li>
+        <li><b>A key for the CLI (<code>-c</code>).</b> Which CLI plays a role is what a preset says. The flag still works: <code>gig worker -c codex</code>.</li>
+        <li><b>Running headless from the menu.</b> <code>gig run</code> needs a prompt, and a prompt box is a second program.</li>
+        <li><b>Rows for agents that cannot start.</b> Worth having, not in the first cut: the menu could run the checks <code>start</code> runs (binary on <code>PATH</code>, key variable set) and grey the row with the reason. <code>agy</code> is not installed here and no preset here uses it.</li>
+        <li><b>A setting or variable that turns the menu off.</b> The config-home standard bans preferences in the environment, and a scope stores only a preset name. <code>gig who --all</code> is the plain form.</li>
+        <li><b>The mouse.</b> Every control is a key, and a menu that took the mouse would take the clicks the terminal uses to select text.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="pad">
+      <h2>How this was checked</h2>
+      <ul>
+        <li>Built from this branch at <code>b52655e</code> into a scratch directory. The installed <code>gig</code> is <code>v0.3.0</code> and predates the roster.</li>
+        <li>The mock's data is <code>gig who --all --json</code> for <code>here</code> and for each of the six presets <code>gig preset ls</code> lists, plus <code>gig models --json</code>. The mock builds its <code>runs</code> line from the shipped CLI definitions; that was compared with gig's own start command for all 35 role and preset pairs and matched.</li>
+        <li>The Kimi list has 367 entries; the mock carries 60 of them, the Moonshot ones first.</li>
+        <li>Timings are one <code>time</code> run each on this machine.</li>
+        <li>The lookup order (flag, hook, user config, repo file, built-in) is from the resolution memory, not re-run.</li>
+        <li>Not checked: Bubble Tea's dependency count, and how each agent tool allocates terminals for its shell.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<script>
+const D = {"dir":"russet-perch","tabs":[{"name":"here","rows":[{"role":"session","cli":"claude","model":"claude-fable-5-2","effort":"high","preset":"fable-codex-kimi","source":"hook hexokit (workspace gig)","efforts":["low","medium","high","xhigh","max"]},{"role":"orchestrator","cli":"claude","model":"sonnet","effort":"medium","preset":"fable-codex-kimi","source":"hook hexokit (workspace gig)","efforts":["low","medium","high","xhigh","max"]},{"role":"worker","cli":"codex","model":"gpt-6.2-sol","effort":"xhigh","preset":"fable-codex-kimi","source":"hook hexokit (workspace gig)","efforts":["low","medium","high","xhigh"]},{"role":"review","cli":"codex","model":"gpt-6.2-astra","effort":"xhigh","preset":"fable-codex-kimi","source":"hook hexokit (workspace gig)","efforts":["low","medium","high","xhigh"]},{"role":"quick","cli":"kimi","model":"openrouter/moonshotai/kimi-k3.1-pro","effort":"","preset":"fable-codex-kimi","source":"hook hexokit (workspace gig)","efforts":[]}]},{"name":"claude","rows":[{"role":"session","cli":"claude","model":"opus","effort":"high","preset":"claude","source":"--preset","efforts":["low","medium","high","xhigh","max"]},{"role":"orchestrator","cli":"claude","model":"sonnet","effort":"medium","preset":"claude","source":"--preset","efforts":["low","medium","high","xhigh","max"]},{"role":"worker","cli":"claude","model":"sonnet","effort":"high","preset":"claude","source":"--preset","efforts":["low","medium","high","xhigh","max"]},{"role":"review","cli":"claude","model":"opus","effort":"high","preset":"claude","source":"--preset","efforts":["low","medium","high","xhigh","max"]},{"role":"quick","cli":"claude","model":"sonnet","effort":"medium","preset":"claude","source":"--preset","efforts":["low","medium","high","xhigh","max"]}]},{"name":"claude-codex","rows":[{"role":"session","cli":"claude","model":"opus","effort":"high","preset":"claude-codex","source":"--preset","efforts":["low","medium","high","xhigh","max"]},{"role":"orchestrator","cli":"claude","model":"sonnet","effort":"medium","preset":"claude-codex","source":"--preset","efforts":["low","medium","high","xhigh","max"]},{"role":"worker","cli":"codex","model":"gpt-6-astra","effort":"high","preset":"claude-codex","source":"--preset","efforts":["low","medium","high","xhigh"]},{"role":"review","cli":"codex","model":"gpt-5.6-sol","effort":"xhigh","preset":"claude-codex","source":"--preset","efforts":["low","medium","high","xhigh"]},{"role":"quick","cli":"codex","model":"gpt-5.6-luna","effort":"low","preset":"claude-codex","source":"--preset","efforts":["low","medium","high","xhigh"]}]},{"name":"claude-kimi","rows":[{"role":"session","cli":"claude","model":"opus","effort":"high","preset":"claude-kimi","source":"--preset","efforts":["low","medium","high","xhigh","max"]},{"role":"orchestrator","cli":"claude","model":"sonnet","effort":"medium","preset":"claude-kimi","source":"--preset","efforts":["low","medium","high","xhigh","max"]},{"role":"worker","cli":"kimi","model":"","effort":"","preset":"claude-kimi","source":"--preset","efforts":[]},{"role":"review","cli":"kimi","model":"","effort":"","preset":"claude-kimi","source":"--preset","efforts":[]},{"role":"quick","cli":"kimi","model":"","effort":"","preset":"claude-kimi","source":"--preset","efforts":[]}]},{"name":"claude-nexus","rows":[{"role":"session","cli":"claude","model":"opus","effort":"high","preset":"claude-nexus","source":"--preset","efforts":["low","medium","high","xhigh","max"]},{"role":"orchestrator","cli":"claude","model":"sonnet","effort":"medium","preset":"claude-nexus","source":"--preset","efforts":["low","medium","high","xhigh","max"]},{"role":"worker","cli":"kimi","model":"","effort":"","preset":"claude-nexus","source":"--preset","efforts":[]},{"role":"review","cli":"kimi","model":"","effort":"","preset":"claude-nexus","source":"--preset","efforts":[]},{"role":"quick","cli":"kimi","model":"","effort":"","preset":"claude-nexus","source":"--preset","efforts":[]}]},{"name":"codex","rows":[{"role":"session","cli":"codex","model":"gpt-6-astra","effort":"high","preset":"codex","source":"--preset","efforts":["low","medium","high","xhigh"]},{"role":"orchestrator","cli":"codex","model":"gpt-6-astra","effort":"medium","preset":"codex","source":"--preset","efforts":["low","medium","high","xhigh"]},{"role":"worker","cli":"codex","model":"gpt-6-astra","effort":"high","preset":"codex","source":"--preset","efforts":["low","medium","high","xhigh"]},{"role":"review","cli":"codex","model":"gpt-5.6-sol","effort":"xhigh","preset":"codex","source":"--preset","efforts":["low","medium","high","xhigh"]},{"role":"quick","cli":"codex","model":"gpt-5.6-luna","effort":"low","preset":"codex","source":"--preset","efforts":["low","medium","high","xhigh"]}]},{"name":"fable-codex-kimi","rows":[{"role":"session","cli":"claude","model":"claude-fable-5-2","effort":"high","preset":"fable-codex-kimi","source":"--preset","efforts":["low","medium","high","xhigh","max"]},{"role":"orchestrator","cli":"claude","model":"sonnet","effort":"medium","preset":"fable-codex-kimi","source":"--preset","efforts":["low","medium","high","xhigh","max"]},{"role":"worker","cli":"codex","model":"gpt-6.2-sol","effort":"xhigh","preset":"fable-codex-kimi","source":"--preset","efforts":["low","medium","high","xhigh"]},{"role":"review","cli":"codex","model":"gpt-6.2-astra","effort":"xhigh","preset":"fable-codex-kimi","source":"--preset","efforts":["low","medium","high","xhigh"]},{"role":"quick","cli":"kimi","model":"openrouter/moonshotai/kimi-k3.1-pro","effort":"","preset":"fable-codex-kimi","source":"--preset","efforts":[]}]}],"templates":{"agy":["agy","--dangerously-skip-permissions","--model","{model}"],"claude":["claude","--permission-mode","bypassPermissions","-n","{dir}","--model","{model}","--effort","{effort}"],"codex":["codex","--dangerously-bypass-approvals-and-sandbox","-m","{model}","-c","model_reasoning_effort={effort}"],"kimi":["kimi","--auto","-m","{model}"]},"models":{"agy":{"total":2,"frm":"definition","list":[{"id":"gemini-3.1-pro-high","label":"gemini-3.1-pro-high","default":false},{"id":"gemini-3.6-flash-low","label":"gemini-3.6-flash-low","default":false}]},"claude":{"total":14,"frm":"cache","list":[{"id":"opus","label":"opus","default":false},{"id":"sonnet","label":"sonnet","default":false},{"id":"haiku","label":"haiku","default":false},{"id":"fable","label":"fable","default":true},{"id":"auto[1m]","label":"Nexus Auto","default":false},{"id":"deepseek-flash-latest[1m]","label":"DeepSeek V4.1 Flash 1017 (Latest)","default":false},{"id":"ember-1[1m]","label":"Ember-1","default":false},{"id":"glm-fast-latest[1m]","label":"GLM 5.3 Fast (Latest)","default":false},{"id":"glm-flash-latest[1m]","label":"GLM 5.3 Flash (Latest)","default":false},{"id":"glm-latest[1m]","label":"GLM 5.3 (Latest)","default":false},{"id":"kimi-fast-latest[1m]","label":"Kimi K3 Fast (Latest)","default":false},{"id":"kimi-latest[1m]","label":"Kimi K3.1 Pro (Latest)","default":false},{"id":"minimax-latest","label":"MiniMax M3 (Latest)","default":false},{"id":"muse-spark-open[1m]","label":"Muse Spark Open","default":false}]},"codex":{"total":9,"frm":"cache","list":[{"id":"gpt-6.2-sol","label":"GPT-6.2-Sol","default":true},{"id":"gpt-6.2-astra","label":"GPT-6.2-Astra","default":false},{"id":"gpt-6.1-terra","label":"GPT-6.1 Terra","default":false},{"id":"gpt-6.1-sol","label":"GPT-6.1-Sol","default":false},{"id":"gpt-6-astra","label":"GPT-6-Astra","default":false},{"id":"gpt-6-sol","label":"GPT-6-Sol","default":false},{"id":"gpt-6-luna","label":"GPT-6-Luna","default":false},{"id":"gpt-5.6-luna","label":"GPT-5.6-Luna","default":false},{"id":"gpt-5.6-sol","label":"gpt-5.6-sol","default":false}]},"kimi":{"total":367,"frm":"cache","list":[{"id":"openrouter/moonshotai/kimi-k2.7-code","label":"Kimi K2.7 Code","default":false},{"id":"openrouter/moonshotai/kimi-k2-0905","label":"Kimi K2 Instruct 0905","default":false},{"id":"openrouter/moonshotai/kimi-k2.6","label":"Kimi K2.6","default":false},{"id":"openrouter/moonshotai/kimi-k2-thinking","label":"Kimi K2 Thinking","default":false},{"id":"openrouter/moonshotai/kimi-k3.1-pro","label":"Kimi K3.1 Pro","default":true},{"id":"openrouter/moonshotai/kimi-k2.5","label":"Kimi K2.5","default":false},{"id":"openrouter/moonshotai/kimi-k3","label":"Kimi K3","default":false},{"id":"openrouter/moonshotai/kimi-k2","label":"Kimi K2 0711","default":false},{"id":"openrouter/~moonshotai/kimi-latest","label":"Kimi Latest","default":false},{"id":"openrouter/nex-agi/nex-n2.6","label":"Nex-N2.6","default":false},{"id":"openrouter/nex-agi/nex-n2.5-mini","label":"Nex-N2.5-Mini","default":false},{"id":"openrouter/nex-agi/nex-n2.5-pro","label":"Nex-N2.5-Pro","default":false},{"id":"openrouter/ibm-granite/granite-4.2-8b","label":"Granite 4.2 8B","default":false},{"id":"openrouter/meta/muse-spark-1.3","label":"Muse Spark 1.3","default":false},{"id":"openrouter/meta/muse-ember","label":"Muse Ember","default":false},{"id":"openrouter/meta/muse-spark-open","label":"Muse Spark Open","default":false},{"id":"openrouter/meta/muse-spark-1.2-contributor","label":"Muse Spark 1.2 Contributor","default":false},{"id":"openrouter/meta/muse-wonder","label":"Muse Wonder","default":false},{"id":"openrouter/meta/muse-spark-1.2","label":"Muse Spark 1.2","default":false},{"id":"openrouter/meta/muse-spark-1.3-contributor","label":"Muse Spark 1.3 Contributor","default":false},{"id":"openrouter/meta/muse-glimmer-30b","label":"Muse Glimmer 30B","default":false},{"id":"openrouter/meta/muse-spark-1.1","label":"Muse Spark 1.1","default":false},{"id":"openrouter/perceptron/perceptron-mk1","label":"Perceptron Mk1","default":false},{"id":"openrouter/perceptron/perceptron-mk1.5","label":"Perceptron Mk1.5","default":false},{"id":"openrouter/fireworks/ember-1","label":"Ember-1","default":false},{"id":"openrouter/gryphe/mythomax-l2-13b","label":"MythoMax L2 13B","default":false},{"id":"openrouter/undi95/remm-slerp-l2-13b","label":"ReMM SLERP 13B","default":false},{"id":"openrouter/qwen/qwen3-coder","label":"Qwen3 Coder 480B A35B","default":false},{"id":"openrouter/qwen/qwen3-vl-235b-a22b-instruct","label":"Qwen3 VL 235B A22B Instruct","default":false},{"id":"openrouter/qwen/qwen3.5-plus-20260420","label":"Qwen3.5 Plus 2026-04-20","default":false},{"id":"openrouter/qwen/qwen3.7-plus","label":"Qwen3.7 Plus","default":false},{"id":"openrouter/qwen/qwen3-vl-30b-a3b-thinking","label":"Qwen3 VL 30B A3B Thinking","default":false},{"id":"openrouter/qwen/qwen3.6-35b-a3b","label":"Qwen3.6 35B-A3B","default":false},{"id":"openrouter/qwen/qwen3.5-plus-02-15","label":"Qwen3.5 Plus 2026-02-15","default":false},{"id":"openrouter/qwen/qwen3.8-omni-flash","label":"Qwen3.8 Omni Flash","default":false},{"id":"openrouter/qwen/qwen3.5-27b","label":"Qwen3.5 27B","default":false},{"id":"openrouter/qwen/qwen3.8-27b","label":"Qwen3.8 27B","default":false},{"id":"openrouter/qwen/qwen3.5-35b-a3b","label":"Qwen3.5 35B-A3B","default":false},{"id":"openrouter/qwen/qwen2.5-vl-72b-instruct","label":"Qwen2.5-VL 72B Instruct","default":false},{"id":"openrouter/qwen/qwen3-coder-next","label":"Qwen3 Coder Next","default":false},{"id":"openrouter/qwen/qwen3.6-plus","label":"Qwen3.6 Plus","default":false},{"id":"openrouter/qwen/qwen3.8-2.4t-a95b","label":"Qwen3.8 2.4T A95B","default":false},{"id":"openrouter/qwen/qwen3.5-397b-a17b","label":"Qwen3.5 397B-A17B","default":false},{"id":"openrouter/qwen/qwen3-coder-flash","label":"Qwen3 Coder Flash","default":false},{"id":"openrouter/qwen/qwen3-14b","label":"Qwen3 14B","default":false},{"id":"openrouter/qwen/qwen-2.5-72b-instruct","label":"Qwen2.5 72B Instruct","default":false},{"id":"openrouter/qwen/qwen3.7-max","label":"Qwen3.7 Max","default":false},{"id":"openrouter/qwen/qwen-2.5-coder-32b-instruct","label":"Qwen2.5-Coder-32B-Instruct","default":false},{"id":"openrouter/qwen/qwen3-235b-a22b-thinking-2507","label":"Qwen3 235B-A22B Thinking 2507","default":false},{"id":"openrouter/qwen/qwen3.5-flash-02-23","label":"Qwen3.5-Flash","default":false},{"id":"openrouter/qwen/qwen3.7-flash","label":"Qwen3.7 Flash","default":false},{"id":"openrouter/qwen/qwen3.5-122b-a10b","label":"Qwen3.5 122B-A10B","default":false},{"id":"openrouter/qwen/qwen3.8-max-prime","label":"Qwen 3.8 Max Prime","default":false},{"id":"openrouter/qwen/qwen3-30b-a3b","label":"Qwen3 30B A3B","default":false},{"id":"openrouter/qwen/qwen3.6-27b","label":"Qwen3.6 27B","default":false},{"id":"openrouter/qwen/qwen3.8-max-0902","label":"Qwen3.8 Max 0902","default":false},{"id":"openrouter/qwen/qwen3-32b","label":"Qwen3 32B","default":false},{"id":"openrouter/qwen/qwen3-next-80b-a3b-instruct","label":"Qwen3-Next 80B-A3B Instruct","default":false},{"id":"openrouter/qwen/qwen3-vl-30b-a3b-instruct","label":"Qwen3 VL 30B A3B Instruct","default":false},{"id":"openrouter/qwen/qwen3.8-flash","label":"Qwen3.8 Flash","default":false}]}}};
+const W = 80, H = 18;
+const HERE = D.tabs[0].rows;
+const HP = HERE.every((r) => r.preset === HERE[0].preset) ? HERE[0].preset : null;
+const S = { tab: 0, row: 0, ov: {}, mode: "grid", filter: "", pick: 0, msg: "" };
+const term = document.getElementById("term");
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const sp = (t, c) => `<span class="${c}">${esc(t)}</span>`;
+const shq = (s) => (/^[A-Za-z0-9_.\/:@=+,-]+$/.test(s) ? s : `'${s}'`);
+const cut = (s, w) => (s.length > w ? s.slice(0, w - 1) + "…" : s);
+const ovKey = () => S.tab + "/" + S.row;
+
+// gig's placeholder rule: an empty value drops its token, and the flag before it when the token is only the placeholder.
+function subst(tpl, model, effort) {
+  const vals = { "{model}": model, "{effort}": effort, "{dir}": D.dir }, out = [];
+  for (const t of tpl) {
+    const k = Object.keys(vals).find((p) => t.includes(p));
+    if (!k) { out.push(t); continue; }
+    if (vals[k] === "") { if (t === k && out.length && out[out.length - 1].startsWith("-")) out.pop(); continue; }
+    out.push(t.replace(k, vals[k]));
+  }
+  return out;
+}
+function cur() {
+  const r = D.tabs[S.tab].rows[S.row], o = S.ov[ovKey()] || {};
+  return { r, o, model: o.model ?? r.model, effort: o.effort ?? r.effort };
+}
+function typed() {
+  const { r, o, model, effort } = cur();
+  return "gig " + r.role + (S.tab ? " -p " + D.tabs[S.tab].name : "") + (o.model != null ? " -m " + shq(model) : "") + (o.effort != null ? " -e " + effort : "");
+}
+function runs() { const { r, model, effort } = cur(); return subst(D.templates[r.cli], model, effort).map(shq).join(" "); }
+function wrap(s, w) {
+  const out = [""];
+  for (const word of s.split(" ")) {
+    if (out[out.length - 1] && (out[out.length - 1] + " " + word).length > w) out.push(word);
+    else out[out.length - 1] += (out[out.length - 1] ? " " : "") + word;
+  }
+  return out;
+}
+const ln = (html, cls = "", attr = "") => `<div class="ln${cls ? " " + cls : ""}"${attr}>${html || " "}</div>`;
+const fill = (lines) => { while (lines.length < H) lines.push(ln("")); return lines.join(""); };
+
+function strip() {
+  const labels = D.tabs.map((t, i) => { const l = t.name + (t.name === HP ? "•" : ""); return i === S.tab ? `[${l}]` : ` ${l} `; });
+  const fit = (s) => { let w = 0, e = s; while (e < labels.length && w + labels[e].length + 1 <= W - 6) { w += labels[e].length + 1; e++; } return e; };
+  let s = 0, e = fit(0);
+  while (e <= S.tab) e = fit(++s);
+  const tabs = labels.slice(s, e).map((l, j) => `<span class="tab${s + j === S.tab ? " on" : ""}" data-tab="${s + j}">${esc(l)}</span>`).join(" ");
+  return " " + sp(s ? "< " : "  ", "dim") + tabs + (e < labels.length ? sp(" >", "dim") : "");
+}
+function grid() {
+  const L = [ln(sp(" gig · " + D.dir, "dim")), ln(""), ln(strip()), ln(""),
+    ln(sp("   " + "ROLE".padEnd(12) + "   " + "CLI".padEnd(6) + "   " + "MODEL".padEnd(37) + "   EFFORT", "dim"))];
+  D.tabs[S.tab].rows.forEach((r, i) => {
+    const o = S.ov[S.tab + "/" + i] || {}, h = HERE[i];
+    const c = (v, hv, w, over) => {
+      const t = (cut(v || "-", over ? w - 1 : w) + (over ? "*" : "")).padEnd(w);
+      return over ? sp(t, "ovr") : S.tab && v !== hv ? sp(t, "chg") : esc(t);
+    };
+    L.push(ln((i === S.row ? " > " : "   ") + esc(r.role.padEnd(12)) + "   " + c(r.cli, h.cli, 6, false) + "   " +
+      c(o.model ?? r.model, h.model, 37, o.model != null) + "   " + c(o.effort ?? r.effort, h.effort, 7, o.effort != null) + "      ",
+      i === S.row ? "sel" : "", ` data-row="${i}"`));
+  });
+  const { r } = cur(), w = wrap(runs(), W - 11);
+  L.push(ln(""),
+    ln(sp(" preset   ", "dim") + esc(r.preset) + sp("   " + (S.tab ? "--preset, this launch only" : r.source), "dim")),
+    ln(sp(" typed    ", "dim") + esc(typed())),
+    ln(sp(" runs     ", "dim") + esc(w[0])),
+    ln(w[1] ? "          " + esc(w.length > 2 ? cut(w.slice(1).join(" "), W - 11) : w[1]) : ""),
+    ln(""),
+    ln(sp(" ↑↓ role   ←→ preset   m model   e effort   x reset   enter start   q quit", "dim")),
+    ln(S.msg ? sp(" " + S.msg, "msg") : ""));
+  return fill(L);
+}
+function modelList() {
+  const { r } = cur(), m = D.models[r.cli], f = S.filter.toLowerCase();
+  return m.list.filter((x) => (x.id + " " + x.label).toLowerCase().includes(f));
+}
+function models() {
+  const { r, model } = cur(), m = D.models[r.cli], list = modelList(), VIS = 9;
+  const idw = Math.min(44, Math.max(12, ...list.map((x) => x.id.length)));
+  const from = m.frm === "cache" ? "the 24-hour cache" : "the CLI definition";
+  const L = [ln(sp(" model for ", "dim") + esc(r.role) + sp(" on ", "dim") + esc(r.cli) + sp(`   ${m.total} models, from ${from}`, "dim")),
+    ln(sp(" filter: ", "dim") + esc(S.filter) + sp("_", "dim")), ln("")];
+  const s = Math.max(0, Math.min(S.pick - Math.floor(VIS / 2), list.length - VIS));
+  list.slice(s, s + VIS).forEach((x, j) => {
+    const i = s + j;
+    L.push(ln((i === S.pick ? " > " : "   ") + esc(cut(x.id, idw).padEnd(idw)) + "   " + sp(cut(x.label, 26).padEnd(26), "dim") +
+      (x.id === model ? sp("  current", "chg") : x.default ? sp("  the CLI's default", "dim") : ""), i === S.pick ? "sel" : "", ` data-pick="${i}"`));
+  });
+  if (!list.length) L.push(ln(sp("   nothing matches", "dim")));
+  while (L.length < 13) L.push(ln(""));
+  const rest = list.length - Math.min(list.length, s + VIS), held = m.total - m.list.length;
+  L.push(ln(sp(rest > 0 ? `   ${rest} more below` : "", "dim")),
+    ln(held > 0 ? sp(` (this mock carries ${m.list.length} of the ${m.total})`, "msg") : ""),
+    ln(sp(" ↑↓ pick   type to filter   enter choose   esc back", "dim")));
+  return fill(L);
+}
+function launched() {
+  const w = wrap(runs(), W - 4);
+  return fill([ln(sp(" $ ", "dim") + esc(typed())), ln(""),
+    ln(sp(" The menu erases itself, the terminal is put back, and gig is replaced by:", "dim")), ln(""),
+    ...w.map((l) => ln("   " + esc(l))), ln(""),
+    ln(sp(" Typing the first line next time skips the menu.", "dim")), ln(""),
+    ln(sp(" (mock: nothing was started; press any key to go back)", "msg"))]);
+}
+function quit() {
+  const cols = ["role", "cli", "model", "effort", "preset", "source"];
+  const rows = [cols.map((c) => c.toUpperCase()), ...HERE.map((r) => cols.map((c) => r[c] || "-"))];
+  const w = cols.map((_, i) => Math.max(...rows.map((r) => r[i].length)) + 3);
+  return fill([ln(sp(" $ ", "dim") + "gig"),
+    ...rows.map((r) => ln(" " + esc(r.map((c, i) => (i < cols.length - 1 ? c.padEnd(w[i]) : c)).join("")))),
+    ln(sp(" gig <role> starts one; gig preset use <name> changes the default; gig -h lists commands", "dim")),
+    ln(sp(" $ ", "dim")), ln(""),
+    ln(sp(" The menu is gone and today's roster is left in the scrollback. Exit 0.", "dim")), ln(""),
+    ln(sp(" (mock: press any key to open the menu again)", "msg"))]);
+}
+function render() { term.innerHTML = { grid, models, launched, quit }[S.mode](); }
+
+function choose() {
+  const x = modelList()[S.pick];
+  if (!x) return;
+  const { r } = cur(), o = S.ov[ovKey()] || (S.ov[ovKey()] = {});
+  if (x.id === r.model) delete o.model; else o.model = x.id;
+  S.mode = "grid";
+}
+function key(k) {
+  S.msg = "";
+  if (S.mode === "launched" || S.mode === "quit") { S.mode = "grid"; return true; }
+  if (S.mode === "models") {
+    const n = modelList().length;
+    if (k === "ArrowUp") S.pick = Math.max(0, S.pick - 1);
+    else if (k === "ArrowDown") S.pick = Math.min(n - 1, S.pick + 1);
+    else if (k === "Enter") choose();
+    else if (k === "Escape") S.mode = "grid";
+    else if (k === "Backspace") { S.filter = S.filter.slice(0, -1); S.pick = 0; }
+    else if (k.length === 1) { S.filter += k; S.pick = 0; }
+    else return false;
+    return true;
+  }
+  const n = HERE.length, t = D.tabs.length, { r, o, effort } = cur();
+  if (k === "ArrowUp" || k === "k") S.row = (S.row + n - 1) % n;
+  else if (k === "ArrowDown" || k === "j") S.row = (S.row + 1) % n;
+  else if (k === "ArrowLeft" || k === "h") S.tab = (S.tab + t - 1) % t;
+  else if (k === "ArrowRight" || k === "l") S.tab = (S.tab + 1) % t;
+  else if (/^[1-9]$/.test(k) && +k <= n) S.row = +k - 1;
+  else if (k === "m") { S.mode = "models"; S.filter = ""; S.pick = Math.max(0, D.models[r.cli].list.findIndex((x) => x.id === (o.model ?? r.model))); }
+  else if (k === "e") {
+    if (!r.efforts.length) S.msg = `${r.cli} takes no effort level: its definition lists none`;
+    else {
+      const next = r.efforts[(r.efforts.indexOf(effort) + 1) % r.efforts.length], oo = S.ov[ovKey()] || (S.ov[ovKey()] = {});
+      if (next === r.effort) delete oo.effort; else oo.effort = next;
+    }
+  }
+  else if (k === "x") delete S.ov[ovKey()];
+  else if (k === "Enter") S.mode = "launched";
+  else if (k === "q" || k === "Escape") S.mode = "quit";
+  else return false;
+  return true;
+}
+term.addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || ["Tab", "Shift", "Control", "Alt", "Meta", "CapsLock"].includes(e.key)) return;
+  if (key(e.key)) { e.preventDefault(); render(); }
+});
+term.addEventListener("click", (e) => {
+  const tab = e.target.closest("[data-tab]"), row = e.target.closest("[data-row]"), pick = e.target.closest("[data-pick]");
+  if (tab) S.tab = +tab.dataset.tab;
+  else if (row) S.row = +row.dataset.row;
+  else if (pick) { S.pick = +pick.dataset.pick; choose(); }
+  else if (S.mode === "launched" || S.mode === "quit") S.mode = "grid";
+  S.msg = "";
+  render();
+});
+document.getElementById("keys").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-k]");
+  if (b && key(b.dataset.k)) render();
+});
+render();
+
+// The picks summary.
+const groups = [...document.querySelectorAll(".opts[data-q]")];
+const title = (g) => { const c = g.querySelector("input:checked"); if (!c) return null; const ot = c.closest(".opt").querySelector(".ot").cloneNode(true); ot.querySelectorAll(".rec").forEach((n) => n.remove()); return ot.textContent.trim(); };
+const text = () => groups.map((g, i) => `${i + 1}. ${g.dataset.q}: ${title(g) ?? "(undecided)"}`).join("\n");
+function refresh() {
+  document.getElementById("picks").innerHTML = groups.map((g) => {
+    const rec = g.querySelector("input:checked")?.closest(".opt").querySelector(".rec");
+    return `<li>${esc(g.dataset.q)}: <b>${esc(title(g) ?? "undecided")}</b>${rec ? "" : " (differs from the recommendation)"}</li>`;
+  }).join("");
+  document.getElementById("copyout").value = text();
+}
+document.addEventListener("change", refresh);
+document.getElementById("copy").onclick = async () => {
+  const b = document.getElementById("copy");
+  try { await navigator.clipboard.writeText(text()); b.textContent = "Copied"; }
+  catch (e) { const o = document.getElementById("copyout"); o.hidden = false; o.focus(); o.select(); b.textContent = "Select and copy below"; }
+  setTimeout(() => { b.textContent = "Copy picks"; }, 1800);
+};
+refresh();
+</script>
+</body>
+</html>

@@ -24,31 +24,49 @@ func (l *loadedLookup) roster(flags resolve.Flags) iter.Seq[resolve.RoleOutcome]
 
 // runRoster resolves the roles in registry order before printing any rows.
 func runRoster(cmd *cobra.Command, req lookupRequest) error {
-	lookup, err := loadLookup()
+	_, entries, warnings, err := loadRoster(cmd, req.flags)
 	if err != nil {
 		return err
 	}
+	if req.asJSON {
+		return writeEnvelope(cmd, entries, nil, warnings)
+	}
+	return printRoster(cmd, entries)
+}
+
+// loadRoster shares the initial lookup and diagnostics between the root and
+// who --all. The caller can reuse the context or include warnings in JSON.
+func loadRoster(cmd *cobra.Command, flags resolve.Flags) (*loadedLookup, []resolve.RosterEntry, []string, error) {
+	lookup, err := loadLookup()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	entries, warnings, err := lookup.rosterEntries(flags)
+	printWarnings(cmd, warnings)
+	return lookup, entries, warnings, err
+}
+
+// rosterEntries resolves all rows before the caller prints the table or opens a menu.
+func (lookup *loadedLookup) rosterEntries(flags resolve.Flags) ([]resolve.RosterEntry, []string, error) {
 	entries := []resolve.RosterEntry{}
-	warnings := lookup.loadingWarnings
-	for role := range lookup.roster(req.flags) {
+	warnings := append([]string{}, lookup.loadingWarnings...)
+	for role := range lookup.roster(flags) {
 		if role.Err != nil {
-			printWarnings(cmd, uniqueWarnings(warnings))
-			return role.Err
+			return nil, uniqueWarnings(warnings), role.Err
 		}
 		out := role.Outcome
 		entries = append(entries, resolve.RosterEntry{Decision: out.Decision, Sources: out.Sources})
 		warnings = append(warnings, out.Warnings...)
 	}
-	warnings = uniqueWarnings(warnings)
-	printWarnings(cmd, warnings)
-	if req.asJSON {
-		return writeEnvelope(cmd, entries, nil, warnings)
-	}
+	return entries, uniqueWarnings(warnings), nil
+}
+
+func printRoster(cmd *cobra.Command, entries []resolve.RosterEntry) error {
 	decisions := make([]resolve.Decision, len(entries))
 	for i, entry := range entries {
 		decisions[i] = entry.Decision
 	}
-	_, err = fmt.Fprint(cmd.OutOrStdout(), render.Roster(decisions))
+	_, err := fmt.Fprint(cmd.OutOrStdout(), render.Roster(decisions))
 	return err
 }
 

@@ -8,6 +8,7 @@
 
 | File | Description |
 |------|-------------|
-| [commands](commands.md) | gig command contracts for the roster, role shorthand, lookup flags and effort warnings, agent launches and prompt delivery, CLI installation status, doctor diagnostics and preset sources, models, presets, hooks and roles. Covers completion, reserved names, near-miss suggestions, human and JSON output, exit codes and help. |
+| [commands](commands.md) | gig command contracts for the roster, bare invocation and terminal menu eligibility, role shorthand, lookup flags and effort warnings, agent launches and prompt delivery, CLI installation status, doctor diagnostics, models, presets, hooks and roles. Covers completion, reserved names, near-miss suggestions, human and JSON output, exit codes and help. |
 | [distribution](distribution.md) | gig release and installation through Homebrew, including tag-driven release assets, formula rendering, Homebrew's class-name rule and formula tests. Covers enabling shell completion with gig completion for zsh, Bash and fish. |
 | [json-envelope](json-envelope.md) | The schema-1 JSON success and error envelopes, gig who source layers and roster results, gig clis installation status, gig doctor checks and preset sources, warnings, and payloads for models, preset, hook and role commands. |
+| [menu](menu.md) | The bare gig role menu on a terminal. Covers window eligibility, alternate-screen input and output, preset tabs, role navigation, launch previews, the on-demand model picker, one-launch overrides, and terminal restoration on exit. |

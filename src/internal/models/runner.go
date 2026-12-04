@@ -3,6 +3,7 @@ package models
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -37,13 +38,26 @@ func runProcess(ctx context.Context, name string, args ...string) ([]byte, error
 	return stdout, nil
 }
 
-// runBounded is env.run limited to env.timeout.
+// errStopped is the error of a discovery its lookup's owner stopped.
+var errStopped = errors.New("stopped before it started")
+
+// runBounded is env.run limited to env.timeout, and counted by env.reaper.
 func runBounded(env environment, name string, args ...string) ([]byte, error) {
+	if env.reaper != nil {
+		if !env.reaper.Begin() {
+			return nil, errStopped
+		}
+		defer env.reaper.End()
+	}
 	timeout := env.timeout
 	if timeout == 0 {
 		timeout = DiscoveryTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	parent := env.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	stdout, err := env.run(ctx, name, args...)
 	if ctx.Err() == context.DeadlineExceeded {

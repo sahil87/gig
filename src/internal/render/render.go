@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/mattn/go-runewidth"
 	"gopkg.in/yaml.v3"
 
 	"github.com/sahil87/gig/internal/clis"
@@ -20,8 +21,8 @@ import (
 	"github.com/sahil87/gig/internal/roles"
 )
 
-// columnGap is the padding between aligned columns.
-const columnGap = 3
+// ColumnGap is the padding between aligned columns.
+const ColumnGap = 3
 
 const (
 	labelConfigRoot       = "config root"
@@ -54,6 +55,10 @@ func Quote(arg string) string {
 	if shellSafeRE.MatchString(arg) {
 		return arg
 	}
+	return singleQuote(arg)
+}
+
+func singleQuote(arg string) string {
 	return "'" + strings.ReplaceAll(arg, "'", `'\''`) + "'"
 }
 
@@ -66,12 +71,40 @@ func QuoteArgv(argv []string) string {
 	return strings.Join(parts, " ")
 }
 
+// QuoteTerminalArg keeps literal control bytes out of a runnable shell
+// command. The uncommon argument with controls uses shell dollar quoting.
+func QuoteTerminalArg(arg string) string {
+	if EscapeCell(arg) == arg {
+		if strings.HasPrefix(arg, "=") {
+			return singleQuote(arg) // zsh expands =name to the executable's path
+		}
+		return Quote(arg)
+	}
+	var quoted strings.Builder
+	quoted.WriteString("$'")
+	for _, r := range arg {
+		switch {
+		case r == '\\' || r == '\'':
+			quoted.WriteByte('\\')
+			quoted.WriteRune(r)
+		case terminalControl(r):
+			for _, b := range []byte(string(r)) {
+				fmt.Fprintf(&quoted, `\%03o`, b)
+			}
+		default:
+			quoted.WriteRune(r)
+		}
+	}
+	quoted.WriteByte('\'')
+	return quoted.String()
+}
+
 // Who renders a decision as aligned columns: field, value, source.
 func Who(d resolve.Decision) string {
 	cliName := "cli " + d.CLI
 	rows := [][3]string{
 		{"role", d.Role, roleLabel(d)},
-		{"preset", d.Preset, presetLabel(d.Origin)},
+		{"preset", d.Preset, PresetLabel(d.Origin)},
 		{"cli", d.CLI, originLabel(d.Origin.CLI, d.Preset, cliName, "--cli")},
 		{"model", orDash(d.Model), originLabel(d.Origin.Model, d.Preset, cliName, "--model")},
 		{"effort", orDash(d.Effort), originLabel(d.Origin.Effort, d.Preset, cliName, "--effort")},
@@ -81,8 +114,8 @@ func Who(d resolve.Decision) string {
 	for _, r := range rows {
 		fieldW, valueW = max(fieldW, len(r[0])), max(valueW, len(r[1]))
 	}
-	fieldW += columnGap
-	valueW += columnGap
+	fieldW += ColumnGap
+	valueW += ColumnGap
 
 	var b strings.Builder
 	for _, r := range rows {
@@ -101,21 +134,21 @@ func Who(d resolve.Decision) string {
 func Roster(decisions []resolve.Decision) string {
 	rows := make([][]string, len(decisions))
 	for i, d := range decisions {
-		row := []string{d.Role, d.CLI, orDash(d.Model), orDash(d.Effort), d.Preset, presetLabel(d.Origin)}
+		row := []string{d.Role, d.CLI, orDash(d.Model), orDash(d.Effort), d.Preset, PresetLabel(d.Origin)}
 		for col, cell := range row {
-			row[col] = escapeCell(cell)
+			row[col] = EscapeCell(cell)
 		}
 		rows[i] = row
 	}
 	return columns([]string{"ROLE", "CLI", "MODEL", "EFFORT", "PRESET", "SOURCE"}, rows)
 }
 
-// escapeCell keeps line breaks and terminal controls visible on one line.
-func escapeCell(cell string) string {
+// EscapeCell keeps line breaks and terminal controls visible on one line.
+func EscapeCell(cell string) string {
 	var escaped strings.Builder
 	start := 0
 	for i, r := range cell {
-		if !unicode.IsControl(r) && r != '\u2028' && r != '\u2029' {
+		if !terminalControl(r) {
 			continue
 		}
 		escaped.WriteString(cell[start:i])
@@ -140,6 +173,10 @@ func escapeCell(cell string) string {
 	return escaped.String()
 }
 
+func terminalControl(r rune) bool {
+	return unicode.IsControl(r) || r == '\u2028' || r == '\u2029'
+}
+
 // roleLabel says whether the role is shipped, registered by a tool, or
 // neither.
 func roleLabel(d resolve.Decision) string {
@@ -152,8 +189,9 @@ func roleLabel(d resolve.Decision) string {
 	return labelUnregistered
 }
 
-// presetLabel says where the selected preset was named.
-func presetLabel(o resolve.Origin) string {
+// PresetLabel says where the selected preset was named: the SOURCE label of
+// the roster, the menu and gig who, and the hook line of gig doctor.
+func PresetLabel(o resolve.Origin) string {
 	switch o.Preset {
 	case resolve.OriginFlag:
 		return labelFlagPreset
@@ -210,7 +248,7 @@ func Doctor(report doctor.Report) string {
 	rows := make([][]string, 0, len(report.Checks))
 	counts := make(map[doctor.Status]int)
 	for _, c := range report.Checks {
-		rows = append(rows, []string{strings.ToUpper(string(c.Status)), doctorCheckLabel(c.Name), escapeCell(c.Detail)})
+		rows = append(rows, []string{strings.ToUpper(string(c.Status)), doctorCheckLabel(c.Name), EscapeCell(c.Detail)})
 		counts[c.Status]++
 	}
 	var b strings.Builder
@@ -224,7 +262,7 @@ func Doctor(report doctor.Report) string {
 			if source.Used {
 				mark = defaultMark
 			}
-			rows = append(rows, []string{mark, escapeCell(doctorSourceLabel(source)), escapeCell(source.Outcome)})
+			rows = append(rows, []string{mark, EscapeCell(doctorSourceLabel(source)), EscapeCell(source.Outcome)})
 		}
 		b.WriteString(columns(nil, rows))
 	}
@@ -253,7 +291,7 @@ func doctorCheckLabel(name string) string {
 func doctorSourceLabel(source doctor.HereSource) string {
 	switch source.Source {
 	case resolve.OriginHook:
-		return presetLabel(resolve.Origin{Preset: resolve.OriginHook, PresetHook: source.Name, PresetDetail: source.Detail})
+		return PresetLabel(resolve.Origin{Preset: resolve.OriginHook, PresetHook: source.Name, PresetDetail: source.Detail})
 	case resolve.OriginConfig:
 		return config.MachineFile
 	case resolve.OriginRepo:
@@ -289,9 +327,9 @@ func PresetList(list []presets.Listing) string {
 	for _, p := range list {
 		nameW, srcW = max(nameW, len(p.Name)), max(srcW, len(p.Source))
 	}
-	nameW += columnGap
-	srcW += columnGap
-	defW += columnGap
+	nameW += ColumnGap
+	srcW += ColumnGap
+	defW += ColumnGap
 	var b strings.Builder
 	fmt.Fprintf(&b, "%-*s%-*s%-*s%s\n", nameW, "NAME", srcW, "SOURCE", defW, "DEFAULT", "DESCRIPTION")
 	for _, p := range list {
@@ -340,7 +378,7 @@ func HookList(list []hooks.Hook) string {
 }
 
 // columns lays out a header and rows, padding each column except the last to
-// its widest display width plus columnGap.
+// its widest display width plus ColumnGap.
 func columns(header []string, rows [][]string) string {
 	if header != nil {
 		rows = append([][]string{header}, rows...)
@@ -348,18 +386,12 @@ func columns(header []string, rows [][]string) string {
 	if len(rows) == 0 {
 		return ""
 	}
-	widths := make([]int, len(rows[0]))
-	for _, r := range rows {
-		for i, cell := range r[:len(r)-1] {
-			widths[i] = max(widths[i], displayWidth(cell))
-		}
-	}
+	widths := ColumnWidths(nil, rows)
 	var b strings.Builder
 	for _, r := range rows {
 		var line strings.Builder
 		for i, cell := range r[:len(r)-1] {
-			line.WriteString(cell)
-			line.WriteString(strings.Repeat(" ", widths[i]+columnGap-displayWidth(cell)))
+			line.WriteString(PadCell(cell, widths[i]+ColumnGap))
 		}
 		line.WriteString(r[len(r)-1])
 		b.WriteString(strings.TrimRight(line.String(), " "))
@@ -368,43 +400,79 @@ func columns(header []string, rows [][]string) string {
 	return b.String()
 }
 
-// displayWidth applies the roster's bounded per-rune width rule.
-func displayWidth(s string) int {
+// ColumnWidths returns each column's maximum display width. A nil header
+// measures the rows alone.
+func ColumnWidths(header []string, rows [][]string) []int {
+	if header != nil {
+		rows = append([][]string{header}, rows...)
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	widths := make([]int, len(rows[0]))
+	for _, row := range rows {
+		for i, cell := range row {
+			widths[i] = max(widths[i], DisplayWidth(cell))
+		}
+	}
+	return widths
+}
+
+// PadCell pads an already escaped cell to its display width.
+func PadCell(cell string, width int) string {
+	return cell + strings.Repeat(" ", max(0, width-DisplayWidth(cell)))
+}
+
+// ClipCell limits a cell to width, marking any truncation with an ellipsis.
+func ClipCell(cell string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	if DisplayWidth(cell) <= width {
+		return cell
+	}
+	head, _ := SplitCell(cell, width-1)
+	return head + "…"
+}
+
+// SplitCell splits an unstyled line at a display-width boundary.
+func SplitCell(cell string, width int) (head, tail string) {
+	used := 0
+	for i, r := range cell {
+		used += runeWidth(r)
+		if used > width {
+			return cell[:i], cell[i:]
+		}
+	}
+	return cell, ""
+}
+
+// DisplayWidth applies the roster's bounded per-rune width rule.
+func DisplayWidth(s string) int {
 	width := 0
 	for _, r := range s {
-		switch {
-		case unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf),
-			r >= 0x1160 && r <= 0x11ff, // Hangul medial and final jamo
-			r >= 0xd7b0 && r <= 0xd7ff: // Hangul medial and final jamo extension
-			continue
-		case isWideRune(r):
-			width += 2
-		default:
-			width++
-		}
+		width += runeWidth(r)
 	}
 	return width
 }
 
-func isWideRune(r rune) bool {
+// wideRunes decides which runes take two cells, as Bubble Tea's renderer
+// does by default: go-runewidth's East Asian Wide and Fullwidth data, with
+// ambiguous-width runes narrow. The menu and the terminal then agree on its
+// frame. Unlike the renderer, it reads no environment variable.
+var wideRunes = &runewidth.Condition{EastAsianWidth: false, StrictEmojiNeutral: true}
+
+func runeWidth(r rune) int {
 	switch {
-	case r >= 0x1100 && r <= 0x115f, // Hangul leading jamo
-		r == 0x2329 || r == 0x232a,                             // Angle brackets
-		r >= 0x2e80 && r <= 0xa4cf && r != 0x303f,              // CJK, kana and Yi
-		r >= 0xa960 && r <= 0xa97c,                             // Hangul leading jamo extension
-		r >= 0xac00 && r <= 0xd7a3,                             // Hangul syllables
-		r >= 0xf900 && r <= 0xfaff,                             // CJK compatibility ideographs
-		r >= 0xfe10 && r <= 0xfe19,                             // Vertical punctuation
-		r >= 0xfe30 && r <= 0xfe6f,                             // CJK compatibility and small forms
-		r >= 0xff01 && r <= 0xff60, r >= 0xffe0 && r <= 0xffe6, // Fullwidth forms
-		r >= 0x16fe0 && r <= 0x18dff, // Historic East Asian ideographs
-		r >= 0x1aff0 && r <= 0x1b2ff, // Supplementary kana
-		r >= 0x1f200 && r <= 0x1f2ff, // Enclosed ideographic supplement
-		r >= 0x1f300 && r <= 0x1faff, // Emoji blocks
-		r >= 0x20000 && r <= 0x3fffd: // Supplementary CJK ideographs
-		return true
+	case unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf),
+		r >= 0x1160 && r <= 0x11ff, // Hangul medial and final jamo
+		r >= 0xd7b0 && r <= 0xd7ff: // Hangul medial and final jamo extension
+		return 0
+	case wideRunes.RuneWidth(r) == 2:
+		return 2
+	default:
+		return 1
 	}
-	return false
 }
 
 // ModelLine is one row of `gig models`: a model of one CLI.
@@ -446,7 +514,7 @@ type ModelSummaryLine struct {
 func ModelSummary(lines []ModelSummaryLine) string {
 	rows := make([][]string, len(lines))
 	for i, l := range lines {
-		rows[i] = []string{l.CLI, strconv.Itoa(l.Models), escapeCell(orDash(l.Default)), l.Source}
+		rows[i] = []string{l.CLI, strconv.Itoa(l.Models), EscapeCell(orDash(l.Default)), l.Source}
 	}
 	return columns([]string{"CLI", "MODELS", "DEFAULT", "SOURCE"}, rows)
 }
