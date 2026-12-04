@@ -1,0 +1,54 @@
+id: yhm4
+name: 261204-yhm4-pr-evidence-demo-recipe
+created: 2026-12-04T18:42:45Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 12
+    acceptance_count: 25
+    acceptance_completed: 0
+confidence:
+    certain: 14
+    confident: 6
+    tentative: 0
+    unresolved: 0
+    score: 3.9
+    fuzzy: true
+    dimensions:
+        signal: 92.3
+        reversibility: 82.5
+        competence: 77.0
+        disambiguation: 72.8
+stage_metrics:
+    intake: {started_at: "2026-12-04T18:42:45Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-04T19:12:17Z"}
+    apply: {started_at: "2026-12-04T19:12:17Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T19:37:20Z"}
+    review: {started_at: "2026-12-04T19:37:20Z", driver: fab-fff, iterations: 1}
+prs: []
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 1244
+    deleted: 2
+    net: 1242
+    excluding:
+        added: 747
+        deleted: 0
+        net: 747
+    tests:
+        added: 424
+        deleted: 0
+        net: 424
+    computed_at: "2026-12-04T19:37:20Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-04T19:37:20Z

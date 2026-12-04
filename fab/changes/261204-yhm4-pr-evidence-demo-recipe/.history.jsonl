@@ -1,0 +1,13 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-04T18:42:45Z"}
+{"args":"PR evidence for gig — a constitution rule requiring before/after evidence in PR bodies, plus a just demo recipe that produces it. Transcripts by default, VHS recordings for the interactive cases.","cmd":"fab-proceed","event":"command","ts":"2026-12-04T18:42:45Z"}
+{"delta":"+2.6","event":"confidence","score":2.6,"trigger":"calc-score","ts":"2026-12-04T18:45:37Z"}
+{"cmd":"fab-switch","event":"command","ts":"2026-12-04T18:46:27Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-04T18:47:16Z"}
+{"cmd":"fab-clarify","event":"command","ts":"2026-12-04T18:47:42Z"}
+{"delta":"+0.1","event":"confidence","score":2.7,"trigger":"calc-score","ts":"2026-12-04T18:57:41Z"}
+{"delta":"+1.2","event":"confidence","score":3.9,"trigger":"calc-score","ts":"2026-12-04T19:11:56Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-04T19:12:17Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"825c7756","rung":"pane","stage":"apply","ts":"2026-12-04T19:15:42Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-04T19:17:07Z"}
+{"action":"end","cli":"codex","duration_s":1224,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"825c7756","rung":"pane","stage":"apply","state":"done","ts":"2026-12-04T19:36:06Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-04T19:37:20Z"}
