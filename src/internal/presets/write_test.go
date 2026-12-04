@@ -108,7 +108,7 @@ func TestPut_ModelEffortLookup(t *testing.T) {
 		{"inherited model", Preset{Extends: "base", Roles: map[string]RolePick{"worker": {Effort: "ultra"}}}, false, false, "codex", "pin"},
 		{"definition role", Preset{Roles: map[string]RolePick{"worker": {CLI: "codex"}, "review": {Effort: "ultra"}}}, false, false, "codex", "gpt-5.6-sol"},
 		{"parent role", Preset{Roles: map[string]RolePick{"worker": {CLI: "custom"}, "review": {Effort: "ultra"}}}, false, false, "custom", "parent-model"},
-		{"own role with no model", Preset{Roles: map[string]RolePick{"worker": {CLI: "custom"}, "quick": {Effort: "ultra"}}}, false, true, "", ""},
+		{"own role with no model", Preset{Roles: map[string]RolePick{"worker": {CLI: "custom"}, "fast": {Effort: "ultra"}}}, false, true, "", ""},
 		{"listed effort", Preset{Roles: map[string]RolePick{"worker": {CLI: "codex", Effort: "high"}}}, false, false, "", ""},
 		{"empty list", Preset{Roles: map[string]RolePick{"worker": {CLI: "kimi", Effort: "ultra"}}}, false, false, "", ""},
 		{"no definition", Preset{Extends: "missing-cli", Roles: map[string]RolePick{"worker": {Effort: "ultra"}}}, false, false, "", ""},
@@ -122,7 +122,7 @@ start: [custom, --effort, "{effort}"]
 can: {effort: [low]}
 roles:
   worker: {model: parent-model}
-  quick: {effort: low}
+  fast: {effort: low}
 `)
 			ed := editor(t, root, t.TempDir())
 			calls := 0
@@ -322,7 +322,7 @@ func TestPut_AcceptsRegisteredRoles(t *testing.T) {
 		t.Fatalf("a registered role must be accepted: %v", err)
 	}
 	_, err := ed.Put("other", Preset{Roles: map[string]RolePick{"x": {CLI: "codex"}}})
-	want := `roles.x: "x" is not a known role (known: session, orchestrator, worker, review, quick, triage)`
+	want := `roles.x: "x" is not a known role (known: session, orchestrator, worker, review, fast, triage)`
 	if err == nil || err.Error() != want {
 		t.Errorf("err = %v, want %q", err, want)
 	}
@@ -335,7 +335,7 @@ func TestPut_AcceptsRegisteredRoles(t *testing.T) {
 func TestPut_NoRegistryKnowsOnlyShippedRoles(t *testing.T) {
 	ed := editor(t, t.TempDir(), t.TempDir())
 	_, err := ed.Put("mine", Preset{Roles: map[string]RolePick{"x": {CLI: "codex"}}})
-	want := `roles.x: "x" is not a known role (known: session, orchestrator, worker, review, quick)`
+	want := `roles.x: "x" is not a known role (known: session, orchestrator, worker, review, fast)`
 	if err == nil || err.Error() != want {
 		t.Errorf("err = %v, want %q", err, want)
 	}

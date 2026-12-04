@@ -71,7 +71,7 @@ func writeRoles(t *testing.T, home, tool, body string) string {
 	return writeFile(t, roleFilePath(home, tool), body)
 }
 
-var shippedRoleNames = []string{"session", "orchestrator", "worker", "review", "quick"}
+var shippedRoleNames = []string{"session", "orchestrator", "worker", "review", "fast"}
 
 // R4: the five shipped roles come first, in shipped order, owned by gig.
 func TestRoleLs_ShippedRoles(t *testing.T) {
@@ -81,7 +81,7 @@ func TestRoleLs_ShippedRoles(t *testing.T) {
 		{"orchestrator", "shipped", []string{"gig"}, "who coordinates the work"},
 		{"worker", "shipped", []string{"gig"}, "who does the work"},
 		{"review", "shipped", []string{"gig"}, "who checks the work"},
-		{"quick", "shipped", []string{"gig"}, "who does the small stuff"},
+		{"fast", "shipped", []string{"gig"}, "who does the small stuff"},
 	}
 	if !reflect.DeepEqual(list, want) {
 		t.Errorf("role ls = %+v\nwant     %+v", list, want)
@@ -126,7 +126,7 @@ func TestRoleLs_HumanColumns(t *testing.T) {
 		{"orchestrator", "shipped", "gig", "who coordinates the work"},
 		{"worker", "shipped", "gig", "who does the work"},
 		{"review", "shipped", "gig", "who checks the work"},
-		{"quick", "shipped", "gig", "who does the small stuff"},
+		{"fast", "shipped", "gig", "who does the small stuff"},
 		{"triage", "registered", "fab,hexokit", "sorts"},
 	}
 	if len(lines) != len(rows) {
@@ -383,7 +383,7 @@ func TestRole_RegistrationMakesItValidAndKnown(t *testing.T) {
 	o := opts{home: home}
 
 	before := runEnv(t, o, "preset", "set", "p", "triage.cli", "codex")
-	if before.exit != 1 || !strings.Contains(before.stderr, `roles.triage: "triage" is not a known role (known: session, orchestrator, worker, review, quick)`) {
+	if before.exit != 1 || !strings.Contains(before.stderr, `roles.triage: "triage" is not a known role (known: session, orchestrator, worker, review, fast)`) {
 		t.Errorf("before add: exit %d, stderr %q", before.exit, before.stderr)
 	}
 	if exists(presetPath(home, "p")) {
@@ -421,7 +421,7 @@ func TestRole_PresetWritesUseKnownRoles(t *testing.T) {
 		t.Errorf("put with a registered role: exit %d, stderr %q", put.exit, put.stderr)
 	}
 	bad := runEnv(t, opts{home: home, stdin: `{"roles":{"ghost":{"cli":"codex"}}}`}, "preset", "put", "bad")
-	if bad.exit != 1 || !strings.Contains(bad.stderr, `"ghost" is not a known role (known: session, orchestrator, worker, review, quick, triage)`) {
+	if bad.exit != 1 || !strings.Contains(bad.stderr, `"ghost" is not a known role (known: session, orchestrator, worker, review, fast, triage)`) {
 		t.Errorf("put with an unknown role: exit %d, stderr %q", bad.exit, bad.stderr)
 	}
 	if r := runEnv(t, o, "preset", "cp", "viaput", "copy"); r.exit != 0 {
@@ -534,7 +534,7 @@ func TestRole_BareCommandPrintsHelp(t *testing.T) {
 	if r.exit != 0 || !strings.Contains(r.stdout, "ls") || !strings.Contains(r.stdout, "add") || !strings.Contains(r.stdout, "rm") {
 		t.Errorf("exit %d, stdout %q", r.exit, r.stdout)
 	}
-	if !strings.Contains(strings.Join(strings.Fields(r.stdout), " "), "gig ships five roles (session, orchestrator, worker, review, quick)") {
+	if !strings.Contains(strings.Join(strings.Fields(r.stdout), " "), "gig ships five roles (session, orchestrator, worker, review, fast)") {
 		t.Errorf("role help lacks the shipped roster:\n%s", r.stdout)
 	}
 	root := run(t, "--help")

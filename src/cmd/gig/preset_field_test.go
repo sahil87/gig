@@ -40,7 +40,7 @@ func TestPresetWriteErrorField(t *testing.T) {
 			[]string{"put", "mine", "--check"}, 1},
 		{"invalid role", `{"roles":{"bad/name":{"cli":"codex"}}}`, "roles.bad/name", `roles: "bad/name" is not a valid role name`,
 			[]string{"put", "mine"}, 2},
-		{"unknown role", `{"roles":{"ghost":{"cli":"codex"}}}`, "roles.ghost", `roles.ghost: "ghost" is not a known role (known: session, orchestrator, worker, review, quick)`,
+		{"unknown role", `{"roles":{"ghost":{"cli":"codex"}}}`, "roles.ghost", `roles.ghost: "ghost" is not a known role (known: session, orchestrator, worker, review, fast)`,
 			[]string{"put", "mine"}, 1},
 		{"unknown CLI", `{"roles":{"review":{"cli":"ghost"}}}`, "roles.review.cli", `roles.review.cli: unknown CLI "ghost" (known: agy, claude, codex, kimi)`,
 			[]string{"put", "mine"}, 1},

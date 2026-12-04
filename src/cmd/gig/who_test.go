@@ -151,13 +151,13 @@ func TestWho_RoleTable(t *testing.T) {
 		{[]string{"session"}, "claude", "opus", "high"},
 		{[]string{"worker"}, "claude", "sonnet", "high"},
 		{[]string{"review"}, "claude", "opus", "high"},
-		{[]string{"quick"}, "claude", "sonnet", "medium"},
+		{[]string{"fast"}, "claude", "sonnet", "medium"},
 		{[]string{"session", "--cli", "codex"}, "codex", "gpt-6-astra", "high"},
 		{[]string{"worker", "--cli", "codex"}, "codex", "gpt-6-astra", "high"},
 		{[]string{"review", "--cli", "codex"}, "codex", "gpt-5.6-sol", "xhigh"},
-		{[]string{"quick", "--cli", "codex"}, "codex", "gpt-5.6-luna", "low"},
+		{[]string{"fast", "--cli", "codex"}, "codex", "gpt-5.6-luna", "low"},
 		{[]string{"session", "--cli", "agy"}, "agy", "gemini-3.1-pro-high", ""},
-		{[]string{"quick", "--cli", "agy"}, "agy", "gemini-3.6-flash-low", ""},
+		{[]string{"fast", "--cli", "agy"}, "agy", "gemini-3.6-flash-low", ""},
 	}
 	for _, c := range cases {
 		t.Run(strings.Join(c.args, "_"), func(t *testing.T) {
@@ -409,7 +409,7 @@ func TestWho_HumanLayout(t *testing.T) {
 
 func TestWho_HumanLayoutSourcesAndQuoting(t *testing.T) {
 	// A flag-supplied model with a space is shell-quoted on the start line.
-	r := runEnv(t, opts{}, "who", "quick", "--model", "my model")
+	r := runEnv(t, opts{}, "who", "fast", "--model", "my model")
 	if r.exit != 0 {
 		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
 	}
@@ -603,7 +603,7 @@ start: [wonly, "{model}"]
 roles:
   worker: { model: w, effort: low }
 `)
-	for _, role := range []string{"review", "quick", "worker", "foo"} {
+	for _, role := range []string{"review", "fast", "worker", "foo"} {
 		env, _ := whoJSON(t, opts{home: home}, role, "--cli", "wonly")
 		if env.Result.Model != "w" || env.Result.Effort != "low" {
 			t.Errorf("%s: model/effort = %q/%q, want w/low", role, env.Result.Model, env.Result.Effort)

@@ -802,14 +802,14 @@ func TestRunHelp_DescribesPromptArgument(t *testing.T) {
 	}
 	for _, text := range []string{
 		runUsage, "prompt argument", "begins with -", "stdin", "argument", "flag:<name>",
-		"reading the prompt from stdin; end with Ctrl-D", `echo "summarise the diff" | gig run quick`,
+		"reading the prompt from stdin; end with Ctrl-D", `echo "summarise the diff" | gig run fast`,
 	} {
 		if !strings.Contains(r.stdout, text) {
 			t.Errorf("run help omits %q", text)
 		}
 	}
 	_, examples, _ := strings.Cut(r.stdout, "Examples:")
-	if !strings.HasPrefix(strings.TrimSpace(examples), `gig run quick "summarise the diff"`+"\n") {
+	if !strings.HasPrefix(strings.TrimSpace(examples), `gig run fast "summarise the diff"`+"\n") {
 		t.Errorf("first example should show a prompt argument:\n%s", examples)
 	}
 }
@@ -833,7 +833,7 @@ func TestReadme_DescribesPromptArgumentAndShortFlags(t *testing.T) {
 			t.Errorf("README launching bullet omits %q", want)
 		}
 	}
-	for _, want := range []string{"`-p`", "`-c`", "`-m`", "`-e`", `gig run quick "fix the typo"`, `echo "fix the typo" | gig run quick`} {
+	for _, want := range []string{"`-p`", "`-c`", "`-m`", "`-e`", `gig run fast "fix the typo"`, `echo "fix the typo" | gig run fast`} {
 		if !strings.Contains(readme, want) {
 			t.Errorf("README omits %q", want)
 		}

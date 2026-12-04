@@ -94,14 +94,14 @@ func keyRows() []keyRow {
 	o := func(out outcome) *outcome { return &out }
 	return []keyRow{
 		{"Up", key(tea.KeyUp), key(tea.KeyKpUp), o(shows("row up", "> review")), o(shows("pick up", "> sonnet")), ""},
-		{"Down", key(tea.KeyDown), key(tea.KeyKpDown), o(shows("row down", "> quick")), o(shows("pick down", "> étoile")), ""},
+		{"Down", key(tea.KeyDown), key(tea.KeyKpDown), o(shows("row down", "> fast")), o(shows("pick down", "> étoile")), ""},
 		{"Left", key(tea.KeyLeft), key(tea.KeyKpLeft), o(shows("tab left", "[codex]")), o(nothing), ""},
 		{"Right", key(tea.KeyRight), key(tea.KeyKpRight), o(shows("tab right", "[claude•]")), o(nothing), ""},
 		{"h", text('h'), none, o(shows("tab left", "[codex]")), nil, "h"},
-		{"j", text('j'), none, o(shows("row down", "> quick")), nil, "j"},
+		{"j", text('j'), none, o(shows("row down", "> fast")), nil, "j"},
 		{"k", text('k'), none, o(shows("row up", "> review")), nil, "k"},
 		{"l", text('l'), none, o(shows("tab right", "[claude•]")), nil, "l"},
-		{"2", text('2'), key(tea.KeyKp2), o(shows("row 2", "> quick")), nil, "2"},
+		{"2", text('2'), key(tea.KeyKp2), o(shows("row 2", "> fast")), nil, "2"},
 		{"3", text('3'), key(tea.KeyKp3), o(shows("row 3", "> review")), nil, "3"},
 		{"9", text('9'), key(tea.KeyKp9), o(nothing), nil, "9"}, // no ninth row
 		{"Enter", key(tea.KeyEnter), key(tea.KeyKpEnter), o(start), o(lacks("choose", "filter:", "enter start")), ""},
