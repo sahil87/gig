@@ -70,7 +70,7 @@ func TestOpenTerminalNamesTheWindowItNeeds(t *testing.T) {
 		want       string
 	}{
 		{59, 24, "the menu needs a window of at least 60x16; this one is 59x24"},
-		{80, 14, "the menu needs a window of at least 60x15; this one is 80x14"},
+		{80, 14, "the menu needs a window of at least 74x15; this one is 80x14"},
 		{60, 15, "the menu needs a window of at least 60x16; this one is 60x15"},
 		{60, 16, ""},
 	} {

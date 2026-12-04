@@ -505,3 +505,31 @@ func allIn(line string, want []string) bool {
 	}
 	return true
 }
+
+// TestAdvertisedWindowOpensTheMenu checks that the size the menu asks for is
+// a window it opens in, and that one column or one line less is refused.
+func TestAdvertisedWindowOpensTheMenu(t *testing.T) {
+	for roles := 1; roles <= 8; roles++ {
+		rows := make([]Row, roles)
+		for i := range rows {
+			rows[i] = fixtureRows()[0]
+			rows[i].Role = fmt.Sprintf("role%d", i)
+		}
+		for _, measured := range []int{40, 59, 60, 73, 74, 80, 120} {
+			need := checkWindow(measured, 0, roles)
+			if need == nil {
+				t.Fatalf("%d roles: a window of 0 lines fits", roles)
+			}
+			w, h := need.NeedWidth, need.NeedHeight
+			if got := checkWindow(w, h, roles); got != nil {
+				t.Errorf("%d roles, measured %d columns: asked for %dx%d, which is refused: %v", roles, measured, w, h, got)
+			}
+			if lines := len(New("test", rows, nil).Frame(w, false, nil)); lines > h {
+				t.Errorf("%d roles: the frame at %d columns has %d lines, more than the %d asked for", roles, w, lines, h)
+			}
+			if checkWindow(w-1, h, roles) == nil || checkWindow(w, h-1, roles) == nil {
+				t.Errorf("%d roles: a window smaller than the %dx%d asked for opens the menu", roles, w, h)
+			}
+		}
+	}
+}

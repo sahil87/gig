@@ -162,7 +162,7 @@ func TestMenuTerminalFallbacks(t *testing.T) {
 		{"dumb", -1, menuWindow, []string{"TERM=dumb"}, nil, ""},
 		{"TERM unset", -1, menuWindow, []string{"TERM="}, nil, ""},
 		{"narrow", -1, pty.Winsize{Cols: 59, Rows: 24}, nil, nil, "the menu needs a window of at least 60x19; this one is 59x24"},
-		{"short", -1, pty.Winsize{Cols: 80, Rows: 17}, nil, nil, "the menu needs a window of at least 60x18; this one is 80x17"},
+		{"short", -1, pty.Winsize{Cols: 80, Rows: 17}, nil, nil, "the menu needs a window of at least 74x18; this one is 80x17"},
 		{"short for a wrapped legend", -1, pty.Winsize{Cols: 60, Rows: 18}, nil, nil, "the menu needs a window of at least 60x19; this one is 60x18"},
 		{"narrow and dumb", -1, pty.Winsize{Cols: 59, Rows: 24}, []string{"TERM=dumb"}, nil, ""},
 		{"narrow with TERM unset", -1, pty.Winsize{Cols: 59, Rows: 24}, []string{"TERM="}, nil, ""},
@@ -600,7 +600,7 @@ func TestMenuResizeToNoLines(t *testing.T) {
 	}
 	p.output.See(t, want.stdout)
 	p.input.See(t, wantBareRosterHint)
-	p.bracketed(t, "the menu needs a window of at least 60x18; this one is 80x0\n"+wantBareRosterHint)
+	p.bracketed(t, "the menu needs a window of at least 74x18; this one is 80x0\n"+wantBareRosterHint)
 }
 
 func TestMenuEnterChordsDoNotLaunch(t *testing.T) {
@@ -739,4 +739,66 @@ func TestMenuKeysThroughTheTerminal(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestMenuOpensAtTheSizeItAsksFor(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		size pty.Winsize
+		note string // empty when the menu opens
+	}{
+		{"asks for 74x18", pty.Winsize{Cols: 80, Rows: 17}, "the menu needs a window of at least 74x18; this one is 80x17"},
+		{"opens at 74x18", pty.Winsize{Cols: 74, Rows: 18}, ""},
+		{"one column less asks for 60x19", pty.Winsize{Cols: 73, Rows: 18}, "the menu needs a window of at least 60x19; this one is 73x18"},
+		{"opens at 60x19", pty.Winsize{Cols: 60, Rows: 19}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o := opts{home: t.TempDir(), dir: t.TempDir()}
+			p := startMenu(t, o, tc.size, -1)
+			if tc.note != "" {
+				if got := p.wait().exit; got != 0 {
+					t.Fatalf("exit = %d", got)
+				}
+				p.input.See(t, tc.note+"\n"+wantBareRosterHint)
+				return
+			}
+			p.opened(t)
+			p.input.Keys(t, "q")
+			if got := p.wait().exit; got != 0 {
+				t.Fatalf("exit = %d", got)
+			}
+			p.bracketed(t, wantBareRosterHint)
+		})
+	}
+}
+
+func TestMenuKeyTextThroughTheTerminal(t *testing.T) {
+	t.Run("q with Caps Lock quits", func(t *testing.T) {
+		p := startMenu(t, opts{}, menuWindow, -1)
+		p.opened(t)
+		p.input.Keys(t, "\x1b[113;65u") // q, Caps Lock, text omitted
+		if got := p.wait().exit; got != 0 {
+			t.Fatalf("exit = %d", got)
+		}
+		p.input.See(t, wantBareRosterHint)
+		p.restored(t)
+	})
+	t.Run("m with Caps Lock opens the list, which takes keypad and odd text", func(t *testing.T) {
+		p := startMenu(t, opts{}, menuWindow, -1)
+		p.opened(t)
+		p.input.Keys(t, "\x1b[109;65;77u") // m, Caps Lock, text M
+		p.input.Show(t, "filter: _")
+		p.input.Keys(t, "\x1b[57409;1;44u") // keypad decimal whose text is a comma
+		p.input.Show(t, "filter: ,_")
+		p.input.Keys(t, "\x7f\xef\xef\xbf\xbd") // erase, then a broken start and U+FFFD
+		p.input.Show(t, "filter: \ufffd_")
+		p.input.Keys(t, "\x7f\u00a0")
+		p.input.Show(t, "filter: \u00a0_")
+		p.input.Keys(t, "\x1b")
+		p.input.Show(t, "enter start")
+		p.input.Keys(t, "q")
+		if got := p.wait().exit; got != 0 {
+			t.Fatalf("exit = %d", got)
+		}
+	})
 }

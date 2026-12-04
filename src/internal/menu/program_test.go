@@ -188,7 +188,7 @@ func TestProgramWindowSize(t *testing.T) {
 		need          string
 	}{
 		{"narrow", 59, 24, "60x16"},
-		{"short", 80, fixedRows + 1, "60x15"},
+		{"short", 80, fixedRows + 1, "74x15"},
 		{"short with a wrapped legend", 60, fixedRows + 2, "60x16"},
 	} {
 		t.Run(tc.name+" closes to the roster", func(t *testing.T) {
@@ -227,7 +227,7 @@ func TestProgramWindowSize(t *testing.T) {
 		if cmd := update(p, tea.WindowSizeMsg{Width: 80, Height: 24}); !quits(cmd) {
 			t.Fatal("a window of 0 lines did not close the menu")
 		}
-		want := "the menu needs a window of at least 60x15; this one is 80x0"
+		want := "the menu needs a window of at least 74x15; this one is 80x0"
 		if p.result.TooSmall == nil || p.result.TooSmall.Error() != want || !p.result.PrintRoster {
 			t.Errorf("result = %+v, size %v, want %q", p.result, p.result.TooSmall, want)
 		}
