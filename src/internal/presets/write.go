@@ -49,7 +49,7 @@ func (ed *Editor) knownRoles() []string {
 	return known
 }
 
-// Written is the outcome of an operation that stores a preset.
+// Written describes a stored or checked user preset.
 type Written struct {
 	View     View
 	Warnings []string
@@ -83,16 +83,20 @@ func (ed *Editor) store(name string, p Preset) (Written, error) {
 	if err != nil {
 		return Written{}, err
 	}
-	path := ed.userPath(name)
-	if err := config.AtomicWrite(path, data); err != nil {
-		return Written{}, fmt.Errorf("cannot write %s: %w", path, err)
+	w := ed.written(name, p)
+	if err := config.AtomicWrite(w.View.Path, data); err != nil {
+		return Written{}, fmt.Errorf("cannot write %s: %w", w.View.Path, err)
 	}
-	view := Entry{name, SourceUser, path, p}.View(ed.Presets.IsDefault(name))
-	return Written{View: view}, nil
+	return w, nil
 }
 
-// put validates p as the user preset name and writes it.
-func (ed *Editor) put(name string, p Preset) (Written, error) {
+func (ed *Editor) written(name string, p Preset) Written {
+	entry := Entry{name, SourceUser, ed.userPath(name), p}
+	return Written{View: entry.View(ed.Presets.IsDefault(name))}
+}
+
+// put validates p as the user preset name and optionally writes it.
+func (ed *Editor) put(name string, p Preset, checkOnly bool) (Written, error) {
 	p = p.clone()
 	p.normalize()
 	ns := ed.Presets.writeNamespace()
@@ -100,11 +104,17 @@ func (ed *Editor) put(name string, p Preset) (Written, error) {
 	if err := ed.check(name, p, ns); err != nil {
 		return Written{}, err
 	}
+	if checkOnly {
+		return ed.written(name, p), nil
+	}
 	return ed.store(name, p)
 }
 
 // Put creates or replaces the user preset name wholesale.
-func (ed *Editor) Put(name string, p Preset) (Written, error) { return ed.put(name, p) }
+func (ed *Editor) Put(name string, p Preset) (Written, error) { return ed.put(name, p, false) }
+
+// Check validates the replacement of the user preset name without saving it.
+func (ed *Editor) Check(name string, p Preset) (Written, error) { return ed.put(name, p, true) }
 
 // editable returns the user preset name as stored (empty when it does not
 // exist yet) after refusing names that cannot be edited.
@@ -135,7 +145,7 @@ func (ed *Editor) SetField(name, path, value string) (Written, error) {
 		return Written{}, err
 	}
 	f.apply(&p, value)
-	return ed.put(name, p)
+	return ed.Put(name, p)
 }
 
 // UnsetField removes one field of the user preset name, creating the preset
@@ -150,7 +160,7 @@ func (ed *Editor) UnsetField(name, path string) (Written, error) {
 		return Written{}, err
 	}
 	f.clear(&p)
-	return ed.put(name, p)
+	return ed.Put(name, p)
 }
 
 // Copy copies the raw definition of any usable preset into a new user preset.
@@ -165,7 +175,7 @@ func (ed *Editor) Copy(from, to string) (Written, error) {
 	if err := ed.checkNewName(to); err != nil {
 		return Written{}, err
 	}
-	return ed.put(to, src.Preset)
+	return ed.Put(to, src.Preset)
 }
 
 // checkNewName refuses a target that is a shipped name or an existing user preset.

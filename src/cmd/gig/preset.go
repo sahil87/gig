@@ -192,11 +192,11 @@ Exit codes: 0 success, 1 unknown or repo-only preset or no $HOME, 2 usage error
 	return cmd
 }
 
-// writeOp stores or changes one user preset.
+// writeOp stores or checks one user preset.
 type writeOp func(ed *presets.Editor, cmd *cobra.Command, args []string) (presets.Written, error)
 
-// presetWriteCmd builds a command that changes one user preset and reports the
-// stored preset. confirm renders the human confirmation line.
+// presetWriteCmd builds a command that reports a stored or checked user
+// preset. confirm renders the human confirmation line.
 func presetWriteCmd(use, short, long, example string, args cobra.PositionalArgs, op writeOp,
 	confirm func(w presets.Written, args []string) string) *cobra.Command {
 	var asJSON bool
@@ -237,8 +237,11 @@ shipped preset, with no cycle and a chain of at most 5. When the role's CLI
 lists effort levels, the effort must be among them or in the cached model
 list (gig models) for the role's model. A refused write changes nothing.`
 
+const presetCheckConfirmation = "preset %q is valid; nothing saved\n"
+
 func presetPutCmd() *cobra.Command {
-	return presetWriteCmd("put <name>",
+	var checkOnly bool
+	cmd := presetWriteCmd("put <name>",
 		"Create or replace a preset from a JSON preset on stdin",
 		`Create or replace one of your presets (~/.config/gig/presets/<name>.yaml) from
 a JSON object on stdin: {"description"?, "extends"?, "roles"?: {<role>:
@@ -246,7 +249,10 @@ a JSON object on stdin: {"description"?, "extends"?, "roles"?: {<role>:
 
 `+writeRules+`
 
-Exit codes: 0 saved, 1 refused (shipped name, unknown CLI, role or parent,
+Use --check to run the same validation without saving. With --json, it
+returns the preset document as it would be stored.
+
+Exit codes: 0 saved or valid with --check, 1 refused (shipped name, unknown CLI, role or parent,
 effort not offered, cycle, chain too long) or no $HOME, 2 malformed input.`,
 		`  echo '{"extends":"claude","roles":{"worker":{"cli":"codex"}}}' | gig preset put mine`,
 		cobra.ExactArgs(1),
@@ -259,8 +265,18 @@ effort not offered, cycle, chain too long) or no $HOME, 2 malformed input.`,
 			if err != nil {
 				return presets.Written{}, err
 			}
+			if checkOnly {
+				return ed.Check(args[0], p)
+			}
 			return ed.Put(args[0], p)
-		}, saved)
+		}, func(w presets.Written, args []string) string {
+			if checkOnly {
+				return fmt.Sprintf(presetCheckConfirmation, w.View.Name)
+			}
+			return saved(w, args)
+		})
+	cmd.Flags().BoolVar(&checkOnly, "check", false, "validate the preset without saving")
+	return cmd
 }
 
 func presetSetCmd() *cobra.Command {
