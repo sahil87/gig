@@ -161,6 +161,21 @@ func TestDemoTranscript(t *testing.T) {
 	}
 }
 
+func TestDemoTranscriptWithoutTimeout(t *testing.T) {
+	root := demoFixture(t, map[string]string{"x.demo": "gig\n"})
+	path := demoPath(t)
+	for _, tool := range []string{"timeout", "gtimeout"} {
+		if err := os.Remove(filepath.Join(path, tool)); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+	r := runDemo(t, root, opts{env: []string{"PATH=" + path}}, "x")
+	if r.exit != 0 {
+		t.Fatalf("exit = %d, stderr = %s", r.exit, r.stderr)
+	}
+	requireDemoText(t, r.stdout, "$ gig\nfixture gig\n[exit 0]")
+}
+
 func TestDemoRigIsolation(t *testing.T) {
 	const configSentinel = "caller-config-sentinel"
 	const envSentinel = "caller-env-sentinel"
