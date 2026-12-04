@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Preset formats, shipped role defaults, user/repo/shipped precedence and extends. Covers strict JSON replacement, validation and previews, shared effort choices and refusals, atomic writes, copy descriptions, rename diagnostics and preset references."
+description: "Preset formats, shipped role defaults, the built-in preset mark, precedence and inheritance. Covers strict JSON replacement, validation and previews, shared effort choices and refusals, atomic writes, copy descriptions, rename diagnostics and preset references."
 ---
 # Presets
 
@@ -48,6 +48,8 @@ These are the five shipped roles' values with no flags.
 | `claude-kimi` | claude opus/high | claude sonnet/medium | kimi, no model or effort | kimi, no model or effort | kimi, no model or effort |
 
 The shipped presets assign CLIs to `session` and `worker`. `orchestrator` follows the session's CLI, while `review` and `quick` follow the worker's CLI. The CLI definition supplies model and effort defaults for the requested role.
+
+`presets.Default` names `claude`, the built-in fallback. Every `gig preset ls --json` row SHALL carry a `builtin` boolean that is true only for the preset named by `presets.Default`. The `default` boolean independently marks the preset selected in `config.yaml`. Both can be true on the same row. See [preset results](/cli/json-envelope.md#requirement-gig-preset-results).
 
 ### Requirement: Locations and name precedence
 Presets come from three places: user presets at `~/.config/gig/presets/<name>.yaml` (one per file, the file stem is the name), repo presets from the `presets:` map of the nearest `gig.yaml`, and the shipped set. A name defined in more than one place resolves user, then repo, then shipped; the shadowed definition is not listed anywhere.

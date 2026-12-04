@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Context hook registration and execution, including per-role roster and menu lookups, preset overrides, hook ordering, process inputs, timeouts, outcome records, source reporting and the gig doctor Here section."
+description: "Context hook registration and execution, including per-role lookups, named and built-in preset answers, precedence, timeouts, warnings, outcome records, source reporting and the gig doctor Here section."
 ---
 # Context Hooks
 
@@ -64,12 +64,18 @@ A hook's result SHALL be classified as follows, first match wins. "Skipped" mean
 | Non-zero exit (`128 + N` when signal `N` killed it) | skipped | `hook "x" exited with status N; skipped` |
 | Exit 0, stdout empty or whitespace | nothing to say | none |
 | stdout not exactly one JSON object (invalid JSON, a non-object, trailing data, over 64 KiB) | skipped | `hook "x" printed invalid output; skipped` |
-| `preset` key absent or `""` | nothing to say | none |
-| `preset` not a string (including `null`) or failing the name rule | skipped | `hook "x" answered an invalid preset name; skipped` |
+| `builtin` present with a non-boolean value (including `null`) | skipped | `hook "x" printed invalid output; skipped` |
+| `preset` present with a non-string value (including `null`) | skipped | `hook "x" answered an invalid preset name; skipped` |
+| `builtin: true` with a non-empty `preset` string | skipped | `hook "x" answered both preset and builtin; skipped` |
+| `builtin: true` and `preset` absent or `""` | names the built-in preset under the same usability rule as an explicit name | none if usable |
+| `preset` absent or `""` | nothing to say | none |
+| `preset` fails the name rule | skipped | `hook "x" answered an invalid preset name; skipped` |
 | `preset` names a preset that is not defined or not usable | skipped, next hook tried | `hook "x" names preset "p", which is not defined; skipped` |
 | `preset` names a usable preset | wins | none |
 
-Unknown keys in the answer are ignored. The optional `source` is free text shown by `gig who` and carried in `sources`: a non-string is ignored, newlines become spaces, and it is cut to 200 characters. Hook warnings precede the `config.yaml` and `gig.yaml` skip warnings.
+`builtin: false` is equivalent to omitting `builtin`. Unknown keys are ignored. The optional `source` is free text shown by `gig who` and carried in `sources`. A non-string is ignored, newlines become spaces, and the text is limited to 200 characters. Hook warnings precede the `config.yaml` and `gig.yaml` skip warnings.
+
+When a hook selects the built-in preset, `parseAnswer` supplies the name from `presets.Default` before usability checks and recording. The answer has hook precedence over `config.yaml` and `gig.yaml`. `gig who --json` is byte-identical to the result for an explicit answer with the same preset name and source text. Doctor's `Here` displays the same named preset. See [shipped presets](/resolution/presets.md#requirement-shipped-presets).
 
 #### Scenario: Undefined preset falls to the next hook
 - **GIVEN** hook `a` naming undefined `nope` and hook `b` answering `codex`
@@ -92,10 +98,22 @@ Each role's `sources` SHALL include a `hook` layer for the winning hook, the fir
 ## Design Decisions
 
 ### Empty hook output is silent
-**Decision**: A hook that exits 0 with no output, or answers with no or an empty `preset`, is skipped without a warning; only failure, invalid output, an invalid or undefined preset and a timeout warn.
+**Decision**: A hook that exits 0 with no output or supplies a valid answer with no preset selection is skipped silently. Failure, invalid output, an invalid or undefined preset and a timeout produce warnings.
 **Why**: "Nothing to say" is a normal answer — hexokit's hook prints nothing outside tmux by design, and a warning on every lookup there would be constant noise.
 **Rejected**: Warning on empty output — noise on every lookup outside a hooked context.
 *Introduced by*: 261201-0sb9-context-hooks-role-registration
+
+### Hooks can select the built-in preset directly
+**Decision**: `preset ls --json` identifies the built-in fallback with `builtin: true`, and a hook can select it with `{"builtin": true, "source": "…"}`. Gig maps the flag to `presets.Default` before recording the answer.
+**Why**: A CLI caller can read the mark, while a hook has a 300 ms budget and calling a lookup from inside it can recurse. A direct answer lets the hook select the built-in preset ahead of machine and repo defaults and preserves the JSON consumed by fab-kit.
+**Rejected**: Exposing the mark only to the daemon leaves the hook hardcoding the name. Omitting the mark leaves both consumers hardcoding it.
+*Introduced by*: 261204-mcja-models-cached-builtin-preset-mark
+
+### Invalid or ambiguous built-in answers fall through
+**Decision**: A non-boolean `builtin` or `builtin: true` with a non-empty `preset` string produces a failed hook record and a warning. Lookup continues to the next eligible source.
+**Why**: A hook answer needs an unambiguous preset selection. Continuing preserves fail-open resolution.
+**Rejected**: Ignoring a non-boolean value conceals invalid output. Preferring either key in a conflicting answer silently chooses one of two requested presets.
+*Introduced by*: 261204-mcja-models-cached-builtin-preset-mark
 
 ### Each hook is its own source
 **Decision**: A hook naming an undefined preset is skipped with a warning and the next hook, then `config.yaml`, `gig.yaml` and `claude`, are tried.

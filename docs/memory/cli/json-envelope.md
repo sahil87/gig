@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Schema-1 JSON success and error envelopes, including preset documents with editable, applies and options, field-specific write refusals, gig who sources and rosters, CLI installation status, doctor, models, hooks and roles."
+description: "Schema-1 JSON success and error envelopes for role decisions, rosters, CLI installation status, doctor, models, presets, hooks and roles. Covers cached model sources, built-in preset marks, preset documents and field-specific write refusals."
 ---
 # JSON Envelope
 
@@ -91,8 +91,9 @@ If any check has `status: "fail"`, doctor prints the complete success envelope a
 
 - `discovery` is the reader name (`claude`, `codex`, `kimi`), `command` for an `argv` discovery, or `none`.
 - `from` is `discovered`, `cache`, `stale-cache` or `definition`. `fetched_at` (RFC3339 UTC) is present for the first three and omitted for `definition`.
-- Each model is `{id, label, efforts, default, source}`: `efforts` is an array (`[]` when none), `source` is `tool`, `alias` or `definition`, and `default` is true on at most one model. Order is discovered models in reader order, then definition-only models sorted.
-- Discovery failures, corrupt or unwritable cache and skipped definition files are in `warnings`. A request where no CLI answered prints the error envelope instead ([commands](/cli/commands.md)).
+- With `--cached`, `from` is `cache` for a fresh matching entry, `stale-cache` for a matching entry outside the freshness window (including a future timestamp), and `definition` for a cache miss or a CLI without discovery. The first two carry the entry's `fetched_at`.
+- Each model is `{id, label, efforts, default, source}`. `efforts` is an array (`[]` when none), `source` is `tool`, `alias` or `definition`, and `default` is true on at most one model. Order is discovered models in reader order, then definition-only models sorted.
+- Discovery failures, cache errors and skipped definition files appear in `warnings`. A stale entry served under `--cached` adds no warning for age. A request where no CLI answered prints the error envelope ([commands](/cli/commands.md#requirement-gig-models-cli)).
 
 Discovery behavior is in [model-discovery](/resolution/model-discovery.md).
 
@@ -100,7 +101,7 @@ Discovery behavior is in [model-discovery](/resolution/model-discovery.md).
 
 Successful `gig preset` responses include `result` and omit top-level `sources`.
 
-- `ls` returns an array of `{name, source, path?, description, extends?, default}`.
+- `ls` returns an array of `{name, source, path?, description, extends?, default, builtin}`. Both booleans appear on every row. `builtin` is true only for the [built-in fallback](/resolution/presets.md#requirement-shipped-presets). `default` independently marks the machine default.
 - `show` returns the named preset document.
 - `put`, `set`, `unset`, `cp` and `mv` return the stored preset document. `put --check` returns the document as it would be stored.
 - `use` returns `{preset: "<name>"}` with an empty string as the preset value when clearing the default.
