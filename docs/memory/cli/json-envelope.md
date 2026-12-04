@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "The schema-1 JSON success and error envelopes, gig who source layers and roster results, gig clis installation status, gig doctor checks and preset sources, warnings, and payloads for models, preset, hook and role commands."
+description: "Schema-1 JSON success and error envelopes, including preset documents with editable, applies and options, field-specific write refusals, gig who sources and rosters, CLI installation status, doctor, models, hooks and roles."
 ---
 # JSON Envelope
 
@@ -8,7 +8,7 @@ description: "The schema-1 JSON success and error envelopes, gig who source laye
 
 ## Overview
 
-Every `--json` output is one indented JSON object on stdout, built by `src/internal/envelope`. It is the contract other tools parse (Constitution II). The version is `schema: 1`; later steps add fields and layers as optional and do not reshape what exists. Command behavior is in [commands](/cli/commands.md).
+Gig's `--json` responses are indented schema-1 objects on stdout, built by `src/internal/envelope`. Command behavior is in [commands](/cli/commands.md).
 
 ## Requirements
 
@@ -97,15 +97,24 @@ If any check has `status: "fail"`, doctor prints the complete success envelope a
 Discovery behavior is in [model-discovery](/resolution/model-discovery.md).
 
 ### Requirement: `gig preset` results
-Every `gig preset` subcommand with `--json` prints a schema-1 envelope with `result` and no `sources`:
 
-- `ls`: an array of `{name, source: "shipped"|"user"|"repo", path? (user and repo), description, extends?, default}`; `default` marks the machine default.
-- `show`: `{name, source, path?, default, description, extends?, roles}`, the preset as written with `extends` unresolved; `roles` is `{}` when empty.
-- `put`, `set`, `unset`, `cp`, `mv`: the stored preset in the `show` shape (`source` `user`, `path` its file).
-- `use`: `{preset: "<name>"}`, `""` after `--clear`.
-- `rm`: `{name, removed: true}`.
+Successful `gig preset` responses include `result` and omit top-level `sources`.
 
-Each preset entry's `roles` is a map of role name to `{cli?, model?, effort?}`, with unset fields omitted.
+- `ls` returns an array of `{name, source, path?, description, extends?, default}`.
+- `show` returns the named preset document.
+- `put`, `set`, `unset`, `cp` and `mv` return the stored preset document. `put --check` returns the document as it would be stored.
+- `use` returns `{preset: "<name>"}` with an empty string as the preset value when clearing the default.
+- `rm` returns `{name, removed: true}`.
+
+The preset document is `{name, source, path?, default, description, extends?, roles, editable, applies, options}`.
+
+- `source` is `shipped`, `user` or `repo`. `path` is the user preset file or the repo's `gig.yaml` and is omitted for shipped presets. A checked draft has `source: "user"` and the path it would be saved to.
+- `default` marks the machine default. `editable` is true for user presets, including checked drafts, and false for shipped and repo presets.
+- `description`, `extends` and `roles` are the raw definition. An empty `extends` is omitted. `roles` maps role names to `{cli?, model?, effort?}` with unset fields omitted, and is `{}` when empty.
+- `applies` maps each resolvable role to `{cli, model, effort}` as returned by `gig who <role> --preset <name> --json` from the same directory. Resolution takes the explicitly named preset and skips hooks. Model and effort can be empty strings.
+- `options` maps the same roles to `{efforts: [...]}`. The array is empty when `can.effort` is empty. For a CLI with declared effort levels, the array matches the validator's `offers:` list. It contains `can.effort` followed by the additional cached levels for the role's effective model. See [write validation](/resolution/presets.md#requirement-write-validation).
+
+The document resolves roles in `gig role ls` order. A resolution failure omits that role from both maps and adds a warning naming the role. Each map is `{}` when no role resolves. Warnings list CLI, preset and registry load diagnostics followed by role diagnostics, with duplicate strings emitted once. For a stored or checked preset the document and its preset warnings describe the resulting or previewed namespace, including the effects of any rename.
 
 ### Requirement: `gig hook` and `gig role` results
 Every `gig hook` and `gig role` subcommand with `--json` prints a schema-1 envelope with `result` and no `sources`; load warnings (skipped files) are in `warnings`:
@@ -118,7 +127,22 @@ Every `gig hook` and `gig role` subcommand with `--json` prints a schema-1 envel
 - `role rm`: `{name, by: "<tool>", removed: true}`; the warning that user presets still assign the role is in `warnings`.
 
 ### Requirement: Error envelope
-With `--json` on, a command error SHALL print `{ "schema": 1, "error": { "code": "usage" | "operational", "message": "…" } }` on stdout and the message on stderr. `usage` exits 2 and `operational` exits 1. The message is the text after the `gig: ` prefix that stderr carries. In human mode a command error leaves stdout empty. The `gig start` and `gig run` envelope covers gig's own pre-launch failures. Once the agent starts, it supplies its own output and exit status. Doctor check failures use the success envelope and exit 1. Detection of `--json` for errors raised before a command runs is in [commands](/cli/commands.md).
+
+With `--json` on, a command error SHALL print `{schema: 1, error: {code, message, field?}}` on stdout. Code `usage` exits 2 and `operational` exits 1. Stderr prints `gig: <message>`. In human mode a command error leaves stdout empty. The `gig start` and `gig run` envelope covers gig's own pre-launch failures. Once the agent starts, it supplies its own output and exit status. Doctor check failures use the success envelope and exit 1. Detection of `--json` for errors raised before a command runs is in [commands](/cli/commands.md).
+
+Field-specific refusals from `put`, `put --check`, `set`, `unset`, `cp` and `mv` include a string `error.field`.
+
+| Field | Refusal |
+|---|---|
+| `name` | Invalid candidate name, invalid move source name, write to a shipped preset, or a shipped or existing user target for `cp` or `mv` |
+| `description` | Empty description from `set` or `cp --description` |
+| `extends` | Empty `set` value, invalid name, an unknown or repo-only parent, or an invalid inheritance chain for the candidate or a dependent preset |
+| `roles.<role>` | Invalid or unknown role in the candidate preset |
+| `roles.<role>.cli` | Unknown CLI or empty `set` value |
+| `roles.<role>.model` | Multi-line model, model longer than 128 characters or empty `set` value |
+| `roles.<role>.effort` | Effort outside the offered levels or empty `set` value |
+
+Errors without a specific write field omit `field`. These include malformed stdin JSON, invalid field paths, argument and flag errors, missing `$HOME`, file failures, unknown sources of `cp` or `mv`, and attempts to move a shipped or repo-only source. Errors from `show`, `use` and `rm` omit it as well.
 
 ## Design Decisions
 
@@ -127,6 +151,13 @@ With `--json` on, a command error SHALL print `{ "schema": 1, "error": { "code":
 **Why**: Cobra flag and argument errors, invalid role names and operational failures all reach one place in `main`, which must pick the exit code and envelope code without string matching.
 **Rejected**: Choosing the exit code at each failure site — cobra raises flag errors before any command code runs, so the mapping has to be central.
 *Introduced by*: 261201-k9eh-cli-definitions-roles-who
+
+### Typed errors carry preset field metadata
+
+**Decision**: Preset validation assigns `envelope.Error.Field` at the refusal site. The command reporter extracts it and the envelope omits an empty field.
+**Why**: A caller can address a specific setting independently of the diagnostic prose and exit class.
+**Rejected**: Parsing field names out of message prefixes couples callers to diagnostic wording.
+*Introduced by*: 261204-c2a6-preset-write-contract
 
 ### A failed doctor check exits 1 after a success envelope
 **Decision**: Doctor writes the full report and returns the existing silent `exitCodeError` with code 1 when a check fails.

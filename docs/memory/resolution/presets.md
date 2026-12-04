@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Preset file format, the four shipped presets and their five-role defaults, user/repo/shipped locations and name precedence, extends flattening, config.yaml and gig.yaml discovery, write validation including cached model efforts, atomic writes, unknown-preset suggestions, and how mv, rm and use treat references."
+description: "Preset formats, shipped role defaults, user/repo/shipped precedence and extends. Covers strict JSON replacement, validation and previews, shared effort choices and refusals, atomic writes, copy descriptions, rename diagnostics and preset references."
 ---
 # Presets
 
@@ -21,6 +21,10 @@ extends: claude
 roles:
   worker: { cli: codex }
 ```
+
+### Requirement: JSON input for preset replacement
+
+`put` and `put --check` SHALL read exactly one UTF-8 JSON object from stdin. Only space, tab, line feed and carriage return may surround the object. The input accepts the preset's `description`, `extends` and `roles` keys, with role entries containing optional `cli`, `model` and `effort`. Empty input, an unknown key, a decoding error, invalid UTF-8, a non-object or data after the object is an exit 2 usage error. A form feed or nonbreaking space outside the object counts as data. These refusals leave an existing preset intact.
 
 ### Requirement: Shipped presets
 Four presets SHALL be embedded in the binary (`src/internal/presets/shipped/*.yaml`) and are read-only:
@@ -61,7 +65,7 @@ Shipped names SHALL be reserved in every source. A user file or repo entry named
 - **THEN** the user definition is used
 
 ### Requirement: Fail-open reading
-Reading presets SHALL never fail a command (Constitution III). A user file that does not parse, has an unknown key or a wrong type, or whose stem is not a valid name is skipped with a warning naming the file (`skipping <path>: …`). An invalid entry of a repo's `presets:` map is skipped with a warning naming `gig.yaml` (`skipping preset "<name>" in <path>: …`). Read-time checks are structural only; referential checks (the CLI has a definition, the role is known, the effort is offered) run on write. A preset naming a CLI with no definition surfaces at resolve time as `unknown CLI` (exit 1).
+The loader SHALL skip a user file that fails parsing or contains an unknown key or wrong type, or whose stem is an invalid name. It warns with `skipping <path>: …`. An invalid entry of a repo's `presets:` map is skipped with `skipping preset "<name>" in <path>: …`. Read-time validation covers structure and chain integrity. Checks for assigned roles, CLI definitions and effort choices run on writes. Resolving a role whose CLI is undefined reports `unknown CLI`. A preset document omits that role and reports the error as a warning. See [preset results](/cli/json-envelope.md#requirement-gig-preset-results).
 
 ### Requirement: `extends` flattening
 Flattening SHALL be child over parent per field: `description` is the child's own; for each role, each of `cli`, `model` and `effort` is the child's when set, else the parent's, recursively; role maps merge by key. Parents are looked up in the combined namespace (user, repo, shipped). A chain is at most 5 presets long, counting the child (`a→b→c→d→e` works, six does not).
@@ -91,7 +95,7 @@ presets:
 ```
 
 ### Requirement: Write validation
-Every preset write (`put`, `set`, `unset`, `cp`, `mv`) SHALL validate the resulting preset before anything is written, in this order:
+Every preset write (`put`, `set`, `unset`, `cp`, `mv`) and `put --check` SHALL validate the candidate in this order after command-specific input checks.
 
 1. Malformed input is a usage error (exit 2): a bad preset, role or `extends` name; a `model` that spans lines or exceeds 128 characters.
 2. The name is not a shipped name (exit 1).
@@ -103,11 +107,11 @@ Every preset write (`put`, `set`, `unset`, `cp`, `mv`) SHALL validate the result
 
 The cache check uses the flattened preset's `roles.<role>.model` when set. Otherwise it uses the effective CLI definition's entry for the role, with the parent's entry used only if the role entry is absent. This is the same [definition role-entry rule that lookup uses](/resolution/roles-and-resolver.md#requirement-model-and-effort). With no model, only the definition's effort list applies.
 
-The check uses a [read-only cache lookup](/resolution/model-discovery.md#requirement-preset-writes-read-the-cache). It accepts a cache entry of any age for the current discovery spec. No discovery spec, no usable state directory, a missing or unreadable entry, corrupt data, a different schema or discovery spec, and a missing model all leave `can.effort` as the only source of accepted levels. These cases produce no cache error or warning.
+The check uses a [read-only cache lookup](/resolution/model-discovery.md#requirement-preset-documents-and-validation-read-the-cache). It accepts a cache entry of any age for the current discovery spec. No discovery spec, no usable state directory, a missing or unreadable entry, corrupt data, a different schema or discovery spec, and a missing model all leave `can.effort` as the only source of accepted levels. These cases produce no cache error or warning.
 
-The refusal is `roles.<role>.effort: CLI "<cli>" does not offer effort "<effort>" (offers: <list>)`. The list starts with `can.effort` in definition order, then includes each additional effort from the model's cached list in row order. A CLI with a discovery reader or command gets the suffix `; gig models <cli> lists each model's efforts`.
+For CLIs that declare effort levels, `presets.EffortOffers` builds both the document's `options.<role>.efforts` and the validator's `offers:` list. It starts with `can.effort` in definition order and appends each additional effort from the cached row for the effective model in row order. For CLIs with empty or missing `can.effort`, validation accepts any effort and the options array is `[]`, regardless of cache contents. The rule uses the declared levels independently of placeholders in the launch commands.
 
-A refused write changes no file.
+The refusal is `roles.<role>.effort: CLI "<cli>" does not offer effort "<effort>" (offers: <list>)`. A CLI with a discovery reader or command gets the suffix `; gig models <cli> lists each model's efforts`. Field-specific refusals identify the field in the [error envelope](/cli/json-envelope.md#requirement-error-envelope). A refused validation leaves the files intact.
 
 #### Scenario: Refused write leaves the file alone
 - **GIVEN** an existing `presets/mine.yaml`
@@ -118,6 +122,10 @@ A refused write changes no file.
 - **GIVEN** a valid Codex cache entry that lists `ultra` for `gpt-6.2-sol` and omits it for `gpt-6-luna`
 - **WHEN** a preset write sets a Codex role's effort to `ultra`
 - **THEN** the write succeeds for `gpt-6.2-sol` and exits 1 for `gpt-6-luna`
+
+### Requirement: Stored and checked preset documents
+
+Successful `put`, `set`, `unset`, `cp` and `mv` return the [preset document](/cli/json-envelope.md#requirement-gig-preset-results) for the stored state when requested with `--json`. `put --check` runs the same normalization and validation up to the save and returns the document for the draft state. It leaves the config and state directories intact. For both modes, the document resolves roles and gathers preset diagnostics from the candidate state. Repairing a preset clears the diagnostics resolved by that repair, including for dependent presets. Diagnostics for unrelated files remain part of the response.
 
 ### Requirement: Exit-code split
 Malformed input — a bad name, a bad field path, bad JSON, an unknown JSON key, an over-long or multi-line model, a wrong argument count — SHALL be a usage error (exit 2). A well-formed value that refers to something missing or forbidden — a shipped name, an unknown CLI, role or preset, an effort not offered, a cycle, a chain too long, an existing target, a preset still extended — SHALL be an operational error (exit 1).
@@ -135,14 +143,26 @@ This error applies to `--preset` on `who`, `who --all`, `start` and `run`, to `g
 ### Requirement: Atomic writes and stable format
 Every file gig writes is replaced atomically: a temp file in the same directory, then `rename` over the target, creating `presets/` and the root as needed (`config.AtomicWrite`). Preset files are YAML in a stable key order: `description`, `extends`, `roles` (shipped roles in shipped order, then the rest alphabetically), and `cli`, `model`, `effort` within a role. Hand-written comments in a user preset are not preserved by a write. Writes go only under `~/.config/gig/`; the name rule keeps `<name>` from traversing out of `presets/`.
 
+### Requirement: Copy descriptions
+
+`cp` SHALL copy raw `extends` and `roles` and validate the resulting user preset before writing it. Its description defaults to `Copy of <from>` for any source. An explicit `--description` supplies a nonempty replacement. An empty argument is a usage error on `description` before source and destination checks.
+
 ### Requirement: `mv`, `rm` and references
 `mv` SHALL write the new file, repoint every reference, then remove the old file; each file replace is atomic. The references are `config.yaml` when it named the old name and the `extends` of every user preset that named it. A repo's `gig.yaml` is never touched.
 
 Only the renamed preset goes through effort validation. The dependent presets that `mv` repoints keep their flattened role settings and are subject only to chain checks.
 
+The `mv --json` document and warnings reflect the full post-move namespace. The destination user entry takes precedence at its name. Removing the source user entry reveals any repo definition under the source name. Repointed user presets and the updated machine default participate in resolution. When the move repoints the default, the document carries `default: true`. Warnings match an immediate `show --json` of the destination from the same directory with the same files.
+
 `rm` SHALL refuse (exit 1, naming them) while any user preset extends the target. When `config.yaml` named it, the file is removed and the warning `machine default "x" cleared` is emitted.
 
-`mv` and `rm` refuse shipped names and presets defined only in a repo's `gig.yaml` (exit 1); `mv` also refuses a target that is a shipped name or an existing user preset.
+`mv` and `rm` refuse shipped names and presets defined only in a repo's `gig.yaml` (exit 1). `mv` also refuses a target that is a shipped name or an existing user preset.
+
+#### Scenario: A repo preset extends the old user name
+
+- **GIVEN** a user preset `sample` and a repo preset `team` extending it, with no repo definition for `sample`
+- **WHEN** `gig preset mv sample renamed --json` runs
+- **THEN** `warnings` reports that `team` is unusable because its parent `sample` is undefined, and `gig.yaml` remains intact
 
 ### Requirement: Machine default accepts user or shipped presets only
 `use` SHALL accept only a usable user or shipped preset; a repo-only preset is refused with `preset "x" is defined only in <path>; the machine default must be a user or shipped preset`. `use --clear` removes `config.yaml` (its only key) and succeeds when it is absent.
@@ -181,15 +201,36 @@ Only the renamed preset goes through effort validation. The dependent presets th
 
 ### Effort is checked against the effective CLI
 **Decision**: A write validates effort against the CLI the role uses after flattening and applying the CLI selection rule (s9gn). If that CLI lists levels and omits the value, the write accepts it when the cached model list has it for the role's model.
-**Why**: A role can inherit its CLI or use the fallback role's CLI. The model check aligns preset writes with the per-model efforts shown by `gig models` and offered by HexoKit for pinned models.
+**Why**: A role can inherit its CLI or use the fallback role's CLI. Model-level validation accounts for the effort levels of the effective model.
 **Rejected**: Checking only an explicitly assigned CLI would skip inherited or fallback CLIs. Widening the shipped `can.effort` lists would offer model-specific efforts for every model. Warning on a write would save typos.
 *Introduced by*: 261203-4z3w-effort-checks-warning-preset-writes
 
 ### Cache availability can affect preset writes
-**Decision**: The model cache can only widen what a write accepts. Without a usable entry, writes that would store a cache-only effort fail until a successful `gig models <cli>` populates the entry. This can include an edit to an unrelated field of a preset that already stores such an effort. Loading and resolving the preset still work because effort validation runs on write.
+**Decision**: The model cache extends the accepted list for CLIs that declare `can.effort`. Without a usable entry, a write containing a cache-only effort is refused. The same check applies to edits to another field of a preset that stores that effort. Loading and role resolution remain available independently of write validation.
 **Why**: The cache supplies per-model efforts without running discovery during a write.
 **Rejected**: Running discovery during writes would add latency and could depend on the network. Storing accepted efforts in the preset or config would duplicate the cache.
 *Introduced by*: 261203-4z3w-effort-checks-warning-preset-writes
+
+### Preset documents and refusal messages share the effort list
+
+**Decision**: A nonempty `can.effort` enables both preset effort validation and the options list. Both use `presets.EffortOffers` for the ordered union of declared and cached levels.
+**Why**: An editor can offer the values the preset validator accepts, including those for an inherited effective model.
+**Rejected**: Gating the options list on the launch command's `{effort}` placeholder can disagree with validation of a CLI's declared levels.
+*Introduced by*: 261204-c2a6-preset-write-contract
+
+### Stored and checked documents share an in-memory overlay
+
+**Decision**: `presets.Set.AfterWrite` overlays the candidate on the loaded set and recomputes inheritance and preset warnings. For a move it also applies the source removal, repo fallback, repointed user definitions and machine-default update.
+**Why**: Real writes and previews use the same resolution and diagnostics path. Preset inheritance checks see the complete resulting namespace after a move.
+**Rejected**: Reloading from disk after a save requires a separate preview path. Adding only the destination of a move leaves stale inheritance relationships in the result.
+*Introduced by*: 261204-c2a6-preset-write-contract
+
+### Preset input is checked as UTF-8 and consumed in full
+
+**Decision**: The shared put parser checks the original bytes for UTF-8, trims JSON whitespace and requires end of input after decoding the object.
+**Why**: A write replaces the whole preset using exactly one complete input object. The preview applies the same byte-level rules.
+**Rejected**: Unicode whitespace trimming and permissive decoding can accept invalid input before a replacement.
+*Introduced by*: 261204-c2a6-preset-write-contract
 
 ### One atomic-write helper for every file
 **Decision**: `config.AtomicWrite` serves preset files and `config.yaml`.
