@@ -1,0 +1,207 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sahil87/gig/internal/toolkit"
+)
+
+const demoFixtureMain = `package main
+import "fmt"
+var version string
+func main() { fmt.Println("fixture gig") }
+`
+
+func demoRepoRoot(t *testing.T) string {
+	t.Helper()
+	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func readDemoFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// demoFixture builds a tiny module and uses its own Git history. The test
+// still runs the same script as the recipe, from outside that repository.
+func demoFixture(t *testing.T, demos map[string]string) string {
+	t.Helper()
+	root := t.TempDir()
+	script := readDemoFile(t, filepath.Join(demoRepoRoot(t), "scripts", "demo.sh"))
+	writeFile(t, filepath.Join(root, "scripts", "demo.sh"), script)
+	writeFile(t, filepath.Join(root, "src", "go.mod"), "module demo.example/fixture\n\ngo 1.21\n")
+	writeFile(t, filepath.Join(root, "src", "cmd", "gig", "main.go"), demoFixtureMain)
+	for name, body := range demos {
+		writeFile(t, filepath.Join(root, "docs", "demos", name), body)
+	}
+	demoGit(t, root, "init", "-b", "main")
+	return root
+}
+
+func demoGit(t *testing.T, root string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// runDemo runs the script with an isolated caller HOME and captures its
+// stdout, stderr and exit code separately, just like runRender does.
+func runDemo(t *testing.T, root string, o opts, args ...string) result {
+	t.Helper()
+	if o.home == "" {
+		o.home = t.TempDir()
+	}
+	goEnv, err := exec.Command("go", "env", "GOCACHE", "GOMODCACHE").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	caches := strings.Split(strings.TrimSpace(string(goEnv)), "\n")
+	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "bash", append([]string{filepath.Join(root, "scripts", "demo.sh")}, args...)...)
+	cmd.Dir = t.TempDir()
+	cmd.WaitDelay = time.Second
+	cmd.Env = []string{
+		"HOME=" + o.home,
+		"PATH=" + os.Getenv("PATH"),
+		"GOCACHE=" + caches[0],
+		"GOMODCACHE=" + caches[1],
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL=" + os.DevNull,
+	}
+	cmd.Env = append(cmd.Env, o.env...)
+	if o.stdinFile != nil {
+		cmd.Stdin = o.stdinFile
+	}
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	err = cmd.Run()
+	if ctx.Err() != nil {
+		t.Fatalf("demo.sh %v: %v\n%s", args, ctx.Err(), errb.String())
+	}
+	r := result{stdout: out.String(), stderr: errb.String()}
+	var exitErr *exec.ExitError
+	switch {
+	case errors.As(err, &exitErr):
+		r.exit = exitErr.ExitCode()
+	case err != nil:
+		t.Fatalf("demo.sh %v: %v", args, err)
+	}
+	return r
+}
+
+func requireDemoText(t *testing.T, actual string, fragments ...string) {
+	t.Helper()
+	for _, fragment := range fragments {
+		if !strings.Contains(actual, fragment) {
+			t.Errorf("missing %q in:\n%s", fragment, actual)
+		}
+	}
+}
+
+func TestDemoUsage(t *testing.T) {
+	root := demoFixture(t, map[string]string{"x.demo": "gig\n"})
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"no name", nil},
+		{"two names", []string{"x", "second"}},
+		{"unknown flag", []string{"x", "--unknown"}},
+		{"unknown demo", []string{"unknown"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := runDemo(t, root, opts{}, tc.args...)
+			if r.exit != toolkit.ExitInvalidArgs || r.stdout != "" {
+				t.Fatalf("exit = %d, stdout = %q, stderr = %q", r.exit, r.stdout, r.stderr)
+			}
+			requireDemoText(t, r.stderr, "Usage:")
+			if tc.name == "unknown demo" {
+				requireDemoText(t, r.stderr, "Available demos:", "  x\n")
+			}
+		})
+	}
+}
+
+func TestDemoTranscript(t *testing.T) {
+	const commands = "# skipped comment\n\n  # also skipped\n  \ngig\necho output; echo problem >&2; exit 7\nread -r line || echo EOF\n"
+	root := demoFixture(t, map[string]string{"x.demo": commands})
+	input, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer input.Close()
+	defer writer.Close()
+	r := runDemo(t, root, opts{stdinFile: input}, "x")
+	if r.exit != 0 {
+		t.Fatalf("exit = %d, stderr = %s", r.exit, r.stderr)
+	}
+	requireDemoText(t, r.stdout, ".demo/x-after.md", "Before was not produced", "### After (working tree)\n\n```console\n")
+	want := "$ gig\nfixture gig\n[exit 0]\n" +
+		"$ echo output; echo problem >&2; exit 7\noutput\n[stderr]\nproblem\n[exit 7]\n" +
+		"$ read -r line || echo EOF\nEOF\n[exit 0]\n"
+	requireDemoText(t, r.stdout, want)
+	transcript := readDemoFile(t, filepath.Join(root, ".demo", "x-after.md"))
+	requireDemoText(t, transcript, want)
+	if strings.Contains(transcript, "skipped") || strings.Count(transcript, "[stderr]") != 1 {
+		t.Errorf("unexpected comments or stderr sections in:\n%s", transcript)
+	}
+}
+
+func TestDemoRigIsolation(t *testing.T) {
+	const configSentinel = "caller-config-sentinel"
+	const envSentinel = "caller-env-sentinel"
+	root := demoFixture(t, map[string]string{
+		"x.demo": "if [ -f \"$HOME/.config/gig/config.yaml\" ]; then cat \"$HOME/.config/gig/config.yaml\"; fi\nenv\nclaude --model test\n",
+	})
+	home := t.TempDir()
+	config := writeFile(t, filepath.Join(home, ".config", "gig", "config.yaml"), configSentinel)
+	r := runDemo(t, root, opts{home: home, env: []string{
+		"FAKE_API_KEY=" + envSentinel,
+		"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
+	}}, "x")
+	if r.exit != 0 {
+		t.Fatalf("exit = %d, stderr = %s", r.exit, r.stderr)
+	}
+	requireDemoText(t, r.stdout, "fake claude: --model test\n[exit 0]")
+	for _, sentinel := range []string{configSentinel, envSentinel, home, "XDG_CONFIG_HOME="} {
+		if strings.Contains(r.stdout, sentinel) {
+			t.Errorf("caller data %q reached the transcript", sentinel)
+		}
+	}
+	if readDemoFile(t, config) != configSentinel {
+		t.Error("the caller's config changed")
+	}
+	err := filepath.WalkDir(home, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && path != home && path != config && path != filepath.Dir(config) &&
+			path != filepath.Dir(filepath.Dir(config)) {
+			t.Errorf("unexpected path under caller HOME: %s", path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
