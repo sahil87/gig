@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Model discovery for gig models, including discovery specs and readers, bounded concurrent runs, model merge order, the 24 h per-CLI cache, failure handling, from values and exit codes. Covers read-only cache access for shell completion and preset writes and the cache-free role resolution path."
+description: "Model discovery for gig models and the menu picker, including configured readers, bounded concurrent runs, process cancellation, model merge order, the 24 h per-CLI cache, source labels and fallback behavior. Covers read-only cache access for completion and preset writes and cache-free role resolution."
 ---
 # Model Discovery
 
@@ -10,7 +10,7 @@ description: "Model discovery for gig models, including discovery specs and read
 
 `gig models` lists, per agent CLI, the models it offers and the efforts each accepts, so a settings page can offer them as choices. Which models a CLI offers is found by *discovery*, declared as data in the CLI's definition (the `discover` key, [agent-cli-definitions](/resolution/agent-cli-definitions.md)) and run by `src/internal/models`. The readers are ported from fab-kit's `agentmodels` package but are chosen by the definition's `discover` value, never by the CLI's name (Constitution V). Discovery is slow and can fail, so the answer is cached per CLI and a failure is a warning, never a reason to blank the rest. The command's arguments, flags, output and exit rule are in [commands](/cli/commands.md); the JSON shape is in [json-envelope](/cli/json-envelope.md).
 
-Shell completion uses the read-only cache API for `--model` and `-m`. Preset writes use it to check the efforts offered for a role's model.
+The role menu looks up the highlighted CLI's models on demand. Shell completion uses the read-only cache API for `--model` and `-m`, and preset writes use it to check the efforts offered for a role's model.
 
 ## Requirements
 
@@ -98,6 +98,13 @@ Preset write validation uses `models.KnownEfforts` to find the matching model ID
 ### Requirement: Resolution never discovers
 Ordinary execution of `who`, `start`, `run`, `hook`, `role` and `clis` SHALL NOT run discovery, call into `internal/models` or access the state directory (Constitution III). A binary test uses a CLI whose `discover.argv` writes a marker file and a corrupt `models/<cli>.json` under `XDG_STATE_HOME`. Resolving that CLI with `gig who`, `gig start` or `gig run` leaves the marker absent and the state directory untouched, with no cache warning.
 
+The bare `gig` roster and menu follow the same rule when resolving roles, visiting preset tabs, building previews or launching an agent. The model picker is the menu action that accesses the model cache and can run discovery.
+
+### Requirement: The menu reads models on demand
+Pressing `m` in the [role menu](/cli/menu.md#requirement-model-picker-and-key-input) SHALL schedule `models.Lookup` for the selected row's CLI. It uses the same merge and cache policy as `gig models <cli>` without `--refresh`. A fresh matching entry supplies the list. On a miss the lookup runs bounded discovery and caches a successful result. On failure it uses a matching stale entry when available, or merges any partial result with definition models. The picker shows the source and the discovery error or first warning.
+
+The lookup runs outside the menu event loop. Esc leaves the loading view and makes its result ineligible for display. The lookup can still finish and update the cache while the menu is open. When the menu closes, it cancels the shared lookup context and stops its `proc.Reaper`. Process discovery inherits that context as well as its 3 s limit. The reaper refuses new process registrations and waits up to one second for registered children to be reaped. Menu shutdown can return while a file-only lookup is blocked.
+
 ## Design Decisions
 
 ### Discovery is declared in the CLI definition
@@ -119,7 +126,13 @@ Ordinary execution of `who`, `start`, `run`, `hook`, `role` and `clis` SHALL NOT
 *Introduced by*: 261202-51oe-gig-models-discovery-cache
 
 ### The process-group runner is shared
-**Decision**: Killing a child's whole process group on a timeout is `proc.Isolate` in `src/internal/proc`, used by the hook runner and discovery.
+**Decision**: The hook runner and discovery use `proc.Isolate` in `src/internal/proc` to kill the whole child process group when the context ends.
 **Why**: One tested implementation of a subtle technique; a child's children must not hold its pipes open past the limit.
 **Rejected**: A copy in `internal/models` (duplicated utility).
 *Introduced by*: 261202-51oe-gig-models-discovery-cache
+
+### The menu bounds discovery cleanup before exit or exec
+**Decision**: The menu passes a context and a `proc.Reaper` to each model lookup. Shutdown cancels the context and waits on the reaper within a fixed bound. The reaper tracks child processes and leaves file-only reads and cache writes outside that wait. Cache entries are replaced atomically.
+**Why**: Cancellation ends process groups, and the reaper closes the race between menu shutdown and deferred discovery starting a new child. Waiting only on children lets gig close when a settings file or cache operation stalls.
+**Rejected**: Waiting for the whole lookup can hold menu exit open on a blocked file. Cancellation without waiting for children leaves their cleanup racing with `exec`.
+*Introduced by*: 261203-4z12-bare-gig-interactive-role-menu

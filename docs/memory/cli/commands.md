@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "gig command contracts for the roster, role shorthand, lookup flags and effort warnings, agent launches and prompt delivery, CLI installation status, doctor diagnostics and preset sources, models, presets, hooks and roles. Covers completion, reserved names, near-miss suggestions, human and JSON output, exit codes and help."
+description: "gig command contracts for the roster, bare invocation and terminal menu eligibility, role shorthand, lookup flags and effort warnings, agent launches and prompt delivery, CLI installation status, doctor diagnostics, models, presets, hooks and roles. Covers completion, reserved names, near-miss suggestions, human and JSON output, exit codes and help."
 ---
 # CLI Commands
 
@@ -10,7 +10,7 @@ description: "gig command contracts for the roster, role shorthand, lookup flags
 
 gig answers "which agent CLI, model and effort plays this role, here?" and keeps the presets that answer it. Each command is a thin `cobra.Command` constructor in `src/cmd/gig/` that parses flags and calls into `src/internal/`.
 
-A bare `gig` and `gig who --all` show the roster for the current directory. `who`, `clis`, `models`, `preset ls`/`show`, `hook ls` and `role ls` read configuration. `models` summarises the models each CLI offers, lists one CLI's models by name and maintains a droppable cache. See [model-discovery](/resolution/model-discovery.md).
+A bare `gig` opens the [role menu](/cli/menu.md) on an eligible terminal and prints the current directory's roster otherwise. `gig who --all` explicitly requests the roster. `who`, `clis`, `models`, `preset ls`/`show`, `hook ls` and `role ls` read configuration. `models` summarises the models each CLI offers, lists one CLI's models by name and maintains a droppable cache. See [model-discovery](/resolution/model-discovery.md).
 
 `gig doctor` checks the local setup and explains which preset applies to `session` in the current directory.
 
@@ -57,24 +57,28 @@ The roster resolves all roles before writing a table or a success envelope. The 
 
 #### Human roster table
 
-The table has a header with `ROLE`, `CLI`, `MODEL`, `EFFORT`, `PRESET` and `SOURCE`. Empty model and effort cells show `-`. `SOURCE` uses the single-role `preset` source labels `--preset`, `hook <name>` (with `(<source>)` when present), `config`, `repo <path-to-gig.yaml>` and `built-in`.
+The table has a header with `ROLE`, `CLI`, `MODEL`, `EFFORT`, `PRESET` and `SOURCE`. Empty model and effort cells show `-`. The roster, single-role `preset` line, menu's `here` detail and doctor's hook line use `render.PresetLabel(resolve.Origin)` for source labels. These are `--preset`, `hook <name>` (with `(<source>)` when present), `config`, `repo <path-to-gig.yaml>` and `built-in`.
 
-Every role occupies one line. Cells escape control characters as `\n`, `\r`, `\t` or `\xNN` and escape Unicode line and paragraph separators as `\u2028` and `\u2029`. The shared `columns` helper in `src/internal/render/render.go` pads each column except the last to its widest cell (including the header) plus three spaces and strips trailing spaces. It sums the widths of the displayed runes, using the first matching rule for each rune.
+Every role occupies one line. Cells escape control characters as `\n`, `\r`, `\t` or `\xNN` and escape Unicode line and paragraph separators as `\u2028` and `\u2029`. The shared `columns` helper in `src/internal/render/render.go` pads each column except the last to its widest cell (including the header) plus three spaces and strips trailing spaces. `render.DisplayWidth` sums the displayed runes' widths. The first matching rule applies.
 
 1. Zero cells for Unicode `Mn`, `Me` and `Cf`, and Hangul medial and final jamo in U+1160–U+11FF and U+D7B0–U+D7FF.
-2. Two cells for the ranges in `isWideRune`, including Hangul leading jamo and syllables, CJK, kana, Yi, compatibility and full-width forms, enclosed ideographs (U+1F200–U+1F2FF), emoji (U+1F300–U+1FAFF) and supplementary ideographs.
+2. Two cells when `go-runewidth` reports width 2 with East Asian ambiguous widths narrow (`EastAsianWidth: false`, `StrictEmojiNeutral: true`). This includes East Asian Wide and Fullwidth characters such as `☕` (U+2615).
 3. One cell for all other runes.
 
-A nonspacing mark such as U+3099 is zero cells even within a wide range. Spacing combining marks (`Mc`) such as U+302E inside a wide range are two cells, and those outside the wide ranges are one cell. Terminal-specific widths for ambiguous runes and multi-rune emoji sequences can differ from this per-rune rule.
+The zero-cell rule applies to a nonspacing mark such as U+3099 even within a wide range. A spacing combining mark such as U+302E follows the two-cell or one-cell rule. The sum can differ from a terminal's width for ambiguous runes and multi-rune emoji sequences.
 
 ### Requirement: Bare `gig`
-With no arguments, `gig` SHALL print the same human roster to stdout as `gig who --all` for the same configuration and working directory. On success it prints the following hint line to stderr after any warnings and exits 0.
+With no arguments, `gig` SHALL resolve the same roster as `gig who --all` before checking the terminal. Roster warnings go to stderr before any menu or roster output. A roster error returns the lookup's diagnostic and exit code with empty stdout and no hint.
+
+With terminal stdin, stdout and stderr, a nonempty `TERM` other than `dumb`, and a measured window that fits, `gig` opens the role menu on stderr. It prints the human roster to stdout and the following hint to stderr when the terminal checks fail or the menu closes with `q`, Esc, Ctrl-C, `SIGINT` or a window-size fallback. Ctrl-C and `SIGINT` exit 130. Quitting and size fallback exit 0. `gig --` also uses the roster and hint with exit 0. `gig who --all` requests the roster directly. See [role menu](/cli/menu.md).
 
 ```text
 gig <role> starts one; gig preset use <name> changes the default; gig -h lists commands
 ```
 
-If the roster fails, `gig` reports the roster error and exit code and skips the hint. The root's supported flags are `-h`/`--help` and `-v`/`--version`. Other root flags such as `--preset` and `--json` are usage errors (exit 2). `gig -h`, `gig --help` and `gig help` display command help.
+On a terminal that meets the stream and `TERM` checks, a measured window that is too small adds `the menu needs a window of at least <W>x<H>; this one is <w>x<h>` to stderr before the hint. The same diagnostic applies when a resize leaves an open menu too small.
+
+The root's supported flags are `-h`/`--help` and `-v`/`--version`. Other root flags such as `--preset` and `--json` are usage errors (exit 2). `gig -h`, `gig --help` and `gig help` display command help.
 
 ### Requirement: Role shorthand `gig <role>`
 For a known role, shipped or registered, `gig <role>` SHALL run `gig start <role>` when the role is eligible for shorthand. Before Cobra dispatches, gig prepends the registered start command's `Name()` to the entire argument list. The shorthand uses `start`'s flags, positional limit, passthrough, output and exit codes. The long and short override flags can appear before or after the role. Both `gig review -c codex -- --resume` and `gig -c codex review -- --resume` start Codex for `review` with `--resume`. Piped input goes directly to the interactive agent. Error reporting detects `--json` in the raw arguments. (tsr2)
@@ -312,7 +316,8 @@ Exit codes follow the toolkit convention from `src/internal/toolkit/exit.go`:
 | 0 | success | `gig doctor` with no failed checks, including reports with warnings |
 | 1 | operational failure | any failed `gig doctor` check, unknown CLI (including `gig models <cli>`), unknown preset, unknown `clis show` name, a refused preset write (shipped name, unknown CLI, role or parent, effort not offered, cycle, chain too long, existing target, still extended), `hook rm` of a missing hook, `gig models` when no requested CLI answered, `role add` of a shipped role or gig command name, `role rm` of a role the tool did not register, a role file that cannot be safely rewritten, `$HOME` unset or empty, and before launch: no headless form (`run`), binary not on `PATH`, unset env reference, a failed `Exec` or child start |
 | 2 | usage error | bad or unknown flag, wrong argument count, invalid role or preset name, an unknown role that is a near miss of a known role in `who`, `start` or `run`, `who --all` with a role or any of `--cli`, `--model` or `--effort`, bad preset field path, malformed `put` input, `use` with a name and `--clear` or neither, `hook add` without exactly one name and an argv after `--`, an invalid hook, role or tool name, `role add`/`rm` without `--by`, an over-long or multi-line `--about`, unknown command at the root or in a command group |
-| agent's | after launch through `start`, `run` or role shorthand | `start` and shorthand replace gig with the agent process. `run` returns the child's exit code, or `128 + N` when signal `N` killed it. |
+| `128 + N` | menu stopped by signal `N` | Ctrl-C and `SIGINT` exit 130. The menu also handles `SIGHUP`, `SIGQUIT`, `SIGTERM` and `SIGTSTP`. |
+| agent's | after launch through `start`, `run`, role shorthand or the menu | `start`, shorthand and the menu replace gig with the agent process. `run` returns the child's exit code, or `128 + N` when signal `N` killed it. |
 
 A usage error is any `*envelope.Error` with code `usage`. Other errors handled by the command error reporter are operational. For those errors, stdout is empty in human mode and carries the error envelope with `--json`. A failed doctor check carries the full report on stdout in either form. The silent exit-code error carries doctor check failures and non-zero agent exits from `gig run` to `main`.
 
@@ -368,7 +373,7 @@ A literal `--` ends flag parsing and role shorthand. At the root, `gig __complet
 Unlisted positionals on the commands in the table offer nothing with `:4`. These include a second positional at the root or on `who` or `start`, the `run` prompt, the destinations of `preset cp` and `mv`, and the value of `preset set`. `role rm --by` has no value callback. Cobra 1.8.1 stops completion when the help flag is explicitly set, including `--help=false` or `-h=false`. An explicitly false help flag yields no candidates and `:4`, including after `--` on `start` and `run`.
 
 ### Requirement: Help text
-Command help puts a short summary first and usage examples after the flags (the toolkit help standard). The root `Long` text says that a bare `gig` prints the current directory's roster, the same as `gig who --all`. It describes `gig <role>` as shorthand for `gig start <role>` for a known role, gives commands precedence and calls an unknown first word a usage error. It says `gig completion <shell>` prints a script that completes commands, roles, presets, CLIs, models and efforts. Its Examples include `gig review` and `gig review --cli codex -- --resume`. It names `who`, `start`, `run`, `clis`, `doctor`, `models`, `preset`, `hook` and `role`, and refers to fab and hexokit as tools.
+Command help puts a short summary first and usage examples after the flags (the toolkit help standard). The root `Long` text describes the role menu for a bare `gig` on a terminal at least 60 columns wide, the size diagnostic for a terminal that is too small, and `gig who --all` as the plain roster form. It describes `gig <role>` as shorthand for `gig start <role>` for a known role, gives commands precedence and calls an unknown first word a usage error. It says `gig completion <shell>` prints a script that completes commands, roles, presets, CLIs, models and efforts. Its Examples include `gig`, `gig who --all`, `gig review` and `gig review --cli codex -- --resume`. It names `who`, `start`, `run`, `clis`, `doctor`, `models`, `preset`, `hook` and `role`, and refers to fab and hexokit as tools.
 
 `gig who` help lists `--all` under Flags, describes in `Long` that it lists every known role and accepts only `--preset` and `--json` as lookup options, and shows `gig who --all` in Examples. The command's `Use` string is `who [role]`. Help and `help-dump` display its usage as `gig who [role] [flags]`, with `help-dump` carrying the same root and `who` help text as `-h`.
 
@@ -464,10 +469,10 @@ The preset write help describes both the CLI's listed levels and the cached mode
 **Rejected**: Assembling prompt arguments in `run.go` would split delivery across packages and duplicate the use of `RunArgv`. A `--prompt` flag would add a second spelling. An `exec.Cmd` stdin copy can keep `Wait` blocked after agent exit.
 *Introduced by*: 261203-hgnh-short-flags-run-prompt-argument
 
-### The terminal check uses file mode and excludes the null device
-**Decision**: The standard-library check in `src/internal/launch` uses `os.ModeCharDevice` and compares with `os.DevNull` via `os.SameFile`.
-**Why**: The child of a caller that supplies no stdin gets the null device, which is itself a character device. The explicit check keeps those invocations quiet without a dependency.
-**Rejected**: `golang.org/x/term` adds a dependency for one stderr line. A raw `ioctl` requires platform-specific constants. `os.ModeCharDevice` alone prints the hint for `< /dev/null`.
+### The `run` hint checks stdin's file mode and excludes the null device
+**Decision**: The `gig run` stdin hint uses `os.ModeCharDevice` and compares with `os.DevNull` via `os.SameFile` in `src/internal/launch`. The [menu's terminal check](/cli/menu.md#requirement-terminal-lifecycle) uses `golang.org/x/term` on all three streams and measures the window on stderr.
+**Why**: The prompt hint depends on the kind of stdin supplied. The menu needs interactive input, terminal output and a measurable window.
+**Rejected**: File mode alone prints the hint for `< /dev/null`. Using the menu's three-stream and window checks for the hint would suppress it when the user can still type a prompt.
 *Introduced by*: 261203-hgnh-short-flags-run-prompt-argument
 
 ### Role near misses are checked before resolution
@@ -489,7 +494,7 @@ The preset write help describes both the CLI's listed levels and the cached mode
 *Introduced by*: 261201-0sb9-context-hooks-role-registration
 
 ### The roster shares the single-role lookup
-**Decision**: `gig who --all` and bare `gig` share a roster function that loads the context and hook set once and calls `resolve.Resolve` for each role in `roles.Registry.List()` order.
+**Decision**: `gig who --all` and bare `gig` share `loadRoster` for the lookup context, entries and diagnostics. `rosterEntries` consumes the `roster` iterator in `roles.Registry.List()` order and deduplicates warnings. Menu preset tabs reuse `rosterEntries` with an explicit preset on the loaded context.
 **Why**: The same resolver keeps each row consistent with `gig who <role>` and lets hook answers vary by role.
 **Rejected**: A separate `gig roster` command duplicates the lookup entry point. Picking a preset once for the whole roster loses per-role hook answers.
 *Introduced by*: 261203-x93w-roster-who-all-bare-gig
@@ -513,10 +518,10 @@ The preset write help describes both the CLI's listed levels and the cached mode
 *Introduced by*: 261203-x93w-roster-who-all-bare-gig
 
 ### The shared table renderer measures display width
-**Decision**: `columns` uses a bounded per-rune display-width rule, and the roster escapes control characters in every cell before layout.
-**Why**: The explicit rule keeps the columns aligned for common wide and combining characters. Escapes keep a role on one line when a value contains a line break or terminal control.
-**Rejected**: Counting runes shifts columns for wide text. A width library adds a dependency for a table whose model IDs and preset names are usually ASCII.
-*Introduced by*: 261203-x93w-roster-who-all-bare-gig
+**Decision**: The roster and menu share cell escaping and the per-rune `render.DisplayWidth` rule. `go-runewidth` identifies two-cell runes and the render package handles zero-cell marks and jamo explicitly.
+**Why**: Shared measurement keeps column padding, clipping and wrapping consistent. Escaping keeps data from inserting line breaks or terminal controls.
+**Rejected**: Counting runes shifts columns for wide text. Independent width tables can disagree on the space a value occupies.
+*Introduced by*: 261203-4z12-bare-gig-interactive-role-menu
 
 ### A bare `gig models` is a summary; the catalogue is by name
 **Decision**: Without `--json`, `gig models` prints one row per CLI (`CLI`, `MODELS`, `DEFAULT`, `SOURCE`) and `gig models <cli>` prints that CLI's per-model table. `--json` is the same in both forms.
@@ -530,11 +535,11 @@ The preset write help describes both the CLI's listed levels and the cached mode
 **Rejected**: Printing it on every human form (adds stderr output to `gig models <cli>`). Gating it on a terminal (output must not change with the terminal).
 *Introduced by*: 261203-gm5i-bounded-gig-models
 
-### A bare `gig` shows the current roster
-**Decision**: With no arguments, `gig` runs the human roster and prints a hint on stderr after success. `gig -h` and `gig help` show command help.
-**Why**: A bare invocation answers who plays each role in the current directory and gives the user a way to find the command list.
-**Rejected**: Defaulting to help puts the roster behind a flag the user has to discover.
-*Introduced by*: 261203-x93w-roster-who-all-bare-gig
+### A bare `gig` offers the role menu on an eligible terminal
+**Decision**: A bare `gig` resolves the current roster and opens the role menu when the terminal can display it. The plain roster is the fallback and `gig who --all` explicitly requests it.
+**Why**: A terminal user can inspect the current assignments and start a role in one invocation. The plain form supports scripts and redirected streams without an interactive prompt.
+**Rejected**: Defaulting to help hides the assignments. Prompting with redirected streams can leave a caller waiting for input it cannot send.
+*Introduced by*: 261203-4z12-bare-gig-interactive-role-menu
 
 ### Override flags and completion share one registration
 **Decision**: `lookupRequest.addFlags` registers the four override flags and their completion functions using shared flag names.

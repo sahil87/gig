@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Context hook registration and execution, including per-role roster lookups, preset overrides, hook ordering, process inputs, timeouts, outcome records, lookup source reporting and the gig doctor Here section."
+description: "Context hook registration and execution, including per-role roster and menu lookups, preset overrides, hook ordering, process inputs, timeouts, outcome records, source reporting and the gig doctor Here section."
 ---
 # Context Hooks
 
@@ -28,6 +28,8 @@ Any other key is ignored with `<path>: key "x" ignored`. A file that does not pa
 
 ### Requirement: When hooks run
 Hook execution SHALL be limited to single-role `gig who`, `gig start` and `gig run` lookups and the roster lookups from `gig who --all`, bare `gig` and `gig doctor`. A roster runs the hook stage once per role in order (`session`, `orchestrator`, `worker`, `review`, `quick`, then registered roles by name), with that role in the request. A non-empty `--preset` skips hook execution for every role. An omitted preset or `--preset=` enables it. Doctor runs the roster's hooks when the working directory is available.
+
+Bare `gig` resolves the roster before checking the terminal. The [role menu](/cli/menu.md) uses those decisions for `here`. Each named preset tab resolves with an explicit preset on first visit. Navigation, previews and the model picker start no hooks. Enter starts a fresh `gig start` lookup for the selected role. On `here`, that lookup runs the hook stage again. On a named tab it passes the explicit preset and skips hooks.
 
 For each role, hooks run sequentially in byte-wise name order, each at most once with its own time limit. The first answer naming a usable preset ends the hook stage for that role. Preset precedence is `--preset`, hooks, `config.yaml`, the nearest `gig.yaml`, then the shipped `claude`. Every eligible lookup asks the hooks afresh.
 
@@ -80,7 +82,7 @@ Unknown keys in the answer are ignored. The optional `source` is free text shown
 - **THEN** the preset is `codex` and the `hook` layer still shows `name` and `set: {preset: nope}`
 
 ### Requirement: Hook layer in the decision
-Each role's `sources` SHALL include a `hook` layer for the winning hook, the first hook that named an undefined preset when no hook wins, or an empty result when neither applies. The single-role preset line and the roster's `SOURCE` cell label a hook-selected preset `hook <name>` or `hook <name> (<source>)`. See [json-envelope](/cli/json-envelope.md).
+Each role's `sources` SHALL include a `hook` layer for the winning hook, the first hook that named an undefined preset when no hook wins, or an empty result when neither applies. The single-role preset line, the roster's `SOURCE` cell and the menu's `here` preset detail label a hook-selected preset `hook <name>` or `hook <name> (<source>)`. See [json-envelope](/cli/json-envelope.md).
 
 ### Requirement: Per-hook records
 `hooks.Outcome.Records` SHALL carry one record per hook asked, in run order. A record identifies the hook and its outcome (`silent`, `named`, `undefined`, `failed` or `timed-out`). Usable and undefined answers carry the named preset and the optional normalized source text. A `failed` record carries the reason. `Set.Run` keeps `Winner`, the first `Undefined` answer and `Warnings` alongside the records and stops at the first usable answer.

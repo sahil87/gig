@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-03T14:53:12Z", driver: fab-new, iterations: 1, completed_at: "2026-12-03T15:05:13Z"}
     apply: {started_at: "2026-12-04T06:04:28Z", driver: fab-fff, iterations: 9, completed_at: "2026-12-04T06:11:46Z"}
     review: {started_at: "2026-12-04T06:11:46Z", driver: fab-fff, iterations: 9, completed_at: "2026-12-04T06:11:46Z"}
-    hydrate: {started_at: "2026-12-04T06:11:46Z", driver: fab-fff, iterations: 1}
+    hydrate: {started_at: "2026-12-04T06:11:46Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T06:19:59Z"}
+    ship: {started_at: "2026-12-04T06:19:59Z", driver: fab-fff, iterations: 1}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 5796
+    added: 5820
     deleted: 108
-    net: 5688
+    net: 5712
     excluding:
-        added: 4518
+        added: 4537
         deleted: 104
-        net: 4414
+        net: 4433
     tests:
         added: 2646
         deleted: 5
         net: 2641
-    computed_at: "2026-12-04T06:11:46Z"
-    computed_at_stage: apply
+    computed_at: "2026-12-04T06:19:59Z"
+    computed_at_stage: hydrate
+summary: Document the bare gig role menu, terminal fallback, shared roster rendering, context hooks and on-demand model discovery
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-04T06:11:46Z
+last_updated: 2026-12-04T06:19:59Z
