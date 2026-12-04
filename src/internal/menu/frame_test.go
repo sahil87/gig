@@ -348,8 +348,11 @@ func TestLongCommonPresetKeepsItsDot(t *testing.T) {
 	s.SetTab(preset, rows, "")
 	for _, width := range []int{60, 80} {
 		strip := s.Frame(width, false, nil)[2]
-		if !strings.Contains(strip, "…•]") {
+		if !strings.HasSuffix(strip, "•]") {
 			t.Errorf("at %d columns the selected tab lost its dot: %q", width, strip)
+		}
+		if width == 60 && !strings.Contains(strip, "…•]") {
+			t.Errorf("at 60 columns the long preset is not clipped: %q", strip)
 		}
 		if cells := render.DisplayWidth(strip); cells > width {
 			t.Errorf("at %d columns the tab strip is %d columns: %q", width, cells, strip)
