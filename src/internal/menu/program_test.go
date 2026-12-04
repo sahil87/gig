@@ -1,6 +1,7 @@
 package menu
 
 import (
+	"fmt"
 	"strings"
 	"syscall"
 	"testing"
@@ -19,7 +20,7 @@ func (w *window) size() (int, int, error) { return w.width, w.height, nil }
 func testProgram(t *testing.T, services Services) (*program, *window) {
 	t.Helper()
 	win := &window{80, 24}
-	p := newProgram(New("test", fixtureRows(), []string{"claude"}), services, false, fixedRows+2, win.size)
+	p := newProgram(New("test", fixtureRows(), []string{"claude"}), services, false, win.size)
 	if cmd := update(p, tea.WindowSizeMsg{Width: win.width, Height: win.height}); cmd != nil {
 		t.Fatalf("a fitting window returned a command: %v", cmd())
 	}
@@ -180,9 +181,11 @@ func TestProgramWindowSize(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
 		width, height int
+		need          string
 	}{
-		{"narrow", 79, 24},
-		{"short", 80, fixedRows + 1},
+		{"narrow", 59, 24, "60x16"},
+		{"short", 80, fixedRows + 1, "60x15"},
+		{"short with a wrapped legend", 60, fixedRows + 2, "60x16"},
 	} {
 		t.Run(tc.name+" closes to the roster", func(t *testing.T) {
 			p, _ := testProgram(t, Services{})
@@ -192,14 +195,30 @@ func TestProgramWindowSize(t *testing.T) {
 			if !p.result.PrintRoster || p.result.ExitCode != 0 || p.result.Selection != nil {
 				t.Errorf("result = %+v", p.result)
 			}
+			want := fmt.Sprintf("the menu needs a window of at least %s; this one is %dx%d", tc.need, tc.width, tc.height)
+			if p.result.TooSmall == nil || p.result.TooSmall.Error() != want {
+				t.Errorf("size message = %v, want %q", p.result.TooSmall, want)
+			}
 		})
 	}
+
+	t.Run("the minimum window keeps the menu open", func(t *testing.T) {
+		p, _ := testProgram(t, Services{})
+		if cmd := update(p, tea.WindowSizeMsg{Width: 60, Height: fixedRows + 3}); cmd != nil {
+			t.Fatalf("a 60-column window closed the menu: %+v", p.result)
+		}
+		for _, want := range []string{"↑↓ role", "←→ preset", "m model", "e effort", "x reset", "enter start", "q quit"} {
+			if !strings.Contains(screen(p), want) {
+				t.Errorf("legend missing %q at 60 columns:\n%s", want, screen(p))
+			}
+		}
+	})
 
 	t.Run("a wider window widens the frame", func(t *testing.T) {
 		rows := fixtureRows()
 		rows[0].Command.Start = []string{"agent", "--label", strings.Repeat("long argument ", 20)}
 		win := &window{120, 30}
-		p := newProgram(New("test", rows, nil), Services{}, false, fixedRows+2, win.size)
+		p := newProgram(New("test", rows, nil), Services{}, false, win.size)
 		if cmd := update(p, tea.WindowSizeMsg{Width: 120, Height: 30}); cmd != nil {
 			t.Fatal("a fitting window returned a command")
 		}
@@ -217,11 +236,11 @@ func TestProgramMeasuresTheWindowBeforeAKeyActs(t *testing.T) {
 	for _, k := range []tea.KeyPressMsg{key(tea.KeyEnter), text('j')} {
 		p, win := testProgram(t, Services{})
 		// The window shrank, and the resize notification has not arrived.
-		win.width = 79
+		win.width = 59
 		if cmd := update(p, k); !quits(cmd) {
 			t.Fatalf("key %v acted in an undersized window", k)
 		}
-		if p.result.Selection != nil || !p.result.PrintRoster || p.result.ExitCode != 0 {
+		if p.result.Selection != nil || !p.result.PrintRoster || p.result.ExitCode != 0 || p.result.TooSmall == nil {
 			t.Errorf("result after key %v = %+v", k, p.result)
 		}
 	}

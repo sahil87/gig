@@ -97,9 +97,9 @@ func TestTerminalRestoresAfterPanic(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tt := openTestTerminal(t)
 			before := tt.mode(t)
-			tty := OpenTerminal(tt.slave, tt.slave, tt.slave, 2)
-			if tty == nil {
-				t.Fatal("PTY was rejected")
+			tty, err := OpenTerminal(tt.slave, tt.slave, tt.slave, 2)
+			if tty == nil || err != nil {
+				t.Fatalf("PTY was rejected: %v", err)
 			}
 			done := make(chan error, 1)
 			go func() {
@@ -130,4 +130,45 @@ func TestTerminalRestoresAfterPanic(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestOpenTerminalNamesTheWindowItNeeds(t *testing.T) {
+	for _, tc := range []struct {
+		cols, rows uint16
+		want       string
+	}{
+		{59, 24, "the menu needs a window of at least 60x16; this one is 59x24"},
+		{80, 14, "the menu needs a window of at least 60x15; this one is 80x14"},
+		{60, 15, "the menu needs a window of at least 60x16; this one is 60x15"},
+		{60, 16, ""},
+	} {
+		tt := openTestTerminal(t)
+		if err := pty.Setsize(tt.slave, &pty.Winsize{Cols: tc.cols, Rows: tc.rows}); err != nil {
+			t.Fatal(err)
+		}
+		tty, err := OpenTerminal(tt.slave, tt.slave, tt.slave, 2)
+		switch {
+		case tc.want == "" && (tty == nil || err != nil):
+			t.Errorf("%dx%d: rejected: %v", tc.cols, tc.rows, err)
+		case tc.want != "" && (tty != nil || err == nil || err.Error() != tc.want):
+			t.Errorf("%dx%d: terminal %v, error %v, want %q", tc.cols, tc.rows, tty != nil, err, tc.want)
+		}
+	}
+
+	t.Run("not a terminal gets no message", func(t *testing.T) {
+		tt := openTestTerminal(t)
+		if err := pty.Setsize(tt.slave, &pty.Winsize{Cols: 40, Rows: 10}); err != nil {
+			t.Fatal(err)
+		}
+		for _, env := range []string{"dumb", ""} {
+			t.Setenv("TERM", env)
+			if tty, err := OpenTerminal(tt.slave, tt.slave, tt.slave, 2); tty != nil || err != nil {
+				t.Errorf("TERM=%q: terminal %v, error %v", env, tty != nil, err)
+			}
+		}
+		t.Setenv("TERM", "xterm")
+		if tty, err := OpenTerminal(strings.NewReader(""), tt.slave, tt.slave, 2); tty != nil || err != nil {
+			t.Errorf("stdin pipe: terminal %v, error %v", tty != nil, err)
+		}
+	})
 }

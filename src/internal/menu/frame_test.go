@@ -286,3 +286,53 @@ func TestWideSymbolsAlignInTheTable(t *testing.T) {
 		t.Errorf("quick row = %q, want %q", frame[6], want)
 	}
 }
+
+func TestMinimumWindow(t *testing.T) {
+	for _, tc := range []struct{ width, roles, height int }{
+		{80, 5, 18}, // the legend fits on one line
+		{74, 5, 18},
+		{73, 5, 19}, // the legend wraps
+		{60, 5, 19},
+		{60, 2, 16},
+	} {
+		if got := MinHeight(tc.width, tc.roles); got != tc.height {
+			t.Errorf("MinHeight(%d, %d) = %d, want %d", tc.width, tc.roles, got, tc.height)
+		}
+	}
+	if MinWidth != 60 {
+		t.Errorf("MinWidth = %d, want 60", MinWidth)
+	}
+}
+
+func TestLegendWrapsInNarrowWindows(t *testing.T) {
+	keys := []string{"↑↓ role", "←→ preset", "m model", "e effort", "x reset", "enter start", "q quit"}
+	s := New("test", fixtureRows(), nil)
+	for _, width := range []int{60, 73, 74, 80} {
+		frame := s.Frame(width, false, nil)
+		if len(frame) != MinHeight(width, 2) {
+			t.Errorf("at %d columns the frame has %d lines, want %d", width, len(frame), MinHeight(width, 2))
+		}
+		for _, line := range frame {
+			if cells := render.DisplayWidth(line); cells > width {
+				t.Errorf("at %d columns, a line is %d columns: %q", width, cells, line)
+			}
+		}
+		mustContain(t, frame, keys...)
+	}
+	frame := s.Frame(60, false, nil)
+	if i := slices.IndexFunc(frame, func(l string) bool { return strings.Contains(l, "↑↓ role") }); i < 0 || !strings.Contains(frame[i+1], "q quit") {
+		t.Errorf("the legend does not continue on the next line:\n%s", strings.Join(frame, "\n"))
+	}
+
+	s.Handle('m')
+	s.SetModels(fixtureModels())
+	for _, width := range []int{60} {
+		frame := s.Frame(width, false, nil)
+		for _, line := range frame {
+			if cells := render.DisplayWidth(line); cells > width {
+				t.Errorf("model list at %d columns: a line is %d columns: %q", width, cells, line)
+			}
+		}
+		mustContain(t, frame, "↑↓ pick", "type to filter", "enter choose", "esc back")
+	}
+}

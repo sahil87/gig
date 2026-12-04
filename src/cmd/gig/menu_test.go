@@ -267,21 +267,30 @@ func TestMenuTerminalFallbacks(t *testing.T) {
 		size pty.Winsize
 		env  []string
 		args []string
+		note string // the size line gig prints before the hint
 	}{
-		{"stdin pipe", 0, menuWindow, nil, nil},
-		{"stdout pipe", 1, menuWindow, nil, nil},
-		{"stderr pipe", 2, menuWindow, nil, nil},
-		{"dumb", -1, menuWindow, []string{"TERM=dumb"}, nil},
-		{"TERM unset", -1, menuWindow, []string{"TERM="}, nil},
-		{"narrow", -1, pty.Winsize{Cols: 79, Rows: 24}, nil, nil},
-		{"short", -1, pty.Winsize{Cols: 80, Rows: 17}, nil, nil},
-		{"explicit roster", -1, menuWindow, nil, []string{"who", "--all"}},
-		{"explicit JSON", -1, menuWindow, nil, []string{"who", "--all", "--json"}},
-		{"end of options", -1, menuWindow, nil, []string{"--"}},
+		{"stdin pipe", 0, menuWindow, nil, nil, ""},
+		{"stdout pipe", 1, menuWindow, nil, nil, ""},
+		{"stderr pipe", 2, menuWindow, nil, nil, ""},
+		{"dumb", -1, menuWindow, []string{"TERM=dumb"}, nil, ""},
+		{"TERM unset", -1, menuWindow, []string{"TERM="}, nil, ""},
+		{"narrow", -1, pty.Winsize{Cols: 59, Rows: 24}, nil, nil, "the menu needs a window of at least 60x19; this one is 59x24"},
+		{"short", -1, pty.Winsize{Cols: 80, Rows: 17}, nil, nil, "the menu needs a window of at least 60x18; this one is 80x17"},
+		{"short for a wrapped legend", -1, pty.Winsize{Cols: 60, Rows: 18}, nil, nil, "the menu needs a window of at least 60x19; this one is 60x18"},
+		{"narrow and dumb", -1, pty.Winsize{Cols: 59, Rows: 24}, []string{"TERM=dumb"}, nil, ""},
+		{"narrow with TERM unset", -1, pty.Winsize{Cols: 59, Rows: 24}, []string{"TERM="}, nil, ""},
+		{"narrow with stdin piped", 0, pty.Winsize{Cols: 59, Rows: 24}, nil, nil, ""},
+		{"narrow with stdout piped", 1, pty.Winsize{Cols: 59, Rows: 24}, nil, nil, ""},
+		{"explicit roster", -1, menuWindow, nil, []string{"who", "--all"}, ""},
+		{"explicit JSON", -1, menuWindow, nil, []string{"who", "--all", "--json"}, ""},
+		{"end of options", -1, menuWindow, nil, []string{"--"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			o := opts{home: t.TempDir(), dir: t.TempDir(), env: tc.env}
 			want := runEnv(t, o, tc.args...)
+			if tc.note != "" {
+				want.stderr = strings.Replace(want.stderr, wantBareRosterHint, tc.note+"\n"+wantBareRosterHint, 1)
+			}
 			p := startMenu(t, o, tc.size, tc.pipe, tc.args...)
 			got := p.wait()
 			if tc.pipe != 1 {
@@ -409,7 +418,7 @@ func TestMenuResizeBelowMinimum(t *testing.T) {
 			recordMenuStart(t, f, "claude")
 			p := startMenu(t, f.opts(), pty.Winsize{Cols: 100, Rows: 24}, -1)
 			p.opened(t)
-			p.input.resize(t, 79, 17)
+			p.input.resize(t, 59, 17)
 			tc.event(t, p)
 			if got := p.wait().exit; got != 0 {
 				t.Fatalf("exit = %d", got)
@@ -419,7 +428,7 @@ func TestMenuResizeBelowMinimum(t *testing.T) {
 			}
 			p.output.see(t, "ROLE")
 			p.input.see(t, wantBareRosterHint)
-			p.bracketed(t, wantBareRosterHint)
+			p.bracketed(t, "the menu needs a window of at least 60x19; this one is 59x17\n"+wantBareRosterHint)
 			p.restored(t)
 		})
 	}
@@ -609,4 +618,22 @@ func TestMenuReservedRoleUsesExplicitStart(t *testing.T) {
 	if got := p.wait().exit; got != 0 {
 		t.Errorf("exit = %d", got)
 	}
+}
+
+func TestMenuOpensInSixtyColumns(t *testing.T) {
+	o := opts{home: t.TempDir(), dir: t.TempDir()}
+	want := runEnv(t, o)
+	p := startMenu(t, o, pty.Winsize{Cols: 60, Rows: 19}, -1)
+	p.opened(t)
+	for _, key := range []string{"↑↓ role", "←→ preset", "m model", "e effort", "x reset", "enter start", "q quit"} {
+		p.input.show(t, key)
+	}
+	p.input.keys(t, "q")
+	if got := p.wait().exit; got != 0 {
+		t.Fatalf("exit = %d", got)
+	}
+	p.output.see(t, want.stdout)
+	p.input.see(t, wantBareRosterHint)
+	p.bracketed(t, wantBareRosterHint)
+	p.restored(t)
 }

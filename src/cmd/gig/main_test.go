@@ -557,7 +557,7 @@ func TestRootHelp_DescribesRoster(t *testing.T) {
 		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
 	}
 	flat := strings.Join(strings.Fields(r.stdout), " ")
-	for _, want := range []string{"on a terminal", "menu", "prints the roster", "gig who --all"} {
+	for _, want := range []string{"on a terminal", "menu", "prints the roster", "gig who --all", "at least 60 columns"} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("root help omits %q:\n%s", want, r.stdout)
 		}
