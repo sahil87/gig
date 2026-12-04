@@ -169,6 +169,9 @@ const copyDescriptionPrefix = "Copy of "
 // Copy copies a preset's raw roles and parent into a new user preset. A nil
 // description selects the default description.
 func (ed *Editor) Copy(from, to string, description *string) (Written, error) {
+	if description != nil && *description == "" {
+		return Written{}, (Field{top: fieldDescription}).emptyValue()
+	}
 	if err := checkMalformed(to, Preset{}); err != nil {
 		return Written{}, err
 	}
@@ -182,9 +185,6 @@ func (ed *Editor) Copy(from, to string, description *string) (Written, error) {
 	p := src.Preset
 	p.Description = copyDescriptionPrefix + from
 	if description != nil {
-		if *description == "" {
-			return Written{}, (Field{top: fieldDescription}).emptyValue()
-		}
 		p.Description = *description
 	}
 	return ed.Put(to, p)

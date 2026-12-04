@@ -203,8 +203,7 @@ func effortFlagWarning(def *clis.Definition, effort string) (warning string, ign
 	if effort == "" {
 		return "", false
 	}
-	takesEffort := clis.HasPlaceholder(def.Start, clis.PlaceholderEffort) || clis.HasPlaceholder(def.Run, clis.PlaceholderEffort)
-	if !takesEffort {
+	if !def.TakesEffort() {
 		return fmt.Sprintf(noEffortWarningFormat, def.Name), true
 	}
 	if len(def.Can.Effort) > 0 && !slices.Contains(def.Can.Effort, effort) {

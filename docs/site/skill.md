@@ -103,8 +103,8 @@ Exit 0 if any CLI answered, else 1. `who`, `start`, `run` never discover.
   `name`, `detail` (its `source` text), `set.preset`; `repo.path` needs a gig.yaml.
 - `gig preset ls --json` lists `{name, source: shipped|user|repo, path?, description, extends?, default}`.
   `show`, `put` (including `--check`), `set`, `unset`, `cp` and `mv` return the raw
-  preset, `editable` for user presets, resolved role picks in `applies` and
-  `options.<role>.efforts` from the CLI definition and model cache. `use` gives `{preset}`, `rm` gives `{name, removed}`.
+  preset, `editable` for user presets, resolved picks in `applies` and `options.<role>.efforts`
+  from the definition and cache (`[]` for a CLI without effort support). `use` gives `{preset}`, `rm` gives `{name, removed}`.
 - `role ls` gives `[{name, source: shipped|registered, by, about}]` (`add` the entry,
   `rm` `{name, by, removed}`). `hook ls` and `add` give `{name, argv, path}` (`rm` `{name, removed}`).
 - `gig models --json` puts an array of `{cli, discovery, from: discovered|cache|

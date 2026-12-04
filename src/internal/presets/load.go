@@ -33,6 +33,12 @@ type entry struct {
 	path   string // user and repo presets
 }
 
+type loadWarning struct {
+	source   string
+	message  string
+	userPath string // separate user file, when replacing it clears this warning
+}
+
 // Set is every preset visible from one working directory: shipped, the repo's
 // and the user's, with the user's winning a name over the repo's and neither
 // able to redefine a shipped one.
@@ -44,9 +50,10 @@ type Set struct {
 	Machine      config.Machine // config.yaml
 	Repo         RepoFile       // the nearest gig.yaml
 
-	root    string
-	entries map[string]*entry // every effective definition, usable or not
-	flat    map[string]Flat   // the usable ones, flattened
+	root         string
+	entries      map[string]*entry // every effective definition, usable or not
+	flat         map[string]Flat   // the usable ones, flattened
+	loadWarnings []loadWarning     // diagnostics from reading files, before flattening
 }
 
 // Load reads the shipped presets, <root>/presets/*.yaml, <root>/config.yaml
@@ -58,10 +65,12 @@ func Load(root, cwd string) (*Set, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Set{Warnings: []string{}, root: root, entries: shipped}
+	s := &Set{root: root, entries: shipped}
 	user := s.loadUser(filepath.Join(root, userDirName))
 	s.Machine = config.ReadMachine(root)
-	s.Warnings = append(s.Warnings, s.Machine.Warnings...)
+	for _, message := range s.Machine.Warnings {
+		s.loadWarnings = append(s.loadWarnings, loadWarning{message: message})
+	}
 	var repo map[string]*entry
 	if cwd != "" {
 		repo = s.loadRepo(cwd)
@@ -76,7 +85,10 @@ func Load(root, cwd string) (*Set, error) {
 }
 
 func (s *Set) warn(source, format string, args ...any) {
-	warning := fmt.Sprintf(format, args...)
+	s.loadWarnings = append(s.loadWarnings, loadWarning{source: source, message: fmt.Sprintf(format, args...)})
+}
+
+func (s *Set) addWarning(source, warning string) {
 	s.Warnings = append(s.Warnings, warning)
 	switch source {
 	case SourceUser:
@@ -147,7 +159,9 @@ func (s *Set) loadUser(dir string) map[string]*entry {
 		default:
 			p, err := readUserFile(path)
 			if err != nil {
-				s.warn(SourceUser, "skipping %s: %v", path, err)
+				s.loadWarnings = append(s.loadWarnings, loadWarning{
+					source: SourceUser, message: fmt.Sprintf("skipping %s: %v", path, err), userPath: path,
+				})
 				continue
 			}
 			out[name] = &entry{preset: p, source: SourceUser, path: path}
@@ -167,12 +181,16 @@ func readUserFile(path string) (Preset, error) {
 // flattenAll resolves every definition through `extends`; one that cannot be
 // resolved is left out of the usable set with a warning.
 func (s *Set) flattenAll() {
+	s.Warnings, s.UserWarnings, s.RepoWarnings = []string{}, nil, nil
+	for _, warning := range s.loadWarnings {
+		s.addWarning(warning.source, warning.message)
+	}
 	s.flat = map[string]Flat{}
 	for _, name := range sortedNames(s.entries) {
 		flat, err := flatten(name, s.get)
 		if err != nil {
 			entry := s.entries[name]
-			s.warn(entry.source, "preset %q%s is unusable: %v", name, entry.where(), err)
+			s.addWarning(entry.source, fmt.Sprintf("preset %q%s is unusable: %v", name, entry.where(), err))
 			continue
 		}
 		s.flat[name] = flat
@@ -189,9 +207,9 @@ func (s *Set) WithUserPreset(view View) *Set {
 		source: SourceUser,
 		path:   view.Path,
 	}
-	next.Warnings = slices.Clone(s.Warnings)
-	next.UserWarnings = slices.Clone(s.UserWarnings)
-	next.RepoWarnings = slices.Clone(s.RepoWarnings)
+	next.loadWarnings = slices.DeleteFunc(slices.Clone(s.loadWarnings), func(warning loadWarning) bool {
+		return warning.userPath != "" && warning.userPath == view.Path
+	})
 	next.flattenAll()
 	return &next
 }

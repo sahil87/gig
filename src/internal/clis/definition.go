@@ -61,6 +61,11 @@ type Definition struct {
 	Discover    *Discover // nil when the CLI has no model discovery
 }
 
+// TakesEffort reports whether either launch command uses the effort value.
+func (d *Definition) TakesEffort() bool {
+	return HasPlaceholder(d.Start, PlaceholderEffort) || HasPlaceholder(d.Run, PlaceholderEffort)
+}
+
 // RoleEntry returns the role's entry, or its parent's when the role has no entry.
 func (d *Definition) RoleEntry(role string) RoleEntry {
 	if entry, ok := d.Roles[role]; ok {

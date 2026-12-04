@@ -135,7 +135,8 @@ func ParseJSON(data []byte) (Preset, error) {
 	if err := dec.Decode(&p); err != nil {
 		return Preset{}, envelope.Usage("invalid preset JSON: %v", err)
 	}
-	if dec.More() {
+	// The input is trimmed, so the decoded object must end at its last byte.
+	if dec.InputOffset() != int64(len(data)) {
 		return Preset{}, envelope.Usage("invalid preset JSON: unexpected data after the object")
 	}
 	return p, nil

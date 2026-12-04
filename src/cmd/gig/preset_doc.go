@@ -5,6 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/sahil87/gig/internal/clis"
 	"github.com/sahil87/gig/internal/models"
 	"github.com/sahil87/gig/internal/presets"
 	"github.com/sahil87/gig/internal/resolve"
@@ -46,12 +47,19 @@ func emitPresetDocument(cmd *cobra.Command, ctx *lookupContext, view presets.Vie
 		d := role.Outcome.Decision
 		doc.Applies[role.Name] = appliedPick{CLI: d.CLI, Model: d.Model, Effort: d.Effort}
 		def, _ := ctx.defs.Lookup(d.CLI) // successful resolution found this definition
-		var modelEfforts []string
-		if d.Model != "" {
-			modelEfforts = models.KnownEfforts(def, d.Model)
-		}
-		doc.Options[role.Name] = roleOptions{Efforts: presets.EffortOffers(def, modelEfforts)}
+		doc.Options[role.Name] = roleOptions{Efforts: presetEffortOptions(def, d.Model)}
 		warnings = append(warnings, role.Outcome.Warnings...)
 	}
 	return emit(cmd, true, doc, uniqueWarnings(warnings), "")
+}
+
+func presetEffortOptions(def *clis.Definition, model string) []string {
+	if !def.TakesEffort() {
+		return []string{}
+	}
+	var modelEfforts []string
+	if model != "" {
+		modelEfforts = models.KnownEfforts(def, model)
+	}
+	return presets.EffortOffers(def, modelEfforts)
 }
