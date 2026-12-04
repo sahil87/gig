@@ -241,44 +241,44 @@ a corrupt file is a real failure the user can fix.
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `--cached` reports `cache` / `stale-cache` / `definition` per the R1 table, with `fetched_at` exactly on entry-served answers
-- [ ] A-002 R2: Under `--cached` no discovery command runs and the state directory is not written or created (marker and before/after comparison in tests)
-- [ ] A-003 R3: `--cached --refresh` exits 2
-- [ ] A-004 R5: `gig models -h` documents `--cached` with an example
-- [ ] A-005 R6: `preset ls --json` rows carry `builtin`, true on exactly the built-in preset, sourced from `presets.Default`
-- [ ] A-006 R7: `preset ls -h` mentions `builtin`
-- [ ] A-007 R8: A `{"builtin": true}` hook answer resolves the built-in preset with origin hook
-- [ ] A-008 R13: `hook add -h` documents the builtin answer
-- [ ] A-009 R14: skill.md, its embedded copy and README document `--cached`, `builtin` and the hook answer; skill.md ≤ 150 lines
+- [x] A-001 R1: `--cached` reports `cache` / `stale-cache` / `definition` per the R1 table, with `fetched_at` exactly on entry-served answers
+- [x] A-002 R2: Under `--cached` no discovery command runs and the state directory is not written or created (marker and before/after comparison in tests)
+- [x] A-003 R3: `--cached --refresh` exits 2
+- [x] A-004 R5: `gig models -h` documents `--cached` with an example
+- [x] A-005 R6: `preset ls --json` rows carry `builtin`, true on exactly the built-in preset, sourced from `presets.Default`
+- [x] A-006 R7: `preset ls -h` mentions `builtin`
+- [x] A-007 R8: A `{"builtin": true}` hook answer resolves the built-in preset with origin hook
+- [x] A-008 R13: `hook add -h` documents the builtin answer
+- [x] A-009 R14: skill.md, its embedded copy and README document `--cached`, `builtin` and the hook answer; skill.md ≤ 150 lines
 
 ### Behavioral Correctness
 
-- [ ] A-010 R4: `gig models` without `--cached` is unchanged (existing models tests pass unmodified)
-- [ ] A-011 R6: `gig preset ls` human output unchanged; `builtin` independent of `default`
-- [ ] A-012 R8: `gig who --json` for a builtin answer is byte-identical to the explicit `{"preset":"claude"}` answer
+- [x] A-010 R4: `gig models` without `--cached` is unchanged (existing models tests pass unmodified)
+- [x] A-011 R6: `gig preset ls` human output unchanged; `builtin` independent of `default`
+- [x] A-012 R8: `gig who --json` for a builtin answer is byte-identical to the explicit `{"preset":"claude"}` answer
 
 ### Scenario Coverage
 
-- [ ] A-013 R1: Tests cover stale, fresh, absent and no-discover cases under `--cached`
-- [ ] A-014 R6: Tests cover the empty-root mark and a machine default that does not move it
-- [ ] A-015 R12: A test shows `--preset` starts no hook even when it would answer builtin
+- [x] A-013 R1: Tests cover stale, fresh, absent and no-discover cases under `--cached`
+- [x] A-014 R6: Tests cover the empty-root mark and a machine default that does not move it
+- [x] A-015 R12: A test shows `--preset` starts no hook even when it would answer builtin
 
 ### Edge Cases & Error Handling
 
-- [ ] A-016 R2: A corrupt entry under `--cached` serves `definition` with today's warning, exit 0
-- [ ] A-017 R9: `"builtin": false` is silent and falls through
-- [ ] A-018 R10: Non-boolean `builtin` (string, `null`) is skipped with `printed invalid output` and the next hook wins
-- [ ] A-019 R11: `builtin: true` with a non-empty `preset` is skipped with `answered both preset and builtin`; with `preset: ""` the built-in wins
+- [x] A-016 R2: A corrupt entry under `--cached` serves `definition` with today's warning, exit 0
+- [x] A-017 R9: `"builtin": false` is silent and falls through
+- [x] A-018 R10: Non-boolean `builtin` (string, `null`) is skipped with `printed invalid output` and the next hook wins
+- [x] A-019 R11: `builtin: true` with a non-empty `preset` is skipped with `answered both preset and builtin`; with `preset: ""` the built-in wins
 
 ### Code Quality
 
-- [ ] A-020 Pattern consistency: New code follows naming and structural patterns of surrounding code (cobra constructors, `usageArgs`/usage errors, envelope helpers)
-- [ ] A-021 No unnecessary duplication: The cached path reuses the existing cache reader, freshness and merge; the built-in name comes only from `presets.Default`
-- [ ] A-022 Readability over cleverness: the cached branch and hook parsing stay small and explicit
-- [ ] A-023 No god functions: no function grows past ~50 lines without reason (`discoverOne`, `parseAnswer`)
-- [ ] A-024 No magic strings: the new verdict and flag names are named constants or follow existing constant patterns
-- [ ] A-025 Tests first: git history shows each part's `test:` commit before the code commit it covers (Constitution IX, plan Rule 4)
-- [ ] A-026 Tests run the binary with temporary `$HOME`/`XDG_STATE_HOME` and never touch the real config or state dirs (plan Rule 5)
+- [x] A-020 Pattern consistency: New code follows naming and structural patterns of surrounding code (cobra constructors, `usageArgs`/usage errors, envelope helpers)
+- [x] A-021 No unnecessary duplication: The cached path reuses the existing cache reader, freshness and merge; the built-in name comes only from `presets.Default`
+- [x] A-022 Readability over cleverness: the cached branch and hook parsing stay small and explicit
+- [x] A-023 No god functions: no function grows past ~50 lines without reason (`discoverOne`, `parseAnswer`)
+- [x] A-024 No magic strings: the new verdict and flag names are named constants or follow existing constant patterns
+- [x] A-025 Tests first: git history shows each part's `test:` commit before the code commit it covers (Constitution IX, plan Rule 4)
+- [x] A-026 Tests run the binary with temporary `$HOME`/`XDG_STATE_HOME` and never touch the real config or state dirs (plan Rule 5)
 
 ## Notes
 
@@ -286,6 +286,10 @@ a corrupt file is a real failure the user can fix.
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
 - Base branch is `261204-c2a6-preset-write-contract` (C1, PR #27). The diff for review is against it.
+
+## Deletion Candidates
+
+- `src/internal/models/cache.go:37` `Known` — it now uses the same rule as the new `--cached` branch in `discoverOne` (`src/internal/models/lookup.go:125-133`): a same-spec entry of any age, else the definition, merged with `Merge`. It could be reduced to the models of a cached lookup (dropping warnings), so the rule exists only once. It is not dead: completion and preset writes still call it.
 
 ## Assumptions
 
