@@ -4,7 +4,7 @@ Enter
 Sleep 1s
 Down
 Sleep 750ms
-Right
+Right 2
 Sleep 1s
 Type "q"
 Sleep 500ms
