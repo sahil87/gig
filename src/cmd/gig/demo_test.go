@@ -374,3 +374,51 @@ func TestDemoRecording(t *testing.T) {
 	requireDemoText(t, readDemoFile(t, filepath.Join(root, ".demo", "menu-before.gif")), "Output .demo/menu-before.gif\n")
 	checkDemoWorktrees(t, root)
 }
+
+func preserveDemoTranscript(t *testing.T, root string) {
+	t.Helper()
+	dir := filepath.Join(root, ".demo")
+	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		t.Cleanup(func() {
+			if err := os.Remove(dir); err != nil && !os.IsNotExist(err) {
+				t.Error(err)
+			}
+		})
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "roster-after.md")
+	previous, err := os.ReadFile(file)
+	switch {
+	case err == nil:
+		t.Cleanup(func() {
+			if err := os.WriteFile(file, previous, 0o644); err != nil {
+				t.Error(err)
+			}
+		})
+	case os.IsNotExist(err):
+		t.Cleanup(func() {
+			if err := os.Remove(file); err != nil && !os.IsNotExist(err) {
+				t.Error(err)
+			}
+		})
+	default:
+		t.Fatal(err)
+	}
+}
+
+func TestDemoSeedRoster(t *testing.T) {
+	root := demoRepoRoot(t)
+	preserveDemoTranscript(t, root)
+	r := runDemo(t, root, opts{}, "roster")
+	if r.exit != 0 {
+		t.Fatalf("exit = %d, stderr = %s", r.exit, r.stderr)
+	}
+	requireDemoText(t, r.stdout, "### After (working tree)", "$ gig who worker\n",
+		"$ gig who --all\nROLE", "MODEL", "EFFORT", "\nworker ", "\nreview ", "$ gig clis\n")
+	_, usage, found := strings.Cut(r.stdout, "$ gig who nosuchrole\n")
+	if !found {
+		t.Fatalf("usage example is missing from:\n%s", r.stdout)
+	}
+	requireDemoText(t, usage, "[stderr]\n", "[exit 2]")
+}
