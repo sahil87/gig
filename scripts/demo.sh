@@ -11,6 +11,7 @@ DEMO_TERM="xterm-256color"
 DEMO_LANG="C.UTF-8"
 COMMAND_LIMIT="10s"
 FAKE_CLIS=(claude codex agy kimi)
+RECORDING_TOOLS=(vhs ttyd ffmpeg)
 
 usage_error() {
   printf '%s\n' "$1" 'Usage: just demo <name> [--before [<ref>]]' >&2
@@ -125,33 +126,94 @@ transcript() {
   done < "$demo_commands" > "$output"
 }
 
+check_recording_tools() {
+  local tool missing=''
+  for tool in "${RECORDING_TOOLS[@]}"; do
+    if ! command -v "$tool" >/dev/null; then
+      printf 'Missing recording prerequisite: %s\n' "$tool" >&2
+      missing=1
+    fi
+  done
+  if [[ -n "$missing" ]]; then
+    printf 'The PR author must install the recording tools (brew install vhs) and rerun the demo.\n' >&2
+    return 1
+  fi
+}
+
+write_wrapper_tape() {
+  local output="$1"
+  cat <<TAPE
+Output $output
+Set Shell bash
+Hide
+Type \`export HOME="\$HOME" PATH="\${HOME%/home}/bin:$SYSTEM_PATH" PS1='\$ '; cd "\${HOME%/home}/work" && clear\`
+Enter
+Sleep 500ms
+Show
+Source $demo_tape
+TAPE
+}
+
+record() {
+  local rig="$1" output="$2" wrapper="$1/wrapper.tape"
+  write_wrapper_tape "$output" > "$wrapper" || return 1
+  rm -f -- "$output" || return 1
+  # VHS needs access to Homebrew's ttyd and ffmpeg. The hidden prelude narrows
+  # PATH for the terminal before any commands from the demo run.
+  if env -i HOME="$rig/home" PATH="$PATH" TERM="$DEMO_TERM" LANG="$DEMO_LANG" \
+    NO_COLOR=1 vhs "$wrapper" >&2 && [[ -s "$output" ]]; then
+    return 0
+  fi
+  rm -f -- "$output"
+  printf 'Could not record %s. Check the VHS output above.\n' "$output" >&2
+  return 1
+}
+
 print_file() {
   printf './%s (%s bytes)\n' "$1" "$(wc -c < "$1" | tr -d '[:space:]')"
 }
 
 print_section() {
-  printf '\n### %s\n\n```console\n' "$1"
-  cat "$2"
-  printf '```\n'
+  local label="$1" pass="$2" md="$3" gif="$4"
+  printf '\n### %s\n' "$label"
+  if [[ -n "$md" ]]; then
+    printf '\n```console\n'
+    cat "$md"
+    printf '```\n'
+  fi
+  if [[ -n "$gif" ]]; then
+    printf '\n![%s %s](./%s)\n' "$demo_name" "$pass" "$gif"
+  fi
 }
 
 print_report() {
-  local after="$1"
-  if [[ -n "$before_md" ]]; then
-    print_file "$before_md"
-  fi
-  if [[ -n "$after" ]]; then
-    print_file "$after"
-  fi
-  if [[ -n "$before_md" ]]; then
-    print_section "Before ($before_sha)" "$before_md"
+  local file
+  for file in "$before_md" "$before_gif" "$after_md" "$after_gif"; do
+    if [[ -n "$file" ]]; then
+      print_file "$file"
+    fi
+  done
+  if [[ -n "$before_md" || -n "$before_gif" ]]; then
+    print_section "Before ($before_sha)" before "$before_md" "$before_gif"
+    if [[ -n "$before_problem" ]]; then
+      printf '\nBefore evidence is incomplete: %s.\n' "$before_problem"
+    fi
   elif [[ -n "$before_problem" ]]; then
     printf '\nBefore was not produced: %s.\n' "$before_problem"
   else
     printf '\nBefore was not produced. Use --before to compare with the base.\n'
   fi
-  if [[ -n "$after" ]]; then
-    print_section 'After (working tree)' "$after"
+  if [[ -n "$after_md" || -n "$after_gif" ]]; then
+    print_section 'After (working tree)' after "$after_md" "$after_gif"
+  fi
+  if [[ -n "$before_gif" || -n "$after_gif" ]]; then
+    printf '\ngh pr edit'
+    for file in "$before_gif" "$after_gif"; do
+      if [[ -n "$file" ]]; then
+        printf ' --attach ./%s' "$file"
+      fi
+    done
+    printf '\n'
   fi
 }
 
@@ -187,11 +249,33 @@ transcript_before() {
   fi
 }
 
+record_passes() {
+  local before_rig="$1" after_rig="$2" output
+  if [[ -n "$before_ready" ]]; then
+    output="$OUTPUT_DIR/$demo_name-before.gif"
+    if record "$before_rig" "$output"; then
+      before_gif="$output"
+    else
+      before_problem="${before_problem:+$before_problem and }the base recording failed"
+    fi
+  fi
+  output="$OUTPUT_DIR/$demo_name-after.gif"
+  if record "$after_rig" "$output"; then
+    after_gif="$output"
+  else
+    return 1
+  fi
+}
+
 main() {
-  local compare='' before_ref='' before_sha='' before_problem='' before_md=''
+  local compare='' before_ref='' before_sha='' before_problem='' before_ready=''
+  local before_md='' after_md='' before_gif='' after_gif='' record_status=0 commit
   before_tree=''
-  local commit after=''
   select_demo "$@"
+  if [[ -f "$demo_tape" ]] && ! check_recording_tools; then
+    record_status=1
+    [[ -f "$demo_commands" ]] || return 1
+  fi
   if [[ -n "$compare" ]]; then
     if ! commit="$(resolve_before)"; then
       printf 'Could not resolve the Before commit. Check the base branch or pass a valid --before ref.\n' >&2
@@ -208,8 +292,11 @@ main() {
 
   mkdir -p "$OUTPUT_DIR"
   local before_rig="$scratch/before" after_rig="$scratch/after"
-  if [[ -n "$compare" ]] && prepare_before "$commit" "$before_rig" && [[ -f "$demo_commands" ]]; then
-    transcript_before "$before_rig"
+  if [[ -n "$compare" ]] && prepare_before "$commit" "$before_rig"; then
+    before_ready=1
+    if [[ -f "$demo_commands" ]]; then
+      transcript_before "$before_rig"
+    fi
   fi
   printf 'Building gig from the working tree\n' >&2
   prepare_rig "$after_rig"
@@ -218,10 +305,14 @@ main() {
     return 1
   fi
   if [[ -f "$demo_commands" ]]; then
-    after="$OUTPUT_DIR/$demo_name-after.md"
-    transcript "$after_rig" "$after"
+    after_md="$OUTPUT_DIR/$demo_name-after.md"
+    transcript "$after_rig" "$after_md"
   fi
-  print_report "$after"
+  if [[ -f "$demo_tape" && "$record_status" -eq 0 ]]; then
+    record_passes "$before_rig" "$after_rig" || record_status=1
+  fi
+  print_report
+  return "$record_status"
 }
 
 main "$@"
