@@ -30,21 +30,12 @@ func demoRepoRoot(t *testing.T) string {
 	return root
 }
 
-func readDemoFile(t *testing.T, path string) string {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
-}
-
 // demoFixture builds a tiny module and uses its own Git history. The test
 // still runs the same script as the recipe, from outside that repository.
 func demoFixture(t *testing.T, demos map[string]string) string {
 	t.Helper()
 	root := t.TempDir()
-	script := readDemoFile(t, filepath.Join(demoRepoRoot(t), "scripts", "demo.sh"))
+	script := readFile(t, filepath.Join(demoRepoRoot(t), "scripts", "demo.sh"))
 	writeFile(t, filepath.Join(root, "scripts", "demo.sh"), script)
 	writeFile(t, filepath.Join(root, "src", "go.mod"), "module demo.example/fixture\n\ngo 1.21\n")
 	writeFile(t, filepath.Join(root, "src", "cmd", "gig", "main.go"), demoFixtureMain)
@@ -163,7 +154,7 @@ func TestDemoTranscript(t *testing.T) {
 		"$ echo output; echo problem >&2; exit 7\noutput\n[stderr]\nproblem\n[exit 7]\n" +
 		"$ read -r line || echo EOF\nEOF\n[exit 0]\n"
 	requireDemoText(t, r.stdout, want)
-	transcript := readDemoFile(t, filepath.Join(root, ".demo", "x-after.md"))
+	transcript := readFile(t, filepath.Join(root, ".demo", "x-after.md"))
 	requireDemoText(t, transcript, want)
 	if strings.Contains(transcript, "skipped") || strings.Count(transcript, "[stderr]") != 1 {
 		t.Errorf("unexpected comments or stderr sections in:\n%s", transcript)
@@ -191,7 +182,7 @@ func TestDemoRigIsolation(t *testing.T) {
 			t.Errorf("caller data %q reached the transcript", sentinel)
 		}
 	}
-	if readDemoFile(t, config) != configSentinel {
+	if readFile(t, config) != configSentinel {
 		t.Error("the caller's config changed")
 	}
 	err := filepath.WalkDir(home, func(path string, entry fs.DirEntry, err error) error {
@@ -259,7 +250,7 @@ func TestDemoBefore(t *testing.T) {
 				"### Before ("+sha+")\n\n```console\n$ gig\nA\n[exit 0]",
 				"### After (working tree)\n\n```console\n$ gig\nB\n[exit 0]",
 			)
-			requireDemoText(t, readDemoFile(t, filepath.Join(root, ".demo", "x-before.md")), "$ gig\nA\n[exit 0]")
+			requireDemoText(t, readFile(t, filepath.Join(root, ".demo", "x-before.md")), "$ gig\nA\n[exit 0]")
 			checkDemoWorktrees(t, root)
 		})
 	}
@@ -357,7 +348,7 @@ func TestDemoRecording(t *testing.T) {
 	}
 	requireDemoText(t, r.stdout, "### After (working tree)", "![menu after](./.demo/menu-after.gif)",
 		"gh pr edit --attach ./.demo/menu-after.gif\n")
-	tape := readDemoFile(t, filepath.Join(root, ".demo", "menu-after.gif"))
+	tape := readFile(t, filepath.Join(root, ".demo", "menu-after.gif"))
 	requireDemoText(t, tape, "Output .demo/menu-after.gif\n", "Hide\nType ", "export HOME=",
 		"PATH=", "/bin:/usr/bin:/bin", "PS1='$ '", "clear", "Show\nSource docs/demos/menu.tape")
 	if strings.Contains(tape, "caller-env-sentinel") {
@@ -371,7 +362,7 @@ func TestDemoRecording(t *testing.T) {
 	requireDemoText(t, r.stdout, "### Before ("+sha+")", "![menu before](./.demo/menu-before.gif)",
 		"![menu after](./.demo/menu-after.gif)",
 		"gh pr edit --attach ./.demo/menu-before.gif --attach ./.demo/menu-after.gif\n")
-	requireDemoText(t, readDemoFile(t, filepath.Join(root, ".demo", "menu-before.gif")), "Output .demo/menu-before.gif\n")
+	requireDemoText(t, readFile(t, filepath.Join(root, ".demo", "menu-before.gif")), "Output .demo/menu-before.gif\n")
 	checkDemoWorktrees(t, root)
 }
 
