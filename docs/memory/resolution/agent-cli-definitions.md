@@ -123,7 +123,7 @@ A chain longer than 5 definitions, a cycle, or an unknown parent is a validation
 ### Requirement: Shipped definitions
 gig SHALL ship `claude`, `codex`, `agy` and `kimi`. Their `description` values are `Claude Code`, `OpenAI Codex CLI`, `agy (Gemini)` and `Kimi CLI; uses your default_model unless a preset names a model`, respectively. The YAML comments in each shipped file carry provenance.
 
-| CLI | session | orchestrator | worker | review | quick | prompt | `can.effort` | `skill_prefix` |
+| CLI | session | orchestrator | worker | review | fast | prompt | `can.effort` | `skill_prefix` |
 |-----|---------|--------------|--------|--------|-------|--------|--------------|----------------|
 | claude | opus / high | sonnet / medium | sonnet / high | opus / high | sonnet / medium | stdin | low…max | `/` |
 | codex | gpt-6-astra / high | gpt-6-astra / medium | gpt-6-astra / high | gpt-5.6-sol / xhigh | gpt-5.6-luna / low | stdin | low…xhigh | `$` |
