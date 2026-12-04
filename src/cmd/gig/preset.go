@@ -84,6 +84,8 @@ gig.yaml's and the shipped ones. A definition shadowed by another of the same
 name is not listed. DEFAULT marks the machine default. An invalid file is
 skipped with a warning.
 
+In --json output, builtin is true on the preset gig uses when nothing names one.
+
 Exit codes: 0 success, 1 no $HOME, 2 usage error.`,
 		Example: `  gig preset ls
   gig preset ls --json`,

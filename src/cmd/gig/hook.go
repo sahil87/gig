@@ -105,6 +105,8 @@ the same name. Everything after -- is the command and its arguments, stored as
 given (flags after -- are the hook's, not gig's). gig does not check that the
 command exists: a missing one is a warning when a lookup tries to run it.
 
+A hook may print {"builtin": true, "source": "…"} to name the built-in preset.
+
 Exit codes: 0 success, 1 no $HOME, 2 usage error (no name, no command after
 --, an invalid name).`,
 		Example: `  gig hook add hexokit -- xk gig-context
