@@ -80,41 +80,45 @@ Constitution IV SHALL list `session`, `orchestrator`, `worker`, `review`, `fast`
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `roles.Shipped` is `session, orchestrator, worker, review, fast`; `fast` has description `who does the small stuff` and the worker fallback
-- [ ] A-002 R1: Shipped CLI definitions carry `fast` with unchanged model/effort values; shipped preset descriptions name `fast`
-- [ ] A-003 R4: Help examples, README and `docs/site/skill.md` name `fast`; `src/cmd/gig/skill.md` equals the canonical copy
-- [ ] A-004 R5: Constitution IV lists `fast` at 1.3.0, Last Amended 2026-12-04; context.md and specs index updated; the two amendment notes exist
+- [x] A-001 R1: `roles.Shipped` is `session, orchestrator, worker, review, fast`; `fast` has description `who does the small stuff` and the worker fallback
+- [x] A-002 R1: Shipped CLI definitions carry `fast` with unchanged model/effort values; shipped preset descriptions name `fast`
+- [x] A-003 R4: Help examples, README and `docs/site/skill.md` name `fast`; `src/cmd/gig/skill.md` equals the canonical copy
+- [x] A-004 R5: Constitution IV lists `fast` at 1.3.0, Last Amended 2026-12-04; context.md and specs index updated; the two amendment notes exist
 
 ### Behavioral Correctness
 
-- [ ] A-005 R3: Near-miss of `fast` suggests `fast`; candidate order is `fast, orchestrator, review, session, worker`
+- [x] A-005 R3: Near-miss of `fast` suggests `fast`; candidate order is `fast, orchestrator, review, session, worker`
 
 ### Removal Verification
 
-- [ ] A-006 R2: `git grep -niw quick -- src README.md docs/site` returns only the tests that assert `quick` is unknown; no alias or special case for `quick` exists
+- [x] A-006 R2: `git grep -niw quick -- src README.md docs/site` returns only the tests that assert `quick` is unknown; no alias or special case for `quick` exists
 
 ### Scenario Coverage
 
-- [ ] A-007 R2: Tests pin `gig quick` (exit 2, unknown command, no suggestion) and `gig who quick` (worker fallback, `registered: false`, warning)
-- [ ] A-008 R1: Tests pin `gig who fast`, `gig role ls`, roster order, and `gig fast` == `gig start fast`
+- [x] A-007 R2: Tests pin `gig quick` (exit 2, unknown command, no suggestion) and `gig who quick` (worker fallback, `registered: false`, warning)
+- [x] A-008 R1: Tests pin `gig who fast`, `gig role ls`, roster order, and `gig fast` == `gig start fast`
 
 ### Edge Cases & Error Handling
 
-- [ ] A-009 R3: `fast` is not within near-miss distance of any visible command or other shipped role
+- [x] A-009 R3: `fast` is not within near-miss distance of any visible command or other shipped role
 
 ### Code Quality
 
-- [ ] A-010 Pattern consistency: New tests follow existing test helpers and table patterns
-- [ ] A-011 No unnecessary duplication: Existing helpers (`assertNameError`, `runEnv`, `whoJSON`) reused
-- [ ] A-012 Readability: The rename leaves no dead `Quick` identifier or stale comment
-- [ ] A-013 No magic strings: Role name comes from `roles.Fast` in code; literals only in tests and data
-- [ ] A-014 Tests first: The git history has the test commit before the code commit, and the test commit fails against the parent's code
+- [x] A-010 Pattern consistency: New tests follow existing test helpers and table patterns
+- [x] A-011 No unnecessary duplication: Existing helpers (`assertNameError`, `runEnv`, `whoJSON`) reused
+- [x] A-012 Readability: The rename leaves no dead `Quick` identifier or stale comment
+- [x] A-013 No magic strings: Role name comes from `roles.Fast` in code; literals only in tests and data
+- [x] A-014 Tests first: The git history has the test commit before the code commit, and the test commit fails against the parent's code
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `src/cmd/gig/names_test.go:82` (`"quibs"` case in `TestFarUnknownRolesResolveAsWorker`) — it was the binary-level probe for a five-rune name two edits from the shipped `quick`; with `quick` renamed it is just another far name like `triage`. Replace it with a two-edit miss of `fast` (e.g. `fxsty`) to keep that property, or drop it.
 
 ## Assumptions
 
