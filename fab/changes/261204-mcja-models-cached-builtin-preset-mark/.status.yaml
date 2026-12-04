@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,13 +33,14 @@ stage_metrics:
     apply: {started_at: "2026-12-04T08:17:24Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T08:28:23Z"}
     review: {started_at: "2026-12-04T08:28:23Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T08:34:37Z"}
     hydrate: {started_at: "2026-12-04T08:34:37Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T08:40:34Z"}
-    ship: {started_at: "2026-12-04T08:40:34Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-04T08:40:34Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T08:41:50Z"}
+prs:
+    - https://github.com/sahil87/gig/pull/28
 base_branch: 261204-c2a6-preset-write-contract
 true_impact:
-    added: 981
-    deleted: 90
-    net: 891
+    added: 1062
+    deleted: 127
+    net: 935
     excluding:
         added: 340
         deleted: 78
@@ -48,10 +49,10 @@ true_impact:
         added: 260
         deleted: 36
         net: 224
-    computed_at: "2026-12-04T08:40:34Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-04T08:41:50Z"
+    computed_at_stage: ship
 change_type_source: explicit
 summary: Adds cached-only model reads and identifies the built-in preset in JSON listings and context hook answers.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-04T08:40:34Z
+last_updated: 2026-12-04T08:41:50Z
