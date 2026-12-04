@@ -10,7 +10,7 @@ description: "gig command contracts for the roster, role shorthand, lookup flags
 
 gig answers "which agent CLI, model and effort plays this role, here?" and keeps the presets that answer it. Each command is a thin `cobra.Command` constructor in `src/cmd/gig/` that parses flags and calls into `src/internal/`.
 
-A bare `gig` and `gig who --all` show the roster for the current directory. `who`, `clis`, `models`, `preset ls`/`show`, `hook ls` and `role ls` read configuration. `models` lists the models each CLI offers and maintains a droppable cache. See [model-discovery](/resolution/model-discovery.md).
+A bare `gig` and `gig who --all` show the roster for the current directory. `who`, `clis`, `models`, `preset ls`/`show`, `hook ls` and `role ls` read configuration. `models` summarises the models each CLI offers, lists one CLI's models by name and maintains a droppable cache. See [model-discovery](/resolution/model-discovery.md).
 
 `gig doctor` checks the local setup and explains which preset applies to `session` in the current directory.
 
@@ -206,15 +206,30 @@ Doctor exits 0 when no check fails, 1 when any check fails and 2 for a usage err
 Hook failure reasons include `could not start: <error>`, `exited with status N`, `printed invalid output` and `answered an invalid preset name`.
 
 ### Requirement: `gig models [cli]`
-`gig models [cli] [--json] [--refresh]` SHALL list the models each agent CLI offers and the efforts each accepts. With no argument it covers every definition, shipped and user, sorted by name (the `gig clis` order); with `<cli>` only that one. An unknown CLI is exit 1 with the message `gig who --cli` uses; more than one positional argument or a bad flag is exit 2. `--refresh` skips cache freshness for the requested CLIs and runs discovery again. Discovery, merge and cache behavior, the `from` values and the answered rule are in [model-discovery](/resolution/model-discovery.md).
+`gig models [cli] [--json] [--refresh]` SHALL report the models each agent CLI offers and the efforts each accepts. With no argument it covers every definition, shipped and user, sorted by name (the `gig clis` order); with `<cli>` only that one. The human form is a per-CLI summary with no argument and a per-model table with `<cli>`; `--json` carries every model in both. An unknown CLI is exit 1 with the message `gig who --cli` uses; more than one positional argument or a bad flag is exit 2. `--refresh` skips cache freshness for the requested CLIs and runs discovery again. Discovery, merge and cache behavior, the `from` values and the answered rule are in [model-discovery](/resolution/model-discovery.md).
 
-**Exit codes**: 0 when at least one requested CLI answered (its `from` is `discovered`, `cache` or `stale-cache`, or it has no `discover`); 1 when none did, naming each CLI and its error as `no CLI answered: <cli>: <err>[; …]`, and for an unknown CLI or no `$HOME`; 2 for usage errors. With `--json` a failure also prints the error envelope on stdout. A CLI whose discovery failed is still listed, with its definition models, and one warning. A bare `gig models` always answers because shipped `agy` has no discovery.
+**Exit codes**: 0 when at least one requested CLI answered (its `from` is `discovered`, `cache` or `stale-cache`, or it has no `discover`); 1 when none did, naming each CLI and its error as `no CLI answered: <cli>: <err>[; …]`, and for an unknown CLI or no `$HOME`; 2 for usage errors. With `--json` a failure also prints the error envelope on stdout. A CLI whose discovery failed is still listed, with its definition models, and one warning. A bare `gig models` answers with the shipped set because shipped `agy` has no discovery; it exits 1 only when user definitions replace every shipped one and each fails discovery with no cache entry.
 
 **Warnings** — definition-load warnings and every per-CLI warning (failed discovery, corrupt cache entry, unwritable cache) — go to stderr as `warning: <text>` and into the envelope's `warnings`. When none answered, all of them are printed on stderr before the error.
 
-**Human output** is aligned columns under the header row `CLI`, `MODEL`, `LABEL`, `EFFORTS`, `SOURCE`, `DEFAULT`: one row per model, CLIs in order, `EFFORTS` comma-joined (`-` when none), and `DEFAULT` showing `*` on the model the CLI itself defaults to (the same marker `gig preset ls` uses).
+**Human output with no argument** is a summary: aligned columns under the header row `CLI`, `MODELS`, `DEFAULT`, `SOURCE`, exactly one row per requested CLI in order. `MODELS` is the number of entries in that CLI's `models` array in the `--json` answer, the rows `gig models <cli>` prints. `DEFAULT` is the `id` of the entry whose `default` is true, `-` when none is. `SOURCE` is the answer's `from` value. Every requested CLI has a row: one with no models shows `0` and `-`, and one whose discovery failed counts what is shown for it under `definition` or `stale-cache`. Line breaks and control characters in `DEFAULT` are escaped as the roster escapes its cells, so a CLI never spans two lines. `--refresh` does not change which form prints.
+
+After the summary the command prints one line on stderr, `gig models <cli> lists a CLI's models`, after any `warning:` lines. The hint prints only with the summary and exit 0. It does not print with `--json`, with `<cli>` or on a failure, and it does not depend on whether a stream is a terminal. When no CLI answered there is no summary and no hint.
+
+**Human output with `<cli>`** is aligned columns under the header row `CLI`, `MODEL`, `LABEL`, `EFFORTS`, `SOURCE`, `DEFAULT`: one row per model, `EFFORTS` comma-joined (`-` when none), and `DEFAULT` showing `*` on the model the CLI itself defaults to (the same marker `gig preset ls` uses). Nothing is added on stderr.
 
 **JSON** `result` is an array, one entry per CLI, with no `sources` ([json-envelope](/cli/json-envelope.md)).
+
+#### Scenario: The summary
+- **GIVEN** the shipped set, a `codex` that lists one model, no `~/.kimi-code/config.toml`, and a user CLI `x` whose discovery returns `m1` (default) and `m2` and whose definition names one more model
+- **WHEN** `gig models` runs twice
+- **THEN** stdout is the header and the rows `agy`, `claude`, `codex`, `kimi`, `x`; `x` reads `3`, `m1`, `discovered` the first time and `cache` the second; `agy` reads `2`, `-`, `definition`; `kimi` reads `0`, `-`
+- **AND** stderr is exactly the hint line
+
+#### Scenario: A failed CLI in the summary
+- **GIVEN** user CLI `a` whose discovery exits 1, no cache entry, and other CLIs that answer
+- **WHEN** `gig models` runs
+- **THEN** exit 0, the `a` row reads `1`, `-`, `definition`, and stderr carries `a`'s warning and then the hint as its last line
 
 #### Scenario: A CLI without discovery
 - **GIVEN** the shipped set and no cache
@@ -363,7 +378,7 @@ Command help puts a short summary first and usage examples after the flags (the 
 
 `gig clis` help defines `INSTALLED` in terms of the launch executable lookup and names the directory and definition session values used for placeholders. `gig doctor` help summarizes the read-only checks, the `Here` explanation and the report when the working directory is unavailable. It lists exit codes 0, 1 and 2, and gives `gig doctor` and `gig doctor --json` as examples. The `doctor` node in `help-dump` carries the same help text.
 
-`gig models` help puts the summary first, then the cache location (`$XDG_STATE_HOME/gig/`, default `~/.local/state/gig/`), the 24 h lifetime, `--refresh`, that definition models are always listed, that `who`, `start` and `run` never discover or read the cache, and the exit codes, with examples after the flags. `gig preset`, `gig hook`, `gig role` and each subcommand carry a short summary first, examples after the flags, and exit codes in `Long`. `gig hook` help also states the hook contract (stdin, stdout, 300 ms, silent on empty).
+`gig models` help puts the summary first, says that the bare form prints one summary row per CLI, that naming a CLI lists its models and efforts and that `--json` carries every model, then gives the cache location (`$XDG_STATE_HOME/gig/`, default `~/.local/state/gig/`), the 24 h lifetime, `--refresh`, that definition models are always listed, that `who`, `start` and `run` never discover or read the cache, and the exit codes, with examples after the flags, `gig models codex` among them. `gig preset`, `gig hook`, `gig role` and each subcommand carry a short summary first, examples after the flags, and exit codes in `Long`. `gig hook` help also states the hook contract (stdin, stdout, 300 ms, silent on empty).
 
 The preset write help describes both the CLI's listed levels and the cached model list (`gig models`) for the role's model.
 
@@ -502,6 +517,18 @@ The preset write help describes both the CLI's listed levels and the cached mode
 **Why**: The explicit rule keeps the columns aligned for common wide and combining characters. Escapes keep a role on one line when a value contains a line break or terminal control.
 **Rejected**: Counting runes shifts columns for wide text. A width library adds a dependency for a table whose model IDs and preset names are usually ASCII.
 *Introduced by*: 261203-x93w-roster-who-all-bare-gig
+
+### A bare `gig models` is a summary; the catalogue is by name
+**Decision**: Without `--json`, `gig models` prints one row per CLI (`CLI`, `MODELS`, `DEFAULT`, `SOURCE`) and `gig models <cli>` prints that CLI's per-model table. `--json` is the same in both forms.
+**Why**: A table of every model of every CLI grows with whatever is configured on the machine, is padded to the longest model id and has no row for a CLI without models. One row per CLI is bounded by the number of definitions and answers what a person asks first: which CLIs have models and where the answer came from. A settings page reads `--json`.
+**Rejected**: Capping the per-model table with a truncation notice (still padded to the longest id and still mostly one CLI). A flag for the full human table (the named form and `--json` already give it).
+*Introduced by*: 261203-gm5i-bounded-gig-models
+
+### The models hint belongs to the summary
+**Decision**: The stderr line `gig models <cli> lists a CLI's models` prints only after the summary, as the last stderr line, and never with `--json`, a CLI argument or a failure.
+**Why**: It tells the reader of the summary how to drill down. The other forms are the drill-down or are read by a tool, and they print nothing extra.
+**Rejected**: Printing it on every human form (adds stderr output to `gig models <cli>`). Gating it on a terminal (output must not change with the terminal).
+*Introduced by*: 261203-gm5i-bounded-gig-models
 
 ### A bare `gig` shows the current roster
 **Decision**: With no arguments, `gig` runs the human roster and prints a hint on stderr after success. `gig -h` and `gig help` show command help.

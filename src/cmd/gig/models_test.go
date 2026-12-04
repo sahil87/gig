@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -696,13 +697,241 @@ func TestModels_HumanTable(t *testing.T) {
 	}
 }
 
+// --- the bare form: one summary row per CLI, and a hint on stderr ---
+
+// wantModelsHint is the one line a bare `gig models` adds on stderr.
+const wantModelsHint = "gig models <cli> lists a CLI's models"
+
+// summaryRow is the fields of name's row in a `gig models` summary.
+func summaryRow(t *testing.T, stdout, name string) []string {
+	t.Helper()
+	for _, line := range strings.Split(stdout, "\n") {
+		if f := strings.Fields(line); len(f) > 0 && f[0] == name {
+			return f
+		}
+	}
+	t.Fatalf("no row for %s in:\n%s", name, stdout)
+	return nil
+}
+
+func TestModels_BareFormIsOneSummaryRowPerCLI(t *testing.T) {
+	m := newModelsEnv(t)
+	m.cli("x", m.good("x-disc"))
+
+	first := runEnv(t, m.opts(), "models")
+	want := "CLI      MODELS   DEFAULT   SOURCE\n" +
+		"agy      2        -         definition\n" +
+		"claude   4        -         discovered\n" +
+		"codex    4        -         discovered\n" +
+		"kimi     0        -         discovered\n" +
+		"x        3        m1        discovered\n"
+	if first.exit != 0 || first.stdout != want {
+		t.Errorf("exit %d, stdout:\n%s\nwant:\n%s", first.exit, first.stdout, want)
+	}
+	if first.stderr != wantModelsHint+"\n" {
+		t.Errorf("stderr = %q, want exactly the hint line", first.stderr)
+	}
+
+	second := runEnv(t, m.opts(), "models")
+	want = "CLI      MODELS   DEFAULT   SOURCE\n" +
+		"agy      2        -         definition\n" +
+		"claude   4        -         cache\n" +
+		"codex    4        -         cache\n" +
+		"kimi     0        -         cache\n" +
+		"x        3        m1        cache\n"
+	if second.exit != 0 || second.stdout != want || second.stderr != wantModelsHint+"\n" {
+		t.Errorf("second call: exit %d, stderr %q, stdout:\n%s\nwant:\n%s", second.exit, second.stderr, second.stdout, want)
+	}
+}
+
+// MODELS is the number of models `gig models <cli>` lists, however many that
+// is: a long catalogue is still one row.
+func TestModels_SummaryCountsWhatTheNamedFormLists(t *testing.T) {
+	m := newModelsEnv(t)
+	var rows []string
+	for i := 1; i <= 30; i++ {
+		rows = append(rows, fmt.Sprintf(`{"id":"big-%02d"}`, i))
+	}
+	m.cli("big", m.script("big-disc", "cat <<'EOF'\n["+strings.Join(rows, ",")+"]\nEOF\n"))
+
+	r := runEnv(t, m.opts(), "models")
+	if r.exit != 0 {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if lines := strings.Split(strings.TrimRight(r.stdout, "\n"), "\n"); len(lines) != 6 {
+		t.Fatalf("want a header and one row for each of 5 CLIs, got %d lines:\n%s", len(lines), r.stdout)
+	}
+	for _, name := range []string{"agy", "big", "claude", "codex", "kimi"} {
+		a, _ := answerOf(t, m.opts(), name)
+		if row := summaryRow(t, r.stdout, name); row[1] != strconv.Itoa(len(a.Models)) {
+			t.Errorf("%s: MODELS = %s, want %d, the models `gig models %s --json` lists", name, row[1], len(a.Models), name)
+		}
+	}
+	if row := summaryRow(t, r.stdout, "big"); row[1] != "31" {
+		t.Errorf("big row = %q, want 31 models (30 discovered and the definition's)", row)
+	}
+}
+
+func TestModels_SummaryKeepsARowForAFailedCLI(t *testing.T) {
+	m := newModelsEnv(t)
+	m.cli("a", m.script("a-disc", "echo broke >&2\nexit 1\n"))
+	r := runEnv(t, m.opts(), "models")
+	if r.exit != 0 {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if row := summaryRow(t, r.stdout, "a"); !reflect.DeepEqual(row, []string{"a", "1", "-", "definition"}) {
+		t.Errorf("a row = %q, want its one definition model, no default, from definition", row)
+	}
+	lines := strings.Split(strings.TrimRight(r.stderr, "\n"), "\n")
+	if len(lines) != 2 || !strings.HasPrefix(lines[0], "warning: a: model discovery failed") || lines[1] != wantModelsHint {
+		t.Errorf("stderr = %q, want a's warning and then the hint as the last line", r.stderr)
+	}
+}
+
+func TestModels_SummaryKeepsADefaultWithALineBreakOnOneRow(t *testing.T) {
+	m := newModelsEnv(t)
+	m.cli("odd", m.script("odd-disc", `printf '%s\n' '[{"id":"bad\nid","default":true}]'`+"\n"))
+	r := runEnv(t, m.opts(), "models")
+	if r.exit != 0 {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if lines := strings.Split(strings.TrimRight(r.stdout, "\n"), "\n"); len(lines) != 6 {
+		t.Fatalf("want a header and one row for each of 5 CLIs, got %d lines:\n%s", len(lines), r.stdout)
+	}
+	if row := summaryRow(t, r.stdout, "odd"); !reflect.DeepEqual(row, []string{"odd", "2", `bad\nid`, "discovered"}) {
+		t.Errorf("odd row = %q, want the line break shown escaped", row)
+	}
+}
+
+func TestModels_SummaryShowsAStaleCacheSource(t *testing.T) {
+	m := newModelsEnv(t)
+	script := m.script("a-disc", "exit 1\n")
+	m.cli("a", script)
+	m.writeEntry("a", script, 25*time.Hour)
+	r := runEnv(t, m.opts(), "models")
+	if row := summaryRow(t, r.stdout, "a"); r.exit != 0 || !reflect.DeepEqual(row, []string{"a", "2", "-", "stale-cache"}) {
+		t.Errorf("exit %d, a row = %q, want the cached and the definition model from stale-cache", r.exit, row)
+	}
+}
+
+func TestModels_RefreshStillPrintsTheSummary(t *testing.T) {
+	m := newModelsEnv(t)
+	m.cli("x", m.good("x-disc"))
+	runEnv(t, m.opts(), "models")
+	r := runEnv(t, m.opts(), "models", "--refresh")
+	if r.exit != 0 || m.runs("x-disc") != 2 {
+		t.Fatalf("exit %d, discovery ran %d times, want 2", r.exit, m.runs("x-disc"))
+	}
+	if row := summaryRow(t, r.stdout, "x"); !reflect.DeepEqual(row, []string{"x", "3", "m1", "discovered"}) {
+		t.Errorf("x row = %q, want a freshly discovered summary row", row)
+	}
+	if !strings.HasPrefix(r.stdout, "CLI ") || !strings.Contains(r.stdout, "MODELS") || !strings.HasSuffix(r.stderr, wantModelsHint+"\n") {
+		t.Errorf("--refresh did not print the summary and the hint:\nstdout %s\nstderr %q", r.stdout, r.stderr)
+	}
+}
+
+// When nothing answered there is no summary and no hint. A bare `gig models`
+// can only get there when user files replace every shipped definition.
+func TestModels_BareFormWithNoCLIAnsweringExitsOneWithoutAHint(t *testing.T) {
+	m := newModelsEnv(t)
+	fail := m.script("fail-disc", "exit 1\n")
+	shipped := []string{"agy", "claude", "codex", "kimi"}
+	for _, name := range shipped {
+		m.cli(name, fail)
+	}
+	r := runEnv(t, m.opts(), "models")
+	if r.exit != 1 || r.stdout != "" || strings.Contains(r.stderr, wantModelsHint) {
+		t.Fatalf("exit %d, stdout %q, stderr %q, want exit 1, no stdout and no hint", r.exit, r.stdout, r.stderr)
+	}
+	lines := strings.Split(strings.TrimRight(r.stderr, "\n"), "\n")
+	last := lines[len(lines)-1]
+	if !strings.HasPrefix(last, "gig: no CLI answered: ") {
+		t.Fatalf("last line = %q, want the no-CLI-answered error", last)
+	}
+	for _, name := range shipped {
+		if !strings.Contains(last, name+": ") {
+			t.Errorf("error %q does not name %s", last, name)
+		}
+	}
+	env, jr := modelsJSON(t, m.opts())
+	if jr.exit != 1 || env.Error == nil || env.Error.Code != "operational" || strings.Contains(jr.stderr, wantModelsHint) {
+		t.Errorf("--json: exit %d, stdout %s, stderr %q", jr.exit, jr.stdout, jr.stderr)
+	}
+}
+
+// --- what the bare form's change must leave alone ---
+
+func TestModels_NamedFormStillPrintsThePerModelTable(t *testing.T) {
+	m := newModelsEnv(t)
+	r := runEnv(t, m.opts(), "models", "codex")
+	const want = "CLI     MODEL          LABEL          EFFORTS                 SOURCE       DEFAULT\n" +
+		"codex   fake-codex     Fake Codex     low,high                tool\n" +
+		"codex   gpt-5.6-luna   gpt-5.6-luna   low,medium,high,xhigh   definition\n" +
+		"codex   gpt-5.6-sol    gpt-5.6-sol    low,medium,high,xhigh   definition\n" +
+		"codex   gpt-6-astra    gpt-6-astra    low,medium,high,xhigh   definition\n"
+	if r.exit != 0 || r.stdout != want || r.stderr != "" {
+		t.Errorf("exit %d, stderr %q (want none: the hint is the summary's), stdout:\n%s\nwant:\n%s", r.exit, r.stderr, r.stdout, want)
+	}
+}
+
+// goldenJSON is testdata/<name> with each {{fetched:<cli>}} replaced by the
+// fetched_at of that CLI's cache entry, the only text in it that varies.
+func (m *modelsEnv) goldenJSON(name string, cached ...string) string {
+	m.t.Helper()
+	doc := readFile(m.t, filepath.Join("testdata", name))
+	for _, cli := range cached {
+		at := entryFetchedAt(m.t, m.cacheFile(cli)).UTC().Format(time.RFC3339)
+		doc = strings.ReplaceAll(doc, "{{fetched:"+cli+"}}", at)
+	}
+	return doc
+}
+
+// The JSON forms are what tools parse: byte for byte what they were before the
+// bare human form became a summary. Every discovering CLI is served from a
+// cache entry the test wrote, so no timestamp comes from the clock.
+func TestModels_JSONFormsAreByteForByteUnchanged(t *testing.T) {
+	m := newModelsEnv(t)
+	readers := []string{"claude", "codex", "kimi"}
+	for _, name := range readers {
+		m.writeEntryFor(name, fmt.Sprintf(`{"reader":%q}`, name), time.Hour)
+	}
+	// Read what the test seeded before gig runs, so a gig that rewrote an
+	// entry's timestamp could not make the comparison agree with itself.
+	want := map[string]string{}
+	for _, golden := range []string{"models-all.json", "models-codex.json"} {
+		want[golden] = m.goldenJSON(golden, readers...)
+	}
+	for _, tc := range []struct {
+		golden string
+		args   []string
+	}{
+		{"models-all.json", []string{"models", "--json"}},
+		{"models-codex.json", []string{"models", "codex", "--json"}},
+	} {
+		r := runEnv(t, m.opts(), tc.args...)
+		if r.exit != 0 || r.stdout != want[tc.golden] {
+			t.Errorf("gig %v: exit %d, stdout differs from testdata/%s:\n%s", tc.args, r.exit, tc.golden, r.stdout)
+		}
+		if r.stderr != "" {
+			t.Errorf("gig %v: stderr = %q, want none (no hint with --json)", tc.args, r.stderr)
+		}
+	}
+	if m.runs("codex") != 0 {
+		t.Errorf("a fresh cache entry still ran codex %d times", m.runs("codex"))
+	}
+}
+
 func TestModels_HelpFollowsTheStandard(t *testing.T) {
 	r := run(t, "models", "--help")
 	if r.exit != 0 {
 		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
 	}
 	flat := strings.Join(strings.Fields(r.stdout), " ")
-	for _, want := range []string{"--refresh", "--json", "24 hours", "who, start or run", "Exit codes", "Examples:", "gig models"} {
+	if !strings.Contains(r.stdout, "  gig models codex\n") {
+		t.Errorf("models --help lacks the example `gig models codex`:\n%s", r.stdout)
+	}
+	for _, want := range []string{"--refresh", "--json", "24 hours", "who, start or run", "Exit codes", "Examples:", "gig models",
+		"one summary row per CLI"} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("models --help lacks %q:\n%s", want, r.stdout)
 		}

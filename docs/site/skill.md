@@ -23,7 +23,7 @@ People and tools such as `fab` and `hexokit` use the same commands. Generate she
 - `gig role ls|add <name> --by <tool> [--about T]|rm <name> --by <tool>` — list
   roles; register or remove a tool's role. `gig hook ls|add <name> -- <argv…>|rm
   <name>` — list, register or remove context hooks. All take `--json`.
-- `gig models [cli] [--refresh] [--json]` — each CLI's models and their efforts.
+- `gig models [cli] [--refresh] [--json]` — a summary row per CLI; `gig models <cli>` or `--json` lists models and efforts.
 
 ## Presets
 

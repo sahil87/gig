@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "result": [
+    {
+      "cli": "codex",
+      "discovery": "codex",
+      "from": "cache",
+      "fetched_at": "{{fetched:codex}}",
+      "models": [
+        {
+          "id": "cached-model",
+          "label": "Cached",
+          "efforts": [
+            "high"
+          ],
+          "default": false,
+          "source": "tool"
+        },
+        {
+          "id": "gpt-5.6-luna",
+          "label": "gpt-5.6-luna",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ],
+          "default": false,
+          "source": "definition"
+        },
+        {
+          "id": "gpt-5.6-sol",
+          "label": "gpt-5.6-sol",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ],
+          "default": false,
+          "source": "definition"
+        },
+        {
+          "id": "gpt-6-astra",
+          "label": "gpt-6-astra",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ],
+          "default": false,
+          "source": "definition"
+        }
+      ]
+    }
+  ],
+  "warnings": []
+}

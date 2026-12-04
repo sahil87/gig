@@ -1,0 +1,140 @@
+{
+  "schema": 1,
+  "result": [
+    {
+      "cli": "agy",
+      "discovery": "none",
+      "from": "definition",
+      "models": [
+        {
+          "id": "gemini-3.1-pro-high",
+          "label": "gemini-3.1-pro-high",
+          "efforts": [],
+          "default": false,
+          "source": "definition"
+        },
+        {
+          "id": "gemini-3.6-flash-low",
+          "label": "gemini-3.6-flash-low",
+          "efforts": [],
+          "default": false,
+          "source": "definition"
+        }
+      ]
+    },
+    {
+      "cli": "claude",
+      "discovery": "claude",
+      "from": "cache",
+      "fetched_at": "{{fetched:claude}}",
+      "models": [
+        {
+          "id": "cached-model",
+          "label": "Cached",
+          "efforts": [
+            "high"
+          ],
+          "default": false,
+          "source": "tool"
+        },
+        {
+          "id": "opus",
+          "label": "opus",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "default": false,
+          "source": "definition"
+        },
+        {
+          "id": "sonnet",
+          "label": "sonnet",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "default": false,
+          "source": "definition"
+        }
+      ]
+    },
+    {
+      "cli": "codex",
+      "discovery": "codex",
+      "from": "cache",
+      "fetched_at": "{{fetched:codex}}",
+      "models": [
+        {
+          "id": "cached-model",
+          "label": "Cached",
+          "efforts": [
+            "high"
+          ],
+          "default": false,
+          "source": "tool"
+        },
+        {
+          "id": "gpt-5.6-luna",
+          "label": "gpt-5.6-luna",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ],
+          "default": false,
+          "source": "definition"
+        },
+        {
+          "id": "gpt-5.6-sol",
+          "label": "gpt-5.6-sol",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ],
+          "default": false,
+          "source": "definition"
+        },
+        {
+          "id": "gpt-6-astra",
+          "label": "gpt-6-astra",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ],
+          "default": false,
+          "source": "definition"
+        }
+      ]
+    },
+    {
+      "cli": "kimi",
+      "discovery": "kimi",
+      "from": "cache",
+      "fetched_at": "{{fetched:kimi}}",
+      "models": [
+        {
+          "id": "cached-model",
+          "label": "Cached",
+          "efforts": [
+            "high"
+          ],
+          "default": false,
+          "source": "tool"
+        }
+      ]
+    }
+  ],
+  "warnings": []
+}

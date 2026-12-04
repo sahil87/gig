@@ -23,6 +23,36 @@ func TestCLIList_AlignsInstalledColumn(t *testing.T) {
 	}
 }
 
+func TestModelSummary_AlignsColumnsAndDashesAnUnknownDefault(t *testing.T) {
+	got := ModelSummary([]ModelSummaryLine{
+		{CLI: "agy", Models: 2, Source: "definition"},
+		{CLI: "codex", Models: 12, Default: "gpt-6.2-sol", Source: "cache"},
+		{CLI: "kimi", Models: 0, Source: "discovered"},
+	})
+	want := "CLI     MODELS   DEFAULT       SOURCE\n" +
+		"agy     2        -             definition\n" +
+		"codex   12       gpt-6.2-sol   cache\n" +
+		"kimi    0        -             discovered\n"
+	if got != want {
+		t.Errorf("ModelSummary = %q, want %q", got, want)
+	}
+}
+
+// A model id comes from a discovery command, so it can hold anything. One CLI
+// stays one row.
+func TestModelSummary_KeepsADefaultWithALineBreakOnOneRow(t *testing.T) {
+	got := ModelSummary([]ModelSummaryLine{
+		{CLI: "x", Models: 1, Default: "bad\nid\tx", Source: "discovered"},
+		{CLI: "y", Models: 2, Source: "cache"},
+	})
+	want := "CLI   MODELS   DEFAULT      SOURCE\n" +
+		"x     1        bad\\nid\\tx   discovered\n" +
+		"y     2        -            cache\n"
+	if got != want {
+		t.Errorf("ModelSummary = %q, want %q", got, want)
+	}
+}
+
 func TestDoctor_AlignsChecksAndMarksTheWinningSource(t *testing.T) {
 	got := Doctor(doctor.Report{
 		Checks: []doctor.Check{

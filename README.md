@@ -10,8 +10,8 @@ that tools and people ask the same question the same way.
 
 **Status: lookup, presets, launching, hooks, roles and models.** `gig who`
 answers the question, `gig clis` lists the agent CLIs it knows, `gig models`
-lists the models each one offers, `gig preset` manages the presets that assign
-them to roles, `gig start` and `gig run` launch the agent, `gig hook` registers
+summarises the models each one offers (`gig models <cli>` lists them),
+`gig preset` manages the presets that assign them to roles, `gig start` and `gig run` launch the agent, `gig hook` registers
 the context hooks that name a preset for where you are, and `gig role` lets a
 tool register the roles it uses. The design is in
 [`fab/plans/`](https://github.com/sahil87/gig/tree/main/fab/plans).
@@ -69,8 +69,10 @@ Built so far:
   non-interactive caller, run gig under `$SHELL -i -c`. A definition's `env` references
   (`NAME: "$OTHER"`) are read from your environment, and an unset one fails the
   launch, naming the variable.
-- **Model discovery:** `gig models [cli]` lists the models each CLI offers and
-  the efforts each accepts, for a settings page to offer as choices. A
+- **Model discovery:** `gig models` prints one summary row per CLI: how many
+  models it offers, the one it defaults to and where the answer came from.
+  `gig models <cli>` lists that CLI's models and the efforts each accepts, and
+  `--json` carries every model, for a settings page to offer as choices. A
   definition's `discover` key says how a CLI is asked (one of the built-in
   readers for `claude`, `codex` and `kimi`, or a command of your own that prints
   JSON); the answer is cached for 24 hours in `$XDG_STATE_HOME/gig/` (default
