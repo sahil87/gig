@@ -423,7 +423,18 @@ func TestRequiredFieldsSurviveLongNamesAtTheMinimumWidth(t *testing.T) {
 					wantLine(t, frame, 5, "> rrr", "ccc", "vendor/", "high")
 					wantLine(t, frame, 6, "quick", "ccc", "-")
 					wantLine(t, frame, 8, " preset   ppp", source)
-					wantLine(t, frame, 9, " typed    gig rrr")
+					// The typed command wraps with continuations but keeps every argument.
+					wantLine(t, frame, 9, " typed    gig")
+					typed := ""
+					for _, line := range frame[9:] {
+						if strings.HasPrefix(line, " runs") {
+							break
+						}
+						typed += strings.TrimSuffix(line, "\\")
+					}
+					if !strings.Contains(typed, "gig "+n.role) || onPresetTab && !strings.Contains(typed, "-p "+n.preset) {
+						t.Errorf("typed command lost an argument: %q", typed)
+					}
 					wantPrefixLine(t, frame, " runs     ccc")
 					for _, k := range []string{"↑↓ role", "←→ preset", "m model", "e effort", "x reset", "enter start", "q quit"} {
 						wantPrefixLine(t, frame, "", k)
