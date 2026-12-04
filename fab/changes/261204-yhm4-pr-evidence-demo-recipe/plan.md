@@ -39,7 +39,7 @@ Demo files MUST live in `docs/demos/`. `docs/demos/<name>.demo` is a transcript 
 - **THEN** the transcript holds exactly one command, `gig who worker`
 
 #### R5: Throwaway rig
-Every pass (before, after) MUST run in a fresh rig: a temporary `HOME`; a temporary `bin/` holding the binary under test as `gig` and fake agent CLIs `claude`, `codex`, `agy` and `kimi` (each a `#!/bin/sh` script that prints `fake <name>: <args>` and exits 0); `PATH` set to the rig `bin/` followed only by `/usr/bin:/bin`; a clean environment (`env -i`) carrying only `HOME`, `PATH`, `TERM`, `LANG` and `NO_COLOR=1`; and a working directory inside the rig. Nothing under the caller's `HOME` may be read or written, and no caller environment variable may reach a demo command. The rig MUST be removed on exit.
+Every pass (before, after) MUST run in a fresh rig: a temporary `HOME`; a temporary `bin/` holding the binary under test as `gig` and fake agent CLIs `claude`, `codex`, `agy` and `kimi` (each a `#!/bin/sh` script that prints `fake <name>: <args>` and exits 0); `PATH` set to the rig `bin/` followed only by `/usr/bin:/bin`; a clean environment (`env -i`) carrying only `HOME`, `PATH`, `TERM` and `LANG`, plus `NO_COLOR=1` in the transcript lane only (a recording shows the colours and styles a person sees, so the recording lane MUST NOT set `NO_COLOR`); and a working directory inside the rig. Nothing under the caller's `HOME` may be read or written, and no caller environment variable may reach a demo command, with one exception for the recording lane: `vhs` MAY keep its downloaded browser in a persistent cache outside the rig (R9). The recorded shell MUST NOT carry the caller's paths in its environment (`OLDPWD` included). The rig MUST be removed on exit. <!-- rework cycle 1: NO_COLOR is transcript-only, as intake § 3 item 4 says; browser cache exception added -->
 
 - **GIVEN** the caller's `HOME` holds `~/.config/gig/config.yaml` naming a sentinel preset, and the caller's environment holds `FAKE_API_KEY=sentinel`
 - **WHEN** a demo runs `gig who worker` and `env`
@@ -70,7 +70,7 @@ On success the script MUST print to stdout each produced file with its size, the
 - **THEN** stdout holds `### After (working tree)`, a console fence with `$ <command>`, `hello` and `[exit 0]`, and no `[stderr]` line
 
 #### R9: Recording lane
-For a `.tape` file the script MUST first check that `vhs`, `ttyd` and `ffmpeg` are on PATH. If any is missing it MUST name each missing tool on stderr with the install hint (`brew install vhs`), say that installing is the author's step, write no `.gif`, and exit 1; it MUST NOT install anything. When the name also has a `.demo`, the transcript lane MUST still run and print its block before that exit. With the tools present, the script MUST generate one wrapper tape per pass that sets `Output` to `.demo/<name>-after.gif` (or `-before.gif`), sets up the rig in a hidden prelude (`Hide` … `Show`: export the rig `HOME` and `PATH`, `PS1='$ '`, `clear`), then `Source`s `docs/demos/<name>.tape`; run `vhs` on it; and print `![<name> before](./.demo/<name>-before.gif)` / `![<name> after](./.demo/<name>-after.gif)` under the Before / After labels plus one line `gh pr edit --attach ./.demo/<name>-before.gif --attach ./.demo/<name>-after.gif` (only the files produced).
+For a `.tape` file the script MUST first check that `vhs`, `ttyd` and `ffmpeg` are on PATH. If any is missing it MUST name each missing tool on stderr with the install hint (`brew install vhs`), say that installing is the author's step, write no `.gif`, and exit 1; it MUST NOT install anything. When the name also has a `.demo`, the transcript lane MUST still run and print its block before that exit. With the tools present, the script MUST generate one wrapper tape per pass that sets `Output` to `.demo/<name>-after.gif` (or `-before.gif`), sets up the rig in a hidden prelude (`Hide` … `Show`: export the rig `HOME` and `PATH`, `PS1='$ '`, `clear`), then `Source`s `docs/demos/<name>.tape`; run `vhs` on it; and print `![<name> before](./.demo/<name>-before.gif)` / `![<name> after](./.demo/<name>-after.gif)` under the Before / After labels plus one line `gh pr edit --attach ./.demo/<name>-before.gif --attach ./.demo/<name>-after.gif` (only the files produced). So that a recording does not download a browser on every pass, the script MUST point the rig's `.cache/rod` at a persistent directory, `${XDG_CACHE_HOME:-$HOME/.cache}/rod` of the caller, for the `vhs` process; this is the only caller path the recording lane touches, and the transcript lane never touches it. <!-- rework cycle 1 -->
 
 - **GIVEN** a PATH without `vhs`
 - **WHEN** `scripts/demo.sh <tape-only-name>` runs
@@ -156,6 +156,16 @@ Constitution IX: within each part below, write the failing tests, run them and s
 - [x] T011 [P] Update `fab/project/context.md` per R2 and intake § 6 (Commands, Repository Layout, the PR evidence paragraph with the install instruction, the "which evidence?" table). Leave the stale facts alone. Commit `docs:`. <!-- R2 -->
 - [x] T012 Final pass: `gofmt -l` clean and `go vet ./...` clean in `src/`, `just test` green, `bash -n scripts/demo.sh` clean, and `just demo` with no arguments prints usage and exits 2. <!-- R12 -->
 
+### Phase 6: Rework cycle 1 (review findings)
+
+Same commit rule: a failing test first (`test:`), then the fix (`fix:` or `feat:`).
+
+- [x] T013 Delete `readDemoFile` from `src/cmd/gig/demo_test.go` and call the existing `readFile` helper (`src/cmd/gig/main_test.go`) at every call site. <!-- R12 -->
+- [x] T014 Make the time-limit prefix in `run_command` (`scripts/demo.sh`) safe on bash 3.2, where expanding an empty array under `set -u` is an error (for example `${limiter[@]+"${limiter[@]}"}`, or branch on the array length). Add a test that runs a transcript demo with a PATH holding neither `timeout` nor `gtimeout` and asserts the command still runs. Also reword the `TEST_TELEMETRY_DIR` comment to say it is a Go-internal hook and that the Go build and module caches under the caller's home are reused by design. <!-- R6 -->
+- [x] T015 Add tests to `src/cmd/gig/demo_test.go` that pin the rig: the `env` output of a transcript command is exactly `HOME`, `PATH`, `TERM`, `LANG`, `NO_COLOR` (plus what bash itself sets, such as `PWD`, `SHLVL`, `_`), `PATH` is `<rig>/bin:/usr/bin:/bin`, and with `TMPDIR` set to a test directory that directory is empty after the script exits (also after a failed before pass). Fix `scripts/demo.sh` if any of these fail. <!-- R5 -->
+- [x] T016 Recording lane environment, test first with the fake `vhs` recording the environment it is started with: no `NO_COLOR`, `HOME` is the rig home, and no caller variable. Then change `record` and `write_wrapper_tape` in `scripts/demo.sh`: drop `NO_COLOR` from the `vhs` environment and `unset OLDPWD` in the hidden prelude. <!-- R5 -->
+- [x] T017 Persistent browser cache, test first: with `XDG_CACHE_HOME` set to a test directory, a fake `vhs` that writes a marker file under `$HOME/.cache/rod/` leaves that marker in `<XDG_CACHE_HOME>/rod/` after the script exits, for both passes; a transcript-only demo creates nothing there. Then implement it in the recording lane of `scripts/demo.sh`. Finally run `just demo menu --before` twice for real: confirm the second run downloads no browser, confirm a frame of the new GIF shows the menu with its colours, and report both run times and the GIF sizes in the result. <!-- R9 -->
+
 ## Execution Order
 
 - Phases run in order 1 → 5; within a part the `test:` commit lands before any code of that part.
@@ -165,49 +175,59 @@ Constitution IX: within each part below, write the failing tests, run them and s
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `fab/project/constitution.md` has `### PR Evidence` under Additional Constraints with every clause R1 lists, and the Governance line reads 1.3.0 / Ratified 2026-12-01 / Last Amended 2026-12-04
-- [ ] A-002 R2: `fab/project/context.md` documents the command, the layout entries, the PR evidence paragraph with the install instruction and command, and the "which evidence?" table with `docs/demos/` paths; no other part of the file changed
-- [ ] A-003 R3: `just demo` runs `scripts/demo.sh`; the script works from any directory; usage errors exit 2 with `Usage:` on stderr and empty stdout
-- [ ] A-004 R4: `.demo` and `.tape` files are found in `docs/demos/` by extension; comments and blank lines are skipped; a name with both kinds produces both, transcript first
-- [ ] A-005 R5: each pass runs in a fresh rig with the temporary `HOME`, the fake agent CLIs, the two-part `PATH`, the five-variable clean environment and a rig working directory, removed on exit
-- [ ] A-006 R6: the transcript lane captures stdout, stderr and the exit code per command, limits each command's time, reads stdin from `/dev/null`, and writes `.demo/<name>-after.md`
-- [ ] A-007 R7: `--before` resolves the base as specified, builds it in a detached temporary worktree, and prints a Before section labelled with the base's short sha
-- [ ] A-008 R8: stdout is the file list plus the Markdown block in the specified shape; progress and diagnostics are on stderr
-- [ ] A-009 R9: with the tools present the wrapper tape sets `Output`, has the hidden rig prelude and sources the committed tape, and stdout carries the image references and the `gh pr edit --attach` line
-- [ ] A-010 R10: output lands in `.demo/` and `.gitignore` ignores it
-- [ ] A-011 R11: `docs/demos/roster.demo` and `docs/demos/menu.tape` exist with the specified content, and the apply result reports a real `just demo menu` run that produced a non-empty GIF showing the menu (or states exactly why it could not)
-- [ ] A-012 R12: `src/cmd/gig/demo_test.go` covers usage, the transcript block, rig isolation, `--before`, and the recording lane with tools absent and with fake tools; `go test ./...` passes without `vhs` on PATH
+- [x] A-001 R1: `fab/project/constitution.md` has `### PR Evidence` under Additional Constraints with every clause R1 lists, and the Governance line reads 1.3.0 / Ratified 2026-12-01 / Last Amended 2026-12-04 <!-- verified: constitution.md § PR Evidence after Toolkit Standards covers scope, Before/After, transcripts via `just demo`, VHS cases, rig + Principle VII, `--attach`, tooling, exemption, incomplete runs; Governance line 1.3.0 / 2026-12-01 / 2026-12-04 -->
+- [x] A-002 R2: `fab/project/context.md` documents the command, the layout entries, the PR evidence paragraph with the install instruction and command, and the "which evidence?" table with `docs/demos/` paths; no other part of the file changed <!-- verified: diff touches only Repository Layout (`demos/`, `demo.sh`), Commands, the PR evidence paragraph (`brew install vhs`) and the table -->
+- [x] A-003 R3: `just demo` runs `scripts/demo.sh`; the script works from any directory; usage errors exit 2 with `Usage:` on stderr and empty stdout <!-- verified: justfile `demo *args`; `just demo` → exit 2, usage on stderr; TestDemoUsage runs from a temp cwd -->
+- [x] A-004 R4: `.demo` and `.tape` files are found in `docs/demos/` by extension; comments and blank lines are skipped; a name with both kinds produces both, transcript first <!-- verified: scripts/demo.sh:47-52, 115-116, 307-313; transcript lane runs before record_passes -->
+- [x] A-005 R5: each pass runs in a fresh rig with the temporary `HOME`, the fake agent CLIs, the two-part `PATH`, the five-variable clean environment and a rig working directory, removed on exit <!-- re-verified (rework 1): TestDemoTranscriptEnvironment pins the transcript env to HOME, PATH=<rig>/bin:/usr/bin:/bin, TERM, LANG, NO_COLOR (+ bash's PWD/SHLVL/_) and an empty TMPDIR afterwards; recording shell dump shows the same minus NO_COLOR, per amended R5 -->
+- [x] A-006 R6: the transcript lane captures stdout, stderr and the exit code per command, limits each command's time, reads stdin from `/dev/null`, and writes `.demo/<name>-after.md` <!-- re-verified (rework 1): run_command always has a non-empty `runner` array (scripts/demo.sh:93-101); TestDemoTranscriptWithoutTimeout runs with neither timeout tool on PATH -->
+- [x] A-007 R7: `--before` resolves the base as specified, builds it in a detached temporary worktree, and prints a Before section labelled with the base's short sha <!-- verified: `just demo roster --before` printed `### Before (4896962)`; resolve_before at scripts/demo.sh:55-67 -->
+- [x] A-008 R8: stdout is the file list plus the Markdown block in the specified shape; progress and diagnostics are on stderr <!-- verified: real run stdout is the file list + block; worktree/build/VHS output on stderr -->
+- [x] A-009 R9: with the tools present the wrapper tape sets `Output`, has the hidden rig prelude and sources the committed tape, and stdout carries the image references and the `gh pr edit --attach` line <!-- re-verified (rework 1): TestDemoRecording, TestDemoRecordingEnvironment; real `just demo menu --before` run -->
+- [x] A-010 R10: output lands in `.demo/` and `.gitignore` ignores it <!-- verified: `.gitignore` has `.demo/`; `git status --porcelain` lists nothing under `.demo/` after real runs -->
+- [x] A-011 R11: `docs/demos/roster.demo` and `docs/demos/menu.tape` exist with the specified content, and the apply result reports a real `just demo menu` run that produced a non-empty GIF showing the menu (or states exactly why it could not) <!-- re-verified (rework 1): menu.tape now `Right 2`; reviewer's warm run produced menu-before.gif 174851 B and menu-after.gif 184913 B; frames show the menu on the claude-codex preset -->
+- [x] A-012 R12: `src/cmd/gig/demo_test.go` covers usage, the transcript block, rig isolation, `--before`, and the recording lane with tools absent and with fake tools; `go test ./...` passes without `vhs` on PATH <!-- re-verified (rework 1): `go test -count=1 ./...` green; 13 TestDemo* tests pass; demoPath still keeps vhs off PATH -->
 
 ### Scenario Coverage
 
-- [ ] A-013 R5: a test seeds a sentinel config under the caller's `HOME` and a sentinel environment variable and asserts neither reaches the transcript and nothing is written under that `HOME`
-- [ ] A-014 R7: a test shows Before printing the base's output and After printing the working tree's, from one fixture repo
-- [ ] A-015 R12: the history shows each `test:` commit before the commit implementing that part
+- [x] A-013 R5: a test seeds a sentinel config under the caller's `HOME` and a sentinel environment variable and asserts neither reaches the transcript and nothing is written under that `HOME` <!-- re-verified (rework 1): TestDemoRigIsolation unchanged apart from using readFile -->
+- [x] A-014 R7: a test shows Before printing the base's output and After printing the working tree's, from one fixture repo <!-- re-verified (rework 1): TestDemoBefore unchanged apart from using readFile -->
+- [x] A-015 R12: the history shows each `test:` commit before the commit implementing that part <!-- re-verified (rework 1): test commits 6e976e4 and 0d187b9 fail at their own commit and pass at 4c7c4c6 / ef98c5a; 0a2b7e0 pins existing behaviour (no fix needed); 3fe93e9 passes before 72f7570 because the bash 3.2 failure cannot reproduce on bash 5.2 -->
 
 ### Edge Cases & Error Handling
 
-- [ ] A-016 R3: an unknown demo name lists the available names on stderr; a `--before` ref starting with `-` is a usage error
-- [ ] A-017 R6: a demo command that exits non-zero is recorded with its exit code and the script still exits 0; a command that reads stdin does not hang
-- [ ] A-018 R7: a base that fails to build leaves exit 0, an After section, and a stated reason for the missing Before; the temporary worktree is removed on success, failure and interrupt
-- [ ] A-019 R9: with `vhs` missing the script names each missing tool and the install hint, writes no `.gif`, exits 1, and still prints the transcript for a name that has both kinds
+- [x] A-016 R3: an unknown demo name lists the available names on stderr; a `--before` ref starting with `-` is a usage error <!-- verified: TestDemoUsage/unknown_demo, TestDemoBeforeRejectsOptionAsRef -->
+- [x] A-017 R6: a demo command that exits non-zero is recorded with its exit code and the script still exits 0; a command that reads stdin does not hang <!-- verified: TestDemoTranscript (`exit 7`, `read` from a held-open pipe) -->
+- [x] A-018 R7: a base that fails to build leaves exit 0, an After section, and a stated reason for the missing Before; the temporary worktree is removed on success, failure and interrupt <!-- re-verified (rework 1): TestDemoBeforeBuildFailure now also asserts TMPDIR is empty after the failed before pass -->
+- [x] A-019 R9: with `vhs` missing the script names each missing tool and the install hint, writes no `.gif`, exits 1, and still prints the transcript for a name that has both kinds <!-- verified: TestDemoMissingRecordingTools -->
+- [x] A-026 R5: the recording lane starts `vhs` without `NO_COLOR`, the recorded shell has no `OLDPWD` from the caller, and a real menu recording shows the menu's colours <!-- verified (rework 1): `vhs` env has no NO_COLOR (scripts/demo.sh:183-184, TestDemoRecordingEnvironment); prelude runs `unset OLDPWD` and the recorded shell's env dump has no OLDPWD; frames of the real menu-after.gif show the reverse-video tab and green accents -->
+- [x] A-027 R9: the browser `vhs` downloads is kept in `${XDG_CACHE_HOME:-$HOME/.cache}/rod` and reused, so a second recording run downloads nothing; a transcript-only demo never touches that directory <!-- verified (rework 1): prepare_browser_cache links the rig's .cache/rod to ~/.cache/rod; reviewer's cold run downloaded Chromium once (before pass) and the after pass reused it; warm run took 38 s with no launcher/download output; transcript lane sees no ~/.cache (env dump) and TestDemoPersistentBrowserCache checks a transcript-only demo leaves the cache empty -->
 
 ### Code Quality
 
-- [ ] A-020 Pattern consistency: the script follows `scripts/render-formula.sh` and `scripts/build.sh` in style, and the tests follow `formula_test.go`
-- [ ] A-021 No unnecessary duplication: the tests reuse the existing `result` type and helpers in `src/cmd/gig/`; the script has one build function and one rig function used by both passes
-- [ ] A-022 Readability over cleverness: `scripts/demo.sh` is organised as small named functions with a short `main`
-- [ ] A-023 No god functions: no function in `scripts/demo.sh` or `demo_test.go` exceeds 50 lines without a clear reason
-- [ ] A-024 No magic strings or numbers: paths, the fake CLI names, the time limit and the tool names are named constants
+- [x] A-020 Pattern consistency: the script follows `scripts/render-formula.sh` and `scripts/build.sh` in style, and the tests follow `formula_test.go` <!-- verified: set -euo pipefail, cd to repo root, usage on stderr exit 2; runDemo modelled on runRender -->
+- [x] A-021 No unnecessary duplication: the tests reuse the existing `result` type and helpers in `src/cmd/gig/`; the script has one build function and one rig function used by both passes <!-- verified (rework 1): readDemoFile removed; all call sites use readFile from main_test.go; build_gig and prepare_rig still serve both passes -->
+- [x] A-022 Readability over cleverness: `scripts/demo.sh` is organised as small named functions with a short `main` <!-- re-verified (rework 1): one new small function, prepare_browser_cache; main unchanged (≈47 lines) -->
+- [x] A-023 No god functions: no function in `scripts/demo.sh` or `demo_test.go` exceeds 50 lines without a clear reason <!-- re-verified (rework 1): longest script function is main (47 lines); new tests are under 35 lines -->
+- [x] A-024 No magic strings or numbers: paths, the fake CLI names, the time limit and the tool names are named constants <!-- verified: DEMO_DIR, OUTPUT_DIR, SYSTEM_PATH, DEMO_TERM, DEMO_LANG, COMMAND_LIMIT, FAKE_CLIS, RECORDING_TOOLS -->
 
 ### Security
 
-- [ ] A-025 R5: demo commands run under `env -i`, so no credential or token from the caller's environment can reach a transcript or a recording
+- [x] A-025 R5: demo commands run under `env -i`, so no credential or token from the caller's environment can reach a transcript or a recording <!-- re-verified (rework 1): both lanes still start under `env -i`; reviewer's env dumps with FAKE_API_KEY, NO_COLOR and OLDPWD set by the caller showed none of them in either lane -->
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
+
+## Deferred Findings
+
+- should-fix — `scripts/demo.sh:151`, `scripts/demo.sh:159-174` — the link `<rig>/home/.cache/rod -> ${XDG_CACHE_HOME:-$HOME/.cache}/rod` is created for `vhs` but stays in the recorded shell's `HOME`, so a tape can list, read or write the caller's real cache, and `ls -la ~/.cache` in a recording shows the caller's home path (reviewer's dump: `rod -> /home/sahil/.cache/rod`). R9 grants the exception to the `vhs` process only. Remove the link in the hidden prelude once the browser is running (`rm -f ~/.cache/rod`); in a scratch copy of the script this still produced the GIF and left the caller's cache intact
 
 ## Assumptions
 

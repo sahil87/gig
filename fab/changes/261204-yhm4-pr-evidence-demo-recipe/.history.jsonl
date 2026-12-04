@@ -11,3 +11,14 @@
 {"cmd":"fab-continue","event":"command","ts":"2026-12-04T19:17:07Z"}
 {"action":"end","cli":"codex","duration_s":1224,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"825c7756","rung":"pane","stage":"apply","state":"done","ts":"2026-12-04T19:36:06Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-04T19:37:20Z"}
+{"action":"start","cli":"claude","effort":"xhigh","event":"dispatch","kind":"fresh","model":"opus","run":"19d029a6","rung":"pane","stage":"review","ts":"2026-12-04T19:38:36Z"}
+{"action":"end","cli":"claude","duration_s":820,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"opus","run":"19d029a6","rung":"pane","stage":"review","state":"done","ts":"2026-12-04T19:52:16Z"}
+{"event":"review","result":"failed","ts":"2026-12-04T19:53:39Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-04T19:53:39Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-sol","run":"9e6980cb","rung":"pane","stage":"apply","ts":"2026-12-04T19:53:58Z"}
+{"action":"end","cli":"codex","duration_s":718,"effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-sol","run":"9e6980cb","rung":"pane","stage":"apply","state":"done","ts":"2026-12-04T20:05:56Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-04T20:06:43Z"}
+{"action":"start","cli":"claude","effort":"xhigh","event":"dispatch","kind":"continuation","model":"opus","run":"6794dc6a","rung":"pane","stage":"review","ts":"2026-12-04T20:07:00Z"}
+{"action":"end","cli":"claude","duration_s":617,"effort":"xhigh","event":"dispatch","kind":"continuation","model":"opus","run":"6794dc6a","rung":"pane","stage":"review","state":"done","ts":"2026-12-04T20:17:17Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-04T20:17:27Z"}
+{"event":"review","result":"passed","ts":"2026-12-04T20:17:27Z"}
