@@ -31,7 +31,7 @@ How the intake went:
   into `main` (#20, `8465f07`) and its review rework had followed (#22, `087d072`), so the U7
   branch could no longer take a PR that lands anywhere. This change's three commits were replayed
   onto `origin/main` with `git rebase --onto origin/main fe41d5c` (no conflicts; the suite passes
-  there) and the recorded base was set to `main`. U1 to U7, with the U7 rework, are present in the
+  there) and the recorded base was set to `main`. The user confirmed `main` as the base afterwards. U1 to U7, with the U7 rework, are present in the
   code this change edits.
 - Today's output was captured from a build of this worktree in a throwaway `$HOME` and state
   directory with a fake `codex` on `PATH`. The examples below marked "captured" are that output.
@@ -336,6 +336,6 @@ models or a failed discovery still gets a row).
 | 16 | Certain | The skill page stays within 150 lines by a line-neutral edit of the `gig models` line; no topic page is added | The skill standard sets the budget, a test enforces it, and the standard reserves topic pages for large-scope tools | S:60 R:90 A:85 D:80 |
 | 17 | Confident | The only memory file to modify is `cli/commands`; `resolution/model-discovery` and `cli/json-envelope` are unchanged | `model-discovery` defers the command's output to `commands`, and neither discovery nor the JSON shape changes | S:60 R:90 A:80 D:75 |
 | 18 | Confident | None answered in the bare form is tested by replacing the four shipped definitions with user definitions whose discovery fails; it exits 1 with nothing on stdout, each CLI named and no hint | The Brief says "none answered is still exit 1 with each CLI named"; shipped `agy` has no discovery, so the bare form can only fail when user files replace the shipped set | S:50 R:90 A:75 D:60 |
-| 19 | Confident | The base branch is `main`, not the U7 branch the invocation named | U7 (#20) and its rework (#22) merged into `main` after the change was created, so a PR into the U7 branch could not land. The pipeline's own rule sends a merged stacked base to the default branch, and U7's base was re-pointed to `main` the same way. The user did not confirm this | S:60 R:85 A:75 D:70 |
+| 19 | Certain | The base branch is `main`, not the U7 branch the invocation named | U7 (#20) and its rework (#22) merged into `main` after the change was created, so a PR into the U7 branch could not land. Clarified — the user confirmed on 2026-12-04: "U7 is merged - rebase to latest main" | S:95 R:90 A:95 D:95 |
 
-19 assumptions (12 certain, 7 confident, 0 tentative, 0 unresolved).
+19 assumptions (13 certain, 6 confident, 0 tentative, 0 unresolved).

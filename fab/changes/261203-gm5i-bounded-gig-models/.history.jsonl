@@ -5,3 +5,10 @@
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-04T03:14:29Z"}
 {"delta":"-0.1","event":"confidence","score":4.4,"trigger":"calc-score","ts":"2026-12-04T03:21:26Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-04T03:21:42Z"}
+{"delta":"+0.1","event":"confidence","score":4.5,"trigger":"calc-score","ts":"2026-12-04T03:37:32Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-04T03:37:32Z"}
+{"event":"review","result":"failed","ts":"2026-12-04T03:40:44Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-04T03:40:44Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-04T03:41:20Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-04T03:44:30Z"}
+{"event":"review","result":"passed","ts":"2026-12-04T03:44:30Z"}

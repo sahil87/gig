@@ -140,11 +140,11 @@ keeps unchanged); gating it on a terminal (the plan forbids output that changes 
 
 ### Phase 1: Tests first
 
-- [x] T001 Write the failing and pinning tests, then commit them alone as `test: …`: in `src/cmd/gig/models_test.go` the summary literal, the hint, `cache` on a second call, the failed-discovery and zero-model rows, `--refresh`, the unchanged `gig models codex` table, the byte-for-byte JSON pins, bare-form none-answered, and the help assertion; in `src/internal/render/render_test.go` the `ModelSummary` unit test; in `src/cmd/gig/main_test.go` the docs wording assertion <!-- R1 R2 R3 R4 R5 R6 R7 R8 R9 -->
+- [x] T001 Write the failing and pinning tests, then commit them alone as `test: …`: in `src/cmd/gig/models_test.go` the summary literal, the hint, `cache` on a second call, the failed-discovery and zero-model rows, `--refresh`, the unchanged `gig models codex` table, the byte-for-byte JSON pins, bare-form none-answered, and the help assertion; in `src/internal/render/render_test.go` the `ModelSummary` unit test; in `src/cmd/gig/main_test.go` the docs wording assertion <!-- R1 R2 R3 R4 R5 R6 R7 R8 R9 --> <!-- rework: add a test for a default model id holding a line break -->
 
 ### Phase 2: Core Implementation
 
-- [x] T002 Add `ModelSummaryLine` and `ModelSummary` beside `Models` in `src/internal/render/render.go` (header `CLI`, `MODELS`, `DEFAULT`, `SOURCE`; `orDash` for an empty default) <!-- R1 R3 -->
+- [x] T002 Add `ModelSummaryLine` and `ModelSummary` beside `Models` in `src/internal/render/render.go` (header `CLI`, `MODELS`, `DEFAULT`, `SOURCE`; `orDash` for an empty default) <!-- R1 R3 --> <!-- rework: escape the default model id so one CLI stays one row -->
 - [x] T003 In `src/cmd/gig/models.go`: print the summary when no CLI is named and the per-model table otherwise; add `modelSummaryLines` beside `modelLines`; add the `modelsHint` constant and print it on stderr after the summary; update `Long` and `Example` <!-- R1 R2 R3 R4 R5 R6 R7 -->
 
 ### Phase 3: Docs and verification
@@ -156,43 +156,47 @@ keeps unchanged); gating it on a terminal (the plan forbids output that changes 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: A bare `gig models` prints the `CLI`, `MODELS`, `DEFAULT`, `SOURCE` header and one aligned row per CLI in `gig clis` order, with the count, default id and `from` value of each.
-- [ ] A-002 R2: The hint `gig models <cli> lists a CLI's models` is the last stderr line after the summary and is a named constant, not an inline string.
-- [ ] A-003 R3: A zero-model CLI and a failed-discovery CLI each have a row; the failed CLI's warning precedes the hint.
-- [ ] A-004 R7: `gig models --help` describes both forms and lists `gig models codex` among the examples, after the flags.
-- [ ] A-005 R8: `docs/site/skill.md` and `README.md` describe the summary and the drill-down; the skill page is at most 150 lines and `src/cmd/gig/skill.md` is identical to it.
+- [x] A-001 R1: A bare `gig models` prints the `CLI`, `MODELS`, `DEFAULT`, `SOURCE` header and one aligned row per CLI in `gig clis` order, with the count, default id and `from` value of each.
+- [x] A-002 R2: The hint `gig models <cli> lists a CLI's models` is the last stderr line after the summary and is a named constant, not an inline string.
+- [x] A-003 R3: A zero-model CLI and a failed-discovery CLI each have a row; the failed CLI's warning precedes the hint.
+- [x] A-004 R7: `gig models --help` describes both forms and lists `gig models codex` among the examples, after the flags.
+- [x] A-005 R8: `docs/site/skill.md` and `README.md` describe the summary and the drill-down; the skill page is at most 150 lines and `src/cmd/gig/skill.md` is identical to it.
 
 ### Behavioral Correctness
 
-- [ ] A-006 R4: `gig models <cli>` prints the per-model table byte for byte as before and nothing on stderr.
-- [ ] A-007 R5: `gig models --json` and `gig models <cli> --json` stdout equal a literal expected document; no field changed and no hint prints.
-- [ ] A-008 R6: Exit codes are 0, 1 and 2 as before; the existing exit-code tests are unmodified and pass.
+- [x] A-006 R4: `gig models <cli>` prints the per-model table byte for byte as before and nothing on stderr.
+- [x] A-007 R5: `gig models --json` and `gig models <cli> --json` stdout equal a literal expected document; no field changed and no hint prints.
+- [x] A-008 R6: Exit codes are 0, 1 and 2 as before; the existing exit-code tests are unmodified and pass.
 
 ### Scenario Coverage
 
-- [ ] A-009 R1: A binary test compares the whole summary stdout against a literal and asserts `cache` on a second call and `--refresh` re-running discovery.
-- [ ] A-010 R2: Binary tests assert stderr is exactly the hint for the summary and holds no hint for `--json` and for a named CLI.
-- [ ] A-011 R1: A unit test covers `render.ModelSummary` (header, alignment, `-` for an empty default).
+- [x] A-009 R1: A binary test compares the whole summary stdout against a literal and asserts `cache` on a second call and `--refresh` re-running discovery.
+- [x] A-010 R2: Binary tests assert stderr is exactly the hint for the summary and holds no hint for `--json` and for a named CLI.
+- [x] A-011 R1: A unit test covers `render.ModelSummary` (header, alignment, `-` for an empty default).
 
 ### Edge Cases & Error Handling
 
-- [ ] A-012 R6: With every definition failing discovery, a bare `gig models` exits 1 with empty stdout, each CLI named and no hint; `--json` prints the error envelope.
-- [ ] A-013 R3: A CLI whose discovery fails beside answering CLIs keeps exit 0.
+- [x] A-012 R6: With every definition failing discovery, a bare `gig models` exits 1 with empty stdout, each CLI named and no hint; `--json` prints the error envelope.
+- [x] A-013 R3: A CLI whose discovery fails beside answering CLIs keeps exit 0.
 
 ### Code Quality
 
-- [ ] A-014 Pattern consistency: The renderer follows `render.Models` / `render.CLIList` (a line struct, the `columns` helper); the command stays a thin `cobra` constructor that calls into `internal/`.
-- [ ] A-015 No unnecessary duplication: `columns`, `orDash`, `emptyValue` and the existing test helpers are reused; no second table layout or lookup is written.
-- [ ] A-016 Readability over cleverness: the form switch is a plain branch on whether a CLI was named.
-- [ ] A-017 No god functions: `modelsCmd`'s `RunE` does not grow past the codebase's typical size; building the summary lines is its own function.
-- [ ] A-018 No magic strings: the hint and the column headers are named constants or live in one renderer.
-- [ ] A-019 R9: The `test:` commit precedes the code commits in the branch history.
+- [x] A-014 Pattern consistency: The renderer follows `render.Models` / `render.CLIList` (a line struct, the `columns` helper); the command stays a thin `cobra` constructor that calls into `internal/`.
+- [x] A-015 No unnecessary duplication: `columns`, `orDash`, `emptyValue` and the existing test helpers are reused; no second table layout or lookup is written.
+- [x] A-016 Readability over cleverness: the form switch is a plain branch on whether a CLI was named.
+- [x] A-017 No god functions: `modelsCmd`'s `RunE` does not grow past the codebase's typical size; building the summary lines is its own function.
+- [x] A-018 No magic strings: the hint and the column headers are named constants or live in one renderer.
+- [x] A-019 R9: The `test:` commit precedes the code commits in the branch history.
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `src/cmd/gig/models.go:115` — The named form passes exactly one answer to `modelLines`. Accepting that answer directly would remove the outer loop and retain the per-model rows.
 
 ## Assumptions
 
