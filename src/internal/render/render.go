@@ -516,7 +516,7 @@ type ModelSummaryLine struct {
 func ModelSummary(lines []ModelSummaryLine) string {
 	rows := make([][]string, len(lines))
 	for i, l := range lines {
-		rows[i] = []string{l.CLI, strconv.Itoa(l.Models), escapeCell(orDash(l.Default)), l.Source}
+		rows[i] = []string{l.CLI, strconv.Itoa(l.Models), EscapeCell(orDash(l.Default)), l.Source}
 	}
 	return columns([]string{"CLI", "MODELS", "DEFAULT", "SOURCE"}, rows)
 }
