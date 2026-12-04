@@ -77,8 +77,8 @@
 ### Phase 2: Core implementation
 
 - [x] T002 Implement the pure menu state and key actions in `src/internal/menu/state.go`. <!-- R2 --> <!-- rework: cycle 2: an empty entry in can.effort makes later efforts unreachable (state.go:200) -->
-- [x] T003 Implement table and model frames in `src/internal/menu/frame.go` using shared widths and escaping in `src/internal/render/render.go`. <!-- R3 --> <!-- rework: 4 Dec: width of East Asian Wide and emoji symbols (render.go width function); model list header keeps CLI, count and source with a 64-character role (frame.go) -->
-- [x] T004 Implement terminal eligibility, key decoding and inline cleanup in `src/internal/menu/terminal_unix.go` and `src/internal/menu/keys.go`, with x/term in `src/go.mod`. <!-- R4 --> <!-- rework: 4 Dec (requirements replaced): reimplement the terminal layer on Bubble Tea and the alternate screen per R4a-R4e; delete the hand-written driver -->
+- [ ] T003 Implement table and model frames in `src/internal/menu/frame.go` using shared widths and escaping in `src/internal/render/render.go`. <!-- R3 --> <!-- rework: Bubble Tea review 1: the tab strip clips the common-preset dot off a long selected preset name (frame.go:227); PresetSource should take a resolve.Origin (render.go:193-196) -->
+- [ ] T004 Implement terminal eligibility, key decoding and inline cleanup in `src/internal/menu/terminal_unix.go` and `src/internal/menu/keys.go`, with x/term in `src/go.mod`. <!-- R4 --> <!-- rework: Bubble Tea review 1: an in-flight model lookup is not cancelled and reaped on exit or exec (program.go:159); the first frame is built before the second size measurement is validated (program.go:86); resize trusts fallback dimensions (program.go:100); multi-rune printable keys are dropped from the filter (keys.go:49) -->
 
 - [x] T007 Tests first for the replaced R4 and the R3 additions, committed before the code: unit tests for the Bubble Tea model in `src/internal/menu` (key message to action, window-size message, the loading state and a dropped late result) and PTY tests in `src/cmd/gig/menu_test.go` (alternate screen entered before any menu text and left before roster, hint or launch; no menu text outside it; nothing on stdout while the menu is up; exit codes for `q`, Esc, Ctrl-C and a stop signal; the fake agent sees cooked mode and gig's PID; a resize below the minimum, with and without an immediate Enter, starts no agent; a slow model lookup does not block Esc). Remove the tests that pinned the inline driver (79-column lines, row-by-row erase, the finite-height scrollback model). Add width cases for U+2615 and the 64-character role header. <!-- R4 --> <!-- rework: 4 Dec: rewritten for Bubble Tea on the alternate screen -->
 
@@ -90,7 +90,7 @@
 
 - [x] T006 Update help in `src/cmd/gig/main.go`, the `README.md`, canonical `docs/site/skill.md` and its embedded copy, `docs/wiki/gig-menu-study.html`, `docs/specs/index.md` and `fab/plans/sahil/26-12-03-gig-quality-of-life.md`. Run the full test suite and build. <!-- R6 -->
 
-- [x] T008 Documents for the 4 December decision. In `docs/wiki/gig-menu-study.html`: record under Decision 5 and in the lede that on 4 December 2026 the user chose Bubble Tea on the alternate screen after four reviews of the inline driver failed; move "the alternate screen" out of "Considered and set aside" (the mouse stays set aside); replace the sentence about menu rows left behind below the minimum size, which no longer applies; correct the `wt go` row and Decision 1's third option: on a terminal `wt go` is an arrow-key menu drawn inline by wt's own code over `golang.org/x/term`, and the numbered list with a typed answer is only its fallback when stdin or stdout is not a terminal. In `README.md` and `docs/site/skill.md` (then `just sync-skill`), fix any wording that says the menu is drawn inline or below the prompt. <!-- R6 --> <!-- rework: 4 Dec -->
+- [ ] T008 Documents for the 4 December decision. In `docs/wiki/gig-menu-study.html`: record under Decision 5 and in the lede that on 4 December 2026 the user chose Bubble Tea on the alternate screen after four reviews of the inline driver failed; move "the alternate screen" out of "Considered and set aside" (the mouse stays set aside); replace the sentence about menu rows left behind below the minimum size, which no longer applies; correct the `wt go` row and Decision 1's third option: on a terminal `wt go` is an arrow-key menu drawn inline by wt's own code over `golang.org/x/term`, and the numbered list with a typed answer is only its fallback when stdin or stdout is not a terminal. In `README.md` and `docs/site/skill.md` (then `just sync-skill`), fix any wording that says the menu is drawn inline or below the prompt. <!-- R6 --> <!-- rework: Bubble Tea review 1: the eligibility section of the study still calls the minimum size undecided (gig-menu-study.html:261) -->
 
 - [x] T009 Window size, tests first: lower the minimum width to 60 columns; wrap the key legend onto a second line when it does not fit, in both the table and the model list, and count that line in the minimum height; print `the menu needs a window of at least <W>x<H>; this one is <w>x<h>` on stderr before the hint line when the menu is refused or closed for size on an otherwise eligible terminal. Update the tests that pinned 80 columns. Mention the minimum size in the root help or the README where the menu is described. <!-- R1 -->
 
@@ -99,16 +99,16 @@
 ### Functional Completeness
 
 - [x] A-001 R1: Only an eligible, error-free bare invocation enters the menu.
-- [x] A-002 R2: Table navigation and model and effort choices obey the specified keys and lifetimes.
-- [ ] A-003 R3: Frames show the required cues and command previews within the terminal width; wide symbols such as U+2615 are measured as two cells; the model list header keeps the CLI, count and source visible for a 64-character role.
-- [ ] A-004 R4: The menu is drawn by Bubble Tea on the alternate screen on stderr; the normal screen is unchanged after the menu closes and the terminal is restored on every exit path (R4a-R4c).
-- [x] A-005 R5: The menu uses the shared roster, start, and on-demand model paths.
+- [ ] A-002 R2: Table navigation and model and effort choices obey the specified keys and lifetimes. A printable multi-rune key such as 👍🏽 leaves the model filter unchanged.
+- [ ] A-003 R3: Frames show the required cues and command previews within the terminal width; wide symbols such as U+2615 are measured as two cells; the model list header keeps the CLI, count and source visible for a 64-character role. At 60 columns, clipping a 64-character common preset label removes its • marker.
+- [x] A-004 R4: The menu is drawn by Bubble Tea on the alternate screen on stderr; the normal screen is unchanged after the menu closes and the terminal is restored on every exit path (R4a-R4c).
+- [ ] A-005 R5: The menu uses the shared roster, start, and on-demand model paths. Exiting during model discovery lets the child outlive the three-second lookup limit.
 - [x] A-006 R6: Help, the synchronized skill, the README and design references describe the shipped behavior.
 
-- [ ] A-023 R4: Pressing `m` never freezes the menu: a loading line shows while the lookup runs, Esc and Ctrl-C work during it, and a late result is dropped (R4e).
-- [ ] A-024 R4: The hand-written inline driver and its tests are gone; no cursor-up or erase arithmetic remains in `src/internal/menu` (R4a).
+- [x] A-023 R4: Pressing `m` never freezes the menu: a loading line shows while the lookup runs, Esc and Ctrl-C work during it, and a late result is dropped (R4e).
+- [x] A-024 R4: The hand-written inline driver and its tests are gone; no cursor-up or erase arithmetic remains in `src/internal/menu` (R4a).
 
-- [ ] A-025 R1: The menu opens in a 60-column window with every key in the legend visible, and a window below the minimum gets the roster preceded by a stderr line naming the needed and the measured size; off-terminal output is unchanged.
+- [ ] A-025 R1: The menu opens in a 60-column window with every key in the legend visible, and a window below the minimum gets the roster preceded by a stderr line naming the needed and the measured size; off-terminal output is unchanged. The initial 60-column legend and ordinary size notices pass. A shrink during startup can panic before gig prints the required notice and roster.
 
 ### Behavioral Correctness
 
@@ -120,13 +120,13 @@
 - [x] A-009 R1: PTY tests distinguish stdout and stderr and exercise each independent pipe fallback.
 - [x] A-010 R2: Unit tests cover state transitions and override persistence and reset.
 - [x] A-011 R3: Frame tests cover scrolling, source and mark rendering, picker states and command previews.
-- [ ] A-012 R4: Unit tests cover the Bubble Tea model without a terminal, and PTY tests cover the alternate-screen bracket, stream separation, exit codes on cancel, signal and resize, and the terminal mode the launched agent sees.
+- [x] A-012 R4: Unit tests cover the Bubble Tea model without a terminal, and PTY tests cover the alternate-screen bracket, stream separation, exit codes on cancel, signal and resize, and the terminal mode the launched agent sees.
 - [x] A-013 R5: Binary tests verify argv and PID, and model cache isolation until the picker opens.
 
 ### Edge Cases & Error Handling
 
 - [x] A-014 R2: Tab errors and empty model results remain navigable.
-- [ ] A-015 R4: A resize below the minimum closes the menu to the roster with exit 0 and starts no agent, including when Enter follows immediately (R4d).
+- [ ] A-015 R4: A resize below the minimum closes the menu to the roster with exit 0 and starts no agent, including when Enter follows immediately (R4d). Shrinking from 80 to 8 columns between OpenTerminal and Run panics. Resizing an open menu to 80×0 leaves it running until the next key.
 - [x] A-016 R5: Discovery and launch failures retain their existing fallback or diagnostic behavior.
 
 ### Security
@@ -159,4 +159,4 @@
 
 ## Deletion Candidates
 
-- `src/internal/render/render.go:185` — The new exported `PresetSource` is the only production caller of `presetLabel`. One function taking `resolve.Origin` can serve the roster, menu and source-label tests.
+- `src/internal/render/render.go:193` — Fold the preset-source wrapper and `presetLabel` into one function taking `resolve.Origin`. The menu, roster, single-role output and doctor can all use it.
