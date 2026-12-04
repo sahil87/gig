@@ -280,8 +280,8 @@ description to `Copy of <from>` instead of repeating the source's text.
 | **U6** | Effort checks: `--effort` warning; preset writes agree with `gig models` | U5 | S | open decision |
 | **U7** | `gig doctor`; `INSTALLED` in `gig clis`; plain CLI descriptions | U6 | M | — |
 | **U8** | Bounded `gig models` | U7 | S | — |
-| **U9** | `gig preset edit`; `cp` description | U8 | M | open decision |
-| **RU** | Release gig; update the installed `gig` | U9 merged | S | **user action** |
+| **U9** | `gig preset edit`; `cp` description. **Superseded 2026-12-04, do not queue**: `edit` is parked and the `cp` description is part of step C1 of `26-12-04-gig-settings-contract.md` | U8 | M | superseded |
+| **RU** | Release gig; update the installed `gig` | U8 merged | S | **user action** |
 
 ```
 D1
@@ -476,6 +476,9 @@ Behavior to test:
 - Exit codes are unchanged: none answered is still exit 1 with each CLI named.
 
 ### U9 — Preset editing (gig)
+
+> Superseded on 2026-12-04 by `26-12-04-gig-settings-contract.md`. Do not queue this step. The
+> terminal `gig preset edit` is parked; the `cp` description is part of that plan's step C1.
 
 Per "Preset editing". Resolve the open decision for U9 at intake, before any code.
 
