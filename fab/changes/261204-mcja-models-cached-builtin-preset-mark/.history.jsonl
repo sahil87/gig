@@ -1,0 +1,7 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-04T08:05:36Z"}
+{"args":"Execute step C2 (Two reads: models --cached; builtin on preset ls rows) of the plan at /home/sahil/code/sahil87/gig/fab/plans/sahil/26-12-04-gig-settings-contract.md","cmd":"fab-new","event":"command","ts":"2026-12-04T08:05:36Z"}
+{"delta":"+2.9","event":"confidence","score":2.9,"trigger":"calc-score","ts":"2026-12-04T08:11:25Z"}
+{"delta":"+1.7","event":"confidence","score":4.6,"trigger":"calc-score","ts":"2026-12-04T08:13:32Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-04T08:17:14Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-04T08:17:24Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-04T08:28:23Z"}
