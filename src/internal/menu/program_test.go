@@ -1,7 +1,9 @@
 package menu
 
 import (
+	"context"
 	"fmt"
+	"sync/atomic"
 	"strings"
 	"syscall"
 	"testing"
@@ -188,7 +190,8 @@ func TestProgramWindowSize(t *testing.T) {
 		{"short with a wrapped legend", 60, fixedRows + 2, "60x16"},
 	} {
 		t.Run(tc.name+" closes to the roster", func(t *testing.T) {
-			p, _ := testProgram(t, Services{})
+			p, win := testProgram(t, Services{})
+			win.width, win.height = tc.width, tc.height
 			if cmd := update(p, tea.WindowSizeMsg{Width: tc.width, Height: tc.height}); !quits(cmd) {
 				t.Fatal("an undersized window did not close the menu")
 			}
@@ -203,13 +206,43 @@ func TestProgramWindowSize(t *testing.T) {
 	}
 
 	t.Run("the minimum window keeps the menu open", func(t *testing.T) {
-		p, _ := testProgram(t, Services{})
+		p, win := testProgram(t, Services{})
+		win.width, win.height = 60, fixedRows+3
 		if cmd := update(p, tea.WindowSizeMsg{Width: 60, Height: fixedRows + 3}); cmd != nil {
 			t.Fatalf("a 60-column window closed the menu: %+v", p.result)
 		}
 		for _, want := range []string{"↑↓ role", "←→ preset", "m model", "e effort", "x reset", "enter start", "q quit"} {
 			if !strings.Contains(screen(p), want) {
 				t.Errorf("legend missing %q at 60 columns:\n%s", want, screen(p))
+			}
+		}
+	})
+
+	t.Run("the measured size wins over the notification", func(t *testing.T) {
+		// Bubble Tea reports a fallback size, 24 lines, for a window of 0 lines.
+		p, win := testProgram(t, Services{})
+		win.width, win.height = 80, 0
+		if cmd := update(p, tea.WindowSizeMsg{Width: 80, Height: 24}); !quits(cmd) {
+			t.Fatal("a window of 0 lines did not close the menu")
+		}
+		want := "the menu needs a window of at least 60x15; this one is 80x0"
+		if p.result.TooSmall == nil || p.result.TooSmall.Error() != want || !p.result.PrintRoster {
+			t.Errorf("result = %+v, size %v, want %q", p.result, p.result.TooSmall, want)
+		}
+	})
+
+	t.Run("a window that shrank before the menu started", func(t *testing.T) {
+		for _, size := range [][2]int{{8, 24}, {80, 0}, {0, 0}} {
+			win := &window{size[0], size[1]}
+			p := newProgram(New("test", fixtureRows(), []string{"claude"}), Services{}, false, win.size)
+			if p.lines != nil {
+				t.Errorf("%dx%d: a frame was built: %q", size[0], size[1], p.lines)
+			}
+			if cmd := p.Init(); !quits(cmd) {
+				t.Errorf("%dx%d: Init did not close the menu", size[0], size[1])
+			}
+			if p.result.TooSmall == nil || !p.result.PrintRoster || p.result.ExitCode != 0 {
+				t.Errorf("%dx%d: result = %+v", size[0], size[1], p.result)
 			}
 		}
 	})
@@ -246,10 +279,14 @@ func TestProgramMeasuresTheWindowBeforeAKeyActs(t *testing.T) {
 	}
 }
 
-// slowModels blocks the model lookup until release is closed.
+// slowModels blocks the model lookup until release is closed or the lookup
+// is cancelled.
 func slowModels(release <-chan struct{}) Services {
-	return Services{Models: func(string) ModelList {
-		<-release
+	return Services{Models: func(ctx context.Context, _ string) ModelList {
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
 		return fixtureModels()
 	}}
 }
@@ -342,7 +379,7 @@ func TestProgramLoadingIgnoresOtherKeysAndHonorsCtrlC(t *testing.T) {
 }
 
 func TestProgramPickerKeys(t *testing.T) {
-	p, _ := testProgram(t, Services{Models: func(string) ModelList { return fixtureModels() }})
+	p, _ := testProgram(t, Services{Models: func(context.Context, string) ModelList { return fixtureModels() }})
 	update(p, lookupResult(t, pressModels(t, p)))
 	for _, k := range []tea.KeyPressMsg{text('S'), text('T'), text('A'), text('R'), text('q'), key(tea.KeyBackspace)} {
 		update(p, k)
@@ -360,5 +397,61 @@ func TestProgramPickerKeys(t *testing.T) {
 	update(p, key(tea.KeyEnter))
 	if !strings.Contains(screen(p), "étoile*") {
 		t.Errorf("Enter did not choose the model:\n%s", screen(p))
+	}
+}
+
+func TestProgramShutdownCancelsAndWaitsForLookups(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		keys []tea.KeyPressMsg
+	}{
+		{"loading", nil},
+		{"dismissed with Escape", []tea.KeyPressMsg{key(tea.KeyEscape)}},
+		{"after Enter", []tea.KeyPressMsg{key(tea.KeyEscape), key(tea.KeyEnter)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var finished atomic.Bool
+			started := make(chan struct{})
+			p, _ := testProgram(t, Services{Models: func(ctx context.Context, _ string) ModelList {
+				close(started)
+				<-ctx.Done() // a discovery that runs until it is cancelled
+				time.Sleep(50 * time.Millisecond)
+				finished.Store(true)
+				return ModelList{}
+			}})
+			pressModels(t, p)
+			<-started
+			for _, k := range tc.keys {
+				update(p, k)
+			}
+			done := make(chan struct{})
+			go func() { p.shutdown(); close(done) }()
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+				t.Fatal("shutdown did not cancel the lookup")
+			}
+			if !finished.Load() {
+				t.Error("shutdown returned before the lookup finished")
+			}
+		})
+	}
+}
+
+func TestProgramTypesMultiRuneText(t *testing.T) {
+	const thumbs = "\U0001f44d\U0001f3fd" // thumbs up with a skin tone
+	p, _ := testProgram(t, Services{})
+	before := screen(p)
+	if cmd := update(p, tea.KeyPressMsg{Code: 0x1f44d, Text: thumbs}); cmd != nil || screen(p) != before {
+		t.Errorf("multi-rune text acted on the table:\n%s", screen(p))
+	}
+
+	p, _ = testProgram(t, Services{Models: func(context.Context, string) ModelList { return fixtureModels() }})
+	update(p, lookupResult(t, pressModels(t, p)))
+	update(p, text('a'))
+	update(p, tea.KeyPressMsg{Code: 0x1f44d, Text: thumbs})
+	update(p, text('b'))
+	if !strings.Contains(screen(p), "filter: a"+thumbs+"b_") {
+		t.Errorf("filter after multi-rune text:\n%s", screen(p))
 	}
 }

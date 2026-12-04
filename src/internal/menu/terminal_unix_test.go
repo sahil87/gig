@@ -3,6 +3,7 @@
 package menu
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -91,7 +92,7 @@ func TestTerminalRestoresAfterPanic(t *testing.T) {
 		keys     string
 		services Services
 	}{
-		{"in a model lookup", "m", Services{Models: func(string) ModelList { panic("model loader failed") }}},
+		{"in a model lookup", "m", Services{Models: func(context.Context, string) ModelList { panic("model loader failed") }}},
 		{"in a tab lookup", "l", Services{Tab: func(string) ([]Row, error) { panic("tab loader failed") }}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -636,4 +637,84 @@ func TestMenuOpensInSixtyColumns(t *testing.T) {
 	p.input.see(t, wantBareRosterHint)
 	p.bracketed(t, wantBareRosterHint)
 	p.restored(t)
+}
+
+// discoveryGone reports whether the process whose PID is in path has exited
+// and been reaped.
+func discoveryGone(t *testing.T, path string) bool {
+	t.Helper()
+	pid, err := strconv.Atoi(strings.TrimSpace(readFile(t, path)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return syscall.Kill(pid, 0) == syscall.ESRCH
+}
+
+func TestMenuExitStopsAnOutstandingModelLookup(t *testing.T) {
+	for _, tc := range []struct {
+		name, keys string
+		exit       int
+		launches   bool
+	}{
+		{"Ctrl-C while loading", "\x03", 130, false},
+		{"q after Escape", "\x1bq", 0, false},
+		{"Enter after Escape", "\x1b\r", 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFake(t)
+			pidFile, late := filepath.Join(t.TempDir(), "pid"), filepath.Join(t.TempDir(), "late")
+			modelCLI(t, f, fmt.Sprintf("echo $$ > %q\nsleep 2\necho late > %q", pidFile, late))
+			p := startMenu(t, f.opts("XDG_STATE_HOME="+t.TempDir()), menuWindow, -1)
+			p.opened(t)
+			p.input.keys(t, "m")
+			p.input.show(t, "loading")
+			for !exists(pidFile) {
+				time.Sleep(5 * time.Millisecond)
+			}
+			if rest, ok := strings.CutPrefix(tc.keys, "\x1b"); ok {
+				// Escape alone, or the terminal reads it with the next key as Alt.
+				p.input.keys(t, "\x1b")
+				p.input.show(t, "enter start")
+				p.input.keys(t, rest)
+			} else {
+				p.input.keys(t, tc.keys)
+			}
+			if got := p.wait().exit; got != tc.exit {
+				t.Fatalf("exit = %d, want %d", got, tc.exit)
+			}
+			if f.ran() != tc.launches {
+				t.Errorf("agent started = %v, want %v", f.ran(), tc.launches)
+			}
+			if !discoveryGone(t, pidFile) {
+				t.Error("the discovery process outlived gig")
+			}
+			if tc.name == "Ctrl-C while loading" {
+				time.Sleep(2500 * time.Millisecond)
+				if exists(late) {
+					t.Error("the discovery ran on after gig exited")
+				}
+			}
+			p.restored(t)
+		})
+	}
+}
+
+func TestMenuResizeToNoLines(t *testing.T) {
+	o := opts{home: t.TempDir(), dir: t.TempDir()}
+	want := runEnv(t, o)
+	p := startMenu(t, o, menuWindow, -1)
+	p.opened(t)
+	// Bubble Tea reports 24 lines for a window of none.
+	if err := pty.Setsize(p.input.slave, &pty.Winsize{Cols: 80, Rows: 0}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.cmd.Process.Signal(syscall.SIGWINCH); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.wait().exit; got != 0 {
+		t.Fatalf("exit = %d", got)
+	}
+	p.output.see(t, want.stdout)
+	p.input.see(t, wantBareRosterHint)
+	p.bracketed(t, "the menu needs a window of at least 60x18; this one is 80x0\n"+wantBareRosterHint)
 }

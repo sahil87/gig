@@ -336,3 +336,23 @@ func TestLegendWrapsInNarrowWindows(t *testing.T) {
 		mustContain(t, frame, "↑↓ pick", "type to filter", "enter choose", "esc back")
 	}
 }
+
+func TestLongCommonPresetKeepsItsDot(t *testing.T) {
+	preset := strings.Repeat("p", 64)
+	rows := fixtureRows()
+	for i := range rows {
+		rows[i].Preset = preset
+	}
+	s := New("test", rows, []string{preset})
+	s.Handle(KeyRight)
+	s.SetTab(preset, rows, "")
+	for _, width := range []int{60, 80} {
+		strip := s.Frame(width, false, nil)[2]
+		if !strings.Contains(strip, "…•]") {
+			t.Errorf("at %d columns the selected tab lost its dot: %q", width, strip)
+		}
+		if cells := render.DisplayWidth(strip); cells > width {
+			t.Errorf("at %d columns the tab strip is %d columns: %q", width, cells, strip)
+		}
+	}
+}

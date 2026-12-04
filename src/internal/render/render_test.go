@@ -105,8 +105,8 @@ func TestPresetLabel(t *testing.T) {
 		{resolve.Origin{}, "built-in"},
 	}
 	for _, c := range cases {
-		if got := presetLabel(c.origin); got != c.want {
-			t.Errorf("presetLabel(%+v) = %q, want %q", c.origin, got, c.want)
+		if got := PresetLabel(c.origin); got != c.want {
+			t.Errorf("PresetLabel(%+v) = %q, want %q", c.origin, got, c.want)
 		}
 	}
 }
