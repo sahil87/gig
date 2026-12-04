@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sahil87/gig/internal/clis"
+	"github.com/sahil87/gig/internal/proc"
 )
 
 // lookupEnv points the state dir and HOME at temp dirs and returns the state
@@ -300,4 +301,36 @@ func TestLookupStopsDiscoveryWhenItsContextEnds(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(state, "models", "slow.json")); err == nil {
 		t.Error("a cancelled discovery was cached")
 	}
+}
+
+func TestLookupStartsNoDiscoveryAfterItsReaperStopped(t *testing.T) {
+	lookupEnv(t)
+	path, counter := counted(t, twoModels)
+	reaper := &proc.Reaper{}
+	reaper.Stop(time.Second)
+	got := Lookup([]*clis.Definition{argvDef("x", []string{path}, "")}, Options{Reaper: reaper})[0]
+	if runs(counter) != 0 || got.Answered {
+		t.Errorf("discovery ran %d times after the reaper stopped: %+v", runs(counter), got)
+	}
+}
+
+func TestLookupCountsItsDiscoveryProcess(t *testing.T) {
+	lookupEnv(t)
+	slow := script(t, "sleep 1\n"+twoModels)
+	reaper := &proc.Reaper{}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		Lookup([]*clis.Definition{argvDef("slow", []string{slow}, "")}, Options{Context: ctx, Reaper: reaper})
+		close(done)
+	}()
+	time.Sleep(200 * time.Millisecond)
+	if reaper.Stop(50 * time.Millisecond) {
+		t.Error("Stop reported no process while discovery was running")
+	}
+	cancel()
+	if !reaper.Stop(time.Second) {
+		t.Error("the killed discovery process was not reaped within a second")
+	}
+	<-done
 }

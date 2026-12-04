@@ -1,14 +1,18 @@
 package menu
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/sahil87/gig/internal/clis"
 	"github.com/sahil87/gig/internal/render"
+	"github.com/sahil87/gig/internal/resolve"
 )
 
 func TestHereFrame(t *testing.T) {
@@ -358,4 +362,135 @@ func TestLongCommonPresetKeepsItsDot(t *testing.T) {
 			t.Errorf("at %d columns the tab strip is %d columns: %q", width, cells, strip)
 		}
 	}
+}
+
+var sgr = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+// longNames are the longest valid names, and a model id longer still.
+var longNames = struct{ role, preset, cli, hook, model string }{
+	strings.Repeat("r", 64), strings.Repeat("p", 64), strings.Repeat("c", 64), strings.Repeat("h", 64),
+	"vendor/" + strings.Repeat("m", 100),
+}
+
+func longRows(origin resolve.Origin) []Row {
+	n := longNames
+	return []Row{
+		{Decision: resolve.Decision{
+			Role: n.role, Preset: n.preset, CLI: n.cli, Model: n.model, Effort: "high",
+			Can:     clis.Can{Effort: []string{"low", "high"}},
+			Command: resolve.Command{Start: []string{n.cli, "--model", n.model, "--effort", "high"}},
+			Origin:  origin,
+		}},
+		{Decision: resolve.Decision{Role: "quick", Preset: n.preset, CLI: n.cli, Origin: origin,
+			Command: resolve.Command{Start: []string{n.cli}}}},
+	}
+}
+
+// TestRequiredFieldsSurviveLongNamesAtTheMinimumWidth renders every frame at
+// 60 columns with the longest names and checks that each line keeps the
+// fields it exists to show.
+func TestRequiredFieldsSurviveLongNamesAtTheMinimumWidth(t *testing.T) {
+	n := longNames
+	origins := []struct {
+		origin resolve.Origin
+		source string // the start of the preset line's source on the here tab
+	}{
+		{resolve.Origin{Preset: resolve.OriginHook, PresetHook: n.hook, PresetDetail: strings.Repeat("d", 64)}, "hook hhh"},
+		{resolve.Origin{Preset: resolve.OriginConfig}, "config"},
+		{resolve.Origin{Preset: resolve.OriginRepo, PresetPath: "/" + strings.Repeat("dir/", 30) + "gig.yaml"}, "repo /dir"},
+		{resolve.Origin{Preset: resolve.OriginBuiltin}, "built-in"},
+	}
+	for _, o := range origins {
+		for _, onPresetTab := range []bool{false, true} {
+			for _, color := range []bool{false, true} {
+				name := fmt.Sprintf("%s/preset tab %v/color %v", o.source, onPresetTab, color)
+				t.Run(name, func(t *testing.T) {
+					s := New(strings.Repeat("w", 64), longRows(o.origin), []string{n.preset})
+					source := o.source
+					if onPresetTab {
+						s.Handle(KeyRight)
+						s.SetTab(n.preset, longRows(resolve.Origin{Preset: resolve.OriginFlag}), "")
+						source = "--preset, this launch only"
+					}
+					frame := plainFrame(t, s, color)
+					wantLine(t, frame, 0, " gig · www")
+					if onPresetTab {
+						wantLine(t, frame, 2, "…•]")
+					} else {
+						wantLine(t, frame, 2, "[here]")
+					}
+					wantLine(t, frame, 4, "ROLE", "CLI", "MODEL", "EFFORT")
+					wantLine(t, frame, 5, "> rrr", "ccc", "vendor/", "high")
+					wantLine(t, frame, 6, "quick", "ccc", "-")
+					wantLine(t, frame, 8, " preset   ppp", source)
+					wantLine(t, frame, 9, " typed    gig rrr")
+					wantPrefixLine(t, frame, " runs     ccc")
+					for _, k := range []string{"↑↓ role", "←→ preset", "m model", "e effort", "x reset", "enter start", "q quit"} {
+						wantPrefixLine(t, frame, "", k)
+					}
+
+					s.Handle(KeyDown)
+					s.Handle('e') // the second row's CLI takes no effort level
+					wantPrefixLine(t, plainFrame(t, s, color), "", "takes no effort level")
+
+					s.Handle(KeyUp)
+					s.Handle('m')
+					s.SetModels(ModelList{Source: "the 24-hour cache", Models: []Model{
+						{ID: n.model, Label: strings.Repeat("Label ", 10), Default: true},
+						{ID: "vendor/" + strings.Repeat("o", 100), Label: "Other"},
+					}})
+					models := plainFrame(t, s, color)
+					wantLine(t, models, 0, " model for rrr", " on ccc", "2 models, from the 24-hour cache")
+					wantLine(t, models, 3, "> vendor/", "current", "the CLI's default")
+					wantLine(t, models, 4, "vendor/")
+				})
+			}
+		}
+	}
+}
+
+// plainFrame renders at 60 columns, checks every line fits, and returns the
+// lines without styles.
+func plainFrame(t *testing.T, s *State, color bool) []string {
+	t.Helper()
+	frame := s.Frame(MinWidth, color, nil)
+	for i, line := range frame {
+		frame[i] = sgr.ReplaceAllString(line, "")
+		if strings.Contains(frame[i], "\x1b") {
+			t.Errorf("line %d holds a raw escape: %q", i, line)
+		}
+		if cells := render.DisplayWidth(frame[i]); cells > MinWidth {
+			t.Errorf("line %d is %d columns: %q", i, cells, frame[i])
+		}
+	}
+	return frame
+}
+
+func wantLine(t *testing.T, frame []string, i int, want ...string) {
+	t.Helper()
+	for _, w := range want {
+		if i >= len(frame) || !strings.Contains(frame[i], w) {
+			t.Errorf("line %d lacks %q:\n%s", i, w, strings.Join(frame, "\n"))
+		}
+	}
+}
+
+// wantPrefixLine checks that some line starts with prefix and holds want.
+func wantPrefixLine(t *testing.T, frame []string, prefix string, want ...string) {
+	t.Helper()
+	for _, line := range frame {
+		if strings.HasPrefix(line, prefix) && allIn(line, want) {
+			return
+		}
+	}
+	t.Errorf("no line starts with %q and holds %q:\n%s", prefix, want, strings.Join(frame, "\n"))
+}
+
+func allIn(line string, want []string) bool {
+	for _, w := range want {
+		if !strings.Contains(line, w) {
+			return false
+		}
+	}
+	return true
 }

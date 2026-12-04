@@ -40,22 +40,22 @@ func TestMenuKeepsTheNormalScreen(t *testing.T) {
 			start, wide := pty.Winsize{Cols: 100, Rows: 30}, pty.Winsize{Cols: 120, Rows: 30}
 			p := startMenuWithPrefix(t, o, start, -1, tc.prefix)
 			p.opened(t)
-			p.input.keys(t, "j")
-			p.input.show(t, "typed    gig orchestrator")
+			p.input.Keys(t, "j")
+			p.input.Show(t, "typed    gig orchestrator")
 
 			// A resize within the eligible range repaints at the new width.
-			p.input.resize(t, wide.Cols, wide.Rows)
+			p.input.Resize(t, wide.Cols, wide.Rows)
 			if err := p.cmd.Process.Signal(syscall.SIGWINCH); err != nil {
 				t.Fatal(err)
 			}
-			p.input.show(t, " gig · "+dir)
-			p.input.keys(t, "q")
+			p.input.Show(t, " gig · "+dir)
+			p.input.Keys(t, "q")
 			if got := p.wait().exit; got != 0 {
 				t.Fatalf("exit = %d", got)
 			}
-			p.output.see(t, want.stdout)
-			p.input.see(t, wantBareRosterHint)
-			if got := p.output.text(); got != want.stdout {
+			p.output.See(t, want.stdout)
+			p.input.See(t, wantBareRosterHint)
+			if got := p.output.Text(); got != want.stdout {
 				t.Errorf("stdout = %q, want only the roster %q", got, want.stdout)
 			}
 			p.bracketed(t, wantBareRosterHint)
@@ -66,7 +66,7 @@ func TestMenuKeepsTheNormalScreen(t *testing.T) {
 			_, _ = reference.WriteString(strings.ReplaceAll(tc.prefix, "\n", "\r\n"))
 			reference.Resize(int(wide.Cols), int(wide.Rows))
 			_, _ = reference.WriteString(strings.ReplaceAll(wantBareRosterHint, "\n", "\r\n"))
-			if got, want := p.input.screen(), reference.String(); got != want {
+			if got, want := p.input.Screen(), reference.String(); got != want {
 				t.Errorf("normal screen after the menu:\n%s\nwant:\n%s", got, want)
 			}
 			p.restored(t)
