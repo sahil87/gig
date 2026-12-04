@@ -9,7 +9,6 @@ import (
 )
 
 const (
-	minWidth              = 80
 	fixedRows             = 13
 	visibleModels         = 9
 	pickerRowsBeforeCount = 13
@@ -22,27 +21,66 @@ const (
 	runsPrefix            = " runs     "
 	tableKeys             = " ↑↓ role   ←→ preset   m model   e effort   x reset   enter start   q quit"
 	pickerKeys            = " ↑↓ pick   type to filter   enter choose   esc back"
+	loadingKeys           = " esc back"
+	loadingText           = "loading models…"
 	highlightStyle        = "\x1b[7m"
 	accentStyle           = "\x1b[32m"
 	warningStyle          = "\x1b[33m"
 	resetStyle            = "\x1b[0m"
+	legendSeparator       = "   "
 )
+
+// MinWidth is the narrowest window the menu opens in, in columns.
+const MinWidth = 60
+
+// MinHeight is the number of lines the table needs in a window width
+// columns wide: the fixed lines, one per role, and one more when the key
+// legend wraps.
+func MinHeight(width, roles int) int {
+	return fixedRows + roles + len(legendLines(tableKeys, width)) - 1
+}
+
+// legendLines wraps a key legend between its keys when it is wider than the
+// window, so every key stays visible.
+func legendLines(keys string, width int) []string {
+	if render.DisplayWidth(keys) <= width {
+		return []string{keys}
+	}
+	var lines []string
+	line := ""
+	for _, key := range strings.Split(strings.TrimPrefix(keys, " "), legendSeparator) {
+		if line != "" && render.DisplayWidth(line+legendSeparator+key) > width {
+			lines = append(lines, line)
+			line = ""
+		}
+		if line == "" {
+			line = " " + key
+		} else {
+			line += legendSeparator + key
+		}
+	}
+	return append(lines, line)
+}
 
 var tableHeaders = []string{"ROLE", "CLI", "MODEL", "EFFORT"}
 
-// Frame returns explicitly broken lines for the current view. startArgv is
-// the resolver's preview for an override, or nil to use the unmodified row's argv.
+// spinnerFrames turn on the loading line while a model lookup runs.
+var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+
+// Frame returns explicitly broken lines, each at most width cells, for the
+// current view. startArgv is the resolver's preview for an override, or nil
+// to use the unmodified row's argv.
 func (s *State) Frame(width int, color bool, startArgv []string) []string {
-	// Leave one column free at the narrowest supported width so a terminal
-	// cannot rewrap a painted row while the menu still fits.
-	width = min(width, minWidth) - 1
 	var lines []string
-	if s.picker != nil {
+	switch {
+	case s.loading != nil:
+		lines = s.loadingFrame(width)
+	case s.picker != nil:
 		lines = s.modelFrame(width, color)
-	} else {
+	default:
 		lines = s.tableFrame(width, color, startArgv)
 	}
-	return append(lines, make([]string, max(0, fixedRows+len(s.tabs[0].rows)-len(lines)))...)
+	return append(lines, make([]string, max(0, MinHeight(width, len(s.tabs[0].rows))-len(lines)))...)
 }
 
 func (s *State) tableFrame(width int, color bool, startArgv []string) []string {
@@ -57,7 +95,8 @@ func (s *State) tableFrame(width int, color bool, startArgv []string) []string {
 	row, sel, ok := s.Current()
 	if !ok {
 		lines = append(lines, " "+render.ClipCell(render.EscapeCell(tab.message), width-1))
-		return append(lines, "", tableKeys, "")
+		lines = append(lines, "")
+		return append(append(lines, legendLines(tableKeys, width)...), "")
 	}
 	if startArgv == nil {
 		startArgv = row.Command.Start
@@ -73,7 +112,8 @@ func (s *State) tableFrame(width int, color bool, startArgv []string) []string {
 	}
 	lines = append(lines, "", render.ClipCell(" preset   "+render.EscapeCell(row.Preset+"   "+source), width))
 	lines = append(lines, typedLines(row, sel, width)...)
-	return append(lines, runsPrefix+first, continuation, "", tableKeys,
+	lines = append(lines, runsPrefix+first, continuation, "")
+	return append(append(lines, legendLines(tableKeys, width)...),
 		style(color, warningStyle, render.ClipCell(render.EscapeCell(s.message), width)))
 }
 
@@ -302,13 +342,31 @@ func style(color bool, code, text string) string {
 	return code + text + resetStyle
 }
 
+// modelHeader names the role and CLI whose models are listed, then tail. The
+// role and the CLI are clipped separately, so tail always shows.
+func modelHeader(row Row, tail string, width int) string {
+	const lead, join = " model for ", " on "
+	role, cli := render.EscapeCell(row.Role), render.EscapeCell(row.CLI)
+	room := width - len(lead) - len(join) - render.DisplayWidth(tail)
+	cliWidth := min(render.DisplayWidth(cli), max(room/2, room-render.DisplayWidth(role)))
+	header := lead + render.ClipCell(role, room-cliWidth) + join + render.ClipCell(cli, cliWidth) + tail
+	return render.ClipCell(header, width)
+}
+
+// loadingFrame stands where the model list will be while its lookup runs.
+func (s *State) loadingFrame(width int) []string {
+	row, _, _ := s.Current()
+	spinner := spinnerFrames[s.loading.spin%len(spinnerFrames)]
+	lines := []string{modelHeader(row, "", width), "", "", rowPrefix + spinner + " " + loadingText}
+	lines = append(lines, make([]string, pickerRowsBeforeCount-len(lines))...)
+	return append(append(lines, "", ""), legendLines(loadingKeys, width)...)
+}
+
 func (s *State) modelFrame(width int, color bool) []string {
 	p := s.picker
 	row, sel, _ := s.Current()
-	header := fmt.Sprintf(" model for %s on %s   %d models, from %s", row.Role, row.CLI,
-		len(p.answer.Models), p.answer.Source)
 	lines := []string{
-		render.ClipCell(render.EscapeCell(header), width),
+		modelHeader(row, fmt.Sprintf("   %d models, from %s", len(p.answer.Models), p.answer.Source), width),
 		" filter: " + render.ClipCell(p.filter, width-len(" filter: _")) + "_",
 		"",
 	}
@@ -323,7 +381,8 @@ func (s *State) modelFrame(width int, color bool) []string {
 	if rest := len(p.matches) - end; rest > 0 {
 		below = fmt.Sprintf("   %d more below", rest)
 	}
-	return append(lines, below, style(color, warningStyle, render.ClipCell(render.EscapeCell(p.answer.Warning), width)), pickerKeys)
+	lines = append(lines, below, style(color, warningStyle, render.ClipCell(render.EscapeCell(p.answer.Warning), width)))
+	return append(lines, legendLines(pickerKeys, width)...)
 }
 
 func (p *picker) modelRows(start, end, width int, current string, color bool) []string {

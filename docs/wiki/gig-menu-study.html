@@ -83,7 +83,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 <main>
   <header>
     <h1>gig menu study</h1>
-    <p class="lede">What a bare <code>gig</code> should show on a terminal: a menu that picks the role to start, with presets across and roles down. Written against <code>b52655e</code>. The five recommendations were accepted on 3 December 2026 and implemented in change <code>4z12</code>.</p>
+    <p class="lede">What a bare <code>gig</code> should show on a terminal: a menu that picks the role to start, with presets across and roles down. Written against <code>b52655e</code>. The five recommendations were accepted on 3 December 2026 and implemented in change <code>4z12</code>. On 4 December 2026, after four reviews of the inline renderer failed on screen cleanup, the user changed Decision 5: the menu is drawn by Bubble Tea on the alternate screen.</p>
     <p class="lede">This amends step U1 of the <a href="gig-usability-study.html">usability study</a> and makes bare <code>gig</code> respond to the terminal.</p>
   </header>
 
@@ -165,7 +165,7 @@ worker         codex gpt-6.2-sol  claude sonnet   codex gpt-6-astra  kimi -
 review         codex gpt-6.2-as…  claude opus     codex gpt-5.6-sol  kimi -
 quick          kimi openrouter/…  claude sonnet   codex gpt-5.6-lu…  kimi -</pre></label>
       <label class="opt"><input type="radio" name="q1"><span class="ot">A numbered list and a typed answer</span>
-        <span class="od">What <code>wt go</code> does. No raw terminal mode and no new dependency. It can pick a role and nothing else: no presets, no model.</span></label>
+        <span class="od">What <code>wt go</code> falls back to when stdin or stdout is not a terminal; on a terminal <code>wt go</code> is an arrow-key menu drawn inline by wt's own code over <code>golang.org/x/term</code>. No raw terminal mode and no new dependency. It can pick a role and nothing else: no presets, no model.</span></label>
     </div>
   </section>
 
@@ -220,11 +220,12 @@ quick          kimi openrouter/…  claude sonnet   codex gpt-5.6-lu…  kimi -<
       <span class="num">Decision 5</span>
       <h2>How is it built?</h2>
       <p class="why"><code>go.mod</code> has two dependencies today: cobra and yaml. Releases are Linux and macOS only, and <code>start</code> already uses <code>syscall.Exec</code>.</p>
+      <p class="why"><b>Decided 4 December 2026: Bubble Tea, on the alternate screen.</b> The recommended renderer was built and drew the menu inline below the prompt. Four reviews found that its cleanup left the screen wrong when the window was resized or narrowed. The user chose between Bubble Tea and gig's own driver on the alternate screen, and took Bubble Tea: binary size does not matter, the experience at the terminal does. The pure state machine, the frames and the shared column-width code stay; Bubble Tea owns raw mode, keys, resize, repainting and restoring the terminal.</p>
     </div>
     <div class="opts" data-q="Build">
-      <label class="opt"><input type="radio" name="q5" checked><span class="ot">Its own renderer over <code>golang.org/x/term</code> <span class="rec">Recommended</span></span>
+      <label class="opt"><input type="radio" name="q5"><span class="ot">Its own renderer over <code>golang.org/x/term</code> <span class="rec">Recommended</span></span>
         <span class="od">One small dependency for raw mode and terminal size. The menu is a pure function from state and a key to the next state, and from state to a frame of text, in <code>src/internal/menu</code>. That part tests without a terminal. The column-width code in <code>internal/render</code> is reused. The cost is writing the key parser and the redraw by hand.</span></label>
-      <label class="opt"><input type="radio" name="q5"><span class="ot">Bubble Tea</span>
+      <label class="opt"><input type="radio" name="q5" checked><span class="ot">Bubble Tea, on the alternate screen <span class="rec">Chosen 4 December</span></span>
         <span class="od">The usual Go library for this. Input parsing, resize and lists come ready. It adds a dependency tree of a dozen or so modules (from memory, not checked today) to a binary that has two. Worth it if the menu grows past one screen.</span></label>
       <label class="opt"><input type="radio" name="q5"><span class="ot"><code>fzf</code>, as <code>hop</code> does</span>
         <span class="od">A good list with a filter and a preview, and nothing to build. It has one axis, so presets across would be a reload binding at best, and the menu would be missing wherever <code>fzf</code> is.</span></label>
@@ -248,7 +249,7 @@ quick          kimi openrouter/…  claude sonnet   codex gpt-5.6-lu…  kimi -<
     <div class="tw"><table>
       <thead><tr><th>Situation</th><th>A bare <code>gig</code> does</th></tr></thead>
       <tbody>
-        <tr><td>stdin, stdout and stderr are all a terminal</td><td>The menu, drawn on stderr below the prompt. Scrollback is kept</td></tr>
+        <tr><td>stdin, stdout and stderr are all a terminal</td><td>The menu, drawn on stderr on the alternate screen. The screen you had comes back when it closes</td></tr>
         <tr><td>Any of the three is a pipe or a file: <code>gig | less</code>, <code>$(gig)</code>, a tool</td><td>The plain roster on stdout, exit 0, as today</td></tr>
         <tr><td><code>TERM=dumb</code>, or the window is too small for the frame</td><td>The plain roster</td></tr>
         <tr><td><code>NO_COLOR</code> is set</td><td>The menu without color. The cursor is a <code>&gt;</code>, the selected tab is in brackets, changes carry a <code>*</code></td></tr>
@@ -287,7 +288,7 @@ quick          kimi openrouter/…  claude sonnet   codex gpt-5.6-lu…  kimi -<
       <ul>
         <li><b>Tests need a pseudo-terminal.</b> The state and the frames test as plain functions. The terminal rule, the keys reaching the binary and the launch need a pty in the test suite: a test-only dependency, or a few lines over <code>/dev/ptmx</code>. CI runs on Ubuntu only, so the macOS side is tested by hand.</li>
         <li><b>The terminal must be put back before the launch.</b> <code>start</code> replaces gig with the agent, so nothing runs after it. The menu has to erase itself and leave raw mode first, and do the same on Ctrl-C and on a crash.</li>
-        <li>Shrinking the window below the menu’s minimum size can leave menu rows behind because an inline menu cannot erase rows the terminal has already scrolled into history.</li>
+        <li><b>Shrinking the window below the menu’s minimum size closes it,</b> as <code>q</code> does: the roster and the hint, exit 0, and no agent starts, even if Enter arrives right after the resize. A line on stderr says which size the menu needs (at least 60 columns since 4 December; the key legend wraps below 74).</li>
         <li><b>An agent in a real terminal can meet the menu.</b> Most agent shells have no terminal on stdin and get the roster. One that does would wait at the menu. The skill page has to say <code>gig who --all</code>.</li>
         <li><b><code>gig</code>, Enter, Enter starts <code>session</code></b> with permission prompts off, because the cursor starts on the first row. The command is on screen before the second Enter. A first row that starts nothing would remove this and cost one more keypress on every launch.</li>
         <li><b>The first frame waits for the hooks.</b> The roster took 112 ms here with the hexokit hook answering five times; a preset tab took 8 ms. One run each. A hook at its 300 ms limit would hold the first frame for 1.5 s, as it holds the roster today.</li>
@@ -305,7 +306,7 @@ quick          kimi openrouter/…  claude sonnet   codex gpt-5.6-lu…  kimi -<
       <thead><tr><th>Tool</th><th>With no arguments</th><th>Without a terminal</th></tr></thead>
       <tbody>
         <tr><td class="r">hop</td><td>An <code>fzf</code> picker over every repo. Cancel exits 130</td><td>Exits 3 with a hint to name the repo</td></tr>
-        <tr><td class="r">wt go</td><td>A numbered list of worktrees and a typed answer</td><td><code>--non-interactive</code> requires a name. Run with a piped stdin on 3 December, it still printed its list</td></tr>
+        <tr><td class="r">wt go</td><td>An arrow-key menu drawn inline by wt's own code over <code>golang.org/x/term</code>. A numbered list and a typed answer is its fallback when stdin or stdout is not a terminal</td><td><code>--non-interactive</code> requires a name. Run with a piped stdin on 3 December, it still printed its list</td></tr>
         <tr><td class="r">gig</td><td>The menu</td><td>The roster, exit 0. No flag needed and nothing to fail</td></tr>
       </tbody>
     </table></div>
@@ -320,7 +321,7 @@ quick          kimi openrouter/…  claude sonnet   codex gpt-5.6-lu…  kimi -<
         <li><b>Running headless from the menu.</b> <code>gig run</code> needs a prompt, and a prompt box is a second program.</li>
         <li><b>Rows for agents that cannot start.</b> Worth having, not in the first cut: the menu could run the checks <code>start</code> runs (binary on <code>PATH</code>, key variable set) and grey the row with the reason. <code>agy</code> is not installed here and no preset here uses it.</li>
         <li><b>A setting or variable that turns the menu off.</b> The config-home standard bans preferences in the environment, and a scope stores only a preset name. <code>gig who --all</code> is the plain form.</li>
-        <li><b>The full-screen alternate buffer and the mouse.</b> The menu is 18 lines; drawing it under the prompt keeps what was on screen.</li>
+        <li><b>The mouse.</b> Every control is a key, and a menu that took the mouse would take the clicks the terminal uses to select text.</li>
       </ul>
     </div>
   </section>

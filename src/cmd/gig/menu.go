@@ -20,15 +20,24 @@ func runBare(cmd *cobra.Command, bare bool) error {
 
 	result := menu.Result{PrintRoster: true}
 	if bare {
-		if tty := menu.OpenTerminal(cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr(), len(entries)); tty != nil {
+		tty, tooSmall := menu.OpenTerminal(cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr(), len(entries))
+		if tty != nil {
 			result, err = runRoleMenu(cmd, tty, lookup, entries)
 			if err != nil {
 				return err
 			}
+		} else if tooSmall != nil {
+			result.TooSmall = tooSmall
 		}
 	}
 	if result.Selection != nil {
 		return startRole(cmd, &lookupRequest{flags: result.Selection.Flags}, result.Selection.Role, nil)
+	}
+	if result.TooSmall != nil {
+		// Say why there is no menu on a terminal that could show one.
+		if _, err := fmt.Fprintln(cmd.ErrOrStderr(), result.TooSmall.Error()); err != nil {
+			return err
+		}
 	}
 	if result.PrintRoster {
 		if err := printRoster(cmd, entries); err != nil {
@@ -57,7 +66,7 @@ func runRoleMenu(cmd *cobra.Command, tty *menu.Terminal, lookup *loadedLookup, h
 	state := menu.New(filepath.Base(lookup.cwd), rows(here), lookup.presets.Names())
 	return tty.Run(state, menu.Services{
 		Tab: func(preset string) ([]menu.Row, error) {
-			entries, _, err := lookup.roster(resolve.Flags{Preset: preset})
+			entries, _, err := lookup.rosterEntries(resolve.Flags{Preset: preset})
 			if err != nil {
 				return nil, err
 			}

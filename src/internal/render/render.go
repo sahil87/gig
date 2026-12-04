@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/mattn/go-runewidth"
 	"gopkg.in/yaml.v3"
 
 	"github.com/sahil87/gig/internal/clis"
@@ -249,11 +250,9 @@ func Doctor(report doctor.Report) string {
 	rows := make([][]string, 0, len(report.Checks))
 	counts := make(map[doctor.Status]int)
 	for _, c := range report.Checks {
-		rows = append(rows, []string{strings.ToUpper(string(c.Status)), doctorCheckLabel(c.Name), escapeCell(c.Detail)})
+		rows = append(rows, []string{strings.ToUpper(string(c.Status)), doctorCheckLabel(c.Name), EscapeCell(c.Detail)})
 		counts[c.Status]++
 	}
-	nameW += ColumnGap
-	srcW += ColumnGap
 	var b strings.Builder
 	b.WriteString(columns(nil, rows))
 	fmt.Fprintf(&b, "%d checks: %d ok, %d warn, %d fail\n", len(rows), counts[doctor.OK], counts[doctor.Warn], counts[doctor.Fail])
@@ -265,7 +264,7 @@ func Doctor(report doctor.Report) string {
 			if source.Used {
 				mark = defaultMark
 			}
-			rows = append(rows, []string{mark, escapeCell(doctorSourceLabel(source)), escapeCell(source.Outcome)})
+			rows = append(rows, []string{mark, EscapeCell(doctorSourceLabel(source)), EscapeCell(source.Outcome)})
 		}
 		b.WriteString(columns(nil, rows))
 	}
@@ -383,9 +382,15 @@ func HookList(list []hooks.Hook) string {
 // columns lays out a header and rows, padding each column except the last to
 // its widest display width plus ColumnGap.
 func columns(header []string, rows [][]string) string {
-	widths := ColumnWidths(header, rows)
+	if header != nil {
+		rows = append([][]string{header}, rows...)
+	}
+	if len(rows) == 0 {
+		return ""
+	}
+	widths := ColumnWidths(nil, rows)
 	var b strings.Builder
-	for _, r := range append([][]string{header}, rows...) {
+	for _, r := range rows {
 		var line strings.Builder
 		for i, cell := range r[:len(r)-1] {
 			line.WriteString(PadCell(cell, widths[i]+ColumnGap))
@@ -397,10 +402,17 @@ func columns(header []string, rows [][]string) string {
 	return b.String()
 }
 
-// ColumnWidths returns each column's maximum display width.
+// ColumnWidths returns each column's maximum display width. A nil header
+// measures the rows alone.
 func ColumnWidths(header []string, rows [][]string) []int {
-	widths := make([]int, len(header))
-	for _, row := range append([][]string{header}, rows...) {
+	if header != nil {
+		rows = append([][]string{header}, rows...)
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	widths := make([]int, len(rows[0]))
+	for _, row := range rows {
 		for i, cell := range row {
 			widths[i] = max(widths[i], DisplayWidth(cell))
 		}
@@ -446,38 +458,23 @@ func DisplayWidth(s string) int {
 	return width
 }
 
+// wideRunes decides which runes take two cells, as Bubble Tea's renderer
+// does by default: go-runewidth's East Asian Wide and Fullwidth data, with
+// ambiguous-width runes narrow. The menu and the terminal then agree on its
+// frame. Unlike the renderer, it reads no environment variable.
+var wideRunes = &runewidth.Condition{EastAsianWidth: false, StrictEmojiNeutral: true}
+
 func runeWidth(r rune) int {
 	switch {
 	case unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf),
 		r >= 0x1160 && r <= 0x11ff, // Hangul medial and final jamo
 		r >= 0xd7b0 && r <= 0xd7ff: // Hangul medial and final jamo extension
 		return 0
-	case isWideRune(r):
+	case wideRunes.RuneWidth(r) == 2:
 		return 2
 	default:
 		return 1
 	}
-}
-
-func isWideRune(r rune) bool {
-	switch {
-	case r >= 0x1100 && r <= 0x115f, // Hangul leading jamo
-		r == 0x2329 || r == 0x232a,                             // Angle brackets
-		r >= 0x2e80 && r <= 0xa4cf && r != 0x303f,              // CJK, kana and Yi
-		r >= 0xa960 && r <= 0xa97c,                             // Hangul leading jamo extension
-		r >= 0xac00 && r <= 0xd7a3,                             // Hangul syllables
-		r >= 0xf900 && r <= 0xfaff,                             // CJK compatibility ideographs
-		r >= 0xfe10 && r <= 0xfe19,                             // Vertical punctuation
-		r >= 0xfe30 && r <= 0xfe6f,                             // CJK compatibility and small forms
-		r >= 0xff01 && r <= 0xff60, r >= 0xffe0 && r <= 0xffe6, // Fullwidth forms
-		r >= 0x16fe0 && r <= 0x18dff, // Historic East Asian ideographs
-		r >= 0x1aff0 && r <= 0x1b2ff, // Supplementary kana
-		r >= 0x1f200 && r <= 0x1f2ff, // Enclosed ideographic supplement
-		r >= 0x1f300 && r <= 0x1faff, // Emoji blocks
-		r >= 0x20000 && r <= 0x3fffd: // Supplementary CJK ideographs
-		return true
-	}
-	return false
 }
 
 // ModelLine is one row of `gig models`: a model of one CLI.

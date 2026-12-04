@@ -7,7 +7,7 @@
 
 ### CLI: Terminal eligibility and plain roster
 
-**R1.** Bare `gig` SHALL resolve the same roster as `gig who --all` before opening the terminal. It SHALL show an inline menu on stderr only when all three streams are terminals, TERM describes a usable terminal, and the window fits the menu. Pipes, files, dumb or unset TERM, and small windows SHALL receive the existing roster and hint. Roster errors and explicit commands SHALL retain their current output and exit codes.
+**R1.** Bare `gig` SHALL resolve the same roster as `gig who --all` before opening the terminal. It SHALL show an inline menu on stderr only when all three streams are terminals, TERM describes a usable terminal, and the window fits the menu. Pipes, files, dumb or unset TERM, and small windows SHALL receive the existing roster and hint. Roster errors and explicit commands SHALL retain their current output and exit codes. *(Added 4 December 2026, after the user ran the menu in a 75-column pane and got the roster with no explanation.)* The minimum width SHALL be 60 columns, not 80: the frame already fits its columns, tabs and `runs` lines to the window, and the key legend SHALL wrap onto a second line when the window is narrower than the legend, with the minimum height counting that extra line. When all three streams are terminals and `TERM` is usable but the window is below the minimum, gig SHALL say so on stderr, before the roster's hint line, as `the menu needs a window of at least <W>x<H>; this one is <w>x<h>`, with the minimum that applies and the measured size; the same line is printed when a resize closes an open menu. Off a terminal, and under a dumb or unset `TERM`, stdout and stderr are unchanged.
 
 - **GIVEN** a terminal on stdin and stderr and a pipe on stdout
 - **WHEN** bare `gig` runs
@@ -23,7 +23,7 @@
 
 ### CLI: Frames and command preview
 
-**R3.** The menu SHALL share the roster's cell escaping, display widths and preset source labels. It SHALL show scrolling tabs, a common-preset dot only when all `here` rows agree, a four-column table, the detail strip, keys and messages. Colors SHALL mark changed preset cells and launch overrides, and `NO_COLOR` SHALL preserve brackets, cursor and asterisks. The model picker SHALL show its source, filter, current and default tags, and count below. The `typed` command SHALL be shell-quoted and use explicit `start` when shorthand is unavailable. The `runs` preview SHALL use the resolver's start argv and at most two lines.
+**R3.** The menu SHALL share the roster's cell escaping, display widths and preset source labels. It SHALL show scrolling tabs, a common-preset dot only when all `here` rows agree, a four-column table, the detail strip, keys and messages. Colors SHALL mark changed preset cells and launch overrides, and `NO_COLOR` SHALL preserve brackets, cursor and asterisks. The model picker SHALL show its source, filter, current and default tags, and count below. The `typed` command SHALL be shell-quoted and use explicit `start` when shorthand is unavailable. The `runs` preview SHALL use the resolver's start argv and at most two lines. *(Added 4 December 2026.)* The one width function the roster and the menu share in `src/internal/render` SHALL count East Asian Wide and emoji-presentation symbols outside its present ranges, such as U+2615, as two cells; delegating to the grapheme-width package that arrives with Bubble Tea or extending the table are both acceptable, and a pinned width test changes only where it contradicts Unicode's East Asian Width data. The model list header SHALL keep the CLI, the model count and the source visible for any valid role name, by bounding the role and CLI fields separately.
 
 - **GIVEN** a colored preset tab with a changed CLI and an overridden model
 - **WHEN** the menu draws this role
@@ -31,25 +31,25 @@
 
 ### CLI: Inline terminal lifecycle
 
-**R4.** *(revised in rework cycle 3; three reviews failed on resize cleanup, so the promise is narrowed to what an inline menu can keep)* The Unix terminal driver SHALL use `golang.org/x/term` for terminal detection, size and raw mode. It SHALL parse fragmented arrows and UTF-8 input, and restore mode and cursor before returning to print or exec, including on panic and catchable stop signals. Ctrl-C SHALL print the roster and hint with exit 130, while table `q` and Esc SHALL do so with exit 0. Its drawing SHALL obey these rules:
+**R4.** *(replaced on 4 December 2026 by the user's decision, after four reviews of the hand-written inline driver failed: the menu is drawn by Bubble Tea on the alternate screen. This supersedes the inline rules R4a–R4e of rework cycle 3.)*
 
-- **R4a. Fixed frame width.** Every line the menu writes SHALL be at most one column narrower than the minimum menu width (79 columns for the 80-column minimum), however wide the window is, and SHALL end with an explicit line end, never relying on the terminal's automatic wrap. No resize that leaves the window at or above the minimum size can then make the terminal rewrap a menu row. The minimum height SHALL be large enough that painting a frame never scrolls a menu row off the visible screen.
-- **R4b. Erase only menu rows.** Redraw and exit SHALL erase exactly the rows the menu last painted, row by row, and SHALL NOT erase to the end of the screen. Text below the menu that the menu never covered SHALL survive navigation and quit, as text above it does.
-- **R4c. Size before keys.** After input arrives and before a key is acted on, the driver SHALL read the current window size. When it is below the minimum the key SHALL be discarded and the menu SHALL fall back as in R4e. Enter in particular SHALL NOT start an agent in an undersized window.
-- **R4d. Resize at or above the minimum** SHALL redraw the menu in place, with shell output above and below it intact and no menu row left behind after quit.
-- **R4e. Resize below the minimum (accepted limitation).** By the time gig learns of the resize, the terminal has already rewrapped the menu's rows or scrolled some into history, and no inline program can erase rows in history. On this path the driver SHALL print the roster and hint and exit 0 with no agent started, and SHALL NOT erase any row it did not paint; where it cannot tell, it erases less. Stale menu rows MAY remain above the roster in this one case. This is the recorded cost of drawing inline instead of on the alternate screen, which the design set aside.
+- **R4a. Bubble Tea owns the terminal.** Raw mode, key decoding, resize events, repainting and restoring the terminal SHALL be done by `github.com/charmbracelet/bubbletea`. The pure state machine (`src/internal/menu/state.go`) and the frame text (`src/internal/menu/frame.go`) remain the source of behavior and layout: the Bubble Tea model's `Update` maps key messages onto the existing key actions and its `View` returns the frame. The hand-written driver this replaces (the raw-mode read loop, the escape-sequence key parser, cursor-up and erase arithmetic, the parked cursor, the 79-column cap) SHALL be deleted, not kept beside the new one. `golang.org/x/term` MAY remain for the eligibility check.
+- **R4b. Alternate screen, on stderr.** The menu SHALL run on the terminal's alternate screen, drawing on stderr and reading stdin. Every byte the menu draws SHALL fall between entering and leaving the alternate screen, so the normal screen (the text above and below the prompt, and the line the cursor is on) is exactly as it was when the menu closes. stdout SHALL receive nothing while the menu is up.
+- **R4c. Exit paths.** Table `q` and Esc SHALL leave the alternate screen, restore the terminal, then print the roster on stdout and the hint on stderr, exit 0. Ctrl-C SHALL do the same with exit 130. Enter SHALL leave the alternate screen and restore the terminal completely (cooked mode, cursor visible) before the launch replaces gig, so the agent observes the original terminal mode and gig's PID. A catchable stop signal SHALL restore the terminal and exit 128 plus the signal number. A panic SHALL NOT leave the terminal in raw mode or on the alternate screen.
+- **R4d. Size.** Eligibility is unchanged (R1). The frame SHALL use the current window width (the 79-column cap is removed). A resize SHALL repaint at the new size. A resize below the minimum SHALL close the menu as `q` does (roster, hint, exit 0) and start no agent, including when Enter arrives immediately after the resize: the size in force is checked before a key acts.
+- **R4e. The model list does not freeze the menu.** Pressing `m` SHALL start the model lookup as a Bubble Tea command and return at once. While it runs, the list SHALL show a loading line with a spinner; Esc (back to the table) and Ctrl-C SHALL work during loading, and a result that arrives after the user went back SHALL be dropped. Sources, warnings and the empty case are unchanged.
+
+- **GIVEN** a terminal with a marker line above the prompt and another below it
+- **WHEN** bare `gig` opens the menu, the cursor is moved, the window is resized within the eligible range, and `q` is pressed
+- **THEN** stderr shows the alternate screen entered before any menu text and left before the hint, both markers are intact on the normal screen, stdout holds only the roster, and the exit code is 0.
 
 - **GIVEN** a running menu with a fake agent selected
 - **WHEN** Enter is pressed
-- **THEN** the menu is erased and the fake agent observes the original terminal mode and gig's PID.
+- **THEN** the alternate screen is left and the fake agent observes the original terminal mode and gig's PID.
 
-- **GIVEN** a menu open in a 100×24 window with a marker line above it and another below it
-- **WHEN** the window is resized to 80×24, a key moves the cursor, and `q` is pressed
-- **THEN** both marker lines are intact, no menu row remains on the screen or in its history, and the roster and hint follow.
-
-- **GIVEN** a menu open in a 100×24 window
-- **WHEN** the window is resized to 79×17 and Enter arrives 3 ms later
-- **THEN** no agent starts, the roster and hint are printed, the exit code is 0, and no row the menu did not paint has been erased; stale menu rows are permitted.
+- **GIVEN** a model lookup that takes two seconds
+- **WHEN** `m` is pressed and Esc follows within half a second
+- **THEN** the table is shown again at once, and the late result changes nothing.
 
 ### CLI: Shared lookup, launch and model discovery
 
@@ -77,10 +77,10 @@
 ### Phase 2: Core implementation
 
 - [x] T002 Implement the pure menu state and key actions in `src/internal/menu/state.go`. <!-- R2 --> <!-- rework: cycle 2: an empty entry in can.effort makes later efforts unreachable (state.go:200) -->
-- [x] T003 Implement table and model frames in `src/internal/menu/frame.go` using shared widths and escaping in `src/internal/render/render.go`. <!-- R3 --> <!-- rework: cycle 2: QuoteTerminalArg leaves a leading "=" unquoted, which zsh expands (render.go:63) -->
-- [x] T004 Implement terminal eligibility, key decoding and inline cleanup in `src/internal/menu/terminal_unix.go` and `src/internal/menu/keys.go`, with x/term in `src/go.mod`. <!-- R4 --> <!-- rework: cycle 3 (requirements revised): implement R4a-R4e; fixed 79-column lines, row-by-row erase, size check before every key, best-effort fallback below the minimum -->
+- [x] T003 Implement table and model frames in `src/internal/menu/frame.go` using shared widths and escaping in `src/internal/render/render.go`. <!-- R3 --> <!-- rework: 4 Dec: width of East Asian Wide and emoji symbols (render.go width function); model list header keeps CLI, count and source with a 64-character role (frame.go) -->
+- [x] T004 Implement terminal eligibility, key decoding and inline cleanup in `src/internal/menu/terminal_unix.go` and `src/internal/menu/keys.go`, with x/term in `src/go.mod`. <!-- R4 --> <!-- rework: 4 Dec (requirements replaced): reimplement the terminal layer on Bubble Tea and the alternate screen per R4a-R4e; delete the hand-written driver -->
 
-- [x] T007 Tests first for revised R4, committed before the fix: a terminal model with a finite height, scrollback and rewrap-on-narrow in `src/internal/menu/terminal_unix_test.go` and the PTY tests in `src/cmd/gig/menu_test.go`, covering R4a (no painted line wider than 79 columns at any window width), R4b (a marker below the menu survives navigation and quit), R4c (Enter 3 ms after a resize to 79×17 starts no agent), R4d (100×18 to 80×18 and 100×24 to 80×24: no menu row on screen or in history after quit) and R4e (100×24 to 36×24: markers intact, roster and hint, exit 0; do not assert that no menu row remains). <!-- R4 -->
+- [x] T007 Tests first for the replaced R4 and the R3 additions, committed before the code: unit tests for the Bubble Tea model in `src/internal/menu` (key message to action, window-size message, the loading state and a dropped late result) and PTY tests in `src/cmd/gig/menu_test.go` (alternate screen entered before any menu text and left before roster, hint or launch; no menu text outside it; nothing on stdout while the menu is up; exit codes for `q`, Esc, Ctrl-C and a stop signal; the fake agent sees cooked mode and gig's PID; a resize below the minimum, with and without an immediate Enter, starts no agent; a slow model lookup does not block Esc). Remove the tests that pinned the inline driver (79-column lines, row-by-row erase, the finite-height scrollback model). Add width cases for U+2615 and the 64-character role header. <!-- R4 --> <!-- rework: 4 Dec: rewritten for Bubble Tea on the alternate screen -->
 
 ### Phase 3: Integration
 
@@ -90,7 +90,9 @@
 
 - [x] T006 Update help in `src/cmd/gig/main.go`, the `README.md`, canonical `docs/site/skill.md` and its embedded copy, `docs/wiki/gig-menu-study.html`, `docs/specs/index.md` and `fab/plans/sahil/26-12-03-gig-quality-of-life.md`. Run the full test suite and build. <!-- R6 -->
 
-- [x] T008 Record the R4e limitation in one sentence in the "What it costs" list of `docs/wiki/gig-menu-study.html`: shrinking the window below the minimum while the menu is open can leave menu rows behind, because an inline menu cannot erase rows the terminal has already scrolled into history. <!-- R6 -->
+- [x] T008 Documents for the 4 December decision. In `docs/wiki/gig-menu-study.html`: record under Decision 5 and in the lede that on 4 December 2026 the user chose Bubble Tea on the alternate screen after four reviews of the inline driver failed; move "the alternate screen" out of "Considered and set aside" (the mouse stays set aside); replace the sentence about menu rows left behind below the minimum size, which no longer applies; correct the `wt go` row and Decision 1's third option: on a terminal `wt go` is an arrow-key menu drawn inline by wt's own code over `golang.org/x/term`, and the numbered list with a typed answer is only its fallback when stdin or stdout is not a terminal. In `README.md` and `docs/site/skill.md` (then `just sync-skill`), fix any wording that says the menu is drawn inline or below the prompt. <!-- R6 --> <!-- rework: 4 Dec -->
+
+- [x] T009 Window size, tests first: lower the minimum width to 60 columns; wrap the key legend onto a second line when it does not fit, in both the table and the model list, and count that line in the minimum height; print `the menu needs a window of at least <W>x<H>; this one is <w>x<h>` on stderr before the hint line when the menu is refused or closed for size on an otherwise eligible terminal. Update the tests that pinned 80 columns. Mention the minimum size in the root help or the README where the menu is described. <!-- R1 -->
 
 ## Acceptance
 
@@ -98,13 +100,15 @@
 
 - [x] A-001 R1: Only an eligible, error-free bare invocation enters the menu.
 - [x] A-002 R2: Table navigation and model and effort choices obey the specified keys and lifetimes.
-- [ ] A-003 R3: Frames show the required cues and command previews within the terminal width. The first paint can leave old text attached to the typed command. A 64-character role also pushes the model count and source out of the picker header.
-- [ ] A-004 R4: The terminal is restored on every exit path, and redraw and exit erase only the rows the menu painted (R4b): text above and below the menu survives navigation and quit. In tmux, a height change from 32 to 18 rows caused cleanup to erase a marker above the frame. On a shared terminal, a wrapped quit roster also overwrote a marker below the frame.
+- [ ] A-003 R3: Frames show the required cues and command previews within the terminal width; wide symbols such as U+2615 are measured as two cells; the model list header keeps the CLI, count and source visible for a 64-character role.
+- [ ] A-004 R4: The menu is drawn by Bubble Tea on the alternate screen on stderr; the normal screen is unchanged after the menu closes and the terminal is restored on every exit path (R4a-R4c).
 - [x] A-005 R5: The menu uses the shared roster, start, and on-demand model paths.
 - [x] A-006 R6: Help, the synchronized skill, the README and design references describe the shipped behavior.
 
-- [ ] A-023 R4: No line the menu paints is wider than 79 columns at any window width, and a resize that keeps the window at or above the minimum leaves no menu row on screen or in history after quit (R4a, R4d). The renderer counts U+2615 (☕) as one cell. A model containing 32 of them wrapped in an 80-column tmux pane and left two menu titles after navigation and quit.
-- [x] A-024 R4: A resize below the minimum prints the roster and hint, exits 0, starts no agent and erases nothing the menu did not paint; stale menu rows there are the accepted limitation and are not a defect (R4e).
+- [ ] A-023 R4: Pressing `m` never freezes the menu: a loading line shows while the lookup runs, Esc and Ctrl-C work during it, and a late result is dropped (R4e).
+- [ ] A-024 R4: The hand-written inline driver and its tests are gone; no cursor-up or erase arithmetic remains in `src/internal/menu` (R4a).
+
+- [ ] A-025 R1: The menu opens in a 60-column window with every key in the legend visible, and a window below the minimum gets the roster preceded by a stderr line naming the needed and the measured size; off-terminal output is unchanged.
 
 ### Behavioral Correctness
 
@@ -116,13 +120,13 @@
 - [x] A-009 R1: PTY tests distinguish stdout and stderr and exercise each independent pipe fallback.
 - [x] A-010 R2: Unit tests cover state transitions and override persistence and reset.
 - [x] A-011 R3: Frame tests cover scrolling, source and mark rendering, picker states and command previews.
-- [ ] A-012 R4: Tests use a terminal model with a finite height, scrollback and rewrap-on-narrow, and cover cleanup, output and exit codes before launch and on cancel, signal and resize (R4a-R4e). The resize cases keep the height constant for eligible windows, and the screen assertions omit roster output on the shared terminal. The launch test checks cursor visibility and raw mode but does not check the screen inherited by the agent.
+- [ ] A-012 R4: Unit tests cover the Bubble Tea model without a terminal, and PTY tests cover the alternate-screen bracket, stream separation, exit codes on cancel, signal and resize, and the terminal mode the launched agent sees.
 - [x] A-013 R5: Binary tests verify argv and PID, and model cache isolation until the picker opens.
 
 ### Edge Cases & Error Handling
 
 - [x] A-014 R2: Tab errors and empty model results remain navigable.
-- [x] A-015 R4: Split input and a bare Escape are distinguished; the window size is read before every key acts, so Enter in an undersized window starts no agent and the roster is printed (R4c).
+- [ ] A-015 R4: A resize below the minimum closes the menu to the roster with exit 0 and starts no agent, including when Enter follows immediately (R4d).
 - [x] A-016 R5: Discovery and launch failures retain their existing fallback or diagnostic behavior.
 
 ### Security
@@ -142,16 +146,16 @@
 | # | Grade | Decision | Rationale | Scores |
 |---|-------|----------|-----------|--------|
 | 1 | Tentative | The model picker uses the existing cache and bounded discovery on `m` | The intake's assumption 27 and the mock's source labels match this path | S:40 R:70 A:40 D:40 |
-| 2 | Confident | Exit to the plain roster if a resize leaves fewer than 80 columns or 13 lines plus the role count | The intake proposes this behavior and gives the mock's dimensions | S:65 R:90 A:80 D:70 |
+| 2 | Confident | Exit to the plain roster, with a line on stderr giving the needed and the measured size, if the window has fewer than 60 columns or too few lines for the frame (13 lines plus the role count, plus one when the key legend wraps) | Amended 4 December 2026: the first cut used the mock's 80 columns and fell back silently; the user hit that in a 75-column pane, and the frame was seen to render correctly at 75 and at 60 columns once the gate was lowered | S:70 R:90 A:80 D:70 |
 | 3 | Confident | Use the mock's Unicode glyphs, including in no-color frames | The width helper covers these glyphs and the intake shows them in plain frames | S:55 R:90 A:80 D:70 |
 | 4 | Confident | Wait up to 50 ms for a lone Escape or an incomplete key sequence | A short delay lets normal fragmented terminal sequences arrive while keeping Esc responsive | S:50 R:95 A:75 D:60 |
 | 5 | Confident | Keep Unix I/O in a build-tagged file alongside pure state and rendering | The launch package already uses this boundary | S:55 R:90 A:85 D:70 |
 | 6 | Confident | Retain the full typed command across wrapped display lines when it exceeds one line, and use the roster if that frame cannot fit | The intake requires a runnable preview and a window that fits the frame | S:60 R:90 A:70 D:65 |
 | 7 | Confident | Pass model lookup warnings into the picker, with the discovery failure first | The intake calls for showing why the answer fell back and the frame has one message line | S:65 R:85 A:80 D:65 |
 | 8 | Confident | Use shell dollar quoting for typed arguments containing terminal control bytes | Displaying the raw bytes would let them affect the terminal and ordinary cell escapes would change the argument | S:60 R:90 A:80 D:65 |
-| 9 | Confident | The menu promises clean inline cleanup only while the window stays at or above the minimum; below it, stale menu rows may remain and nothing else is ever erased. Menu lines are capped at 79 columns so resizes above the minimum cannot rewrap them | Three reviews failed on resize cleanup; rows a terminal has scrolled into history cannot be erased inline, and the alternate screen, the only complete fix, was set aside in the design the user accepted | S:55 R:85 A:70 D:60 |
+| 9 | Certain | The terminal layer is Bubble Tea on the alternate screen; the inline driver and its accepted limitation are dropped. Binary size is not a concern; the experience at the terminal is | Decided by the user on 4 December 2026 after the fourth review failed, choosing between Bubble Tea and an own driver on the alternate screen | S:95 R:70 A:90 D:90 |
 
-9 assumptions (0 certain, 8 confident, 1 tentative, 0 unresolved).
+9 assumptions (1 certain, 7 confident, 1 tentative, 0 unresolved).
 
 ## Deletion Candidates
 

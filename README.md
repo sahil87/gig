@@ -60,7 +60,9 @@ Built so far:
   commands, and where each value came from. Use `gig who --all` for the roster
   in the current directory. Bare `gig` prints that roster when any stream is
   redirected or the terminal cannot show the menu.
-- **Role menu:** On a terminal, bare `gig` opens the role picker. Use ↑/↓ for
+- **Role menu:** On a terminal at least 60 columns wide (and tall enough for
+  the roles), bare `gig` opens the role picker; a smaller window gets the roster
+  and a line saying what size the menu needs. Use ↑/↓ for
   roles and ←/→ for presets. Press `m` to pick a model, `e` to cycle effort,
   and `x` to clear the selected role’s changes. Enter starts the shown command.
   Press `q` or Esc to leave the roster in scrollback.

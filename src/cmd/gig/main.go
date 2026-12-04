@@ -19,19 +19,19 @@ var version = "dev"
 func main() {
 	root := newRootCmd(os.Args[1:])
 	if err := root.Execute(); err != nil {
-		var status *exitCodeError
-		if errors.As(err, &status) {
-			os.Exit(status.code)
+		var exit *exitCodeError
+		if errors.As(err, &exit) {
+			os.Exit(exit.code)
 		}
 		os.Exit(report(err, os.Args[1:], os.Stdout, os.Stderr))
 	}
 }
 
-// exitCodeError carries the final status of an agent or a canceled menu.
-// main exits with that status without adding diagnostics.
+// exitCodeError gives main a status to return silently after output has
+// already been handled.
 type exitCodeError struct{ code int }
 
-func (e *exitCodeError) Error() string { return fmt.Sprintf("exited with status %d", e.code) }
+func (e *exitCodeError) Error() string { return fmt.Sprintf("exit status %d", e.code) }
 
 func newRootCmd(rawArgs []string) *cobra.Command {
 	root := &cobra.Command{
@@ -39,8 +39,10 @@ func newRootCmd(rawArgs []string) *cobra.Command {
 		Short: "Agent CLI roster — which agent plays which role, and how to start it",
 		Long: `Agent CLI roster — which agent plays which role, and how to start it.
 
-With no arguments on a terminal, gig opens a menu for picking the role to
-start. Otherwise, bare gig prints the roster, the same as gig who --all.
+With no arguments on a terminal at least 60 columns wide, gig opens a menu for
+picking the role to start. Otherwise, bare gig prints the roster, the same as
+gig who --all; on a terminal too small for the menu it first says what size
+the menu needs.
 
 For a known role, gig <role> starts its agent, the same as gig start <role>.
 Command names take precedence. An unknown first word is a usage error.

@@ -1,4 +1,5 @@
-// Package menu holds the state, frames and terminal driver for the bare gig menu.
+// Package menu holds the state and frames of the bare gig menu, and the
+// Bubble Tea program that shows them on the terminal.
 package menu
 
 import (
@@ -35,10 +36,13 @@ const (
 	Interrupt
 )
 
+// Action is what the caller does for a key. A LoadModels action carries the
+// Request number its answer must name in ModelsLoaded.
 type Action struct {
 	Kind      ActionKind
 	Preset    string
 	CLI       string
+	Request   int
 	Selection Selection
 }
 
@@ -70,15 +74,23 @@ type picker struct {
 	cursor  int
 }
 
+// modelRequest is a model lookup that has not answered yet.
+type modelRequest struct {
+	id   int
+	spin int // spinner frames shown so far
+}
+
 // State keeps changes per tab and role, for the life of one menu. Its methods
 // perform no I/O. The caller supplies the results of requested lookups.
 type State struct {
-	dir     string
-	tabs    []tab
-	active  position
-	changes map[position]override
-	picker  *picker
-	message string
+	dir      string
+	tabs     []tab
+	active   position
+	changes  map[position]override
+	picker   *picker
+	loading  *modelRequest
+	requests int
+	message  string
 }
 
 func New(dir string, here []Row, presets []string) *State {
@@ -108,11 +120,13 @@ func (s *State) Current() (Row, Selection, bool) {
 	return row, Selection{Role: row.Role, Flags: flags}, true
 }
 
+// SetModels opens the model list with the answer to a lookup.
 func (s *State) SetModels(answer ModelList) {
 	row, selection, ok := s.Current()
 	if !ok {
 		return
 	}
+	s.loading = nil
 	s.picker = &picker{answer: answer, matches: answer.Models}
 	current := valueOr(selection.Model, row.Model)
 	s.picker.cursor = max(0, slices.IndexFunc(answer.Models, func(model Model) bool {
@@ -120,11 +134,38 @@ func (s *State) SetModels(answer ModelList) {
 	}))
 }
 
+// ModelsLoaded opens the model list with the answer to request, unless the
+// user went back to the table while it loaded. It reports whether it did.
+func (s *State) ModelsLoaded(request int, answer ModelList) bool {
+	if s.loading == nil || s.loading.id != request {
+		return false
+	}
+	s.SetModels(answer)
+	return true
+}
+
+// Spin advances the loading spinner of request, and reports whether that
+// lookup is still loading.
+func (s *State) Spin(request int) bool {
+	if s.loading == nil || s.loading.id != request {
+		return false
+	}
+	s.loading.spin++
+	return true
+}
+
 func (s *State) Handle(key Key) Action {
 	if key == KeyInterrupt {
 		return Action{Kind: Interrupt}
 	}
 	s.message = ""
+	if s.loading != nil {
+		// Only Escape works while the list loads. It drops the request.
+		if key == KeyEscape {
+			s.loading = nil
+		}
+		return Action{}
+	}
 	if s.picker != nil {
 		s.handlePicker(key)
 		return Action{}
@@ -175,7 +216,9 @@ func (s *State) handleRow(key Key) Action {
 	case KeyEnter:
 		return Action{Kind: Start, Selection: selection}
 	case 'm':
-		return Action{Kind: LoadModels, CLI: row.CLI}
+		s.requests++
+		s.loading = &modelRequest{id: s.requests}
+		return Action{Kind: LoadModels, CLI: row.CLI, Request: s.requests}
 	case 'e':
 		s.cycleEffort(row)
 	case 'x':

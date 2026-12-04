@@ -41,20 +41,18 @@ func loadRoster(cmd *cobra.Command, flags resolve.Flags) (*loadedLookup, []resol
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	entries, warnings, err := lookup.roster(flags)
+	entries, warnings, err := lookup.rosterEntries(flags)
 	printWarnings(cmd, warnings)
 	return lookup, entries, warnings, err
 }
 
-// roster resolves all rows before the caller prints the table or opens a menu.
-func (lookup *loadedLookup) roster(flags resolve.Flags) ([]resolve.RosterEntry, []string, error) {
-	roles := lookup.roles.List()
-	entries := make([]resolve.RosterEntry, 0, len(roles))
+// rosterEntries resolves all rows before the caller prints the table or opens a menu.
+func (lookup *loadedLookup) rosterEntries(flags resolve.Flags) ([]resolve.RosterEntry, []string, error) {
+	entries := []resolve.RosterEntry{}
 	warnings := append([]string{}, lookup.loadingWarnings...)
-	for _, role := range roles {
-		out, err := lookup.resolve(role.Name, flags)
-		if err != nil {
-			return nil, uniqueWarnings(warnings), err
+	for role := range lookup.roster(flags) {
+		if role.Err != nil {
+			return nil, uniqueWarnings(warnings), role.Err
 		}
 		out := role.Outcome
 		entries = append(entries, resolve.RosterEntry{Decision: out.Decision, Sources: out.Sources})
