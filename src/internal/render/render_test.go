@@ -23,6 +23,21 @@ func TestCLIList_AlignsInstalledColumn(t *testing.T) {
 	}
 }
 
+func TestModelSummary_AlignsColumnsAndDashesAnUnknownDefault(t *testing.T) {
+	got := ModelSummary([]ModelSummaryLine{
+		{CLI: "agy", Models: 2, Source: "definition"},
+		{CLI: "codex", Models: 12, Default: "gpt-6.2-sol", Source: "cache"},
+		{CLI: "kimi", Models: 0, Source: "discovered"},
+	})
+	want := "CLI     MODELS   DEFAULT       SOURCE\n" +
+		"agy     2        -             definition\n" +
+		"codex   12       gpt-6.2-sol   cache\n" +
+		"kimi    0        -             discovered\n"
+	if got != want {
+		t.Errorf("ModelSummary = %q, want %q", got, want)
+	}
+}
+
 func TestDoctor_AlignsChecksAndMarksTheWinningSource(t *testing.T) {
 	got := Doctor(doctor.Report{
 		Checks: []doctor.Check{

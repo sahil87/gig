@@ -777,6 +777,22 @@ func TestDocs_DescribeEffortChecks(t *testing.T) {
 	}
 }
 
+// A bare `gig models` is a summary; the pages say so and name the way to the
+// full list.
+func TestDocs_DescribeTheModelsSummary(t *testing.T) {
+	for _, path := range []string{"docs/site/skill.md", "README.md"} {
+		t.Run(path, func(t *testing.T) {
+			doc := readFile(t, filepath.Join("..", "..", "..", path))
+			flat := strings.Join(strings.Fields(strings.ReplaceAll(doc, "`", "")), " ")
+			for _, want := range []string{"summary row per CLI", "gig models <cli>"} {
+				if !strings.Contains(flat, want) {
+					t.Errorf("%s omits %q", path, want)
+				}
+			}
+		})
+	}
+}
+
 func TestRunHelp_DescribesPromptArgument(t *testing.T) {
 	r := run(t, "run", "-h")
 	if r.exit != 0 || r.stderr != "" {
