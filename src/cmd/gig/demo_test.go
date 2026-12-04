@@ -85,7 +85,7 @@ func runDemo(t *testing.T, root string, o opts, args ...string) result {
 	cmd.WaitDelay = time.Second
 	cmd.Env = []string{
 		"HOME=" + o.home,
-		"PATH=" + os.Getenv("PATH"),
+		"PATH=" + demoPath(t),
 		"GOCACHE=" + caches[0],
 		"GOMODCACHE=" + caches[1],
 		"GIT_CONFIG_NOSYSTEM=1",
@@ -204,4 +204,96 @@ func TestDemoRigIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// Only the named tools are visible to the script. The fixture can exercise
+// fallback behavior even on a machine with fab or VHS installed.
+func demoPath(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, name := range []string{"bash", "cat", "chmod", "dirname", "env", "git", "go",
+		"mkdir", "mktemp", "mv", "rm", "sed", "tail", "tr", "wc", "timeout", "gtimeout"} {
+		binary, err := exec.LookPath(name)
+		if err != nil {
+			if name == "timeout" || name == "gtimeout" {
+				continue
+			}
+			t.Fatal(err)
+		}
+		if err := os.Symlink(binary, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func commitDemo(t *testing.T, root string) string {
+	t.Helper()
+	demoGit(t, root, "add", "src")
+	demoGit(t, root, "-c", "user.name=Demo Test", "-c", "user.email=demo@example.com", "commit",
+		"--no-gpg-sign", "-m", "base")
+	return demoGit(t, root, "rev-parse", "--short", "HEAD")
+}
+
+func TestDemoBefore(t *testing.T) {
+	root := demoFixture(t, map[string]string{"x.demo": "gig\n"})
+	main := filepath.Join(root, "src", "cmd", "gig", "main.go")
+	writeFile(t, main, strings.Replace(demoFixtureMain, "fixture gig", "A", 1))
+	sha := commitDemo(t, root)
+	demoGit(t, root, "checkout", "-b", "change")
+	writeFile(t, main, strings.Replace(demoFixtureMain, "fixture gig", "B", 1))
+
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"explicit", []string{"x", "--before", "HEAD"}},
+		{"default", []string{"x", "--before"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := runDemo(t, root, opts{}, tc.args...)
+			if r.exit != 0 {
+				t.Fatalf("exit = %d, stderr = %s", r.exit, r.stderr)
+			}
+			requireDemoText(t, r.stdout,
+				"### Before ("+sha+")\n\n```console\n$ gig\nA\n[exit 0]",
+				"### After (working tree)\n\n```console\n$ gig\nB\n[exit 0]",
+			)
+			requireDemoText(t, readDemoFile(t, filepath.Join(root, ".demo", "x-before.md")), "$ gig\nA\n[exit 0]")
+			checkDemoWorktrees(t, root)
+		})
+	}
+}
+
+func checkDemoWorktrees(t *testing.T, root string) {
+	t.Helper()
+	list := demoGit(t, root, "worktree", "list")
+	if strings.Contains(list, "\n") {
+		t.Errorf("leftover demo worktree:\n%s", list)
+	}
+}
+
+func TestDemoBeforeBuildFailure(t *testing.T) {
+	root := demoFixture(t, map[string]string{"x.demo": "gig\n"})
+	main := filepath.Join(root, "src", "cmd", "gig", "main.go")
+	writeFile(t, main, "package main\nfunc incomplete(")
+	commitDemo(t, root)
+	writeFile(t, main, demoFixtureMain)
+
+	r := runDemo(t, root, opts{}, "x", "--before", "HEAD")
+	if r.exit != 0 {
+		t.Fatalf("exit = %d, stderr = %s", r.exit, r.stderr)
+	}
+	requireDemoText(t, r.stdout, "Before was not produced", "build failed",
+		"### After (working tree)", "fixture gig\n[exit 0]")
+	checkDemoWorktrees(t, root)
+}
+
+func TestDemoBeforeRejectsOptionAsRef(t *testing.T) {
+	root := demoFixture(t, map[string]string{"x.demo": "gig\n"})
+	r := runDemo(t, root, opts{}, "x", "--before", "-HEAD")
+	if r.exit != toolkit.ExitInvalidArgs || r.stdout != "" {
+		t.Fatalf("exit = %d, stdout = %q, stderr = %q", r.exit, r.stdout, r.stderr)
+	}
+	requireDemoText(t, r.stderr, "Usage:", "ref must not start with")
 }
