@@ -88,10 +88,10 @@ func TestProgramMapsKeysToActions(t *testing.T) {
 		{"j", []tea.KeyPressMsg{text('j')}, "> quick"},
 		{"k", []tea.KeyPressMsg{text('k')}, "> quick"},
 		{"row number", []tea.KeyPressMsg{text('2')}, "> quick"},
-		{"right", []tea.KeyPressMsg{key(tea.KeyRight)}, "[claude]"},
-		{"l", []tea.KeyPressMsg{text('l')}, "[claude]"},
-		{"left wraps", []tea.KeyPressMsg{key(tea.KeyLeft)}, "[claude]"},
-		{"h", []tea.KeyPressMsg{text('h')}, "[claude]"},
+		{"right", []tea.KeyPressMsg{key(tea.KeyRight)}, "[claude•]"},
+		{"l", []tea.KeyPressMsg{text('l')}, "[claude•]"},
+		{"left wraps", []tea.KeyPressMsg{key(tea.KeyLeft)}, "[claude•]"},
+		{"h", []tea.KeyPressMsg{text('h')}, "[claude•]"},
 		{"effort", []tea.KeyPressMsg{text('e')}, "max*"},
 		{"reset", []tea.KeyPressMsg{text('e'), text('x')}, "typed    gig session\n"},
 		{"unbound keys change nothing", []tea.KeyPressMsg{text('z'), key(tea.KeyTab), {Code: 'z', Mod: tea.ModCtrl}}, "> session"},
@@ -110,7 +110,7 @@ func TestProgramMapsKeysToActions(t *testing.T) {
 			if !strings.Contains(screen(p)+"\n", tc.want) {
 				t.Errorf("screen missing %q:\n%s", tc.want, screen(p))
 			}
-			if strings.Contains(tc.want, "claude]") && (len(tabs) != 1 || tabs[0] != "claude") {
+			if strings.Contains(tc.want, "[claude") && (len(tabs) != 1 || tabs[0] != "claude") {
 				t.Errorf("tab lookups = %q, want one for claude", tabs)
 			}
 		})
