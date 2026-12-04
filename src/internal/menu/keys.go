@@ -1,7 +1,6 @@
 package menu
 
 import (
-	"strings"
 	"unicode"
 	"unicode/utf8"
 
@@ -51,8 +50,8 @@ var namedKeys = map[rune]Key{
 	tea.KeyEscape: KeyEscape, tea.KeyEnter: KeyEnter, tea.KeyBackspace: KeyBackspace,
 }
 
-// input is one key press as the menu sees it: a Key, or text typed by a key
-// that produces several runes, such as an emoji with a modifier.
+// input is one key press as the menu sees it: the Key the table's bindings
+// look up, and the text it types into the model filter.
 type input struct {
 	key  Key
 	text string
@@ -60,18 +59,23 @@ type input struct {
 
 // normalise is the one place a Bubble Tea key press becomes menu input
 // (R4f). In order: (1) the lock-state bits are cleared; (2) keypad keys
-// become their main-block keys, and the keypad's printable keys become text;
-// (3) a key that still carries Ctrl, Alt, Meta, Super or Hyper is inert,
-// unless it is an explicit binding: Ctrl-C cancels and Ctrl-H is Backspace.
-// Text is whatever valid UTF-8 the key typed, U+FFFD included; malformed or
-// control text is dropped. ok is false for a key the menu does not use.
+// become their main-block keys, and the keypad's printable keys type their
+// character unless the terminal sent text of its own; (3) a key that still
+// carries Ctrl, Alt, Meta, Super or Hyper is inert, unless it is an explicit
+// binding: Ctrl-C cancels and Ctrl-H is Backspace. A table binding is found
+// by the key's code, which Caps Lock leaves lower case; with Shift no table
+// key is bound, as in the study's mock. The text is whatever valid UTF-8 the
+// terminal delivered. ok is false for a key the menu does not use.
 func normalise(msg tea.KeyPressMsg) (in input, ok bool) {
 	mod := msg.Mod &^ lockModifiers
 	code, text := msg.Code, msg.Text
 	if main, isKeypad := keypadKeys[code]; isKeypad {
 		code, text = main, ""
 	} else if typed, isKeypad := keypadText[code]; isKeypad {
-		code, text = []rune(typed)[0], typed
+		code = []rune(typed)[0]
+		if text == "" {
+			text = typed
+		}
 	}
 
 	if mod&chordModifiers != 0 {
@@ -86,14 +90,13 @@ func normalise(msg tea.KeyPressMsg) (in input, ok bool) {
 	if key, named := namedKeys[code]; named {
 		return input{key: key}, true
 	}
-	if text == "" || !utf8.ValidString(text) || strings.ContainsFunc(text, unicode.IsControl) {
-		return input{}, false
+	if !utf8.ValidString(text) {
+		text = ""
 	}
-	if utf8.RuneCountInString(text) == 1 {
-		r, _ := utf8.DecodeRuneInString(text)
-		return input{key: Key(r)}, true
+	if mod&tea.ModShift != 0 || !unicode.IsGraphic(code) {
+		code = 0
 	}
-	return input{text: text}, true
+	return input{key: Key(code), text: text}, code != 0 || text != ""
 }
 
 // maxByte is the largest byte value.
@@ -115,19 +118,17 @@ func (u *utf8Input) add(data string) (tea.KeyPressMsg, bool) {
 		return tea.KeyPressMsg{}, false
 	}
 	u.pending = append(u.pending, byte(r))
-	if !utf8.FullRune(u.pending) {
-		if len(u.pending) >= utf8.UTFMax || !utf8.RuneStart(u.pending[0]) {
-			u.pending = nil
+	// Drop a malformed prefix a byte at a time; what follows it may still
+	// be the start of a character.
+	for utf8.FullRune(u.pending) {
+		r, size = utf8.DecodeRune(u.pending)
+		text := string(u.pending[:size])
+		u.pending = u.pending[size:]
+		if r != utf8.RuneError || size > 1 {
+			return tea.KeyPressMsg{Code: r, Text: text}, true
 		}
-		return tea.KeyPressMsg{}, false
 	}
-	r, size = utf8.DecodeRune(u.pending)
-	text := string(u.pending)
-	u.pending = nil
-	if size != len(text) || r == utf8.RuneError && size == 1 {
-		return tea.KeyPressMsg{}, false // malformed
-	}
-	return tea.KeyPressMsg{Code: r, Text: text}, true
+	return tea.KeyPressMsg{}, false
 }
 
 // reset forgets a partial character when other input comes between its bytes.

@@ -11,6 +11,7 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/sahil87/gig/internal/proc"
+	"github.com/sahil87/gig/internal/render"
 )
 
 const (
@@ -53,15 +54,20 @@ func (w *WindowTooSmall) Error() string {
 		w.NeedWidth, w.NeedHeight, w.Width, w.Height)
 }
 
-// checkWindow reports whether a window fits the table of roles roles. The
-// height needed is the one at the window's width, or at MinWidth when the
-// window is narrower.
+// checkWindow reports whether a window fits the table of roles roles, and
+// if not, the smallest window that does: as wide as the key legend when the
+// window is, so the legend stays on one line, else MinWidth and a line more
+// for the wrapped legend. The eligibility check and the message both use it.
 func checkWindow(width, height, roles int) *WindowTooSmall {
-	need := MinHeight(max(width, MinWidth), roles)
-	if width >= MinWidth && height >= need {
+	needWidth := MinWidth
+	if legend := render.DisplayWidth(tableKeys); width >= legend {
+		needWidth = legend
+	}
+	need := MinHeight(needWidth, roles)
+	if width >= needWidth && height >= need {
 		return nil
 	}
-	return &WindowTooSmall{NeedWidth: MinWidth, NeedHeight: need, Width: width, Height: height}
+	return &WindowTooSmall{NeedWidth: needWidth, NeedHeight: need, Width: width, Height: height}
 }
 
 // Messages the program receives besides Bubble Tea's own.
@@ -174,9 +180,11 @@ func (p *program) press(msg tea.KeyPressMsg) tea.Cmd {
 	if !ok {
 		return nil
 	}
-	if in.text != "" {
-		p.state.Type(in.text)
+	if in.text != "" && p.state.Type(in.text) {
 		return p.refresh()
+	}
+	if in.key == 0 {
+		return nil
 	}
 	return p.act(p.state.Handle(in.key))
 }
@@ -249,7 +257,7 @@ func (p *program) refresh() tea.Cmd {
 	}
 	p.lines = p.state.Frame(p.width, p.color, preview)
 	if len(p.lines) > p.height {
-		tooSmall := &WindowTooSmall{NeedWidth: MinWidth, NeedHeight: len(p.lines), Width: p.width, Height: p.height}
+		tooSmall := &WindowTooSmall{NeedWidth: p.width, NeedHeight: len(p.lines), Width: p.width, Height: p.height}
 		return p.close(Result{PrintRoster: true, TooSmall: tooSmall})
 	}
 	return nil

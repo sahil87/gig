@@ -155,14 +155,15 @@ func (s *State) Spin(request int) bool {
 	return true
 }
 
-// Type adds text that one key typed, such as an emoji with a modifier, to the
-// model filter. Elsewhere it does nothing: the table's keys are single runes.
-func (s *State) Type(text string) {
-	if s.picker == nil || s.loading != nil || strings.ContainsFunc(text, unicode.IsControl) {
-		return
+// Type adds text a key typed to the model filter, and reports whether the
+// model list was open to take it. Elsewhere the key's binding applies.
+func (s *State) Type(text string) bool {
+	if s.picker == nil || s.loading != nil {
+		return false
 	}
 	s.messageSubject, s.message = "", ""
-	s.picker.setFilter(s.picker.filter + text)
+	s.picker.insert(text)
+	return true
 }
 
 func (s *State) Handle(key Key) Action {
@@ -275,8 +276,17 @@ func (s *State) handlePicker(key Key) {
 	case key == KeyBackspace:
 		_, n := utf8.DecodeLastRuneInString(p.filter)
 		p.setFilter(p.filter[:len(p.filter)-n])
-	case unicode.IsPrint(rune(key)):
-		p.setFilter(p.filter + string(rune(key)))
+	case key > 0:
+		p.insert(string(rune(key)))
+	}
+}
+
+// insert is the one way text enters the filter. Text is any valid UTF-8 with
+// no control characters: a no-break space or U+FFFD is text, a tab or an
+// escape is not.
+func (p *picker) insert(text string) {
+	if utf8.ValidString(text) && !strings.ContainsFunc(text, unicode.IsControl) {
+		p.setFilter(p.filter + text)
 	}
 }
 
