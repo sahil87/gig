@@ -156,8 +156,26 @@ Source $demo_tape
 TAPE
 }
 
+prepare_browser_cache() {
+  local rig_home="$1" cache_home="${XDG_CACHE_HOME:-${HOME:+$HOME/.cache}}"
+  if [[ -z "$cache_home" ]]; then
+    printf 'Set HOME or XDG_CACHE_HOME for the VHS browser cache.\n' >&2
+    return 1
+  fi
+
+  local cache="$cache_home/rod" rig_cache="$rig_home/.cache/rod"
+  if [[ -e "$rig_cache" || -L "$rig_cache" ]]; then
+    printf 'Cannot link the VHS browser cache because %s already exists.\n' "$rig_cache" >&2
+    return 1
+  fi
+  mkdir -p -- "$cache" "$rig_home/.cache" || return 1
+  cache="$(cd -- "$cache" && pwd -P)" || return 1
+  ln -s -- "$cache" "$rig_cache"
+}
+
 record() {
   local rig="$1" output="$2" wrapper="$1/wrapper.tape"
+  prepare_browser_cache "$rig/home" || return 1
   write_wrapper_tape "$output" > "$wrapper" || return 1
   rm -f -- "$output" || return 1
   # VHS needs access to Homebrew's ttyd and ffmpeg. The hidden prelude narrows
