@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -14,16 +13,23 @@ import (
 	"github.com/sahil87/gig/internal/proc"
 )
 
-// spinInterval is how often the loading spinner turns.
-const spinInterval = 100 * time.Millisecond
+const (
+	// spinInterval is how often the loading spinner turns.
+	spinInterval = 100 * time.Millisecond
+	// reapLimit bounds how long closing the menu waits for killed discovery
+	// processes to be reaped. A killed process is reaped at once; the limit
+	// only keeps a wedged one from holding up the exit.
+	reapLimit = time.Second
+)
 
 // Services supplies the effects requested by the menu. Preview uses the
 // displayed row's preset with the selected overrides. Models may be slow: it
-// runs outside the event loop, and it must stop and clean up when its context
-// ends, since the menu waits for it before it returns.
+// runs outside the event loop. It must kill its child processes when its
+// context ends, and start them only through the reaper, which the menu stops
+// and waits on before it returns.
 type Services struct {
 	Tab     func(string) ([]Row, error)
-	Models  func(context.Context, string) ModelList
+	Models  func(context.Context, *proc.Reaper, string) ModelList
 	Preview func(Row, Selection) []string
 }
 
@@ -89,11 +95,11 @@ type program struct {
 	done          bool
 	result        Result
 
-	// The model lookups still running belong to the program: shutdown ends
-	// them and waits for them.
+	// The model lookups still running belong to the program: shutdown
+	// cancels them, and reaper counts the processes they started.
 	lookupCtx    context.Context
 	cancelLookup context.CancelFunc
-	lookups      sync.WaitGroup
+	reaper       proc.Reaper
 }
 
 func newProgram(s *State, services Services, color bool, measure func() (int, int, error)) *program {
@@ -110,11 +116,23 @@ func (p *program) Init() tea.Cmd {
 	return nil
 }
 
-// shutdown cancels the model lookups still running and waits until they have
-// stopped, so no discovery outlives the menu, whether gig then exits or execs.
+// shutdown ends the model lookups still running so that no discovery process
+// outlives the menu, whether gig then exits or execs. Cancelling kills each
+// lookup's process group at once, and Stop waits until those processes are
+// reaped and lets no new one start.
+//
+// It does not wait for the lookups themselves. A lookup that is not waiting
+// on a process is reading or writing a file (a CLI's settings, the model
+// cache), which can block indefinitely, on a FIFO or a stalled mount. Such a
+// goroutine holds nothing that outlives gig: when gig exits it ends with the
+// process, and when gig execs the agent the kernel discards it with the old
+// image, while Go opens every file close-on-exec, so the agent inherits none
+// of its descriptors. The model cache is written to a temporary file and
+// renamed into place, so an abandoned write can leave a stray temporary
+// file but never a half-written entry.
 func (p *program) shutdown() {
 	p.cancelLookup()
-	p.lookups.Wait()
+	p.reaper.Stop(reapLimit)
 }
 
 func (p *program) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -154,7 +172,7 @@ func (p *program) press(msg tea.KeyPressMsg) tea.Cmd {
 	if cmd := p.remeasure(); p.done {
 		return cmd
 	}
-	if utf8.RuneCountInString(msg.Text) > 1 {
+	if utf8.RuneCountInString(msg.Text) > 1 && !isChord(msg) {
 		// One key that types several runes, such as an emoji with a modifier.
 		p.state.Type(msg.Text)
 		return p.refresh()
@@ -191,16 +209,14 @@ func (p *program) act(action Action) tea.Cmd {
 // command that delivers its answer.
 func (p *program) lookup(cli string, request int) tea.Cmd {
 	answer := make(chan lookupAnswer, 1)
-	models, ctx := p.services.Models, p.lookupCtx
-	p.lookups.Add(1)
+	models, ctx, reaper := p.services.Models, p.lookupCtx, &p.reaper
 	go func() {
-		defer p.lookups.Done()
 		defer func() {
 			if r := recover(); r != nil {
 				answer <- lookupAnswer{panicked: true, value: r}
 			}
 		}()
-		answer <- lookupAnswer{list: models(ctx, cli)}
+		answer <- lookupAnswer{list: models(ctx, reaper, cli)}
 	}()
 	return func() tea.Msg {
 		a := <-answer

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sahil87/gig/internal/clis"
+	"github.com/sahil87/gig/internal/proc"
 )
 
 // DiscoveryTimeout bounds every process-based discovery (fab-kit's value).
@@ -175,6 +176,7 @@ type environment struct {
 	run       runFunc
 	timeout   time.Duration
 	ctx       context.Context // the lookup's own end, on top of timeout
+	reaper    *proc.Reaper    // counts discovery processes; nil counts none
 }
 
 func defaultEnvironment() environment {

@@ -77,10 +77,10 @@
 ### Phase 2: Core implementation
 
 - [x] T002 Implement the pure menu state and key actions in `src/internal/menu/state.go`. <!-- R2 --> <!-- rework: cycle 2: an empty entry in can.effort makes later efforts unreachable (state.go:200) -->
-- [x] T003 Implement table and model frames in `src/internal/menu/frame.go` using shared widths and escaping in `src/internal/render/render.go`. <!-- R3 --> <!-- rework: Bubble Tea review 1: the tab strip clips the common-preset dot off a long selected preset name (frame.go:227); PresetSource should take a resolve.Origin (render.go:193-196) -->
-- [x] T004 Implement terminal eligibility, key decoding and inline cleanup in `src/internal/menu/terminal_unix.go` and `src/internal/menu/keys.go`, with x/term in `src/go.mod`. <!-- R4 --> <!-- rework: Bubble Tea review 1: an in-flight model lookup is not cancelled and reaped on exit or exec (program.go:159); the first frame is built before the second size measurement is validated (program.go:86); resize trusts fallback dimensions (program.go:100); multi-rune printable keys are dropped from the filter (keys.go:49) -->
+- [x] T003 Implement table and model frames in `src/internal/menu/frame.go` using shared widths and escaping in `src/internal/render/render.go`. <!-- R3 --> <!-- rework: Bubble Tea review 2: a 64-character preset name hides the source on the preset detail line at 60 columns (frame.go:113); sweep every frame line for required fields lost to long names at the minimum width -->
+- [x] T004 Implement terminal eligibility, key decoding and inline cleanup in `src/internal/menu/terminal_unix.go` and `src/internal/menu/keys.go`, with x/term in `src/go.mod`. <!-- R4 --> <!-- rework: Bubble Tea review 2: Ctrl+Enter and Alt+Enter launch (keys.go:43); shutdown waits on a lookup blocked in a file read (program.go:117) -->
 
-- [x] T007 Tests first for the replaced R4 and the R3 additions, committed before the code: unit tests for the Bubble Tea model in `src/internal/menu` (key message to action, window-size message, the loading state and a dropped late result) and PTY tests in `src/cmd/gig/menu_test.go` (alternate screen entered before any menu text and left before roster, hint or launch; no menu text outside it; nothing on stdout while the menu is up; exit codes for `q`, Esc, Ctrl-C and a stop signal; the fake agent sees cooked mode and gig's PID; a resize below the minimum, with and without an immediate Enter, starts no agent; a slow model lookup does not block Esc). Remove the tests that pinned the inline driver (79-column lines, row-by-row erase, the finite-height scrollback model). Add width cases for U+2615 and the 64-character role header. <!-- R4 --> <!-- rework: 4 Dec: rewritten for Bubble Tea on the alternate screen -->
+- [x] T007 Tests first for the replaced R4 and the R3 additions, committed before the code: unit tests for the Bubble Tea model in `src/internal/menu` (key message to action, window-size message, the loading state and a dropped late result) and PTY tests in `src/cmd/gig/menu_test.go` (alternate screen entered before any menu text and left before roster, hint or launch; no menu text outside it; nothing on stdout while the menu is up; exit codes for `q`, Esc, Ctrl-C and a stop signal; the fake agent sees cooked mode and gig's PID; a resize below the minimum, with and without an immediate Enter, starts no agent; a slow model lookup does not block Esc). Remove the tests that pinned the inline driver (79-column lines, row-by-row erase, the finite-height scrollback model). Add width cases for U+2615 and the 64-character role header. <!-- R4 --> <!-- rework: Bubble Tea review 2: the PTY harness in terminal_unix_test.go:30-87 duplicates src/cmd/gig/menu_test.go:35-136; share one fixture -->
 
 ### Phase 3: Integration
 
@@ -90,7 +90,7 @@
 
 - [x] T006 Update help in `src/cmd/gig/main.go`, the `README.md`, canonical `docs/site/skill.md` and its embedded copy, `docs/wiki/gig-menu-study.html`, `docs/specs/index.md` and `fab/plans/sahil/26-12-03-gig-quality-of-life.md`. Run the full test suite and build. <!-- R6 -->
 
-- [x] T008 Documents for the 4 December decision. In `docs/wiki/gig-menu-study.html`: record under Decision 5 and in the lede that on 4 December 2026 the user chose Bubble Tea on the alternate screen after four reviews of the inline driver failed; move "the alternate screen" out of "Considered and set aside" (the mouse stays set aside); replace the sentence about menu rows left behind below the minimum size, which no longer applies; correct the `wt go` row and Decision 1's third option: on a terminal `wt go` is an arrow-key menu drawn inline by wt's own code over `golang.org/x/term`, and the numbered list with a typed answer is only its fallback when stdin or stdout is not a terminal. In `README.md` and `docs/site/skill.md` (then `just sync-skill`), fix any wording that says the menu is drawn inline or below the prompt. <!-- R6 --> <!-- rework: Bubble Tea review 1: the eligibility section of the study still calls the minimum size undecided (gig-menu-study.html:261) -->
+- [x] T008 Documents for the 4 December decision. In `docs/wiki/gig-menu-study.html`: record under Decision 5 and in the lede that on 4 December 2026 the user chose Bubble Tea on the alternate screen after four reviews of the inline driver failed; move "the alternate screen" out of "Considered and set aside" (the mouse stays set aside); replace the sentence about menu rows left behind below the minimum size, which no longer applies; correct the `wt go` row and Decision 1's third option: on a terminal `wt go` is an arrow-key menu drawn inline by wt's own code over `golang.org/x/term`, and the numbered list with a typed answer is only its fallback when stdin or stdout is not a terminal. In `README.md` and `docs/site/skill.md` (then `just sync-skill`), fix any wording that says the menu is drawn inline or below the prompt. <!-- R6 --> <!-- rework: Bubble Tea review 2: the study says the menu writes no file, but m on a cache miss writes the model cache (gig-menu-study.html:275) -->
 
 - [x] T009 Window size, tests first: lower the minimum width to 60 columns; wrap the key legend onto a second line when it does not fit, in both the table and the model list, and count that line in the minimum height; print `the menu needs a window of at least <W>x<H>; this one is <w>x<h>` on stderr before the hint line when the menu is refused or closed for size on an otherwise eligible terminal. Update the tests that pinned 80 columns. Mention the minimum size in the root help or the README where the menu is described. <!-- R1 -->
 
@@ -99,16 +99,16 @@
 ### Functional Completeness
 
 - [x] A-001 R1: Only an eligible, error-free bare invocation enters the menu.
-- [ ] A-002 R2: Table navigation and model and effort choices obey the specified keys and lifetimes. A printable multi-rune key such as 👍🏽 leaves the model filter unchanged.
-- [ ] A-003 R3: Frames show the required cues and command previews within the terminal width; wide symbols such as U+2615 are measured as two cells; the model list header keeps the CLI, count and source visible for a 64-character role. At 60 columns, clipping a 64-character common preset label removes its • marker.
+- [ ] A-002 R2: Table navigation and model and effort choices obey the specified keys and lifetimes. In the PTY, both Ctrl+Enter and Alt+Enter started the selected agent. The reference ignores both chords.
+- [ ] A-003 R3: Frames show the required cues and command previews within the terminal width; wide symbols such as U+2615 are measured as two cells; the model list header keeps the CLI, count and source visible for a 64-character role. At 60 columns, a 64-character preset name fills the detail line and hides its source.
 - [x] A-004 R4: The menu is drawn by Bubble Tea on the alternate screen on stderr; the normal screen is unchanged after the menu closes and the terminal is restored on every exit path (R4a-R4c).
-- [ ] A-005 R5: The menu uses the shared roster, start, and on-demand model paths. Exiting during model discovery lets the child outlive the three-second lookup limit.
-- [x] A-006 R6: Help, the synchronized skill, the README and design references describe the shipped behavior.
+- [x] A-005 R5: The menu uses the shared roster, start, and on-demand model paths.
+- [ ] A-006 R6: Help, the synchronized skill, the README and design references describe the shipped behavior. The design study says the menu writes no file. A successful lookup on a cold cache writes the model list to disk.
 
-- [x] A-023 R4: Pressing `m` never freezes the menu: a loading line shows while the lookup runs, Esc and Ctrl-C work during it, and a late result is dropped (R4e).
+- [ ] A-023 R4: Pressing `m` never freezes the menu: a loading line shows while the lookup runs, Esc and Ctrl-C work during it, and a late result is dropped (R4e). Ctrl+C during a blocked model-settings read leaves gig waiting beyond the discovery timeout. It exits 130 only when the read completes.
 - [x] A-024 R4: The hand-written inline driver and its tests are gone; no cursor-up or erase arithmetic remains in `src/internal/menu` (R4a).
 
-- [ ] A-025 R1: The menu opens in a 60-column window with every key in the legend visible, and a window below the minimum gets the roster preceded by a stderr line naming the needed and the measured size; off-terminal output is unchanged. The initial 60-column legend and ordinary size notices pass. A shrink during startup can panic before gig prints the required notice and roster.
+- [x] A-025 R1: The menu opens in a 60-column window with every key in the legend visible, and a window below the minimum gets the roster preceded by a stderr line naming the needed and the measured size; off-terminal output is unchanged.
 
 ### Behavioral Correctness
 
@@ -126,7 +126,7 @@
 ### Edge Cases & Error Handling
 
 - [x] A-014 R2: Tab errors and empty model results remain navigable.
-- [ ] A-015 R4: A resize below the minimum closes the menu to the roster with exit 0 and starts no agent, including when Enter follows immediately (R4d). Shrinking from 80 to 8 columns between OpenTerminal and Run panics. Resizing an open menu to 80×0 leaves it running until the next key.
+- [ ] A-015 R4: A resize below the minimum closes the menu to the roster with exit 0 and starts no agent, including when Enter follows immediately (R4d). During a blocked model-settings read, shrinking the window leaves gig waiting. The size notice, roster and exit arrive only after the read completes.
 - [x] A-016 R5: Discovery and launch failures retain their existing fallback or diagnostic behavior.
 
 ### Security
@@ -159,4 +159,4 @@
 
 ## Deletion Candidates
 
-- `src/internal/render/render.go:193` — Fold the preset-source wrapper and `presetLabel` into one function taking `resolve.Origin`. The menu, roster, single-role output and doctor can all use it.
+- `testTerminal` in `src/internal/menu/terminal_unix_test.go:23` — the panic tests can reuse a shared version of the PTY capture in `src/cmd/gig/menu_test.go:35`, eliminating the second emulator read loop, screen polling and terminal-mode helper.

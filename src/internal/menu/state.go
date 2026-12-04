@@ -3,7 +3,6 @@
 package menu
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"unicode"
@@ -90,7 +89,9 @@ type State struct {
 	picker   *picker
 	loading  *modelRequest
 	requests int
-	message  string
+	// message is shown under the key legend after its subject, the name
+	// it is about, which the frame clips first.
+	messageSubject, message string
 }
 
 func New(dir string, here []Row, presets []string) *State {
@@ -160,7 +161,7 @@ func (s *State) Type(text string) {
 	if s.picker == nil || s.loading != nil || strings.ContainsFunc(text, unicode.IsControl) {
 		return
 	}
-	s.message = ""
+	s.messageSubject, s.message = "", ""
 	s.picker.setFilter(s.picker.filter + text)
 }
 
@@ -168,7 +169,7 @@ func (s *State) Handle(key Key) Action {
 	if key == KeyInterrupt {
 		return Action{Kind: Interrupt}
 	}
-	s.message = ""
+	s.messageSubject, s.message = "", ""
 	if s.loading != nil {
 		// Only Escape works while the list loads. It drops the request.
 		if key == KeyEscape {
@@ -245,7 +246,7 @@ func (s *State) cycleEffort(row Row) {
 		}
 	}
 	if len(efforts) == 0 {
-		s.message = fmt.Sprintf("%s takes no effort level: its definition lists none", row.CLI)
+		s.messageSubject, s.message = row.CLI, " takes no effort level: its definition lists none"
 		return
 	}
 	change := s.changes[s.active]

@@ -10,6 +10,7 @@ import (
 	"github.com/sahil87/gig/internal/clis"
 	"github.com/sahil87/gig/internal/menu"
 	"github.com/sahil87/gig/internal/models"
+	childproc "github.com/sahil87/gig/internal/proc"
 	"github.com/sahil87/gig/internal/resolve"
 )
 
@@ -73,7 +74,9 @@ func runRoleMenu(cmd *cobra.Command, tty *menu.Terminal, lookup *loadedLookup, h
 			}
 			return rows(entries), nil
 		},
-		Models: func(ctx context.Context, cli string) menu.ModelList { return menuModels(ctx, lookup, cli) },
+		Models: func(ctx context.Context, reaper *childproc.Reaper, cli string) menu.ModelList {
+			return menuModels(ctx, reaper, lookup, cli)
+		},
 		Preview: func(row menu.Row, selection menu.Selection) []string {
 			// Resolve against the preset already shown in the row. Choosing
 			// different model and effort flags cannot change its CLI.
@@ -88,13 +91,13 @@ func runRoleMenu(cmd *cobra.Command, tty *menu.Terminal, lookup *loadedLookup, h
 	})
 }
 
-func menuModels(ctx context.Context, lookup *loadedLookup, cli string) menu.ModelList {
+func menuModels(ctx context.Context, reaper *childproc.Reaper, lookup *loadedLookup, cli string) menu.ModelList {
 	const fromDefinition = "the CLI definition"
 	def, err := lookup.defs.Lookup(cli)
 	if err != nil {
 		return menu.ModelList{Source: fromDefinition, Warning: err.Error()}
 	}
-	answer := models.Lookup([]*clis.Definition{def}, models.Options{Context: ctx})[0]
+	answer := models.Lookup([]*clis.Definition{def}, models.Options{Context: ctx, Reaper: reaper})[0]
 	list := menu.ModelList{Source: fromDefinition, Models: make([]menu.Model, 0, len(answer.Models))}
 	switch answer.From {
 	case models.FromCache:

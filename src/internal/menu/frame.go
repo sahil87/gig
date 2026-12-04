@@ -110,11 +110,11 @@ func (s *State) tableFrame(width int, color bool, startArgv []string) []string {
 	if second != "" {
 		continuation = strings.Repeat(" ", len(runsPrefix)) + second
 	}
-	lines = append(lines, "", render.ClipCell(" preset   "+render.EscapeCell(row.Preset+"   "+source), width))
+	lines = append(lines, "", presetLine(row.Preset, source, width))
 	lines = append(lines, typedLines(row, sel, width)...)
 	lines = append(lines, runsPrefix+first, continuation, "")
 	return append(append(lines, legendLines(tableKeys, width)...),
-		style(color, warningStyle, render.ClipCell(render.EscapeCell(s.message), width)))
+		style(color, warningStyle, messageLine(s.messageSubject, s.message, width)))
 }
 
 func typedArgs(row Row, sel Selection) []string {
@@ -348,11 +348,35 @@ func style(color bool, code, text string) string {
 // role and the CLI are clipped separately, so tail always shows.
 func modelHeader(row Row, tail string, width int) string {
 	const lead, join = " model for ", " on "
-	role, cli := render.EscapeCell(row.Role), render.EscapeCell(row.CLI)
 	room := width - len(lead) - len(join) - render.DisplayWidth(tail)
-	cliWidth := min(render.DisplayWidth(cli), max(room/2, room-render.DisplayWidth(role)))
-	header := lead + render.ClipCell(role, room-cliWidth) + join + render.ClipCell(cli, cliWidth) + tail
-	return render.ClipCell(header, width)
+	role, cli := clipPair(row.Role, row.CLI, room, room/2)
+	return render.ClipCell(lead+role+join+cli+tail, width)
+}
+
+// presetLine names the row's preset and the source that selected it. The
+// name is clipped before the source, so the source's kind (hook, config,
+// repo, built-in, --preset) always shows.
+func presetLine(name, source string, width int) string {
+	const lead, gap = " preset   ", "   "
+	room := width - len(lead) - len(gap)
+	name, source = clipPair(name, source, room, room/3)
+	return lead + name + gap + source
+}
+
+// clipPair escapes two fields and clips them to share room cells. The first
+// keeps at least firstMin cells when it needs them; the second gets the rest,
+// so neither field can push the other off the line.
+func clipPair(first, second string, room, firstMin int) (string, string) {
+	first, second = render.EscapeCell(first), render.EscapeCell(second)
+	firstWidth := min(render.DisplayWidth(first), max(firstMin, room-render.DisplayWidth(second)))
+	return render.ClipCell(first, firstWidth), render.ClipCell(second, room-firstWidth)
+}
+
+// messageLine shows the message about subject, clipping the subject so the
+// message itself stays readable.
+func messageLine(subject, text string, width int) string {
+	subject, _ = clipPair(subject, "", width-render.DisplayWidth(text), 0)
+	return render.ClipCell(subject+render.EscapeCell(text), width)
 }
 
 // loadingFrame stands where the model list will be while its lookup runs.

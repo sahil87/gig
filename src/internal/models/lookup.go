@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sahil87/gig/internal/clis"
+	"github.com/sahil87/gig/internal/proc"
 )
 
 // Where an answer came from.
@@ -31,6 +32,9 @@ type Options struct {
 	// Context ends discovery early: its processes are killed and reaped
 	// before Lookup returns. Nil means none.
 	Context context.Context
+	// Reaper, when set, counts the discovery processes running, and once
+	// stopped lets no more start.
+	Reaper *proc.Reaper
 }
 
 // Answer is the models of one CLI and how they were found.
@@ -124,6 +128,7 @@ func discoverOne(def *clis.Definition, dir string, dirErr error, opt Options) An
 	if opt.Context != nil {
 		env.ctx = opt.Context
 	}
+	env.reaper = opt.Reaper
 	found, err := discoverWith(spec, env)
 	if err == nil {
 		a.cache(def.Name, path, Entry{CLI: def.Name, FetchedAt: opt.Now, Discover: spec, Default: found.Default, Models: found.Models})

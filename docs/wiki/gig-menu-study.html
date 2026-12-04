@@ -91,7 +91,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
     <h2>The terminal menu</h2>
     <p>The two axes you named are the right ones. A preset already is a column of the roster: it says who plays every role. So presets go across, roles go down, and each row shows the CLI, model and effort that role gets.</p>
     <ol>
-      <li><b>The menu builds a command and saves nothing.</b> Moving across sets <code>-p</code>. Pressing <code>m</code> or <code>e</code> sets <code>-m</code> or <code>-e</code>. Enter is <code>gig start</code> with those flags.</li>
+      <li><b>The menu builds a command and saves nothing.</b> Moving across sets <code>-p</code>. Pressing <code>m</code> or <code>e</code> sets <code>-m</code> or <code>-e</code>. Enter is <code>gig start</code> with those flags, which last for that one launch. The one file it may write is the model cache, when <code>m</code> runs discovery.</li>
       <li><b>The first tab is <code>here</code>,</b> the roster a bare <code>gig</code> prints today. Starting from it passes no flag, so hooks and config decide as they do now.</li>
       <li><b>The exact command is on screen before Enter.</b> Both what you would type and what gig will run, including the flags that turn permission prompts off.</li>
       <li><b>Model is a list you open, not an axis.</b> Kimi offers 367 models on this machine.</li>
@@ -272,7 +272,7 @@ quick          kimi openrouter/…  claude sonnet   codex gpt-5.6-lu…  kimi -<
         <tr><td>I. No daemon, no state between runs</td><td><span class="tier s">holds</span></td><td>The menu lives for one invocation and remembers nothing</td></tr>
         <tr><td>II. The CLI is the contract</td><td><span class="tier s">holds</span></td><td>No tool parses the menu. <code>gig who --all --json</code> is unchanged, and nothing off a terminal changes</td></tr>
         <tr><td>III. Fast and fail-open on the resolve path</td><td><span class="tier s">holds</span></td><td>The first frame costs what the roster costs. Models load only on <code>m</code>. A preset tab skips hooks, since <code>--preset</code> does</td></tr>
-        <tr><td>VI. Presets are the only saved choice; one-launch overrides are flags</td><td><span class="tier s">holds</span></td><td>The menu writes no file. Every choice in it is one of the four flags</td></tr>
+        <tr><td>VI. Presets are the only saved choice; one-launch overrides are flags</td><td><span class="tier s">holds</span></td><td>The menu saves no choice. Every choice in it is one of the four flags, and the overrides last for the one launch it starts. The only file it can write is gig's model cache: pressing <code>m</code> when the CLI's list is not cached or is stale runs discovery and caches the answer in the state directory, as <code>gig models</code> does</td></tr>
         <tr><td>VIII and IX. Tested through the binary, tests first</td><td><span class="tier w">new work</span></td><td>The menu branch exists only on a terminal, so binary tests need a pseudo-terminal. See costs</td></tr>
         <tr><td>Toolkit principle 1. Non-interactive by default</td><td><span class="tier s">holds</span></td><td>Only with the terminal rule above, and only on the one command with no arguments</td></tr>
         <tr><td>Toolkit principle 2. stdout is data</td><td><span class="tier s">holds</span></td><td>The menu draws on stderr. A launch writes nothing to stdout, as <code>start</code> does today</td></tr>

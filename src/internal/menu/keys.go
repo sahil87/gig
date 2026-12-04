@@ -20,6 +20,13 @@ const (
 	KeyBackspace
 )
 
+// chordModifiers make a key a chord. As in the study's mock, a chord does
+// nothing unless it is an explicit binding; Shift only changes the text.
+const chordModifiers = tea.ModCtrl | tea.ModAlt | tea.ModMeta | tea.ModSuper | tea.ModHyper
+
+// isChord reports whether a key press carries a chord modifier.
+func isChord(msg tea.KeyPressMsg) bool { return msg.Mod&chordModifiers != 0 }
+
 // keyOf maps a key press onto the menu's keys. Bubble Tea decodes the
 // terminal's bytes; ok is false for a key the menu does not use.
 func keyOf(msg tea.KeyPressMsg) (key Key, ok bool) {
@@ -28,6 +35,8 @@ func keyOf(msg tea.KeyPressMsg) (key Key, ok bool) {
 		return KeyInterrupt, true
 	case msg.Code == 'h' && msg.Mod == tea.ModCtrl: // ^H is Backspace on some terminals
 		return KeyBackspace, true
+	case isChord(msg):
+		return 0, false
 	}
 	switch msg.Code {
 	case tea.KeyUp:
