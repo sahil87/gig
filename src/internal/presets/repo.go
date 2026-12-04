@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"os"
 	"path/filepath"
 
@@ -38,16 +39,26 @@ type RepoFile struct {
 // resolve path stays fast (Constitution III). Outside a git repository only cwd
 // itself is checked. It returns "" when there is none.
 func FindRepoFile(cwd string) string {
-	top := gitTopLevel(cwd)
-	if top == "" {
-		top = cwd // not in a repository: only the working directory counts
-	}
-	for dir := cwd; ; dir = filepath.Dir(dir) {
-		if isFile(filepath.Join(dir, RepoFileName)) {
-			return filepath.Join(dir, RepoFileName)
+	for path := range RepoFileCandidates(cwd) {
+		if isFile(path) {
+			return path
 		}
-		if dir == top || dir == filepath.Dir(dir) {
-			return ""
+	}
+	return ""
+}
+
+// RepoFileCandidates yields gig.yaml paths in lookup order through the git
+// top level. Outside a repository, only the working directory is considered.
+func RepoFileCandidates(cwd string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		top := gitTopLevel(cwd)
+		if top == "" {
+			top = cwd
+		}
+		for dir := cwd; ; dir = filepath.Dir(dir) {
+			if !yield(filepath.Join(dir, RepoFileName)) || dir == top || dir == filepath.Dir(dir) {
+				return
+			}
 		}
 	}
 }

@@ -177,6 +177,102 @@ func TestClis_JSONInstalledAndExistingFields(t *testing.T) {
 	}
 }
 
+func TestClis_InstalledUsesDefinitionWithoutRunningHooks(t *testing.T) {
+	f := newFake(t)
+	h := newHookFixture(t)
+	h.home = f.home
+	cwd := filepath.Join(f.dir, "sample")
+	mkdir(t, cwd)
+	f.agent("agent-sample")
+	f.agent("agent-session-native-low")
+	f.agent("agent-fallback")
+	writeCLI(t, f.home, "directory", "start: ['agent-{dir}']\n")
+	writeCLI(t, f.home, "preset-model", `start: ['agent-{role}-{model}-{effort}']
+roles:
+  session: {model: native, effort: low}
+  worker: {model: another, effort: high}
+`)
+	writeCLI(t, f.home, "empty-model", "start: ['agent-{model}', agent-fallback]\n")
+	writePreset(t, f.home, "mine", "roles: {session: {cli: preset-model, model: from-hook, effort: high}}\n")
+	h.answering("context", `{"preset":"mine"}`)
+	o := h.opts("PATH="+f.bin+":/usr/bin:/bin", "GIG_FAKE_REC="+f.rec)
+	o.dir = cwd
+	env, r := clisJSON(t, o)
+	if r.stderr != "" {
+		t.Errorf("clis stderr = %q", r.stderr)
+	}
+	if h.ran("context") {
+		t.Error("clis started a context hook")
+	}
+	for _, name := range []string{"directory", "preset-model", "empty-model"} {
+		entry := find(env.Result, name)
+		if entry == nil || entry.Installed == nil || !*entry.Installed {
+			t.Errorf("%s: want installed: true, got %+v", name, entry)
+		}
+	}
+}
+
+func TestClis_InstalledUsesTheExecutableThatSurvivesSubstitution(t *testing.T) {
+	f := doctorAgents(t)
+	o := f.opts("PATH=" + f.bin + ":/usr/bin:/bin")
+	o.dir = filepath.Join(f.dir, "sample")
+	mkdir(t, o.dir)
+	for _, tc := range []struct{ name, yaml, binary string }{
+		{"fallback-dir", "start: ['{model}', 'agent-{dir}']\n", "agent-sample"},
+		{"fallback-flag", "start: ['-optional', '{model}', actual]\n", "actual"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writeCLI(t, f.home, tc.name, tc.yaml)
+			f.agent(tc.binary)
+			decision, _ := whoJSON(t, o, "session", "--cli", tc.name)
+			if !reflect.DeepEqual(decision.Result.Command.Start, []string{tc.binary}) {
+				t.Fatalf("resolved start = %q, want [%q]", decision.Result.Command.Start, tc.binary)
+			}
+			if r := runEnv(t, o, "start", "--cli", tc.name); r != (result{stdout: "out", stderr: "err"}) {
+				t.Fatalf("launch = %+v", r)
+			}
+			env, _ := clisJSON(t, o)
+			entry := find(env.Result, tc.name)
+			if entry == nil || entry.Installed == nil || !*entry.Installed {
+				t.Errorf("%s: want installed: true after successful launch, got %+v", tc.name, entry)
+			}
+			requireDoctorCheck(t, doctorJSON(t, o, 0), "cli:"+tc.name, "ok", tc.binary)
+		})
+	}
+}
+
+func TestClis_ListFromRemovedWorkingDirectory(t *testing.T) {
+	f := doctorAgents(t)
+	o := f.opts("PATH=" + f.bin + ":/usr/bin:/bin")
+	human := runFromRemovedWorkingDirectory(t, o, "clis")
+	if human.exit != 0 || human.stderr != "" || !strings.Contains(human.stdout, "INSTALLED") {
+		t.Errorf("human clis from removed cwd = %+v", human)
+	}
+	checkJSON := func(wantCount int) {
+		t.Helper()
+		r := runFromRemovedWorkingDirectory(t, o, "clis", "--json")
+		var env clisEnvelope
+		if r.exit != 0 || r.stderr != "" || json.Unmarshal([]byte(r.stdout), &env) != nil || len(env.Result) != wantCount {
+			t.Errorf("clis --json from removed cwd = %+v, want %d definitions", r, wantCount)
+			return
+		}
+		for _, entry := range env.Result {
+			want := entry.Name != "needs-dir"
+			if entry.Installed == nil || *entry.Installed != want {
+				t.Errorf("%s: want installed: %t from removed cwd, got %s", entry.Name, want, r.stdout)
+			}
+		}
+	}
+	checkJSON(4)
+	writeCLI(t, f.home, "needs-dir", "start: ['agent-{dir}']\n")
+	writeCLI(t, f.home, "drops-dir", "start: ['agent-{dir}-{model}', actual]\n")
+	writeCLI(t, f.home, "session-only", "start: ['agent-{role}']\n")
+	writeCLI(t, f.home, "bare-flag", "start: ['-optional', '{model}', actual]\n")
+	f.agent("agent-session")
+	f.agent("actual")
+	checkJSON(8)
+}
+
 func TestClis_UserFileOverridesShippedAndAdds(t *testing.T) {
 	home := t.TempDir()
 	path := writeCLI(t, home, "codex", `description: my codex

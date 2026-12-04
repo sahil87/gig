@@ -95,17 +95,29 @@ type lookupContext struct {
 	roles   *roles.Registry
 }
 
+func lookupLocation() (root, cwd string, err error) {
+	root, err = config.Root()
+	if err != nil {
+		return "", "", err
+	}
+	cwd, err = os.Getwd()
+	if err != nil {
+		return root, "", fmt.Errorf("cannot read the working directory: %w", err)
+	}
+	return root, cwd, nil
+}
+
 // loadContext reads the CLI definitions, the presets visible from the working
 // directory and the registered roles.
 func loadContext() (*lookupContext, error) {
-	root, err := config.Root()
+	root, cwd, err := lookupLocation()
 	if err != nil {
 		return nil, err
 	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		return nil, fmt.Errorf("cannot read the working directory: %w", err)
-	}
+	return loadContextAt(root, cwd)
+}
+
+func loadContextAt(root, cwd string) (*lookupContext, error) {
 	defs, err := clis.Load(root)
 	if err != nil {
 		return nil, err

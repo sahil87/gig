@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "The schema-1 JSON success and error envelopes, single-role and roster results for gig who, per-role source layers and precedence, warnings, and payloads for clis, models, preset, hook and role commands."
+description: "The schema-1 JSON success and error envelopes, gig who source layers and roster results, gig clis installation status, gig doctor checks and preset sources, warnings, and payloads for models, preset, hook and role commands."
 ---
 # JSON Envelope
 
@@ -13,7 +13,7 @@ Every `--json` output is one indented JSON object on stdout, built by `src/inter
 ## Requirements
 
 ### Requirement: Success envelope
-A success envelope SHALL contain `schema: 1`, `result` and `warnings`. The `warnings` array contains strings and is `[]` when empty. Warnings also go to stderr as `warning: <text>`. A single-role `gig who` response has a top-level `sources` array. `gig who --all`, `gig clis`, `gig clis show`, `gig models` and every `gig preset`, `gig hook` and `gig role` subcommand omit top-level `sources`.
+A success envelope SHALL contain `schema: 1`, `result` and `warnings`. The `warnings` array contains strings and is `[]` when empty. Warnings in that array also go to stderr as `warning: <text>`. Doctor reports warning checks in `result.checks` and sets `warnings` to `[]`. A single-role `gig who` response has a top-level `sources` array. `gig who --all`, `gig clis`, `gig clis show`, `gig doctor`, `gig models` and every `gig preset`, `gig hook` and `gig role` subcommand omit top-level `sources`.
 
 ### Requirement: `gig who` single-role result
 `result` SHALL carry `role`, `registered`, `preset`, `cli`, `model`, `effort`, `command`, `env`, `can` and `skill_prefix`.
@@ -59,8 +59,20 @@ A layer appears even when its `set` is empty. `hook`, `config` and `repo` are sh
 - **WHEN** the envelope is printed
 - **THEN** `flag.set` is `{cli: codex}`, the `preset` layer is `{preset claude, {cli: claude}}`, and `result` model and effort come from the `cli` layer
 
+### Requirement: `gig clis` result
+`result` SHALL be an array in CLI name order with entries of the form `{name, source, path?, description, extends?, can, installed}`. `source` is `shipped` or `user`, `path` appears only for a user definition, `extends` appears when set and `can` is `{run, effort?, resume, native}`. The boolean `installed` is always present and uses the same launch executable check as the human list. Skipped definition warnings appear in `warnings`. See [commands](/cli/commands.md#requirement-gig-clis).
+
 ### Requirement: `gig clis show` result
 `result` SHALL be the flattened definition: `{name, source, path?, description, extends?, start, run?, prompt, roles, can, env, skill_prefix, discover?}`. `discover` is `{"reader": "<name>"}` or `{"argv": [...]}` and is omitted when the CLI has no discovery. The `gig clis` list entries do not carry it.
+
+### Requirement: `gig doctor` result
+`gig doctor --json` SHALL print one schema-1 success envelope with `warnings: []` and the following `result`.
+
+- `checks` is an array of `{name, status, detail}` in report order. Each `status` is `ok`, `warn` or `fail`, and `detail` is a string. Check identifiers and their order are defined in [commands](/cli/commands.md#checks).
+- `here` is `{role, preset, sources}` with `role: "session"` and the selected preset's name. The key is always present. Its value is `null` when `$HOME` is unset or empty or the working directory cannot be read.
+- Each `here.sources` entry is `{source, name?, outcome, used}`. `source` is `hook`, `config`, `repo` or `built-in`, in the lookup order of the human report. The `name` key appears only for hooks and contains the hook name. Hook source text is used in the human label. `outcome` is the human outcome string, and `used` is always present as a boolean with exactly one `true` in the array.
+
+If any check has `status: "fail"`, doctor prints the complete success envelope and exits 1 with stderr empty. A usage error prints the error envelope and exits 2.
 
 ### Requirement: `gig models` result
 `result` SHALL be an array with one entry per requested CLI, in `gig clis` order, and `sources` is omitted:
@@ -106,7 +118,7 @@ Every `gig hook` and `gig role` subcommand with `--json` prints a schema-1 envel
 - `role rm`: `{name, by: "<tool>", removed: true}`; the warning that user presets still assign the role is in `warnings`.
 
 ### Requirement: Error envelope
-With `--json` on, a failure SHALL print `{ "schema": 1, "error": { "code": "usage" | "operational", "message": "…" } }` on stdout and the message on stderr. `usage` exits 2 and `operational` exits 1. The message is the text after the `gig: ` prefix that stderr carries. Detection of `--json` for errors raised before a command runs is in [commands](/cli/commands.md). Without `--json`, stdout stays empty on failure. For `gig start` and `gig run` the envelope covers only gig's own failures before the agent starts; a successful launch prints no envelope, and an agent's own non-zero exit prints neither a `gig:` line nor an envelope.
+With `--json` on, a command error SHALL print `{ "schema": 1, "error": { "code": "usage" | "operational", "message": "…" } }` on stdout and the message on stderr. `usage` exits 2 and `operational` exits 1. The message is the text after the `gig: ` prefix that stderr carries. In human mode a command error leaves stdout empty. The `gig start` and `gig run` envelope covers gig's own pre-launch failures. Once the agent starts, it supplies its own output and exit status. Doctor check failures use the success envelope and exit 1. Detection of `--json` for errors raised before a command runs is in [commands](/cli/commands.md).
 
 ## Design Decisions
 
@@ -115,6 +127,12 @@ With `--json` on, a failure SHALL print `{ "schema": 1, "error": { "code": "usag
 **Why**: Cobra flag and argument errors, invalid role names and operational failures all reach one place in `main`, which must pick the exit code and envelope code without string matching.
 **Rejected**: Choosing the exit code at each failure site — cobra raises flag errors before any command code runs, so the mapping has to be central.
 *Introduced by*: 261201-k9eh-cli-definitions-roles-who
+
+### A failed doctor check exits 1 after a success envelope
+**Decision**: Doctor writes the full report and returns the existing silent `exitCodeError` with code 1 when a check fails.
+**Why**: Consumers need the check details and preset selection even when the exit status indicates a problem.
+**Rejected**: Returning an ordinary command error would emit a `gig:` line and a second envelope under `--json`.
+*Introduced by*: 261203-nmel-doctor-clis-installed-plain-descriptions
 
 ### Every layer is always present
 **Decision**: `sources` always includes `flag`, `hook`, `config`, `repo`, `preset` and `cli`, each with a possibly empty `set`; a source added later slots into its precedence position.

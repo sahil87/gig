@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -49,7 +50,11 @@ type doctorResponse struct {
 
 func doctorJSON(t *testing.T, o opts, code int) doctorResponse {
 	t.Helper()
-	r := doctorResult(t, o, code, "--json")
+	return parseDoctorJSON(t, doctorResult(t, o, code, "--json"), o.noHome)
+}
+
+func parseDoctorJSON(t *testing.T, r result, noHere bool) doctorResponse {
+	t.Helper()
 	var env map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(r.stdout), &env); err != nil {
 		t.Fatalf("doctor must emit one JSON envelope: %v\n%s", err, r.stdout)
@@ -63,7 +68,50 @@ func doctorJSON(t *testing.T, o opts, code int) doctorResponse {
 	if err := dec.Decode(&report); err != nil || len(report.Checks) == 0 {
 		t.Fatalf("unexpected doctor result: %v\n%s", err, r.stdout)
 	}
+	checkDoctorHereJSON(t, env["result"], noHere)
 	return report
+}
+
+func checkDoctorHereJSON(t *testing.T, raw json.RawMessage, noHere bool) {
+	t.Helper()
+	var body map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatal(err)
+	}
+	if noHere {
+		if string(body["here"]) != "null" {
+			t.Errorf("here must be present and null when the roster is unavailable: %s", raw)
+		}
+		return
+	}
+	var here struct {
+		Sources []map[string]json.RawMessage `json:"sources"`
+	}
+	if err := json.Unmarshal(body["here"], &here); err != nil || len(here.Sources) == 0 {
+		t.Fatalf("missing Here sources: %v\n%s", err, raw)
+	}
+	winners := 0
+	for _, source := range here.Sources {
+		switch string(source["used"]) {
+		case "true":
+			winners++
+		case "false":
+		default:
+			t.Errorf("used must be an explicit boolean: %s", raw)
+		}
+		name, named := source["name"]
+		if string(source["source"]) == `"hook"` {
+			var hookName string
+			if err := json.Unmarshal(name, &hookName); err != nil || hookName == "" {
+				t.Errorf("hook source must have a name: %s", raw)
+			}
+		} else if named {
+			t.Errorf("only hook sources carry name: %s", raw)
+		}
+	}
+	if winners != 1 {
+		t.Errorf("want exactly one used source, got %d: %s", winners, raw)
+	}
 }
 
 func requireDoctorCheck(t *testing.T, report doctorResponse, name, status, detail string) {
@@ -126,12 +174,29 @@ func TestDoctor_MissingUsedAndUnusedCLIs(t *testing.T) {
 	f := doctorAgents(t, "codex")
 	o := f.opts("PATH=" + f.bin)
 	r := doctorResult(t, o, 0)
-	requireDoctorLine(t, r.stdout, `WARN +cli codex +"codex".*`)
+	requireDoctorLine(t, r.stdout, `WARN +cli codex +.*"codex".*`)
 	writePreset(t, o.home, "mine", "roles: {worker: {cli: codex}}\n")
 	writeConfig(t, o.home, "preset: mine\n")
 	r = doctorResult(t, o, 1)
-	requireDoctorLine(t, r.stdout, `FAIL +cli codex +"codex".*worker.*`)
+	requireDoctorLine(t, r.stdout, `FAIL +cli codex +.*"codex".*worker.*`)
 	requireDoctorCheck(t, doctorJSON(t, o, 1), "cli:codex", "fail", "worker")
+}
+
+func TestDoctor_ReportsTheLaunchLookupReason(t *testing.T) {
+	f := doctorAgents(t, "claude")
+	writeFile(t, filepath.Join(f.dir, "claude"), "#!/bin/sh\nexit 0\n")
+	if err := os.Chmod(filepath.Join(f.dir, "claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	o := f.opts("PATH=.:"+f.bin, "GODEBUG=execerrdot=1")
+	start := runEnv(t, o, "start", "session")
+	reason := strings.TrimSpace(strings.TrimPrefix(start.stderr, "gig: "))
+	if start.exit != 1 || start.stdout != "" || !strings.Contains(reason, "use an absolute path") {
+		t.Fatalf("launch lookup = %+v", start)
+	}
+	report := doctorJSON(t, o, 1)
+	requireDoctorCheck(t, report, "cli:claude", "fail", reason)
+	requireDoctorCheck(t, report, "cli:claude", "fail", "session")
 }
 
 func TestDoctor_EnvironmentReferences(t *testing.T) {
@@ -294,6 +359,338 @@ func TestDoctor_ConfigRootAndCacheAreDirectories(t *testing.T) {
 	requireDoctorCheck(t, report, "model-cache", "warn", cache)
 }
 
+func TestDoctor_WarnsOnUnreadableUserDirectories(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read directories with no permission bits")
+	}
+	f := doctorAgents(t)
+	o := f.opts("PATH=" + f.bin)
+	root := filepath.Join(o.home, ".config", "gig")
+	dirs := []string{"clis", "presets", "roles.d", "hooks.d"}
+	absent := doctorJSON(t, o, 0)
+	for _, name := range dirs {
+		requireDoctorCheck(t, absent, "files:"+name, "ok", "all read")
+		dir := filepath.Join(root, name)
+		writeFile(t, filepath.Join(dir, "unreadable.yaml"), "example: data\n")
+		if err := os.Chmod(dir, 0o000); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	}
+	report := doctorJSON(t, o, 0)
+	for _, name := range dirs {
+		requireDoctorCheck(t, report, "files:"+name, "warn", filepath.Join(root, name)+": permission denied")
+	}
+	before := runEnv(t, o, "who")
+	if before.exit != 0 || before.stderr != "" || !strings.Contains(before.stdout, "built-in") {
+		t.Errorf("ordinary lookup with unreadable directories = %+v", before)
+	}
+	roster := runEnv(t, o, "who", "--all")
+	if roster.exit != 0 || roster.stderr != "" || !strings.Contains(roster.stdout, "session") {
+		t.Errorf("roster with unreadable directories = %+v", roster)
+	}
+}
+
+func TestDoctor_ReportsDanglingDirectorySymlinks(t *testing.T) {
+	f := doctorAgents(t)
+	state := filepath.Join(f.home, "state")
+	o := f.opts("PATH="+f.bin, "XDG_STATE_HOME="+state)
+	root := filepath.Join(f.home, ".config", "gig")
+	cache := filepath.Join(state, "gig", "models")
+	for _, path := range []string{root, cache} {
+		mkdir(t, filepath.Dir(path))
+		if err := os.Symlink("missing", path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report := doctorJSON(t, o, 1)
+	requireDoctorCheck(t, report, "config-root", "fail", root)
+	requireDoctorCheck(t, report, "model-cache", "warn", cache)
+}
+
+func TestDoctor_ReportsDanglingUserDirectories(t *testing.T) {
+	f := doctorAgents(t)
+	o := f.opts("PATH=" + f.bin)
+	root := filepath.Join(o.home, ".config", "gig")
+	mkdir(t, root)
+	dirs := []string{"clis", "presets", "roles.d", "hooks.d"}
+	for _, name := range dirs {
+		if err := os.Symlink("missing", filepath.Join(root, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report := doctorJSON(t, o, 0)
+	for _, name := range dirs {
+		requireDoctorCheck(t, report, "files:"+name, "warn", filepath.Join(root, name)+": no such file or directory")
+	}
+	lookup := runEnv(t, o, "who")
+	if lookup.exit != 0 || lookup.stderr != "" || !strings.Contains(lookup.stdout, "built-in") {
+		t.Errorf("ordinary lookup with dangling user directories = %+v", lookup)
+	}
+}
+
+func TestDoctor_DistinguishesDanglingMachineConfigFromAbsent(t *testing.T) {
+	f := doctorAgents(t)
+	o := f.opts("PATH=" + f.bin)
+	absent := runEnv(t, o, "who", "--json")
+	requireDoctorCheck(t, doctorJSON(t, o, 0), "config.yaml", "ok", "names no preset")
+	path := configPath(o.home)
+	mkdir(t, filepath.Dir(path))
+	if err := os.Symlink("missing", path); err != nil {
+		t.Fatal(err)
+	}
+	requireDoctorCheck(t, doctorJSON(t, o, 0), "config.yaml", "warn", path+": no such file or directory")
+	if r := runEnv(t, o, "who", "--json"); r != absent || r.exit != 0 || r.stderr != "" {
+		t.Errorf("ordinary lookup through dangling config = %+v, want %+v", r, absent)
+	}
+}
+
+func TestDoctor_KeepsPathWarningsWhenAHookRemovesLinks(t *testing.T) {
+	f := doctorAgents(t)
+	h := newHookFixture(t)
+	h.home = f.home
+	top := gitRepo(t)
+	writeFile(t, filepath.Join(top, "gig.yaml"), "preset: codex\n")
+	h.dir = filepath.Join(top, "nested")
+	mkdir(t, h.dir)
+	machine := configPath(h.home)
+	mkdir(t, filepath.Dir(machine))
+	clis := filepath.Join(filepath.Dir(machine), "clis")
+	repo := filepath.Join(h.dir, "gig.yaml")
+	for _, path := range []string{clis, machine, repo} {
+		if err := os.Symlink("missing", path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.register("change-paths", h.script("change-paths", `
+for path do
+    if [ -L "$path" ]; then unlink "$path" || exit; fi
+done`), clis, machine, repo)
+	report := doctorJSON(t, h.opts("PATH="+f.bin+":/usr/bin:/bin"), 0)
+	for check, path := range map[string]string{"files:clis": clis, "config.yaml": machine, "gig.yaml": repo} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Fatalf("hook did not remove %s: %v", path, err)
+		}
+		requireDoctorCheck(t, report, check, "warn", path+": no such file or directory")
+	}
+	if report.Here == nil || report.Here.Preset != "codex" {
+		t.Errorf("want the ancestor's preset, got %+v", report.Here)
+	}
+}
+
+func TestDoctor_KeepsAbsentPathResultsWhenAHookCreatesPaths(t *testing.T) {
+	f := doctorAgents(t)
+	h := newHookFixture(t)
+	h.home = f.home
+	machine := configPath(h.home)
+	clis := filepath.Join(filepath.Dir(machine), "clis")
+	h.register("change-paths", h.script("change-paths", `
+mkdir -p "$1" && printf '%s\n' 'preset: codex' > "$2"`), clis, machine)
+	report := doctorJSON(t, h.opts("PATH="+f.bin+":/usr/bin:/bin"), 0)
+	if info, err := os.Stat(clis); err != nil || !info.IsDir() {
+		t.Fatalf("hook did not create the clis directory: %v", err)
+	}
+	if got := readFile(t, machine); got != "preset: codex\n" {
+		t.Fatalf("hook wrote config.yaml = %q", got)
+	}
+	requireDoctorCheck(t, report, "files:clis", "ok", "all read")
+	requireDoctorCheck(t, report, "config.yaml", "ok", "names no preset")
+}
+
+func TestDoctor_KeepsRootAndCacheResultsWhenAHookRepairsPaths(t *testing.T) {
+	f := doctorAgents(t)
+	h := newHookFixture(t)
+	h.home = f.home
+	root := filepath.Dir(configPath(h.home))
+	state := filepath.Join(h.home, "state")
+	cache := filepath.Join(state, "gig", "models")
+	mkdir(t, filepath.Dir(cache))
+	if err := os.Symlink("missing", cache); err != nil {
+		t.Fatal(err)
+	}
+	h.register("repair-paths", h.script("repair-paths", `
+chmod u+r "$1" || exit
+if [ -L "$2" ]; then unlink "$2" || exit; fi`), root, cache)
+	wantExit := 0
+	if os.Geteuid() != 0 {
+		wantExit = 1
+		t.Cleanup(func() { _ = os.Chmod(root, 0o700) })
+		if err := os.Chmod(root, 0o100); err != nil {
+			t.Fatal(err)
+		}
+	}
+	o := h.opts("PATH="+f.bin+":/usr/bin:/bin", "XDG_STATE_HOME="+state)
+	r := runEnv(t, o, "doctor", "--json")
+	if _, err := os.ReadDir(root); err != nil {
+		t.Fatalf("hook did not restore read access: %v", err)
+	}
+	if _, err := os.Lstat(cache); !os.IsNotExist(err) {
+		t.Fatalf("hook did not remove the cache link: %v", err)
+	}
+	if r.exit != wantExit || r.stderr != "" {
+		t.Errorf("doctor exit = %d, stderr = %q, want exit %d and empty stderr", r.exit, r.stderr, wantExit)
+	}
+	report := parseDoctorJSON(t, r, false)
+	if wantExit == 1 {
+		requireDoctorCheck(t, report, "config-root", "fail", root+": permission denied")
+	}
+	requireDoctorCheck(t, report, "model-cache", "warn", cache+" is a dangling symbolic link")
+	if report.Checks[0].Name != "config-root" || report.Checks[len(report.Checks)-1].Name != "model-cache" {
+		t.Errorf("config-root and model-cache are out of order: %+v", report.Checks)
+	}
+}
+
+func TestDoctor_UsesExecutablePathsFromBeforeTheHooks(t *testing.T) {
+	f := doctorAgents(t)
+	h := newHookFixture(t)
+	h.home = f.home
+	f.agent("agent-before")
+	writeCLI(t, h.home, "template", "start: ['agent-{model}']\n")
+	writeCLI(t, h.home, "added", "start: ['agent-added']\n")
+	writePreset(t, h.home, "mine", "roles: {session: {cli: template, model: before}}\n")
+	mutates := h.script("change-binaries", `
+unlink "$1" && printf '#!/bin/sh\nexit 0\n' > "$2" && chmod +x "$2" && unlink "$0" || exit
+printf '%s\n' '{"preset":"mine"}'`)
+	removed := filepath.Join(f.bin, "agent-before")
+	added := filepath.Join(f.bin, "agent-added")
+	h.register("change-binaries", mutates, removed, added)
+	o := h.opts("PATH=" + f.bin + ":/usr/bin:/bin")
+	r := runEnv(t, o, "doctor", "--json")
+	if exists(removed) || exists(mutates) || !exists(added) {
+		t.Fatalf("hook did not change the executable paths: %+v", r)
+	}
+	if r.exit != 0 || r.stderr != "" {
+		t.Errorf("doctor exit = %d, stderr = %q, want exit 0 and empty stderr", r.exit, r.stderr)
+	}
+	report := parseDoctorJSON(t, r, false)
+	if report.Here == nil || report.Here.Preset != "mine" {
+		t.Errorf("hook did not select mine for session: %+v", report.Here)
+	}
+	requireDoctorCheck(t, report, "cli:template", "ok", removed)
+	requireDoctorCheck(t, report, "cli:added", "warn", "agent-added")
+	requireDoctorCheck(t, report, "hook:change-binaries", "ok", mutates)
+}
+
+func TestDoctor_ReportsSkippedRepoPathsAndKeepsTheAncestorPreset(t *testing.T) {
+	for _, variant := range []string{"dangling", "directory", "inaccessible target"} {
+		t.Run(variant, func(t *testing.T) {
+			f := doctorAgents(t)
+			top := gitRepo(t)
+			writeFile(t, filepath.Join(top, "gig.yaml"), "preset: codex\n")
+			o := f.opts("PATH=" + f.bin)
+			o.dir = filepath.Join(top, "nested")
+			mkdir(t, o.dir)
+			before := runEnv(t, o, "who", "--json")
+			path := filepath.Join(o.dir, "gig.yaml")
+			var reason string
+			switch variant {
+			case "dangling":
+				if err := os.Symlink("missing", path); err != nil {
+					t.Fatal(err)
+				}
+				reason = "no such file or directory"
+			case "directory":
+				mkdir(t, path)
+				reason = "regular file"
+			case "inaccessible target":
+				if os.Geteuid() == 0 {
+					t.Skip("root can search directories with no permission bits")
+				}
+				blocked := filepath.Join(o.dir, "blocked")
+				target := writeFile(t, filepath.Join(blocked, "preset.yaml"), "preset: claude\n")
+				t.Cleanup(func() { _ = os.Chmod(blocked, 0o700) })
+				if err := os.Chmod(blocked, 0o000); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(target, path); err != nil {
+					t.Fatal(err)
+				}
+				reason = "permission denied"
+			}
+			report := doctorJSON(t, o, 0)
+			requireDoctorCheck(t, report, "gig.yaml", "warn", path)
+			requireDoctorCheck(t, report, "gig.yaml", "warn", reason)
+			if report.Here == nil || report.Here.Preset != "codex" {
+				t.Errorf("want the ancestor's preset, got %+v", report.Here)
+			}
+			if r := runEnv(t, o, "who", "--json"); r != before || r.exit != 0 || r.stderr != "" {
+				t.Errorf("ordinary lookup with unusable nearest entry = %+v, want %+v", r, before)
+			}
+		})
+	}
+}
+
+func TestDoctor_ReportsConfigurationAndCachePermissionErrors(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses directory and file permissions")
+	}
+	f := doctorAgents(t)
+	state := filepath.Join(f.home, "state")
+	o := f.opts("PATH="+f.bin, "XDG_STATE_HOME="+state)
+	o.dir = gitRepo(t)
+	machine := writeConfig(t, o.home, "preset: claude\n")
+	repo := writeFile(t, filepath.Join(o.dir, "gig.yaml"), "preset: claude\n")
+	cache := filepath.Join(state, "gig", "models")
+	mkdir(t, cache)
+	for path, mode := range map[string]os.FileMode{machine: 0o000, repo: 0o000, cache: 0o500} {
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report := doctorJSON(t, o, 0)
+	for name, path := range map[string]string{"config.yaml": machine, "gig.yaml": repo, "model-cache": cache} {
+		requireDoctorCheck(t, report, name, "warn", path+": permission denied")
+	}
+	lookup := runEnv(t, o, "who")
+	if lookup.exit != 0 || !strings.Contains(lookup.stderr, "skipping "+machine) || !strings.Contains(lookup.stderr, "skipping "+repo) {
+		t.Errorf("ordinary lookup lost its existing unreadable-file warnings: %+v", lookup)
+	}
+	root := filepath.Dir(machine)
+	t.Cleanup(func() { _ = os.Chmod(root, 0o700) })
+	if err := os.Chmod(root, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	requireDoctorCheck(t, doctorJSON(t, o, 1), "config-root", "fail", root+": permission denied")
+}
+
+func TestDoctor_FindsPlaceholderExecutable(t *testing.T) {
+	f := doctorAgents(t)
+	cwd := filepath.Join(f.dir, "sample")
+	mkdir(t, cwd)
+	f.agent("agent-sample")
+	writeCLI(t, f.home, "template", "start: ['agent-{dir}']\n")
+	writeCLI(t, f.home, "unused-template", "start: ['agent-{dir}']\n")
+	writePreset(t, f.home, "mine", "roles: {session: {cli: template}}\n")
+	writeConfig(t, f.home, "preset: mine\n")
+	o := f.opts("PATH=" + f.bin + ":/usr/bin:/bin")
+	o.dir = cwd
+	if r := runEnv(t, o, "start", "session"); r.exit != 0 || r.stderr != "err" || r.stdout != "out" {
+		t.Fatalf("launch = %+v", r)
+	}
+	report := doctorJSON(t, o, 0)
+	for _, name := range []string{"template", "unused-template"} {
+		requireDoctorCheck(t, report, "cli:"+name, "ok", filepath.Join(f.bin, "agent-sample"))
+	}
+}
+
+func TestDoctor_ChecksTheExecutableOfEveryRoleUsingACLI(t *testing.T) {
+	f := doctorAgents(t)
+	f.agent("agent-session")
+	writeCLI(t, f.home, "template", "start: ['agent-{role}']\n")
+	writePreset(t, f.home, "mine", "roles: {session: {cli: template}, orchestrator: {cli: claude}, worker: {cli: template}, review: {cli: claude}, quick: {cli: claude}}\n")
+	writeConfig(t, f.home, "preset: mine\n")
+	o := f.opts("PATH=" + f.bin)
+	report := doctorJSON(t, o, 1)
+	requireDoctorCheck(t, report, "cli:template", "fail", `"agent-worker"`)
+	for _, c := range report.Checks {
+		if c.Name == "cli:template" && (!strings.Contains(c.Detail, "worker") || strings.Contains(c.Detail, "session")) {
+			t.Errorf("only the worker executable is missing: %+v", c)
+		}
+	}
+	f.agent("agent-worker")
+	requireDoctorCheck(t, doctorJSON(t, o, 0), "cli:template", "ok", filepath.Join(f.bin, "agent-session"))
+}
+
 func TestDoctor_NoHome(t *testing.T) {
 	o := opts{noHome: true, env: []string{"PATH=" + t.TempDir()}}
 	r := doctorResult(t, o, 1)
@@ -305,6 +702,60 @@ func TestDoctor_NoHome(t *testing.T) {
 	report := doctorJSON(t, o, 1)
 	if len(report.Checks) != 1 || report.Here != nil {
 		t.Errorf("want only one check and a null Here: %+v", report)
+	}
+}
+
+func TestDoctor_FromRemovedWorkingDirectory(t *testing.T) {
+	f := doctorAgents(t)
+	h := newHookFixture(t)
+	h.home = f.home
+	writeCLI(t, h.home, "needs-dir", "start: ['agent-{dir}']\n")
+	writeCLI(t, h.home, "drops-dir", "start: ['agent-{dir}-{model}', actual]\n")
+	f.agent("actual")
+	writeConfig(t, h.home, "preset: codex\n")
+	h.register("unused", h.script("unused", "exit 0"))
+	o := h.opts("PATH=" + f.bin + ":/usr/bin:/bin")
+	for _, flags := range [][]string{nil, {"--json"}} {
+		r := runFromRemovedWorkingDirectory(t, o, append([]string{"doctor"}, flags...)...)
+		if r.exit != 1 || r.stderr != "" {
+			t.Errorf("doctor %v: exit = %d, stderr = %q, want exit 1 and empty stderr", flags, r.exit, r.stderr)
+		}
+		if len(flags) == 0 {
+			requireDoctorLine(t, r.stdout, `FAIL +working directory +.*cannot read the working directory.*`)
+			requireDoctorLine(t, r.stdout, `OK +cli drops-dir +.*actual`)
+			requireDoctorLine(t, r.stdout, `\d+ checks: \d+ ok, \d+ warn, 1 fail`)
+			if strings.Contains(r.stdout, "\nHere\n") {
+				t.Errorf("unexpected Here section: %q", r.stdout)
+			}
+			continue
+		}
+		report := parseDoctorJSON(t, r, true)
+		requireDoctorCheck(t, report, "working-directory", "fail", "cannot read the working directory")
+		requireDoctorCheck(t, report, "config-root", "ok", filepath.Dir(configPath(h.home)))
+		for _, cli := range []string{"agy", "claude", "codex", "kimi"} {
+			requireDoctorCheck(t, report, "cli:"+cli, "ok", filepath.Join(f.bin, cli))
+		}
+		requireDoctorCheck(t, report, "cli:drops-dir", "ok", filepath.Join(f.bin, "actual"))
+		requireDoctorCheck(t, report, "cli:needs-dir", "warn", "getwd")
+		for _, dir := range []string{"clis", "presets", "roles.d", "hooks.d"} {
+			requireDoctorCheck(t, report, "files:"+dir, "ok", "all read")
+		}
+		requireDoctorCheck(t, report, "config.yaml", "ok", `names preset "codex"`)
+		requireDoctorCheck(t, report, "hook:unused", "ok", filepath.Join(h.bin, "unused"))
+		requireDoctorCheck(t, report, "model-cache", "ok", "(absent)")
+		for _, c := range report.Checks {
+			if c.Name == "gig.yaml" || strings.HasPrefix(c.Name, "role:") {
+				t.Errorf("unexpected directory-dependent check: %+v", c)
+			}
+		}
+	}
+	if h.ran("unused") {
+		t.Error("doctor ran a hook without a working directory")
+	}
+	r := runFromRemovedWorkingDirectory(t, o, "who", "--json")
+	code, message := errorEnvelope(t, r)
+	if r.exit != 1 || code != "operational" || !strings.Contains(message, "cannot read the working directory") || !strings.Contains(r.stderr, message) {
+		t.Errorf("who changed its working-directory error: %+v", r)
 	}
 }
 

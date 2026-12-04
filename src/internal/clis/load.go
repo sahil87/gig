@@ -24,6 +24,7 @@ type Set struct {
 	defs     map[string]*Definition
 	invalid  map[string]string // CLI name -> user file that was skipped
 	Warnings []string          // skipped files, one line each, without "warning:"
+	DirError error             // directory read error, including a missing directory
 }
 
 // Load builds the Set from the shipped definitions plus <root>/clis/*.yaml.
@@ -138,7 +139,8 @@ func (s *Set) loadUser(dir string) map[string]*entry {
 	out := map[string]*entry{}
 	files, err := os.ReadDir(dir)
 	if err != nil {
-		return out // absent (or unreadable): nothing to add
+		s.DirError = err
+		return out
 	}
 	for _, f := range files {
 		if f.IsDir() || !strings.HasSuffix(f.Name(), fileExt) {

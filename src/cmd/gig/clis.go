@@ -20,7 +20,8 @@ in ~/.config/gig/clis/ override a shipped definition of the same name or add a
 new CLI. An invalid user file is skipped with a warning.
 
 INSTALLED is yes when the launch lookup finds the definition's start executable
-on PATH or at its explicit path.
+on PATH or at its explicit path. Placeholders use the working directory name,
+the session role and the definition's session model and effort.
 
 Exit codes: 0 success, 1 no $HOME, 2 usage error.`,
 		Example: `  gig clis
@@ -35,9 +36,9 @@ Exit codes: 0 success, 1 no $HOME, 2 usage error.`,
 			printWarnings(cmd, defs.Warnings)
 			list := defs.List()
 			summaries := make([]clis.Summary, len(list))
-			for i, d := range list {
-				summaries[i] = d.Summary()
-				summaries[i].Installed = launch.Installed(d)
+			for i, def := range list {
+				summaries[i] = def.Summary()
+				summaries[i].Installed = launch.Installed(def)
 			}
 			if asJSON {
 				return writeEnvelope(cmd, summaries, nil, defs.Warnings)

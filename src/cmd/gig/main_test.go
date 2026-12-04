@@ -71,6 +71,11 @@ type proc struct {
 // startEnv starts the built binary under o without waiting for it.
 func startEnv(t *testing.T, o opts, args ...string) *proc {
 	t.Helper()
+	return startBinaryEnv(t, o, gigBinary, args...)
+}
+
+func startBinaryEnv(t *testing.T, o opts, binary string, args ...string) *proc {
+	t.Helper()
 	if o.home == "" && !o.noHome {
 		o.home = t.TempDir()
 	}
@@ -79,7 +84,7 @@ func startEnv(t *testing.T, o opts, args ...string) *proc {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	t.Cleanup(cancel)
-	cmd := exec.CommandContext(ctx, gigBinary, args...)
+	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.WaitDelay = time.Second
 	cmd.Dir = o.dir
 	pathEnv := os.Getenv("PATH")
@@ -125,6 +130,14 @@ func (p *proc) wait() result {
 func runEnv(t *testing.T, o opts, args ...string) result {
 	t.Helper()
 	return startEnv(t, o, args...).wait()
+}
+
+func runFromRemovedWorkingDirectory(t *testing.T, o opts, args ...string) result {
+	t.Helper()
+	o.dir = t.TempDir()
+	// Enter the directory while it exists. The child removes it before exec.
+	shellArgs := []string{"-c", `rmdir "$1" || exit; shift; exec "$@"`, "remove-cwd", o.dir, gigBinary}
+	return startBinaryEnv(t, o, "/bin/sh", append(shellArgs, args...)...).wait()
 }
 
 // run runs gig with an empty temp HOME.
@@ -361,6 +374,13 @@ func TestDocs_DescribeDoctorAndInstalledCLIs(t *testing.T) {
 				t.Errorf("%s lacks %q", path, phrase)
 			}
 		}
+	}
+}
+
+func TestSkillPage_DocumentsDoctorCheckExit(t *testing.T) {
+	page := readFile(t, filepath.Join("..", "..", "..", "docs", "site", "skill.md"))
+	if !strings.Contains(strings.Join(strings.Fields(page), " "), "exit 1 with the normal result envelope and empty stderr") {
+		t.Error("skill page must describe the JSON and stderr contract when a doctor check fails")
 	}
 }
 

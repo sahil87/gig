@@ -163,9 +163,13 @@ func Find(cli string, argv []string) (string, error) {
 	return path, nil
 }
 
-// Installed reports whether the flattened definition's start executable is available.
+// Installed checks a definition's executable using its own session defaults.
 func Installed(def *clis.Definition) bool {
-	_, err := Find(def.Name, def.Start)
+	start, err := def.StartForInstallCheck("")
+	if err != nil {
+		return false
+	}
+	_, err = Find(def.Name, start)
 	return err == nil
 }
 

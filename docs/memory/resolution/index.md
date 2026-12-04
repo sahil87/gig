@@ -8,8 +8,8 @@
 
 | File | Description |
 |------|-------------|
-| [agent-cli-definitions](agent-cli-definitions.md) | Agent CLI definitions covering YAML format, placeholders and the empty-argument drop rule, headless prompt delivery, env references, the discover key, extends flattening, the four shipped definitions, user overrides and additions, and fail-open validation. |
-| [context-hooks](context-hooks.md) | Context hook registration and execution, including per-role hook lookups for a bare gig and gig who --all, preset overrides, hook ordering, process inputs, timeouts, outcomes and source reporting. |
+| [agent-cli-definitions](agent-cli-definitions.md) | Agent CLI definitions covering YAML format and shipped descriptions, placeholders, empty-argument dropping and executable lookup, headless prompt delivery, env references, model discovery, extends flattening, user overrides and fail-open validation. |
+| [context-hooks](context-hooks.md) | Context hook registration and execution, including per-role roster lookups, preset overrides, hook ordering, process inputs, timeouts, outcome records, lookup source reporting and the gig doctor Here section. |
 | [model-discovery](model-discovery.md) | Model discovery for gig models, including discovery specs and readers, bounded concurrent runs, model merge order, the 24 h per-CLI cache, failure handling, from values and exit codes. Covers read-only cache access for shell completion and preset writes and the cache-free role resolution path. |
 | [presets](presets.md) | Preset file format, the four shipped presets and their five-role defaults, user/repo/shipped locations and name precedence, extends flattening, config.yaml and gig.yaml discovery, write validation including cached model efforts, atomic writes, unknown-preset suggestions, and how mv, rm and use treat references. |
 | [role-registration](role-registration.md) | Role registration files in roles.d/<tool>.yaml, fail-open reading and multiple owners. Covers shipped and command names reserved on add, existing command-named registrations, atomic writes and removal, and how known roles affect preset validation and lookup. |

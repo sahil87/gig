@@ -7,15 +7,15 @@ issues: []
 progress:
     intake: done
     apply: done
-    review: active
-    hydrate: pending
-    ship: pending
+    review: done
+    hydrate: done
+    ship: done
     review-pr: pending
 plan:
     generated: true
-    task_count: 15
-    acceptance_count: 29
-    acceptance_completed: 0
+    task_count: 42
+    acceptance_count: 48
+    acceptance_completed: 48
 confidence:
     certain: 9
     confident: 12
@@ -30,25 +30,29 @@ confidence:
         disambiguation: 74.3
 stage_metrics:
     intake: {started_at: "2026-12-03T14:53:33Z", driver: fab-new, iterations: 1, completed_at: "2026-12-03T14:59:39Z"}
-    apply: {started_at: "2026-12-03T14:59:39Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T15:17:49Z"}
-    review: {started_at: "2026-12-03T15:17:49Z", driver: fab-fff, iterations: 1}
-prs: []
+    apply: {started_at: "2026-12-03T16:48:36Z", driver: fab-continue, iterations: 7, completed_at: "2026-12-03T16:59:50Z"}
+    review: {started_at: "2026-12-03T16:59:50Z", driver: fab-continue, iterations: 7, completed_at: "2026-12-03T16:59:50Z"}
+    hydrate: {started_at: "2026-12-03T16:59:50Z", driver: fab-continue, iterations: 1, completed_at: "2026-12-03T17:06:56Z"}
+    ship: {started_at: "2026-12-03T17:06:56Z", driver: fab-continue, iterations: 1, completed_at: "2026-12-03T17:08:18Z"}
+prs:
+    - https://github.com/sahil87/gig/pull/22
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 1238
-    deleted: 145
-    net: 1093
+    added: 1498
+    deleted: 202
+    net: 1296
     excluding:
-        added: 1230
-        deleted: 137
-        net: 1093
+        added: 1118
+        deleted: 112
+        net: 1006
     tests:
-        added: 590
-        deleted: 14
-        net: 576
-    computed_at: "2026-12-03T15:17:49Z"
-    computed_at_stage: apply
+        added: 686
+        deleted: 4
+        net: 682
+    computed_at: "2026-12-03T17:08:18Z"
+    computed_at_stage: ship
+summary: Adds read-only gig doctor checks and preset diagnostics, reports installed agent CLIs, and gives shipped CLI definitions plain descriptions.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-03T15:19:17Z
+last_updated: 2026-12-03T17:08:18Z
