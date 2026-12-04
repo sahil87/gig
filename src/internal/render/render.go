@@ -4,6 +4,7 @@ package render
 import (
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -427,4 +428,24 @@ func Models(lines []ModelLine) string {
 		rows[i] = []string{l.CLI, l.Model, l.Label, orDash(strings.Join(l.Efforts, ",")), l.Source, mark}
 	}
 	return columns([]string{"CLI", "MODEL", "LABEL", "EFFORTS", "SOURCE", "DEFAULT"}, rows)
+}
+
+// ModelSummaryLine is one row of a bare `gig models`: one CLI, how many models
+// it lists, the model it defaults to ("" when unknown) and where the answer
+// came from.
+type ModelSummaryLine struct {
+	CLI     string
+	Models  int
+	Default string
+	Source  string
+}
+
+// ModelSummary renders a bare `gig models` as aligned CLI / MODELS / DEFAULT /
+// SOURCE columns under a header row, one row per CLI.
+func ModelSummary(lines []ModelSummaryLine) string {
+	rows := make([][]string, len(lines))
+	for i, l := range lines {
+		rows[i] = []string{l.CLI, strconv.Itoa(l.Models), orDash(l.Default), l.Source}
+	}
+	return columns([]string{"CLI", "MODELS", "DEFAULT", "SOURCE"}, rows)
 }
