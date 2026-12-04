@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/sahil87/gig/internal/presets"
 )
 
 // sh is the argv of a hook that runs script under /bin/sh; extra become $0, $1, ….
@@ -57,6 +59,30 @@ func writeHookFile(t *testing.T, root, name, body string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func TestParseAnswer_Builtin(t *testing.T) {
+	for _, tc := range []struct{ name, output, preset, source, verdict string }{
+		{"true", `{"builtin":true,"source":"two\nlines"}`, presets.Default, "two lines", ""},
+		{"empty preset", `{"builtin":true,"preset":""}`, presets.Default, "", ""},
+		{"false", `{"builtin":false}`, "", "", ""},
+		{"false with preset", `{"builtin":false,"preset":"codex"}`, "codex", "", ""},
+		{"string", `{"builtin":"yes"}`, "", "", "printed invalid output"},
+		{"null with preset", `{"builtin":null,"preset":"codex"}`, "", "", "printed invalid output"},
+		{"ambiguous", `{"builtin":true,"preset":"codex"}`, "", "", "answered both preset and builtin"},
+		{"ambiguous invalid name", `{"builtin":true,"preset":"a/b"}`, "", "", "answered both preset and builtin"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var want *Answer
+			if tc.preset != "" {
+				want = &Answer{Hook: "h", Preset: tc.preset, Source: tc.source}
+			}
+			got, verdict := parseAnswer("h", []byte(tc.output), false)
+			if !reflect.DeepEqual(got, want) || verdict != tc.verdict {
+				t.Errorf("answer %+v, verdict %q, want %+v, %q", got, verdict, want, tc.verdict)
+			}
+		})
+	}
 }
 
 // R11: the classification table, one row per outcome.
