@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,14 +32,15 @@ stage_metrics:
     intake: {started_at: "2026-12-04T07:06:34Z", driver: fab-new, iterations: 1, completed_at: "2026-12-04T07:11:13Z"}
     apply: {started_at: "2026-12-04T07:41:03Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-04T07:47:24Z"}
     review: {started_at: "2026-12-04T07:47:24Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-04T07:49:05Z"}
-    hydrate: {started_at: "2026-12-04T07:49:05Z", driver: fab-fff, iterations: 1}
+    hydrate: {started_at: "2026-12-04T07:49:05Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T08:00:32Z"}
+    ship: {started_at: "2026-12-04T08:00:32Z", driver: fab-fff, iterations: 1}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 1461
-    deleted: 126
-    net: 1335
+    added: 1617
+    deleted: 166
+    net: 1451
     excluding:
         added: 975
         deleted: 108
@@ -48,8 +49,9 @@ true_impact:
         added: 636
         deleted: 6
         net: 630
-    computed_at: "2026-12-04T07:47:24Z"
-    computed_at_stage: apply
+    computed_at: "2026-12-04T08:00:33Z"
+    computed_at_stage: hydrate
+summary: returns preset documents with resolved roles and effort options, previews strict JSON writes with put --check, supports copy descriptions, and identifies refused fields
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-04T07:49:05Z
+last_updated: 2026-12-04T08:00:33Z
