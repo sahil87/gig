@@ -399,8 +399,8 @@ func fakeRecordingPath(t *testing.T) string {
 	path := demoPath(t)
 	const fakeVHS = `#!/bin/bash
 set -eu
-test -z "${FAKE_API_KEY:-}"
 output=$(sed -n 's/^Output //p' "$1")
+env > "$output.env"
 # Keep a copy for the test, and use its own content as the nonempty GIF fixture.
 cat "$1" > "$output"
 `
@@ -444,6 +444,29 @@ func TestDemoRecording(t *testing.T) {
 		"gh pr edit --attach ./.demo/menu-before.gif --attach ./.demo/menu-after.gif\n")
 	requireDemoText(t, readFile(t, filepath.Join(root, ".demo", "menu-before.gif")), "Output .demo/menu-before.gif\n")
 	checkDemoWorktrees(t, root)
+}
+
+func TestDemoRecordingEnvironment(t *testing.T) {
+	root := demoFixture(t, map[string]string{"menu.tape": "Type \"gig\"\nEnter\n"})
+	tmp := t.TempDir()
+	r := runDemo(t, root, opts{env: []string{
+		"PATH=" + fakeRecordingPath(t), "TMPDIR=" + tmp,
+		"NO_COLOR=1", "FAKE_API_KEY=caller-env-sentinel", "OLDPWD=/caller/path",
+	}}, "menu")
+	if r.exit != 0 {
+		t.Fatalf("exit = %d, stderr = %s", r.exit, r.stderr)
+	}
+	output := filepath.Join(root, ".demo", "menu-after.gif")
+	env := parseDemoEnv(t, readFile(t, output+".env"))
+	if home := env["HOME"]; !strings.HasPrefix(home, tmp+string(os.PathSeparator)) || filepath.Base(home) != "home" {
+		t.Errorf("VHS HOME = %q, want a rig home under %s", home, tmp)
+	}
+	for _, name := range []string{"NO_COLOR", "FAKE_API_KEY", "OLDPWD"} {
+		if _, present := env[name]; present {
+			t.Errorf("VHS inherited %s", name)
+		}
+	}
+	requireDemoText(t, readFile(t, output), `cd "${HOME%/home}/work" && unset OLDPWD && clear`)
 }
 
 func preserveDemoTranscript(t *testing.T, root string) {
