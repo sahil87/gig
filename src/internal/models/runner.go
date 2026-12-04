@@ -43,7 +43,11 @@ func runBounded(env environment, name string, args ...string) ([]byte, error) {
 	if timeout == 0 {
 		timeout = DiscoveryTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	parent := env.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	stdout, err := env.run(ctx, name, args...)
 	if ctx.Err() == context.DeadlineExceeded {

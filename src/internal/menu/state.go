@@ -154,6 +154,16 @@ func (s *State) Spin(request int) bool {
 	return true
 }
 
+// Type adds text that one key typed, such as an emoji with a modifier, to the
+// model filter. Elsewhere it does nothing: the table's keys are single runes.
+func (s *State) Type(text string) {
+	if s.picker == nil || s.loading != nil || strings.ContainsFunc(text, unicode.IsControl) {
+		return
+	}
+	s.message = ""
+	s.picker.setFilter(s.picker.filter + text)
+}
+
 func (s *State) Handle(key Key) Action {
 	if key == KeyInterrupt {
 		return Action{Kind: Interrupt}

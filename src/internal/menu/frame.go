@@ -101,7 +101,7 @@ func (s *State) tableFrame(width int, color bool, startArgv []string) []string {
 	if startArgv == nil {
 		startArgv = row.Command.Start
 	}
-	source := render.PresetSource(row.Decision)
+	source := render.PresetLabel(row.Origin)
 	if sel.Preset != "" {
 		source = "--preset, this launch only"
 	}
@@ -221,10 +221,12 @@ func (s *State) tabStrip(width int, color bool) string {
 		} else if name == "here" {
 			name += " (-p)"
 		}
+		marker := ""
 		if tab.preset != "" && tab.preset == common {
-			name += "•"
+			marker = "•"
 		}
-		name = render.ClipCell(render.EscapeCell(name), budget-2)
+		// Clip the name, not the marker, so a long preset keeps its dot.
+		name = render.ClipCell(render.EscapeCell(name), budget-2-render.DisplayWidth(marker)) + marker
 		labels[i] = " " + name + " "
 		if i == s.active.tab {
 			labels[i] = "[" + name + "]"

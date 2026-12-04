@@ -10,6 +10,7 @@
 package models
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"sort"
@@ -173,6 +174,7 @@ type environment struct {
 	lookupEnv func(string) (string, bool)
 	run       runFunc
 	timeout   time.Duration
+	ctx       context.Context // the lookup's own end, on top of timeout
 }
 
 func defaultEnvironment() environment {
@@ -181,5 +183,6 @@ func defaultEnvironment() environment {
 		lookupEnv: os.LookupEnv,
 		run:       runProcess,
 		timeout:   DiscoveryTimeout,
+		ctx:       context.Background(),
 	}
 }

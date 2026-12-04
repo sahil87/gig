@@ -1,10 +1,13 @@
 package menu
 
 import (
+	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -16,10 +19,11 @@ const spinInterval = 100 * time.Millisecond
 
 // Services supplies the effects requested by the menu. Preview uses the
 // displayed row's preset with the selected overrides. Models may be slow: it
-// runs outside the event loop.
+// runs outside the event loop, and it must stop and clean up when its context
+// ends, since the menu waits for it before it returns.
 type Services struct {
 	Tab     func(string) ([]Row, error)
-	Models  func(string) ModelList
+	Models  func(context.Context, string) ModelList
 	Preview func(Row, Selection) []string
 }
 
@@ -64,6 +68,14 @@ type (
 	stopSignal struct{ sig syscall.Signal }
 )
 
+// lookupAnswer is what a model lookup goroutine hands back: its list, or the
+// panic it stopped with, which is raised again where Bubble Tea recovers it.
+type lookupAnswer struct {
+	list     ModelList
+	panicked bool
+	value    any
+}
+
 // program is the Bubble Tea model of the menu. The state machine decides
 // what each key does; the program carries out the actions, follows the
 // window size and keeps the frame its View returns.
@@ -76,19 +88,33 @@ type program struct {
 	lines         []string
 	done          bool
 	result        Result
+
+	// The model lookups still running belong to the program: shutdown ends
+	// them and waits for them.
+	lookupCtx    context.Context
+	cancelLookup context.CancelFunc
+	lookups      sync.WaitGroup
 }
 
 func newProgram(s *State, services Services, color bool, measure func() (int, int, error)) *program {
 	p := &program{state: s, services: services, color: color, measure: measure}
-	if width, height, err := measure(); err == nil {
-		p.width, p.height = width, height
-	}
-	p.refresh()
+	p.lookupCtx, p.cancelLookup = context.WithCancel(context.Background())
+	p.remeasure()
 	return p
 }
 
 func (p *program) Init() tea.Cmd {
-	return p.fit(p.width, p.height)
+	if p.done {
+		return tea.Quit // the window shrank before the menu started
+	}
+	return nil
+}
+
+// shutdown cancels the model lookups still running and waits until they have
+// stopped, so no discovery outlives the menu, whether gig then exits or execs.
+func (p *program) shutdown() {
+	p.cancelLookup()
+	p.lookups.Wait()
 }
 
 func (p *program) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -97,7 +123,9 @@ func (p *program) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		return p, p.fit(msg.Width, msg.Height)
+		// Measure instead of trusting the message, which carries a default
+		// in place of a dimension of 0.
+		return p, p.remeasure()
 	case tea.KeyPressMsg:
 		return p, p.press(msg)
 	case modelsLoaded:
@@ -123,14 +151,13 @@ func (p *program) View() tea.View {
 // press acts on a key in the window size in force now. A resize notification
 // may still be on its way, so the window is measured first.
 func (p *program) press(msg tea.KeyPressMsg) tea.Cmd {
-	width, height, err := p.measure()
-	if err != nil {
-		return p.close(Result{PrintRoster: true})
+	if cmd := p.remeasure(); p.done {
+		return cmd
 	}
-	if width != p.width || height != p.height {
-		if cmd := p.fit(width, height); cmd != nil {
-			return cmd
-		}
+	if utf8.RuneCountInString(msg.Text) > 1 {
+		// One key that types several runes, such as an emoji with a modifier.
+		p.state.Type(msg.Text)
+		return p.refresh()
 	}
 	key, ok := keyOf(msg)
 	if !ok {
@@ -155,19 +182,54 @@ func (p *program) act(action Action) tea.Cmd {
 		}
 		p.state.SetTab(action.Preset, rows, message)
 	case LoadModels:
-		models, cli, request := p.services.Models, action.CLI, action.Request
-		lookup := func() tea.Msg { return modelsLoaded{request, models(cli)} }
-		return tea.Batch(p.refresh(), lookup, spin(request))
+		return tea.Batch(p.refresh(), p.lookup(action.CLI, action.Request), spin(action.Request))
 	}
 	return p.refresh()
+}
+
+// lookup starts a model lookup that shutdown can end, and returns the
+// command that delivers its answer.
+func (p *program) lookup(cli string, request int) tea.Cmd {
+	answer := make(chan lookupAnswer, 1)
+	models, ctx := p.services.Models, p.lookupCtx
+	p.lookups.Add(1)
+	go func() {
+		defer p.lookups.Done()
+		defer func() {
+			if r := recover(); r != nil {
+				answer <- lookupAnswer{panicked: true, value: r}
+			}
+		}()
+		answer <- lookupAnswer{list: models(ctx, cli)}
+	}()
+	return func() tea.Msg {
+		a := <-answer
+		if a.panicked {
+			panic(a.value)
+		}
+		return modelsLoaded{request, a.list}
+	}
 }
 
 func spin(request int) tea.Cmd {
 	return tea.Tick(spinInterval, func(time.Time) tea.Msg { return spinTick{request} })
 }
 
-// fit draws the menu for a window size, or closes it to the roster when the
-// window is smaller than the menu needs.
+// remeasure reads the window's size from the terminal and fits the menu to
+// it. Every size the menu draws at passes through here and fit.
+func (p *program) remeasure() tea.Cmd {
+	width, height, err := p.measure()
+	if err != nil {
+		return p.close(Result{PrintRoster: true})
+	}
+	if p.lines != nil && width == p.width && height == p.height {
+		return nil
+	}
+	return p.fit(width, height)
+}
+
+// fit draws the menu for a window size, or closes it to the roster, without
+// building a frame, when the window is smaller than the menu needs.
 func (p *program) fit(width, height int) tea.Cmd {
 	p.width, p.height = width, height
 	if tooSmall := checkWindow(width, height, len(p.state.tabs[0].rows)); tooSmall != nil {
@@ -178,6 +240,9 @@ func (p *program) fit(width, height int) tea.Cmd {
 
 // refresh redraws the frame. A frame taller than the window closes the menu.
 func (p *program) refresh() tea.Cmd {
+	if p.done {
+		return nil
+	}
 	var preview []string
 	if row, sel, ok := p.state.Current(); ok && p.services.Preview != nil && (sel.Model != "" || sel.Effort != "") {
 		preview = p.services.Preview(row, sel)

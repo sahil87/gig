@@ -104,7 +104,7 @@ func Who(d resolve.Decision) string {
 	cliName := "cli " + d.CLI
 	rows := [][3]string{
 		{"role", d.Role, roleLabel(d)},
-		{"preset", d.Preset, PresetSource(d)},
+		{"preset", d.Preset, PresetLabel(d.Origin)},
 		{"cli", d.CLI, originLabel(d.Origin.CLI, d.Preset, cliName, "--cli")},
 		{"model", orDash(d.Model), originLabel(d.Origin.Model, d.Preset, cliName, "--model")},
 		{"effort", orDash(d.Effort), originLabel(d.Origin.Effort, d.Preset, cliName, "--effort")},
@@ -134,7 +134,7 @@ func Who(d resolve.Decision) string {
 func Roster(decisions []resolve.Decision) string {
 	rows := make([][]string, len(decisions))
 	for i, d := range decisions {
-		row := []string{d.Role, d.CLI, orDash(d.Model), orDash(d.Effort), d.Preset, PresetSource(d)}
+		row := []string{d.Role, d.CLI, orDash(d.Model), orDash(d.Effort), d.Preset, PresetLabel(d.Origin)}
 		for col, cell := range row {
 			row[col] = EscapeCell(cell)
 		}
@@ -189,11 +189,9 @@ func roleLabel(d resolve.Decision) string {
 	return labelUnregistered
 }
 
-// PresetSource labels the layer that selected the preset.
-func PresetSource(d resolve.Decision) string { return presetLabel(d.Origin) }
-
-// presetLabel says where the selected preset was named.
-func presetLabel(o resolve.Origin) string {
+// PresetLabel says where the selected preset was named: the SOURCE label of
+// the roster, the menu and gig who, and the hook line of gig doctor.
+func PresetLabel(o resolve.Origin) string {
 	switch o.Preset {
 	case resolve.OriginFlag:
 		return labelFlagPreset
@@ -293,7 +291,7 @@ func doctorCheckLabel(name string) string {
 func doctorSourceLabel(source doctor.HereSource) string {
 	switch source.Source {
 	case resolve.OriginHook:
-		return presetLabel(resolve.Origin{Preset: resolve.OriginHook, PresetHook: source.Name, PresetDetail: source.Detail})
+		return PresetLabel(resolve.Origin{Preset: resolve.OriginHook, PresetHook: source.Name, PresetDetail: source.Detail})
 	case resolve.OriginConfig:
 		return config.MachineFile
 	case resolve.OriginRepo:

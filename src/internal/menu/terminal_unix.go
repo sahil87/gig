@@ -56,6 +56,7 @@ func (t *Terminal) size() (int, int, error) { return term.GetSize(int(t.output.F
 // it in, so the caller can print the roster or exec the agent directly.
 func (t *Terminal) Run(s *State, services Services) (Result, error) {
 	model := newProgram(s, services, t.color, t.size)
+	defer model.shutdown()
 	program := tea.NewProgram(model,
 		tea.WithInput(t.input), tea.WithOutput(t.output), tea.WithoutSignalHandler())
 
