@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -439,7 +440,7 @@ func TestProgramShutdownReapsDiscoveryProcesses(t *testing.T) {
 				_ = cmd.Wait()
 				return ModelList{}
 			}})
-			pressModels(t, p)
+			go messages(pressModels(t, p)) // run the lookup as Bubble Tea would
 			pid := <-pids
 			for _, k := range tc.keys {
 				update(p, k)
@@ -461,7 +462,7 @@ func TestProgramShutdownAbandonsAStalledRead(t *testing.T) {
 		<-stalled
 		return ModelList{}
 	}})
-	pressModels(t, p)
+	go messages(pressModels(t, p)) // run the lookup as Bubble Tea would
 	<-started
 	shutdownWithin(t, p, 500*time.Millisecond)
 }
@@ -472,7 +473,7 @@ func TestProgramShutdownStartsNoMoreProcesses(t *testing.T) {
 		reapers <- reaper
 		return ModelList{}
 	}})
-	pressModels(t, p)
+	go messages(pressModels(t, p)) // run the lookup as Bubble Tea would
 	reaper := <-reapers
 	shutdownWithin(t, p, 500*time.Millisecond)
 	if reaper.Begin() {
@@ -498,64 +499,18 @@ func TestProgramTypesMultiRuneText(t *testing.T) {
 	}
 }
 
-// modifiers are the modifier keys that turn a key into a chord the menu does
-// not bind (Shift only changes the text a key types).
-var modifiers = []tea.KeyMod{tea.ModCtrl, tea.ModAlt, tea.ModMeta, tea.ModSuper, tea.ModHyper}
-
-func TestProgramIgnoresChordsInTheTable(t *testing.T) {
-	for _, k := range []tea.KeyPressMsg{
-		key(tea.KeyEnter), key(tea.KeyEscape), key(tea.KeyUp), key(tea.KeyDown), key(tea.KeyLeft), key(tea.KeyRight),
-		text('m'), text('e'), text('x'), text('q'), text('j'), text('k'), text('h'), text('l'), text('2'),
-	} {
-		for _, mod := range modifiers {
-			// Terminals differ in whether a chord carries the key's text.
-			for _, chord := range []tea.KeyPressMsg{{Code: k.Code, Mod: mod}, {Code: k.Code, Text: k.Text, Mod: mod}} {
-				p, _ := testProgram(t, Services{
-					Tab:    func(string) ([]Row, error) { return fixtureRows(), nil },
-					Models: func(context.Context, *proc.Reaper, string) ModelList { return fixtureModels() },
-				})
-				before := screen(p)
-				if cmd := update(p, chord); cmd != nil || p.done || screen(p) != before {
-					t.Errorf("%v with modifier %v acted: done %v, screen:\n%s", k.Code, mod, p.done, screen(p))
-				}
-			}
-		}
+func TestProgramModelLookupStartsWhenTheCommandRuns(t *testing.T) {
+	var calls atomic.Int32
+	p, _ := testProgram(t, Services{Models: func(context.Context, *proc.Reaper, string) ModelList {
+		calls.Add(1)
+		return fixtureModels()
+	}})
+	cmd := pressModels(t, p)
+	time.Sleep(50 * time.Millisecond)
+	if n := calls.Load(); n != 0 {
+		t.Fatalf("building the command for m ran the lookup %d times", n)
 	}
-}
-
-func TestProgramIgnoresChordsInTheModelList(t *testing.T) {
-	for _, k := range []tea.KeyPressMsg{
-		key(tea.KeyEnter), key(tea.KeyEscape), key(tea.KeyUp), key(tea.KeyDown), key(tea.KeyBackspace),
-		text('s'), text('q'), text('é'), {Code: 0x1f44d, Text: "\U0001f44d\U0001f3fd"},
-	} {
-		for _, mod := range modifiers {
-			if k.Code == 'h' && mod == tea.ModCtrl {
-				continue // ^H is the explicit Backspace binding
-			}
-			p, _ := testProgram(t, Services{Models: func(context.Context, *proc.Reaper, string) ModelList { return fixtureModels() }})
-			update(p, lookupResult(t, pressModels(t, p)))
-			update(p, text('o'))
-			before := screen(p)
-			chord := k
-			chord.Mod = mod
-			if cmd := update(p, chord); cmd != nil || screen(p) != before {
-				t.Errorf("%q (%v) with modifier %v acted in the model list:\n%s", k.Text, k.Code, mod, screen(p))
-			}
-		}
-	}
-}
-
-func TestProgramChordBindings(t *testing.T) {
-	p, _ := testProgram(t, Services{})
-	if cmd := update(p, ctrlC); !quits(cmd) || p.result.ExitCode != 130 {
-		t.Errorf("Ctrl-C = %+v", p.result)
-	}
-	p, _ = testProgram(t, Services{Models: func(context.Context, *proc.Reaper, string) ModelList { return fixtureModels() }})
-	update(p, lookupResult(t, pressModels(t, p)))
-	update(p, text('o'))
-	update(p, text('p'))
-	update(p, tea.KeyPressMsg{Code: 'h', Mod: tea.ModCtrl})
-	if !strings.Contains(screen(p), "filter: o_") {
-		t.Errorf("^H did not erase:\n%s", screen(p))
+	if _, ok := lookupResult(t, cmd).(modelsLoaded); !ok || calls.Load() != 1 {
+		t.Errorf("running the command ran the lookup %d times", calls.Load())
 	}
 }

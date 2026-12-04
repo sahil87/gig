@@ -554,9 +554,7 @@ func TestMenuExitStopsAnOutstandingModelLookup(t *testing.T) {
 			p.opened(t)
 			p.input.Keys(t, "m")
 			p.input.Show(t, "loading")
-			for !exists(pidFile) {
-				time.Sleep(5 * time.Millisecond)
-			}
+			waitForFile(t, pidFile, p)
 			if rest, ok := strings.CutPrefix(tc.keys, "\x1b"); ok {
 				// Escape alone, or the terminal reads it with the next key as Alt.
 				p.input.Keys(t, "\x1b")
@@ -668,5 +666,77 @@ func TestMenuClosesPromptlyWhileAModelReadStalls(t *testing.T) {
 			p.input.See(t, tc.note+wantBareRosterHint)
 			p.restored(t)
 		})
+	}
+}
+
+// waitForFile waits a bounded time for path, and on timeout reports what the
+// menu showed, so a discovery that never started is named as such.
+func waitForFile(t *testing.T, path string, p *menuProcess) {
+	t.Helper()
+	deadline := time.Now().Add(4 * time.Second)
+	for !exists(path) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the discovery process never wrote %s; the terminal shows:\n%s", path, p.input.Screen())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestMenuKeysThroughTheTerminal(t *testing.T) {
+	const (
+		keypadDown  = "\x1b[57420u" // the keyboard protocol's keypad Down
+		keypadEnter = "\x1b[57414u"
+	)
+	t.Run("keypad Down moves the role", func(t *testing.T) {
+		p := startMenu(t, opts{}, menuWindow, -1)
+		p.opened(t)
+		p.input.Keys(t, keypadDown)
+		p.input.Show(t, "typed    gig orchestrator")
+		p.input.Keys(t, "q")
+		if got := p.wait().exit; got != 0 {
+			t.Errorf("exit = %d", got)
+		}
+	})
+	t.Run("keypad Enter chooses a model and U+FFFD reaches the filter", func(t *testing.T) {
+		p := startMenu(t, opts{}, menuWindow, -1)
+		p.opened(t)
+		p.input.Keys(t, "m")
+		p.input.Show(t, "filter: _")
+		p.input.Keys(t, "\ufffd")
+		p.input.Show(t, "filter: \ufffd_")
+		p.input.Keys(t, "\x7f")
+		p.input.Show(t, "filter: _")
+		p.input.Keys(t, "\x1b[B") // from opus, the current model, to sonnet
+		p.input.Keys(t, keypadEnter)
+		p.input.Show(t, "typed    gig session -m sonnet")
+		p.input.Keys(t, "q")
+		if got := p.wait().exit; got != 0 {
+			t.Errorf("exit = %d", got)
+		}
+	})
+	for _, lock := range []struct {
+		name string
+		mod  int // the keyboard protocol's modifier bits
+	}{{"Caps Lock", 64}, {"Num Lock", 128}, {"Caps and Num Lock", 192}} {
+		for _, inList := range []bool{false, true} {
+			t.Run("Ctrl-C with "+lock.name+fmt.Sprintf("/model list %v", inList), func(t *testing.T) {
+				o := opts{home: t.TempDir(), dir: t.TempDir()}
+				want := runEnv(t, o)
+				p := startMenu(t, o, menuWindow, -1)
+				p.opened(t)
+				if inList {
+					p.input.Keys(t, "m")
+					p.input.Show(t, "filter: _")
+				}
+				p.input.Keys(t, fmt.Sprintf("\x1b[99;%du", 1+4+lock.mod)) // Ctrl and the lock
+				if got := p.wait().exit; got != 130 {
+					t.Fatalf("exit = %d", got)
+				}
+				p.output.See(t, want.stdout)
+				p.input.See(t, wantBareRosterHint)
+				p.bracketed(t, wantBareRosterHint)
+				p.restored(t)
+			})
+		}
 	}
 }
