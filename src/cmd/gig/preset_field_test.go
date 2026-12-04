@@ -79,6 +79,19 @@ func TestPresetWriteErrorWithoutField(t *testing.T) {
 	assertPresetErrorField(t, o, []string{"put", "mine", "--check"}, 2, "invalid preset JSON: unexpected EOF", "")
 }
 
+func TestPresetCp_EmptyDescriptionTakesPrecedence(t *testing.T) {
+	m := newModelsEnv(t)
+	o := m.opts()
+	path := writePreset(t, m.home, "mine", mineBody)
+	const message = `the value of "description" must not be empty (use unset to remove it)`
+	for _, from := range []string{"claude", "missing"} {
+		assertPresetErrorField(t, o, []string{"cp", from, "mine", "--description", ""}, 2, message, "description")
+		if got := readFile(t, path); got != mineBody {
+			t.Errorf("copy from %q changed mine.yaml to %q", from, got)
+		}
+	}
+}
+
 func assertPresetErrorField(t *testing.T, o opts, args []string, exit int, message, field string) {
 	t.Helper()
 	r := runEnv(t, o, append(append([]string{"preset"}, args...), "--json")...)

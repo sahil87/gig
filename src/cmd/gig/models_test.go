@@ -79,7 +79,7 @@ func (m *modelsEnv) good(name string) string {
 func (m *modelsEnv) cli(name, scriptPath string) {
 	m.t.Helper()
 	writeCLI(m.t, m.home, name, fmt.Sprintf(`description: fake CLI %s
-start: [%s]
+start: [%s, --effort, "{effort}"]
 roles:
   worker: { model: def-model }
 can: { effort: [low, medium, high] }

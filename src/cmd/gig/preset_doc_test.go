@@ -130,6 +130,67 @@ func TestPresetDocument_OptionsOnlyReadConfigAndCache(t *testing.T) {
 	}
 }
 
+func TestPresetDocument_CachedOptionsRequireEffortSupport(t *testing.T) {
+	m := newModelsEnv(t)
+	o := m.opts()
+	script := m.good("discover")
+	spec := fmt.Sprintf(`{"argv":[%q]}`, script)
+	def := fmt.Sprintf("extends: agy\ndiscover: {argv: [%q]}\n", script)
+	writeCLI(t, m.home, "no-effort", def)
+	writeCLI(t, m.home, "run-effort", def+"run: [agy, --effort, \"{effort}\"]\n")
+	for _, name := range []string{"no-effort", "run-effort"} {
+		m.writeEntryFor(name, spec, 48*time.Hour, modelRow{ID: "cached", Efforts: []string{"high", "max"}, Source: "tool"})
+	}
+	o.stdin = `{"roles":{"worker":{"cli":"no-effort","model":"cached"},"review":{"cli":"run-effort","model":"cached"}}}`
+	written, _ := presetOK(t, o, "put", "mine")
+	shown, _ := presetOK(t, o, "show", "mine")
+	for _, env := range []presetEnvelope{written, shown} {
+		doc := decodePresetDocument(t, env)
+		if got := doc.Options["worker"].Efforts; !reflect.DeepEqual(got, []string{}) {
+			t.Errorf("no-effort CLI offered %#v, want an empty array", got)
+		}
+		if got := doc.Options["review"].Efforts; !reflect.DeepEqual(got, []string{"high", "max"}) {
+			t.Errorf("CLI with an effort placeholder offered %#v, want [high max]", got)
+		}
+	}
+	if m.runs("discover") != 0 {
+		t.Error("preset commands ran model discovery")
+	}
+}
+
+func TestPresetDocument_RepairUsesUpdatedWarnings(t *testing.T) {
+	for _, broken := range []string{"extends: absent\n", "extends: [\n"} {
+		t.Run(strings.TrimSpace(broken), func(t *testing.T) {
+			m := newModelsEnv(t)
+			o := m.opts()
+			o.stdin = `{"extends":"claude"}`
+			path := writePreset(t, m.home, "mine", broken)
+			writePreset(t, m.home, "child", "extends: mine\n")
+			unrelatedChain := writePreset(t, m.home, "unrelated-chain", "extends: missing\n")
+			unrelatedFile := writePreset(t, m.home, "unrelated-file", "extends: [\n")
+
+			check, checkResult := presetOK(t, o, "put", "mine", "--check")
+			if got := readFile(t, path); got != broken {
+				t.Errorf("--check changed mine.yaml to %q", got)
+			}
+			written, writeResult := presetOK(t, o, "put", "mine")
+			shown, showResult := presetOK(t, o, "show", "mine")
+			if len(shown.Warnings) != 2 || !anyWarning(shown.Warnings, unrelatedChain) ||
+				!anyWarning(shown.Warnings, unrelatedFile) {
+				t.Fatalf("expected warnings for both unrelated presets, got %v", shown.Warnings)
+			}
+			if !reflect.DeepEqual(check.Warnings, shown.Warnings) || checkResult.stderr != showResult.stderr {
+				t.Errorf("preview warnings = %v, stderr %q, want show warnings %v and stderr %q",
+					check.Warnings, checkResult.stderr, shown.Warnings, showResult.stderr)
+			}
+			if !reflect.DeepEqual(written.Warnings, shown.Warnings) || writeResult.stderr != showResult.stderr {
+				t.Errorf("write warnings = %v, stderr %q, want show warnings %v and stderr %q",
+					written.Warnings, writeResult.stderr, shown.Warnings, showResult.stderr)
+			}
+		})
+	}
+}
+
 func TestPresetDocument_WritesMatchShow(t *testing.T) {
 	m := newModelsEnv(t)
 	o := m.opts()

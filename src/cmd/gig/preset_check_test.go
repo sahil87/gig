@@ -78,3 +78,24 @@ func TestPresetPutCheck_RefusesLikePut(t *testing.T) {
 		})
 	}
 }
+
+func TestPresetPut_RejectsTrailingData(t *testing.T) {
+	for _, stdin := range []string{"{}]", "{}}", "{} {}"} {
+		t.Run(stdin, func(t *testing.T) {
+			for _, checkOnly := range []bool{false, true} {
+				m := newModelsEnv(t)
+				o := m.opts()
+				o.stdin = stdin
+				path := writePreset(t, m.home, "mine", mineBody)
+				args := []string{"put", "mine"}
+				if checkOnly {
+					args = append(args, "--check")
+				}
+				assertPresetErrorField(t, o, args, 2, "invalid preset JSON: unexpected data after the object", "")
+				if got := readFile(t, path); got != mineBody {
+					t.Errorf("%v changed mine.yaml to %q", args, got)
+				}
+			}
+		})
+	}
+}
