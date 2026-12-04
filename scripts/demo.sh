@@ -148,7 +148,7 @@ write_wrapper_tape() {
 Output $output
 Set Shell bash
 Hide
-Type \`export HOME="\$HOME" PATH="\${HOME%/home}/bin:$SYSTEM_PATH" PS1='\$ '; cd "\${HOME%/home}/work" && clear\`
+Type \`export HOME="\$HOME" PATH="\${HOME%/home}/bin:$SYSTEM_PATH" PS1='\$ '; cd "\${HOME%/home}/work" && unset OLDPWD && clear\`
 Enter
 Sleep 500ms
 Show
@@ -163,7 +163,7 @@ record() {
   # VHS needs access to Homebrew's ttyd and ffmpeg. The hidden prelude narrows
   # PATH for the terminal before any commands from the demo run.
   if env -i HOME="$rig/home" PATH="$PATH" TERM="$DEMO_TERM" LANG="$DEMO_LANG" \
-    NO_COLOR=1 vhs "$wrapper" >&2 && [[ -s "$output" ]]; then
+    vhs "$wrapper" >&2 && [[ -s "$output" ]]; then
     return 0
   fi
   rm -f -- "$output"
