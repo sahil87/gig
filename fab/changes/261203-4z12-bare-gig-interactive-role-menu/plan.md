@@ -98,13 +98,13 @@
 
 - [x] A-001 R1: Only an eligible, error-free bare invocation enters the menu.
 - [x] A-002 R2: Table navigation and model and effort choices obey the specified keys and lifetimes.
-- [x] A-003 R3: Frames show the required cues and command previews within the terminal width.
-- [ ] A-004 R4: The terminal is restored on every exit path, and redraw and exit erase only the rows the menu painted (R4b): text above and below the menu survives navigation and quit.
+- [ ] A-003 R3: Frames show the required cues and command previews within the terminal width. The first paint can leave old text attached to the typed command. A 64-character role also pushes the model count and source out of the picker header.
+- [ ] A-004 R4: The terminal is restored on every exit path, and redraw and exit erase only the rows the menu painted (R4b): text above and below the menu survives navigation and quit. In tmux, a height change from 32 to 18 rows caused cleanup to erase a marker above the frame. On a shared terminal, a wrapped quit roster also overwrote a marker below the frame.
 - [x] A-005 R5: The menu uses the shared roster, start, and on-demand model paths.
 - [x] A-006 R6: Help, the synchronized skill, the README and design references describe the shipped behavior.
 
-- [ ] A-023 R4: No line the menu paints is wider than 79 columns at any window width, and a resize that keeps the window at or above the minimum leaves no menu row on screen or in history after quit (R4a, R4d).
-- [ ] A-024 R4: A resize below the minimum prints the roster and hint, exits 0, starts no agent and erases nothing the menu did not paint; stale menu rows there are the accepted limitation and are not a defect (R4e).
+- [ ] A-023 R4: No line the menu paints is wider than 79 columns at any window width, and a resize that keeps the window at or above the minimum leaves no menu row on screen or in history after quit (R4a, R4d). The renderer counts U+2615 (☕) as one cell. A model containing 32 of them wrapped in an 80-column tmux pane and left two menu titles after navigation and quit.
+- [x] A-024 R4: A resize below the minimum prints the roster and hint, exits 0, starts no agent and erases nothing the menu did not paint; stale menu rows there are the accepted limitation and are not a defect (R4e).
 
 ### Behavioral Correctness
 
@@ -116,13 +116,13 @@
 - [x] A-009 R1: PTY tests distinguish stdout and stderr and exercise each independent pipe fallback.
 - [x] A-010 R2: Unit tests cover state transitions and override persistence and reset.
 - [x] A-011 R3: Frame tests cover scrolling, source and mark rendering, picker states and command previews.
-- [ ] A-012 R4: Tests use a terminal model with a finite height, scrollback and rewrap-on-narrow, and cover cleanup, output and exit codes before launch and on cancel, signal and resize (R4a-R4e).
+- [ ] A-012 R4: Tests use a terminal model with a finite height, scrollback and rewrap-on-narrow, and cover cleanup, output and exit codes before launch and on cancel, signal and resize (R4a-R4e). The resize cases keep the height constant for eligible windows, and the screen assertions omit roster output on the shared terminal. The launch test checks cursor visibility and raw mode but does not check the screen inherited by the agent.
 - [x] A-013 R5: Binary tests verify argv and PID, and model cache isolation until the picker opens.
 
 ### Edge Cases & Error Handling
 
 - [x] A-014 R2: Tab errors and empty model results remain navigable.
-- [ ] A-015 R4: Split input and a bare Escape are distinguished; the window size is read before every key acts, so Enter in an undersized window starts no agent and the roster is printed (R4c).
+- [x] A-015 R4: Split input and a bare Escape are distinguished; the window size is read before every key acts, so Enter in an undersized window starts no agent and the roster is printed (R4c).
 - [x] A-016 R5: Discovery and launch failures retain their existing fallback or diagnostic behavior.
 
 ### Security
@@ -155,4 +155,4 @@
 
 ## Deletion Candidates
 
-None — this change adds new functionality without making existing code redundant.
+- `src/internal/render/render.go:185` — The new exported `PresetSource` is the only production caller of `presetLabel`. One function taking `resolve.Origin` can serve the roster, menu and source-label tests.
