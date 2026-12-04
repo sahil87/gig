@@ -85,7 +85,7 @@ A corrupt, unreadable or wrong-schema entry is a miss with a warning naming the 
 ### Requirement: Answers, `from` and the exit rule
 Each CLI's answer carries `from`: `discovered` (ran now), `cache` (fresh entry), `stale-cache` (discovery failed and an older entry was served) or `definition` (no `discover`, or discovery failed with no usable entry), and `discovery`: the reader name, `command` for argv, or `none`. `fetched_at` is present for `discovered`, `cache` and `stale-cache`.
 
-A CLI **answered** when its `from` is `discovered`, `cache` or `stale-cache`, or it has no `discover`. `gig models` exits 0 when at least one requested CLI answered; a failed CLI is still listed with a warning. It exits 1 only when none answered, with a message naming each CLI and its error. Because shipped `agy` has no discovery, a bare `gig models` always answers.
+A CLI **answered** when its `from` is `discovered`, `cache` or `stale-cache`, or it has no `discover`. `gig models` exits 0 when at least one requested CLI answered; a failed CLI is still listed with a warning. It exits 1 only when none answered, with a message naming each CLI and its error. Because shipped `agy` has no discovery, a bare `gig models` answers with the shipped set. It can exit 1 only when user definitions replace every shipped one and each fails discovery with no usable cache entry.
 
 ### Requirement: Completion reads the cache
 `models.Known` SHALL merge a CLI's definition models with the cached rows and default ID when the CLI has discovery and its `models/<cli>.json` entry is readable, schema 1 and matches the current `discover` spec. It accepts an entry of any age. The row IDs reach the [model completion callback](/cli/commands.md#requirement-shell-completion) in merge order.
