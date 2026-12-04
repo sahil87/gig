@@ -34,7 +34,7 @@ never discover and never read the cache.
 
 --cached skips discovery and serves a fresh entry as cache, an older entry as
 stale-cache, or the CLI's definition as definition when no entry matches.
-Use --cached or --refresh on a single invocation.
+--cached and --refresh cannot be combined.
 
 Exit codes: 0 when at least one CLI answered, 1 when none did, an unknown CLI
 or no $HOME, 2 usage error.`,

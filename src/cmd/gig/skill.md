@@ -70,7 +70,7 @@ Hooks run directly in your directory and environment with
 `{"role":"<role>","cwd":"<dir>"}` plus a newline on stdin. A hook prints
 `{"preset":"<name>","source":"<one line>"}` or selects the built-in preset with `{"builtin":true,"source":"<one line>"}`.
 The first usable answer wins. Each hook gets 300 ms before gig kills its process group.
-A hook with nothing to say is silent. Failed, missing, or invalid hooks warn and are skipped.
+A hook with nothing to say is silent. Failed, timed-out, missing or invalid hooks warn and are skipped.
 
 `gig role add <name> --by <tool>` writes `~/.config/gig/roles.d/<tool>.yaml`
 (`roles: {<name>: {about?}}`). A role stays known until every tool removes it. A shipped
