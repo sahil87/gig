@@ -2,7 +2,8 @@
 
 > Plan doc, written 2026-12-04 from a design discussion in gig. It follows an audit of every gig
 > call in hexokit `main` at `4c8d9dc0` and gig `main` at `2468ce9`. It supersedes step U9 of
-> `26-12-03-gig-quality-of-life.md`; where the two disagree, this plan wins.
+> `26-12-03-gig-quality-of-life.md`; where the two disagree, this plan wins. Re-checked on
+> 2026-12-04 against gig `main` at `c5035cb`, after the role menu (PR #21) merged.
 
 **Your involvement.** Two releases at the end (**RG**, then **RH**). One decision in "Open
 decisions" for C2. Everything else is merged under whatever queue mode you confirm with the
@@ -168,11 +169,13 @@ How hexokit's context hook stops naming that preset is the open decision for C2.
 
 | Per CLI | `from` |
 |---|---|
-| A cache entry for the definition's current `discover` spec, of any age | `cache`, with `fetched_at` |
+| A cache entry for the definition's current `discover` spec, less than 24 hours old | `cache`, with `fetched_at` |
+| Such an entry, older | `stale-cache`, with `fetched_at`, and no warning: nothing failed |
 | No such entry, or no `discover` | `definition` |
 
-It never runs a reader or a discovery command, never writes the cache, and exits 0 whenever the
-definitions load. `--cached` with `--refresh` is a usage error. Without `--cached` the command
+These are the `from` values the command and the role menu's model list already use, so `cache`
+keeps meaning "fresh". It never runs a reader or a discovery command, never writes the cache, and
+exits 0 whenever the definitions load. `--cached` with `--refresh` is a usage error. Without `--cached` the command
 behaves as today.
 
 ---
@@ -247,13 +250,19 @@ its code (Rule 4), so the change has four `test:` commits, each ahead of the cod
 
 **Part 1, the document.** Per "The preset document".
 
-- `presets.View` (`src/internal/presets/load.go`) gains the three fields. `applies` is built by the
-  resolver the lookup path uses, with the preset forced and no hook: the same answer as
-  `gig who --all --preset <name>`, without failing on a role that cannot resolve.
-- For a write, build `applies` and `options` from the namespace the write was validated against
-  (`ns` in `Editor.put`), so a saved preset and a checked one share one code path.
-- `options` reuses the list `effortRefusal` builds (`src/internal/presets/validate.go`). Do not
-  write a second rule.
+- The document is today's `presets.View` (`src/internal/presets/load.go`) plus the three fields.
+  `internal/resolve` imports `internal/presets`, so `presets` cannot build `applies` itself: the
+  document is put together where both are visible (the command layer, or a small package above
+  both).
+- `applies` comes from the roster path the role menu's preset tabs already use:
+  `loadedLookup.roster(resolve.Flags{Preset: name})` in `src/cmd/gig/roster.go`. It yields one
+  outcome per role, so a role that cannot resolve is left out; `rosterEntries` fails on the first
+  such role and is the wrong call here. No hook runs when a preset is given.
+- For a write, resolve against the preset set as it is after the write. For `--check`, resolve
+  against the same set with the draft laid over it in memory, so a saved preset and a checked one
+  share one code path. `presets.Set` needs a way to give that overlaid copy.
+- `options` reuses the list `effortRefusal` builds (`src/internal/presets/validate.go`), exposed as
+  one function. Do not write a second rule.
 - `show` on a shipped or repo preset carries the same fields with `editable: false`.
 
 Behavior to test:
@@ -317,8 +326,9 @@ change is part 1 alone.
 (`src/internal/models/cache.go`) already reads this way for completion and preset writes.
 
 Behavior to test:
-- With a cache entry older than 24 hours: `--cached` serves it as `from: cache` with its
-  `fetched_at`, and the discovery command is not run (it records its runs).
+- With a cache entry older than 24 hours: `--cached` serves it as `from: stale-cache` with its
+  `fetched_at` and no warning, and the discovery command is not run (it records its runs). A
+  fresh entry is `from: cache`.
 - With no entry: `from: definition`, exit 0, nothing written to the state directory.
 - `--cached --refresh` exits 2.
 - `gig models --json` without the flag is byte-for-byte what it was for the same inputs.
@@ -364,7 +374,7 @@ Behavior to test:
 
 - `Client.Models` calls `gig models --json --cached`; its 15 s limit drops to the ordinary one.
 - A refresh action in the Agents tab calls `gig models --json --refresh` and shows each CLI's
-  `fetched_at`.
+  `fetched_at`; a CLI at `stale-cache` is marked as due for a refresh.
 
 Behavior to test:
 - Opening the tab never runs discovery (the fake gig records its arguments).
@@ -396,9 +406,13 @@ for now. When it is picked up:
 
 - It must use only data that is also reachable through a `--json` command, so a terminal form and
   hexokit's page stay two views of one contract.
-- Bubble Tea is in gig from PR #21 (the bare-`gig` role menu), which has a filtering model list and
-  an effort cycle. The user's stated rule for gig's terminal surfaces is that the experience ranks
-  above binary size and dependency count.
+- Bubble Tea is in gig since PR #21 (the bare-`gig` role menu, on `main` at `c5035cb`), which has
+  a filtering model list, an effort cycle and a pseudo-terminal test harness
+  (`src/internal/ptytest`). The user's stated rule for gig's terminal surfaces is that the
+  experience ranks above binary size and dependency count.
+- The role menu saves nothing, by a recorded decision ("Overrides are launch arguments",
+  `docs/memory/cli/menu.md`): a save key in the menu was rejected there. A terminal editor is its
+  own surface, not a key added to the menu.
 - An `$EDITOR` round trip was specified for step U9 of the quality-of-life plan and never decided.
   The open question was whether gig may read `$VISUAL` and `$EDITOR` under Constitution VI and the
   `config-home` standard. Neither text names the variables. `idea edit` reads them and the standard
@@ -414,5 +428,8 @@ for now. When it is picked up:
   the page loaded. Add a hash on `show` and a refusal on mismatch if that is ever seen.
 - Publishing gig's name and length rules as data. `put --check` answers the question they would.
 - Any change to `gig who`, `gig start`, `gig run`, the lookup order, or `gig hook add|rm|ls`.
+- Any change to the role menu. Its `e` key cycles `can.effort` alone and that is deliberate: the
+  menu reads the model cache only when `m` is pressed, and a launch passes any effort through with
+  a warning where a preset write refuses. `options.efforts` is the list for preset writes.
 - Renaming `gig clis`.
 - Changes in fab-kit.
