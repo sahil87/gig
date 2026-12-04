@@ -130,7 +130,7 @@ func TestPresetDocument_OptionsOnlyReadConfigAndCache(t *testing.T) {
 	}
 }
 
-func TestPresetDocument_CachedOptionsRequireEffortSupport(t *testing.T) {
+func TestPresetDocument_CachedOptionsRequireDeclaredEfforts(t *testing.T) {
 	m := newModelsEnv(t)
 	o := m.opts()
 	script := m.good("discover")
@@ -146,16 +146,31 @@ func TestPresetDocument_CachedOptionsRequireEffortSupport(t *testing.T) {
 	shown, _ := presetOK(t, o, "show", "mine")
 	for _, env := range []presetEnvelope{written, shown} {
 		doc := decodePresetDocument(t, env)
-		if got := doc.Options["worker"].Efforts; !reflect.DeepEqual(got, []string{}) {
-			t.Errorf("no-effort CLI offered %#v, want an empty array", got)
-		}
-		if got := doc.Options["review"].Efforts; !reflect.DeepEqual(got, []string{"high", "max"}) {
-			t.Errorf("CLI with an effort placeholder offered %#v, want [high max]", got)
+		for _, role := range []string{"worker", "review"} {
+			if got := doc.Options[role].Efforts; !reflect.DeepEqual(got, []string{}) {
+				t.Errorf("%s CLI declares no effort levels but offered %#v", role, got)
+			}
 		}
 	}
 	if m.runs("discover") != 0 {
 		t.Error("preset commands ran model discovery")
 	}
+}
+
+func TestPresetDocument_DeclaredEffortsMatchRefusal(t *testing.T) {
+	m := newModelsEnv(t)
+	o := m.opts()
+	writeCLI(t, m.home, "legacy", "start: [legacy]\ncan: {effort: [low, high]}\n")
+	writePreset(t, m.home, "mine", "roles: {review: {cli: legacy}}\n")
+	env, _ := presetOK(t, o, "show", "mine")
+	doc := decodePresetDocument(t, env)
+	want := []string{"low", "high"}
+	if got := doc.Options["review"].Efforts; !reflect.DeepEqual(got, want) {
+		t.Errorf("options.review.efforts = %#v, want %v", got, want)
+	}
+	assertPresetErrorField(t, o, []string{"set", "mine", "review.effort", "bogus"}, 1,
+		fmt.Sprintf(`roles.review.effort: CLI "legacy" does not offer effort "bogus" (offers: %s)`, strings.Join(want, ", ")),
+		"roles.review.effort")
 }
 
 func TestPresetDocument_RepairUsesUpdatedWarnings(t *testing.T) {

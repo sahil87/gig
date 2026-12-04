@@ -13,7 +13,8 @@ func TestPresetPutCheck_PreviewsWithoutSaving(t *testing.T) {
 		t.Run(fmt.Sprintf("existing=%t", existing), func(t *testing.T) {
 			m := newModelsEnv(t)
 			o := m.opts()
-			o.stdin = `{"description":"Draft","extends":"claude","roles":{"worker":{"cli":"codex"}}}`
+			o.stdin = " \t\r\n" + `{"description":"Draft` + "\u00a0" +
+				`✓","extends":"claude","roles":{"worker":{"cli":"codex"}}}` + "\r\n\t "
 			path := presetPath(m.home, "mine")
 			if existing {
 				writePreset(t, m.home, "mine", "# hand-written\nroles: {worker: {cli: agy}}\n")
@@ -25,7 +26,7 @@ func TestPresetPutCheck_PreviewsWithoutSaving(t *testing.T) {
 			doc := decodePresetDocument(t, check)
 			if doc.Name != "mine" || doc.Source != "user" || doc.Path != path ||
 				doc.Default != existing || doc.Editable == nil || !*doc.Editable ||
-				doc.Description != "Draft" || doc.Applies["worker"].CLI != "codex" {
+				doc.Description != "Draft\u00a0✓" || doc.Applies["worker"].CLI != "codex" {
 				t.Errorf("preview does not describe the draft: %s", check.Result)
 			}
 			human := runEnv(t, o, "preset", "put", "mine", "--check")
@@ -92,6 +93,37 @@ func TestPresetPut_RejectsTrailingData(t *testing.T) {
 					args = append(args, "--check")
 				}
 				assertPresetErrorField(t, o, args, 2, "invalid preset JSON: unexpected data after the object", "")
+				if got := readFile(t, path); got != mineBody {
+					t.Errorf("%v changed mine.yaml to %q", args, got)
+				}
+			}
+		})
+	}
+}
+
+func TestPresetPut_RejectsNonJSONBytes(t *testing.T) {
+	const trailing = "invalid preset JSON: unexpected data after the object"
+	const leading = "stdin must be one JSON object"
+	for _, tc := range []struct {
+		name, stdin, message string
+	}{
+		{"leading form feed", "\f{}", leading},
+		{"trailing form feed", "{}\f", trailing},
+		{"leading nonbreaking space", "\u00a0{}", leading},
+		{"trailing nonbreaking space", "{}\u00a0", trailing},
+		{"invalid UTF-8 in description", "{\"description\":\"\xff\"}", "invalid preset JSON: input contains invalid UTF-8"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, checkOnly := range []bool{false, true} {
+				m := newModelsEnv(t)
+				o := m.opts()
+				o.stdin = tc.stdin
+				path := writePreset(t, m.home, "mine", mineBody)
+				args := []string{"put", "mine"}
+				if checkOnly {
+					args = append(args, "--check")
+				}
+				assertPresetErrorField(t, o, args, 2, tc.message, "")
 				if got := readFile(t, path); got != mineBody {
 					t.Errorf("%v changed mine.yaml to %q", args, got)
 				}

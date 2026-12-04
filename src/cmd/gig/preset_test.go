@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -1342,6 +1343,49 @@ func TestPresetMv_JSON(t *testing.T) {
 	}
 	if e.Name != "core" || e.Source != "user" || e.Path != presetPath(home, "core") {
 		t.Errorf("result = %+v", e)
+	}
+}
+
+func TestPresetMv_JSONReflectsPostMoveNamespace(t *testing.T) {
+	for _, shadowed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("shadowed=%t", shadowed), func(t *testing.T) {
+			m := newModelsEnv(t)
+			o := m.opts()
+			o.dir = gitRepo(t)
+			repoBody := "presets:\n  team: {extends: sample}\n"
+			if shadowed {
+				// The revealed repo sample is usable only if the user
+				// child's parent was repointed to the new name.
+				repoBody += "  sample: {extends: child}\n"
+			}
+			repoFile := writeFile(t, filepath.Join(o.dir, "gig.yaml"), repoBody)
+			writePreset(t, m.home, "sample", "extends: claude\n")
+			writePreset(t, m.home, "child", "extends: sample\n")
+			writeConfig(t, m.home, "preset: sample\nignored: key\n")
+
+			moved, moveResult := presetOK(t, o, "mv", "sample", "renamed")
+			shown, showResult := presetOK(t, o, "show", "renamed")
+			if string(moved.Result) != string(shown.Result) || !decodePresetDocument(t, moved).Default {
+				t.Errorf("mv result = %s, want the default preset shown by show: %s", moved.Result, shown.Result)
+			}
+			wantWarnings := []string{}
+			if !shadowed {
+				wantWarnings = append(wantWarnings, fmt.Sprintf(`preset "team" in %s is unusable: extends unknown preset "sample"`, repoFile))
+			}
+			if !reflect.DeepEqual(shown.Warnings, wantWarnings) {
+				t.Errorf("show warnings = %v, want %v", shown.Warnings, wantWarnings)
+			}
+			if !reflect.DeepEqual(moved.Warnings, shown.Warnings) || moveResult.stderr != showResult.stderr {
+				t.Errorf("mv warnings = %v, stderr %q; want show warnings %v and stderr %q",
+					moved.Warnings, moveResult.stderr, shown.Warnings, showResult.stderr)
+			}
+			if got := readYAML(t, presetPath(m.home, "child"))["extends"]; got != "renamed" {
+				t.Errorf("child extends %v, want renamed", got)
+			}
+			if got := readFile(t, repoFile); got != repoBody {
+				t.Errorf("gig.yaml was modified: %q", got)
+			}
+		})
 	}
 }
 
