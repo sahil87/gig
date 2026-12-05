@@ -481,24 +481,74 @@ func TestDemoRecordingFailure(t *testing.T) {
 }
 
 func TestDemoAfterBuildFailure(t *testing.T) {
-	root := demoFixture(t, map[string]string{"x.demo": "gig\n"})
+	root := demoFixture(t, map[string]string{"x.demo": "gig\n", "menu.tape": "Type \"gig\"\nEnter\n"})
 	sha := commitDemo(t, root)
 	writeFile(t, filepath.Join(root, "src", "cmd", "gig", "main.go"), "package main\nfunc incomplete(")
 
-	tmp := t.TempDir()
-	r := runDemo(t, root, opts{env: []string{"TMPDIR=" + tmp}}, "x", "--before", "HEAD")
-	if r.exit != 1 {
-		t.Fatalf("exit = %d, stdout = %q, stderr = %q", r.exit, r.stdout, r.stderr)
+	t.Run("transcript", func(t *testing.T) {
+		tmp := t.TempDir()
+		r := runDemo(t, root, opts{env: []string{"TMPDIR=" + tmp}}, "x", "--before", "HEAD")
+		if r.exit != 1 {
+			t.Fatalf("exit = %d, stdout = %q, stderr = %q", r.exit, r.stdout, r.stderr)
+		}
+		requireDemoText(t, r.stderr, "Could not build the working tree.")
+		requireDemoText(t, r.stdout, ".demo/x-before.md", "### Before ("+sha+")\n\n```console\n$ gig\nfixture gig\n[exit 0]",
+			"After was not produced: the working-tree build failed.")
+		requireNoDemoDiagnostics(t, r.stdout)
+		if strings.Contains(r.stdout, "### After") {
+			t.Errorf("After section without After evidence:\n%s", r.stdout)
+		}
+		checkDemoWorktrees(t, root)
+		checkDemoScratchEmpty(t, tmp)
+	})
+
+	// The Before recording still runs when only the working tree is broken.
+	t.Run("recording", func(t *testing.T) {
+		r := runDemo(t, root, opts{env: []string{"PATH=" + fakeRecordingPath(t)}}, "menu", "--before", "HEAD")
+		if r.exit != 1 {
+			t.Fatalf("exit = %d, stdout = %q, stderr = %q", r.exit, r.stdout, r.stderr)
+		}
+		requireDemoText(t, r.stdout, "### Before ("+sha+")", "![menu before](./.demo/menu-before.gif)",
+			"After was not produced: the working-tree build failed.",
+			"gh pr edit --attach ./.demo/menu-before.gif\n")
+		requireNoDemoDiagnostics(t, r.stdout)
+		if strings.Contains(r.stdout, "menu-after.gif") {
+			t.Errorf("report names an After GIF that was not produced:\n%s", r.stdout)
+		}
+		checkDemoWorktrees(t, root)
+	})
+}
+
+func TestDemoSetupFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		reason string
+		setup  func(t *testing.T, root string) []string
+	}{
+		{"scratch", "the scratch directory could not be created", func(t *testing.T, root string) []string {
+			return []string{"TMPDIR=" + filepath.Join(t.TempDir(), "missing")}
+		}},
+		{"output", "the .demo output directory could not be created", func(t *testing.T, root string) []string {
+			writeFile(t, filepath.Join(root, ".demo"), "not a directory\n")
+			return nil
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := demoFixture(t, map[string]string{"x.demo": "gig\n"})
+			commitDemo(t, root)
+			r := runDemo(t, root, opts{env: tc.setup(t, root)}, "x", "--before", "HEAD")
+			if r.exit != 1 {
+				t.Fatalf("exit = %d, stdout = %q, stderr = %q", r.exit, r.stdout, r.stderr)
+			}
+			if strings.TrimSpace(r.stderr) == "" {
+				t.Error("the filesystem diagnostic is missing from stderr")
+			}
+			requireDemoText(t, r.stdout, "Before was not produced: "+tc.reason+".",
+				"After was not produced: "+tc.reason+".")
+			requireNoDemoDiagnostics(t, r.stdout)
+			checkDemoWorktrees(t, root)
+		})
 	}
-	requireDemoText(t, r.stderr, "Could not build the working tree.")
-	requireDemoText(t, r.stdout, ".demo/x-before.md", "### Before ("+sha+")\n\n```console\n$ gig\nfixture gig\n[exit 0]",
-		"After was not produced: the working-tree build failed.")
-	requireNoDemoDiagnostics(t, r.stdout)
-	if strings.Contains(r.stdout, "### After") {
-		t.Errorf("After section without After evidence:\n%s", r.stdout)
-	}
-	checkDemoWorktrees(t, root)
-	checkDemoScratchEmpty(t, tmp)
 }
 
 func fakeRecordingPath(t *testing.T) string {
