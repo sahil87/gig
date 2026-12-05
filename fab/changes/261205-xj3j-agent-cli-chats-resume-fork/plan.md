@@ -159,17 +159,17 @@ CLI's own sanitized export, and the version SHALL become 1.5.0 (MINOR).
 
 ### Phase 2: Core implementation (Part 1 — tests first)
 
-- [x] T002 <!-- rework: review cycle 1: strengthen per-reader guard, FIFO, live, export-cap and flag-presence tests --> Write the failing Part 1 tests: `src/cmd/gig/chat_test.go` (readers, guards, FIFO/dir, content leaks, ls order/limit/cwd/live/export, help, completion), `src/internal/clis/load_test.go` and `src/cmd/gig/clis_test.go` additions (chat validation, derived can, JSON keys); commit alone as `test:` <!-- R1 R2 R3 R4 R5 R6 R7 R8 R12 -->
+- [ ] T002 <!-- rework: cycle 2: codex/gemini FIFO and cap-test coverage --> <!-- rework: review cycle 1: strengthen per-reader guard, FIFO, live, export-cap and flag-presence tests --> Write the failing Part 1 tests: `src/cmd/gig/chat_test.go` (readers, guards, FIFO/dir, content leaks, ls order/limit/cwd/live/export, help, completion), `src/internal/clis/load_test.go` and `src/cmd/gig/clis_test.go` additions (chat validation, derived can, JSON keys); commit alone as `test:` <!-- R1 R2 R3 R4 R5 R6 R7 R8 R12 -->
 - [x] T003 <!-- rework: review cycle 1: compileChatID must wrap the whole expression for a full-string match --> Add `Chat`, `Locate`, `ChatReader`, `StartPrompt` and `Can.Fork` to `src/internal/clis/definition.go`, `raw.go`, `flatten.go` (per-sub-key merge, derived can, disagreement check, `chat.id` anchoring) and `substitute.go` (`{id}` substitution) <!-- R1 R2 -->
 - [x] T004 Add chat/start_prompt facts and drop `resume: false` in `src/internal/clis/shipped/*.yaml` <!-- R1 R2 -->
-- [x] T005 <!-- rework: review cycle 1: reader guards, literal roots, kimi list fallback, live JSON, export hardening --> Create `src/internal/chats/` (reference parsing, id guards, roots, `claude`/`codex`/`gemini`/`kimi`/`agy` readers, header reads, live, OpenCode export lifecycle) <!-- R3 R4 R5 -->
-- [x] T006 <!-- rework: review cycle 1: token check before load, neutral help, completion position and no-space --> Create `src/cmd/gig/chat.go` (`chat`, `chat path`, `chat ls`), register in `src/cmd/gig/main.go`, add completion in `src/cmd/gig/complete.go`, render in `src/internal/render/render.go` <!-- R6 R7 R8 -->
+- [ ] T005 <!-- rework: cycle 2: chat-absent guards, kimi/agy scan validation, kimi index merge, export budget/errors/EEXIST --> <!-- rework: review cycle 1: reader guards, literal roots, kimi list fallback, live JSON, export hardening --> Create `src/internal/chats/` (reference parsing, id guards, roots, `claude`/`codex`/`gemini`/`kimi`/`agy` readers, header reads, live, OpenCode export lifecycle) <!-- R3 R4 R5 -->
+- [ ] T006 <!-- rework: cycle 2: pre-load usage checks for impossible CLI names --> <!-- rework: review cycle 1: token check before load, neutral help, completion position and no-space --> Create `src/cmd/gig/chat.go` (`chat`, `chat path`, `chat ls`), register in `src/cmd/gig/main.go`, add completion in `src/cmd/gig/complete.go`, render in `src/internal/render/render.go` <!-- R6 R7 R8 -->
 - [x] T007 Add `chat`/`start_prompt` to `Full`/`YAMLView` and update the `clis --json` golden `src/cmd/gig/testdata/clis-before.json`; commit the Part 1 code <!-- R2 R12 -->
 
 ### Phase 3: Core implementation (Part 2 — tests first) and integration
 
 - [x] T008 Write the failing Part 2 tests: `src/cmd/gig/who_test.go`/`launch_test.go` additions (resume/fork argv, replaced-CLI, capability errors, flag conflicts, start_prompt, human chat line); commit alone as `test:` <!-- R9 R10 -->
-- [x] T009 <!-- rework: review cycle 1: flag presence, grammar before capability, empty-command guard before append --> Add `Chat`, `StartPrompt` to `resolve.Decision` in `src/internal/resolve/resolve.go`; add `--resume`/`--fork` to `src/cmd/gig/lookup.go`, `who.go`, `start.go`; append substituted args in the shared resolve path; human `chat` line in `src/internal/render/render.go`; commit the Part 2 code <!-- R9 R10 -->
+- [ ] T009 <!-- rework: cycle 2: parse chat flags before loading; shared locator-id validation --> <!-- rework: review cycle 1: flag presence, grammar before capability, empty-command guard before append --> Add `Chat`, `StartPrompt` to `resolve.Decision` in `src/internal/resolve/resolve.go`; add `--resume`/`--fork` to `src/cmd/gig/lookup.go`, `who.go`, `start.go`; append substituted args in the shared resolve path; human `chat` line in `src/internal/render/render.go`; commit the Part 2 code <!-- R9 R10 -->
 
 ### Phase 4: Polish
 
@@ -186,18 +186,18 @@ CLI's own sanitized export, and the version SHALL become 1.5.0 (MINOR).
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `chat` and `start_prompt` load, validate, merge through `extends`, and reject bad placeholders <!-- Review: Most definition cases pass. The anchoring heuristic admits partial matches across alternation branches (raw.go:373). -->
+- [x] A-001 R1: `chat` and `start_prompt` load, validate, merge through `extends`, and reject bad placeholders <!-- Review: Cycle 1: The whole-expression regex wrap and the new alternation regression pass, together with the definition validation and inheritance tests. -->
 - [x] A-002 R2: `can.resume`/`can.fork` derive from `chat.*` and a disagreeing explicit value is refused <!-- Review: Validated inherited capabilities, disagreement warnings and all seven shipped definitions. -->
-- [x] A-003 R3: Every file reader locates a chat in a synthetic tree and refuses a FIFO or directory <!-- Review: All five readers located regular fixtures and refused both a FIFO and a directory within a three-second per-call deadline. Reader-specific ID guards are tracked under A-018. -->
-- [ ] A-004 R4: The OpenCode export writes a private file, prunes past an hour, and caps at 16 <!-- Review: The normal 17-request concurrency check passed, including modes, pruning and cap. Counting fails open when inventory cannot be read, and pruning skips abandoned export temporaries (export.go:159, :165). -->
-- [ ] A-005 R5: Claude live detection reports true for a live pid and false for a dead one <!-- Review: Compact session JSON passed the tests. An indented document naming a live PID returned false (live.go:20). -->
-- [ ] A-006 R6: `gig chat path` implements the result contract and exit codes <!-- Review: Valid path envelopes passed. A malformed Copilot ID returned exit 1 before grammar validation (chats.go:84). -->
-- [ ] A-007 R7: `gig chat ls` implements rows, limit, cwd filter, truncation and skip warnings <!-- Review: The CLI included an unreadable file, missed an unindexed Kimi chat and dropped a UTF-8 Claude cwd match. The limit also controls an unchecked allocation (chats.go:167). -->
-- [x] A-008 R8: `gig chat` prints help and completes `<cli>:` prefixes <!-- Review: Verified parent help and both completion candidate lists in the binary tests. -->
-- [ ] A-009 R9: `--resume`/`--fork` resolve the CLI from the reference, append argv, and refuse unsupported CLIs <!-- Review: Valid resume, CLI selection and capability errors passed. The binary accepted an explicitly empty value, including alongside the other chat flag (lookup.go:77, :335). -->
+- [x] A-003 R3: Every file reader locates a chat in a synthetic tree and refuses a FIFO or directory <!-- Review: Cycle 1: All five regular-file fixtures pass. Claude, Kimi and agy have committed FIFO checks. The shared nonblocking check is present on all five reader paths. -->
+- [ ] A-004 R4: The OpenCode export writes a private file, prunes past an hour, and caps at 16 <!-- Review: Cycle 1: Ordinary private exports, mode repair, cap and stale .json/.export-* cleanup pass. Errors inspecting or removing individual entries are still ignored, and simultaneous first-use directory creation can return EEXIST. -->
+- [x] A-005 R5: Claude live detection reports true for a live pid and false for a dead one <!-- Review: Cycle 1: Bounded JSON decoding now handles the indented live-PID fixture. The live/dead/no-reader test passed. -->
+- [ ] A-006 R6: `gig chat path` implements the result contract and exit codes <!-- Review: Cycle 1: The missing-locator case works when the CLI declares an ID grammar. A known legacy definition with no chat block returned 2 for a structurally valid token. R6 requires exit 1. -->
+- [ ] A-007 R7: `gig chat ls` implements rows, limit, cwd filter, truncation and skip warnings <!-- Review: Cycle 1: Truncation, large limit, unreadable files, Unicode cwd and unindexed Kimi cases passed. A valid indexed Kimi path with a different directory basename still disappeared from the list, and the Kimi row filter omits the hard ID floor. -->
+- [x] A-008 R8: `gig chat` prints help and completes `<cli>:` prefixes <!-- Review: Cycle 1: Parent help is caller-neutral. The binary completion tests verify CLI prefixes with no-space and stop offering them after the reference position. -->
+- [ ] A-009 R9: `--resume`/`--fork` resolve the CLI from the reference, append argv, and refuse unsupported CLIs <!-- Review: Cycle 1: Flag presence, mutual exclusion and the empty-start guard passed. A CLI without chat facts got usage exit 2, and who accepted a widened-definition ID that chat path rejected. Malformed flags can also be masked by a config failure. -->
 - [x] A-010 R10: `start_prompt` appears in `who --json`; `chat`/`start_prompt` appear in `clis show` <!-- Review: The command tests and Full/YAMLView definitions verify optional fields and their values. -->
-- [x] A-011 R11: The constitution is 1.5.0 with the amended Principle X <!-- Review: Verified the 1.5.0 governance line and the sanitized-export exception in Principle X. -->
-- [ ] A-012 R12: The docs and demo describe the new surface; the skill page stays 150 lines <!-- Review: Canonical and embedded pages are identical at 150 lines. Both say run accepts the chat flags, and the state-home note omits exports (skill.md:13, :149). -->
+- [x] A-011 R11: The constitution is 1.5.0 with the amended Principle X <!-- Review: Cycle 1: Version 1.5.0 and the sanitized-export exception are present. Principle X now explains that a later export performs the age-based cleanup. -->
+- [x] A-012 R12: The docs and demo describe the new surface; the skill page stays 150 lines <!-- Review: Cycle 1: The canonical and embedded pages match at 150 lines. They document chat flags on who/start and the export state home. The demo now includes a fork. -->
 
 ### Behavioral Correctness
 
@@ -206,27 +206,27 @@ CLI's own sanitized export, and the version SHALL become 1.5.0 (MINOR).
 
 ### Removal Verification
 
-- [ ] A-015 R2: No shipped definition writes `resume: false`; no dead reader code remains <!-- Review: All shipped resume:false declarations are gone. Kimi and agy Describe methods cannot be dispatched (chats.go:170, :529, :594). -->
+- [ ] A-015 R2: No shipped definition writes `resume: false`; no dead reader code remains <!-- Review: Cycle 1: Shipped declarations and the two unused Describe methods are gone. The export rework removed the only caller of exportDir (export.go:141, :154). -->
 
 ### Scenario Coverage
 
-- [ ] A-016 R3: `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `KIMI_CODE_HOME` move each search <!-- Review: Ordinary override paths pass. A literal bracket in CLAUDE_CONFIG_DIR caused a miss because the root was interpolated into a glob (chats.go:359). -->
-- [x] A-017 R7: Slug-collision cwd filtering returns only the matching directory <!-- Review: TestChatLS_CwdFilterAndSlugCollision passed with a Claude slug collision and a matching Codex row. -->
+- [x] A-016 R3: `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `KIMI_CODE_HOME` move each search <!-- Review: Cycle 1: CLI home overrides select literal directories. Both lookup and listing passed for a bracketed Claude root, and the three ordinary override tests passed. -->
+- [x] A-017 R7: Slug-collision cwd filtering returns only the matching directory <!-- Review: Cycle 1: Both the existing slug-collision test and the new multibyte cwd test passed. -->
 
 ### Edge Cases & Error Handling
 
-- [ ] A-018 R6: Malformed reference, unknown CLI and bad id exit 2 before any filesystem access <!-- Review: The hard token check follows config loading, unsupported capabilities precede known id grammars, and editable definitions can widen reader-specific guards (chat.go:78, chats.go:75, lookup.go:110). -->
-- [x] A-019 R4: Unknown, oversized, or not-installed OpenCode export paths fail without writing a file <!-- Review: The binary tests cover unknown IDs, unavailable exporters and output above 32 MiB. Each failure precedes artifact creation. -->
+- [ ] A-018 R6: Malformed reference, unknown CLI and bad id exit 2 before any filesystem access <!-- Review: Cycle 1: chat path rejects structurally invalid ID tokens before loading definitions. It still loads definitions for syntactically impossible CLI names. Who/start also load config before checking malformed chat flags. -->
+- [x] A-019 R4: Unknown, oversized, or not-installed OpenCode export paths fail without writing a file <!-- Review: Cycle 1: Unknown, oversized and missing exporter tests passed. The fake exporter now also checks the sanitizer and end-of-options flags. -->
 
 ### Code Quality
 
 - [x] A-020 Pattern consistency: New commands and packages follow the `xxxCmd()` constructor and `internal/` layering <!-- Review: chatCmd, chatPathCmd and chatLSCmd follow the command constructors. Reader and export implementations live under internal/chats. -->
-- [ ] A-021 No unnecessary duplication: Readers share one regular-file guard and one bounded header reader <!-- Review: The nonblocking open helper exists, but stat-only candidate paths bypass it and failed header opens can still yield rows (chats.go:152, :301, :386, :517). -->
+- [x] A-021 No unnecessary duplication: Readers share one regular-file guard and one bounded header reader <!-- Review: Cycle 1: Every emitted file-reader row passes the shared nonblocking regular-file open. Transcript readers share the bounded line scanner. The mode-000 file regression passed. -->
 
 ### Security
 
 - [x] A-022 R3: Chat content never appears in stdout, stderr or the state home for the file readers <!-- Review: All five synthetic readers kept a unique content marker out of stdout and stderr for human/JSON path and list, and created no state directory. -->
-- [ ] A-023 R4: Export files are 0600 in a 0700 directory and a symlinked/foreign-owned dir is refused <!-- Review: Normal modes passed and the leaf owner is checked. The gig-owned chats ancestor is followed before checking the leaf, and restricted owner permissions are not normalized to 0700 (export.go:117, :130). -->
+- [x] A-023 R4: Export files are 0600 in a 0700 directory and a symlinked/foreign-owned dir is refused <!-- Review: Cycle 1: Mode and symlinked-ancestor binary tests passed. Each gig-owned path component is checked for ownership and directory type before use (export.go:163, :186, :189). -->
 
 ## Assumptions
 
@@ -242,15 +242,10 @@ CLI's own sanitized export, and the version SHALL become 1.5.0 (MINOR).
 
 ## Deletion Candidates
 
-- None — this change adds new functionality without making existing code redundant.
+- `src/internal/chats/export.go:141` — `exportDir` lost its only caller when `ensureExportDir` began validating each path component.
 
 ## Deferred Findings
 
-- should-fix — `src/cmd/gig/lookup.go:69` — Register the new value-taking flags with the raw argument scanner. With --resume before a shorthand role, gig reported the reference as an unknown command. A --json token consumed as the resume value also incorrectly triggered JSON error output. See src/cmd/gig/main.go:196, :209, :226.
-- should-fix — `src/cmd/gig/chat_test.go:218` — Carry across the relevant port fixtures and binary regressions. The malformed-ID and FIFO tests cover only Claude, the live test can pass with missing rows, and the export cap test never asserts that its expired file disappears and seeds 17 recent files before the check. The fake exporter also accepts any flags before the ID, so removing --sanitize would leave it green. See lines 232, 420, 459 and 530.
-- should-fix — `src/internal/chats/chats.go:425` — Check the Codex record type before accepting the payload ID and cwd. The current decoder accepts those fields from any first record, although the intake identifies session_meta as their source.
-- should-fix — `src/cmd/gig/complete.go:235` — Use the shell’s no-space directive for a completed CLI prefix so the ID can be typed immediately after the colon. Limit suggestions to the command’s single reference position.
-- should-fix — `src/cmd/gig/chat.go:25` — Remove the HexoKit pane-option detail from public help to keep the chat reference description caller-neutral as required by Constitution IV.
-- should-fix — `README.md:44` — Describe when expired exports are removed. Cleanup runs on a subsequent successful export for that CLI, so the final export can stay on disk after one hour of inactivity. Align the retention wording in the README and Constitution X with the actual cleanup guarantee.
-- should-fix — `docs/demos/chats.demo:12` — Include a successful fork example. The demo promises a fork in its heading but currently exercises only resume.
-- should-fix — `docs/memory/cli/json-envelope.md:23` — During hydrate, update the existing JSON, command, definition and resolver memory and add the planned resolution/chats topic. The current memory still describes the pre-GB can object and lookup flags.
+- should-fix — `src/cmd/gig/chat_rework_test.go:60` — Committed FIFO tests now cover Claude, Kimi and agy. Add the remaining Codex and Gemini reader cases so format-specific changes cannot silently lose the nonblocking behavior.
+- should-fix — `src/cmd/gig/chat_test.go:555` — The cap test keeps the initial export and seeds 16 more recent files. It checks refusal with 17 already present. Exercise success for the 16th distinct export and refusal for the 17th.
+- should-fix — `docs/memory/cli/json-envelope.md:23` — During hydrate, update command, definition, resolver and schema memory and add the planned resolution/chats topic. Those pages still describe the pre-GB contract.

@@ -456,8 +456,12 @@ func TestChat_HelpSaysItNeverPrintsContent(t *testing.T) {
 }
 
 // The id whose export spawns a child that keeps stdout open past the parent's
-// exit, so the 15 s timeout and the process-group kill are both exercised.
+// exit, in its own session, so only a deadline that bounds the drain can end
+// the call within its budget.
 const opencodeSlowID = "ses_000000000000EEEEEEEEEEEEEE"
+
+// A second good id, so the capacity test can exercise distinct exports.
+const opencodeID2 = "ses_000000000000BBBBBBBBBBBBBB"
 
 // writeFakeOpencode installs a fake opencode that insists on the real export
 // shape (session export --sanitize -- <id>), exports a known id, parks a
@@ -479,8 +483,10 @@ case "$id" in
   ` + opencodeID + `)
     ` + extra + `
     printf '{"session":"SANITIZED","content":"SANITIZED"}\n'; exit 0;;
+  ` + opencodeID2 + `)
+    printf '{"session":"SANITIZED","content":"SANITIZED"}\n'; exit 0;;
   ` + opencodeSlowID + `)
-    /bin/sh -c '/bin/sleep 60' &
+    /usr/bin/setsid /bin/sleep 60 &
     exit 0;;
 esac
 printf 'Session not found\n' >&2; exit 1
@@ -520,7 +526,7 @@ func TestChatPath_OpenCodeExport(t *testing.T) {
 	}
 
 	// An unknown id is not found (exit 1), with no file written.
-	unknown := "ses_000000000000BBBBBBBBBBBBBB"
+	unknown := "ses_000000000000FFFFFFFFFFFFFF"
 	if _, r := chatPathJSON(t, o, "opencode:"+unknown); r.exit != 1 {
 		t.Errorf("unknown id: exit %d, want 1", r.exit)
 	}
@@ -529,40 +535,44 @@ func TestChatPath_OpenCodeExport(t *testing.T) {
 	}
 }
 
-func TestChatPath_OpenCodeExportPrunesAndCaps(t *testing.T) {
+func TestChatPath_OpenCodeExportCapsDistinctExports(t *testing.T) {
 	home := t.TempDir()
 	stateHome := t.TempDir()
 	bin := t.TempDir()
 	writeFakeOpencode(t, bin, "")
 	o := opts{home: home, env: []string{"PATH=" + bin, "XDG_STATE_HOME=" + stateHome}}
 
-	got, r := chatPathJSON(t, o, "opencode:"+opencodeID)
-	if r.exit != 0 {
-		t.Fatalf("first export: exit %d, stderr %q", r.exit, r.stderr)
-	}
-	dir := filepath.Dir(got.Path)
-	old := filepath.Join(dir, "ses_000000000000CCCCCCCCCCCCCC.json")
-	if err := os.WriteFile(old, []byte("{}"), 0o600); err != nil {
+	dir := filepath.Join(stateHome, "gig", "chats", "opencode")
+	mkdir(t, dir)
+	expired := filepath.Join(dir, "ses_000000000000CCCCCCCCCCCCCC.json")
+	if err := os.WriteFile(expired, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	before := time.Now().Add(-2 * time.Hour)
-	if err := os.Chtimes(old, before, before); err != nil {
+	stale := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(expired, stale, stale); err != nil {
 		t.Fatal(err)
 	}
-
-	// Fill the in-grace cap with 16 recent files, then the next export must be
-	// refused rather than evicting one already handed out.
-	for i := 0; i < 16; i++ {
+	// Seed 15 in-grace exports, so the next distinct export is the 16th.
+	for i := 0; i < 15; i++ {
 		p := filepath.Join(dir, fmt.Sprintf("ses_000000000000D%013d.json", i))
 		if err := os.WriteFile(p, []byte("{}"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	_, r = chatPathJSON(t, o, "opencode:"+opencodeID)
-	if r.exit != 1 || !strings.Contains(r.stderr, "too many recent exports") {
-		t.Errorf("at cap: exit %d, stderr %q; want exit 1 refusing", r.exit, r.stderr)
+
+	// The 16th distinct export succeeds.
+	if got, r := chatPathJSON(t, o, "opencode:"+opencodeID); r.exit != 0 {
+		t.Fatalf("16th export: exit %d, stderr %q", r.exit, r.stderr)
+	} else if got.Path != filepath.Join(dir, opencodeID+".json") {
+		t.Errorf("16th export path = %q", got.Path)
 	}
-	if _, err := os.Stat(old); !os.IsNotExist(err) {
+	// The 17th is refused rather than evicting one already handed out, and the
+	// expired file is gone.
+	_, r := chatPathJSON(t, o, "opencode:"+opencodeID2)
+	if r.exit != 1 || !strings.Contains(r.stderr, "too many recent exports") {
+		t.Errorf("17th export: exit %d, stderr %q; want exit 1 refusing", r.exit, r.stderr)
+	}
+	if _, err := os.Stat(expired); !os.IsNotExist(err) {
 		t.Error("the expired export survived the prune")
 	}
 }

@@ -69,7 +69,18 @@ func TestChatPath_FIFORefusedPerReader(t *testing.T) {
 	if err := syscall.Mkfifo(agyLog, 0o600); err != nil {
 		t.Skipf("mkfifo unavailable: %v", err)
 	}
-	for _, ref := range []string{"kimi:" + kimiID, "agy:" + agyID} {
+	codexLog := filepath.Join(home, ".codex", "sessions", "2026", "12", "05",
+		"rollout-2026-12-05T10-00-00-"+strings.ToLower(codexID)+".jsonl")
+	mkdir(t, filepath.Dir(codexLog))
+	if err := syscall.Mkfifo(codexLog, 0o600); err != nil {
+		t.Skipf("mkfifo unavailable: %v", err)
+	}
+	geminiLog := filepath.Join(home, ".gemini", "tmp", "slug", "chats", "session-2026-12-05T10-00-"+geminiID[:8]+".jsonl")
+	mkdir(t, filepath.Dir(geminiLog))
+	if err := syscall.Mkfifo(geminiLog, 0o600); err != nil {
+		t.Skipf("mkfifo unavailable: %v", err)
+	}
+	for _, ref := range []string{"kimi:" + kimiID, "agy:" + agyID, "codex:" + codexID, "gemini:" + geminiID} {
 		start := time.Now()
 		if r := runEnv(t, chatOpts(t, home), "chat", "path", ref); r.exit != 1 {
 			t.Errorf("%s: exit %d, want 1", ref, r.exit)
@@ -325,14 +336,18 @@ func TestChatPath_ExportTimesOutAndKillsTheGroup(t *testing.T) {
 	if _, err := os.Stat("/bin/sleep"); err != nil {
 		t.Skip("/bin/sleep is unavailable")
 	}
+	if _, err := os.Stat("/usr/bin/setsid"); err != nil {
+		t.Skip("/usr/bin/setsid is unavailable")
+	}
 	o := opts{home: home, env: []string{"PATH=" + bin, "XDG_STATE_HOME=" + stateHome}}
 	start := time.Now()
 	_, r := chatPathJSON(t, o, "opencode:"+opencodeSlowID)
 	if r.exit != 1 || !strings.Contains(r.stderr, "timed out") {
 		t.Fatalf("exit %d, stderr %q; want exit 1 reporting the timeout", r.exit, r.stderr)
 	}
-	if elapsed := time.Since(start); elapsed > 25*time.Second {
-		t.Errorf("the export took %s; the deadline must be bounded", elapsed)
+	// The whole call, pipe draining included, stays inside the 15 s budget.
+	if elapsed := time.Since(start); elapsed > 16*time.Second {
+		t.Errorf("the export took %s; the deadline must bound the whole call", elapsed)
 	}
 }
 
