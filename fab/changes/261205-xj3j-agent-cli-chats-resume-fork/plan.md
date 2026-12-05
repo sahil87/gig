@@ -192,7 +192,7 @@ CLI's own sanitized export, and the version SHALL become 1.5.0 (MINOR).
 ### Phase 5: Review cycle 3 (revised plan)
 
 - [x] T012 Write failing tests in `src/cmd/gig/chat_test.go` (or `chat_rework_test.go`): a 14.4 s fake exporter succeeds and a hung one times out at ~15 s; two identical Kimi index records list one row with no truncation warning at `--limit 1`; an invalid unindexed Kimi session directory name is refused before any path under it is built; commit alone as `test:` <!-- R3 R4 R7 -->
-- [x] T013 Fix `src/internal/chats/export.go` (full 15 s exporter budget, pipe reads bounded at the same deadline, read `overflow` only after the waiter finishes) and `src/internal/chats/chats.go` (dedupe Kimi index entries by path before appending or counting; validate the session id before `filepath.Join` in the unindexed tree walk) <!-- R3 R4 R7 -->
+- [x] T013 <!-- rework: manual: dedupe chat ls rows by chat reference (cli:id) before --limit; Kimi same-file via two paths, Codex two rollouts with one id --> Fix `src/internal/chats/export.go` (full 15 s exporter budget, pipe reads bounded at the same deadline, read `overflow` only after the waiter finishes) and `src/internal/chats/chats.go` (dedupe Kimi index entries by path before appending or counting; validate the session id before `filepath.Join` in the unindexed tree walk) <!-- R3 R4 R7 -->
 
 ## Execution Order
 
@@ -207,10 +207,10 @@ CLI's own sanitized export, and the version SHALL become 1.5.0 (MINOR).
 - [x] A-001 R1: `chat` and `start_prompt` load, validate, merge through `extends`, and reject bad placeholders <!-- Review: Cycle 1: The whole-expression regex wrap and the new alternation regression pass, together with the definition validation and inheritance tests. -->
 - [x] A-002 R2: `can.resume`/`can.fork` derive from `chat.*` and a disagreeing explicit value is refused <!-- Review: Validated inherited capabilities, disagreement warnings and all seven shipped definitions. -->
 - [x] A-003 R3: Every file reader locates a chat in a synthetic tree and refuses a FIFO or directory <!-- Review: Cycle 2: All five readers located regular-file fixtures and refused FIFOs. The added Codex and Gemini FIFO cases passed. -->
-- [x] A-004 R4: The OpenCode export writes a private file, prunes past an hour, and caps at 16 <!-- Review: Cycle 2: Private file and directory modes passed. The 16th distinct export succeeded, the 17th was refused, and the expired file was pruned. Per-entry inspection and removal errors now propagate. R4’s subprocess deadline is a separate open finding. -->
+- [x] A-004 R4: The OpenCode export writes a private file, prunes past an hour, and caps at 16 <!-- Review: Cycle 3: The private-mode, stale-file cleanup and 16th/17th export tests passed. A-025 covers the subprocess deadline. -->
 - [x] A-005 R5: Claude live detection reports true for a live pid and false for a dead one <!-- Review: Cycle 1: Bounded JSON decoding now handles the indented live-PID fixture. The live/dead/no-reader test passed. -->
 - [x] A-006 R6: `gig chat path` implements the result contract and exit codes <!-- Review: Cycle 2: The path and JSON tests passed. A known CLI with only a start command returned exit 1 for a valid token, and malformed or reader-invalid references returned exit 2. -->
-- [ ] A-007 R7: `gig chat ls` implements rows, limit, cwd filter, truncation and skip warnings <!-- Review: Cycle 2: Indexed Kimi sessions with a different directory basename now list alongside unindexed sessions. Two index records for the same wire file produced two identical rows and a false truncation warning with --limit 1. -->
+- [ ] A-007 R7: `gig chat ls` implements rows, limit, cwd filter, truncation and skip warnings <!-- Review: Cycle 3: Same-path Kimi records now list once. Two paths for the same Kimi session, or two Codex rollouts with the same session ID, still produce duplicate chat rows and a false truncation warning at limit 1. -->
 - [x] A-008 R8: `gig chat` prints help and completes `<cli>:` prefixes <!-- Review: Cycle 1: Parent help is caller-neutral. The binary completion tests verify CLI prefixes with no-space and stop offering them after the reference position. -->
 - [x] A-009 R9: `--resume`/`--fork` resolve the CLI from the reference, append argv, and refuse unsupported CLIs <!-- Review: Cycle 2: The capability, argv and flag tests passed. Legacy definitions returned exit 1 naming the capability. Resume and fork rejected the same reader-invalid ID as chat path. -->
 - [x] A-010 R10: `start_prompt` appears in `who --json`; `chat`/`start_prompt` appear in `clis show` <!-- Review: The command tests and Full/YAMLView definitions verify optional fields and their values. -->
@@ -235,9 +235,9 @@ CLI's own sanitized export, and the version SHALL become 1.5.0 (MINOR).
 
 - [x] A-018 R6: Malformed reference, unknown CLI and bad id exit 2 before any filesystem access <!-- Review: Cycle 2: chat path, who and start reject structural reference errors before config loading. The bad CLI name and missing-HOME tests passed. Unknown names and definition-specific grammars are checked against loaded definitions before chat-store access. -->
 - [x] A-019 R4: Unknown, oversized, or not-installed OpenCode export paths fail without writing a file <!-- Review: Cycle 1: Unknown, oversized and missing exporter tests passed. The fake exporter now also checks the sanitizer and end-of-options flags. -->
-- [ ] A-024 R3: Every reader validates a candidate id (from a reference, an index or a directory name) before building any path from it
-- [ ] A-025 R4: An exporter finishing inside 15 s succeeds, and one running past 15 s is killed and reported as a timeout at that deadline
-- [ ] A-026 R7: Repeated sources for one chat yield one `chat ls` row and do not affect `--limit` or the truncation notice
+- [x] A-024 R3: Every reader validates a candidate id (from a reference, an index or a directory name) before building any path from it <!-- Review: Cycle 3: Locate validates the reference before dispatch. Claude and agy check filename or directory IDs before joining. Kimi checks the indexed ID at chats.go:687 and the directory ID at :707 before the path at :710. Codex and Gemini listing read the full ID from a header. The invalid unindexed Kimi regression passed. -->
+- [x] A-025 R4: An exporter finishing inside 15 s succeeds, and one running past 15 s is killed and reported as a timeout at that deadline <!-- Review: Cycle 3: A 14.4 s foreground exporter returned kind=export in 14.41 s. A 17 s foreground exporter exited on cancellation and gig reported a timeout in 15.02 s. The existing open-pipe timeout test also passed. -->
+- [ ] A-026 R7: Repeated sources for one chat yield one `chat ls` row and do not affect `--limit` or the truncation notice <!-- Review: Cycle 3: Two identical Kimi index records and a tree entry for the same path produced one row. When the same wire file also had a second supported path, gig returned the same chat reference twice. Two Codex rollouts with one session ID also counted twice. Both cases warned at limit 1. -->
 
 ### Code Quality
 
@@ -267,5 +267,5 @@ None — this change adds new functionality without making existing code redunda
 
 ## Deferred Findings
 
-- should-fix — `src/internal/chats/export.go:101` — The deadline timer can return control before cmd.Wait finishes. The timeout path then reads out.overflow while the stdout copier can still write it. Read the flag only after the waiter signals completion, or return the timeout directly when the timer fires.
+- should-fix — `src/internal/chats/export.go:96` — The caller returns at the deadline. If a descendant still holds a pipe, the background waiter and pipe copier can retain descriptors and the output buffer until the separate WaitDelay expires. Close the parent pipe readers at the original deadline so cleanup completes promptly in a process that keeps running.
 - should-fix — `docs/memory/cli/json-envelope.md:23` — During hydrate, update command, definition, resolver and schema memory and add the planned resolution/chats topic. Those pages still describe the pre-GB contract.

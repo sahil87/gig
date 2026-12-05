@@ -13,9 +13,9 @@ progress:
     review-pr: pending
 plan:
     generated: true
-    task_count: 11
-    acceptance_count: 23
-    acceptance_completed: 22
+    task_count: 13
+    acceptance_count: 26
+    acceptance_completed: 24
 confidence:
     certain: 10
     confident: 8
@@ -30,24 +30,24 @@ confidence:
         disambiguation: 78.1
 stage_metrics:
     intake: {started_at: "2026-12-05T19:31:44Z", driver: fab-new, iterations: 1, completed_at: "2026-12-05T19:35:51Z"}
-    apply: {started_at: "2026-12-05T20:25:02Z", driver: fab-fff, iterations: 4}
-    review: {iterations: 3}
+    apply: {started_at: "2026-12-05T20:31:22Z", driver: fab-continue, iterations: 5}
+    review: {iterations: 4}
 prs: []
 base_branch: 261205-dl36-agent-cli-definition-facts
 true_impact:
-    added: 4131
+    added: 4245
     deleted: 73
-    net: 4058
+    net: 4172
     excluding:
-        added: 3347
+        added: 3434
         deleted: 48
-        net: 3299
+        net: 3386
     tests:
-        added: 1518
+        added: 1607
         deleted: 6
-        net: 1512
-    computed_at: "2026-12-05T20:21:27Z"
+        net: 1601
+    computed_at: "2026-12-05T20:28:05Z"
     computed_at_stage: apply
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T20:25:02Z
+last_updated: 2026-12-05T20:31:26Z
