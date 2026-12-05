@@ -1,0 +1,18 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-05T19:58:01Z"}
+{"args":"Adopt the shll toolkit's new pr-evidence standard in gig: trim constitution § PR Evidence to gig-specific rules, align context.md and docs/memory/cli/pr-evidence.md, and make scripts/demo.sh report every pass that could not run","cmd":"fab-new","event":"command","ts":"2026-12-05T19:58:01Z"}
+{"delta":"+3.9","event":"confidence","score":3.9,"trigger":"calc-score","ts":"2026-12-05T19:59:31Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-05T20:04:35Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-05T20:04:38Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-05T20:07:26Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-astra","run":"f776b95c","rung":"pane","stage":"review","ts":"2026-12-05T20:09:04Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-05T20:10:18Z"}
+{"action":"end","cli":"codex","duration_s":187,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-astra","run":"f776b95c","rung":"pane","stage":"review","state":"done","ts":"2026-12-05T20:12:11Z"}
+{"event":"review","result":"failed","ts":"2026-12-05T20:12:28Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-05T20:12:28Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-05T20:14:05Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-astra","run":"cca952fa","rung":"pane","stage":"review","ts":"2026-12-05T20:14:18Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-05T20:14:34Z"}
+{"action":"end","cli":"codex","duration_s":65,"effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-astra","run":"cca952fa","rung":"pane","stage":"review","state":"done","ts":"2026-12-05T20:15:23Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-05T20:15:32Z"}
+{"event":"review","result":"passed","ts":"2026-12-05T20:15:32Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-05T20:16:21Z"}
