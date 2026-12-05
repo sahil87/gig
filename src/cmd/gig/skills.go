@@ -5,9 +5,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/sahil87/gig/internal/clis"
 	"github.com/sahil87/gig/internal/launch"
 	"github.com/sahil87/gig/internal/render"
+	"github.com/sahil87/gig/internal/suggest"
 )
 
 func skillsCmd() *cobra.Command {
@@ -57,30 +57,16 @@ Exit codes: 0 success, 1 unknown CLI or no $HOME, 2 usage error.`,
 				return err
 			}
 			printWarnings(cmd, defs.Warnings)
-			var chosen []*clis.Definition
+			cli := ""
 			if len(args) == 1 {
-				def, err := defs.Lookup(args[0])
-				if err != nil {
-					return err
-				}
-				chosen = append(chosen, def)
-			} else {
-				for _, def := range defs.List() {
-					// No argument lists the installed CLIs that say where they
-					// load skills from; a named CLI is listed as asked.
-					if def.Skills == nil || !launch.Installed(def) {
-						continue
-					}
-					chosen = append(chosen, def)
-				}
+				cli = args[0]
 			}
-			rows := make([]clis.SkillDirs, 0, len(chosen))
-			for _, def := range chosen {
-				row, err := clis.SkillDirsFor(def)
-				if err != nil {
-					return err
+			rows, err := defs.SkillDirsRows(cli, launch.Installed)
+			if err != nil {
+				if nearest, ok := suggest.Nearest(cli, defs.Names()); cli != "" && ok {
+					return fmt.Errorf("%v%s", err, suggest.Clause(nearest))
 				}
-				rows = append(rows, row)
+				return err
 			}
 			if asJSON {
 				return writeEnvelope(cmd, rows, nil, defs.Warnings)

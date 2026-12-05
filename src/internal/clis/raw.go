@@ -29,10 +29,19 @@ type raw struct {
 	Env         map[string]string    `yaml:"env"`
 	SkillPrefix string               `yaml:"skill_prefix"`
 	Discover    *Discover            `yaml:"discover"`
-	Process     *Process             `yaml:"process"`
+	Process     *rawProcess          `yaml:"process"`
 	Skills      *Skills              `yaml:"skills"`
 	Screen      *Screen              `yaml:"screen"`
 	Verified    string               `yaml:"verified"`
+}
+
+// rawProcess keeps "host absent" apart from "host is an empty string", so a
+// supplied host can be required to be non-empty.
+type rawProcess struct {
+	Binary  string   `yaml:"binary"`
+	Comm    []string `yaml:"comm"`
+	Host    *string  `yaml:"host"`
+	Version []string `yaml:"version"`
 }
 
 // rawCan keeps "unset" apart from "false" so `can` merges per field.
@@ -143,7 +152,7 @@ func checkPlaceholders(field string, argv []string) error {
 // checkProcess validates the process facts a definition may carry: the PATH
 // executable, the names the running process reports, the interpreter it runs
 // under as a script, and the argv that prints its version.
-func checkProcess(p *Process) error {
+func checkProcess(p *rawProcess) error {
 	if p == nil {
 		return nil
 	}
@@ -155,18 +164,11 @@ func checkProcess(p *Process) error {
 			return fmt.Errorf("process.comm %q must be a non-empty name with no slash or whitespace", comm)
 		}
 	}
-	if p.Host != "" && !validProcessName(p.Host) {
-		return fmt.Errorf("process.host %q must be a non-empty name with no slash or whitespace", p.Host)
+	if p.Host != nil && !validProcessName(*p.Host) {
+		return fmt.Errorf("process.host %q must be a non-empty name with no slash or whitespace", *p.Host)
 	}
 	if p.Version != nil {
-		if len(p.Version) == 0 || p.Version[0] == "" {
-			return errors.New("process.version must be a command: a non-empty list whose first element is not empty")
-		}
-		for _, a := range p.Version {
-			if ph := placeholderRE.FindString(a); ph != "" {
-				return fmt.Errorf("process.version: %s is not allowed (process.version takes no placeholders)", ph)
-			}
-		}
+		return checkArgvCommand("process.version", p.Version)
 	}
 	return nil
 }
@@ -199,11 +201,14 @@ func checkSkills(s *Skills) error {
 	return nil
 }
 
+// validSkillDir accepts one of the three forms, and nothing after it may hold
+// another `$`: the single leading ${NAME:-default} is the only environment
+// form a user skill directory may use.
 func validSkillDir(entry string) bool {
 	switch {
-	case entry == "~", strings.HasPrefix(entry, "~/"):
+	case entry == "~":
 		return true
-	case strings.HasPrefix(entry, "/"):
+	case strings.HasPrefix(entry, "~/"), strings.HasPrefix(entry, "/"):
 		return !strings.Contains(entry, "$")
 	}
 	m := envDirRE.FindStringSubmatch(entry)
@@ -211,6 +216,9 @@ func validSkillDir(entry string) bool {
 		return false
 	}
 	def := m[2]
+	if strings.Contains(def, "$") {
+		return false
+	}
 	if def != "~" && !strings.HasPrefix(def, "~/") && !strings.HasPrefix(def, "/") {
 		return false
 	}
@@ -308,12 +316,18 @@ func checkDiscover(d *Discover) error {
 	if d.Argv == nil {
 		return nil
 	}
-	if len(d.Argv) == 0 || d.Argv[0] == "" {
-		return errors.New("discover.argv must be a command: a non-empty list whose first element is not empty")
+	return checkArgvCommand("discover.argv", d.Argv)
+}
+
+// checkArgvCommand validates a command list that takes no placeholders. The
+// field name leads every message, so each caller keeps its own diagnosis.
+func checkArgvCommand(field string, argv []string) error {
+	if len(argv) == 0 || argv[0] == "" {
+		return fmt.Errorf("%s must be a command: a non-empty list whose first element is not empty", field)
 	}
-	for _, a := range d.Argv {
+	for _, a := range argv {
 		if p := placeholderRE.FindString(a); p != "" {
-			return fmt.Errorf("discover.argv: %s is not allowed (discover.argv takes no placeholders)", p)
+			return fmt.Errorf("%s: %s is not allowed (%s takes no placeholders)", field, p, field)
 		}
 	}
 	return nil

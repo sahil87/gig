@@ -19,5 +19,8 @@ skills:
   project: [.agents/skills]
 # Screen: no composer glyph is known. hexokit had none, and agy 1.5.23 was
 # signed out on the authoring machine, so its input line could not be observed.
-# The composer is therefore left unset rather than guessed.
+# The composer is therefore left unset rather than guessed. The paste chip is
+# hexokit's pattern (agy 1.4.7), rendering [Pasted text #1 1426 chars].
+screen:
+  paste_chips: ['\[Pastedtext#\d+(?:\+\d+lines?|\d+chars?)?\]']
 verified: "1.5.23"

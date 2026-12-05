@@ -127,7 +127,10 @@ func overlay(d *Definition, can *rawCan, r raw) {
 		}
 	}
 	if r.Process != nil { // absent inherits; present replaces whole
-		d.Process = r.Process
+		d.Process = &Process{Binary: r.Process.Binary, Comm: r.Process.Comm, Version: r.Process.Version}
+		if r.Process.Host != nil {
+			d.Process.Host = *r.Process.Host
+		}
 	}
 	if r.Skills != nil { // absent inherits; present replaces whole
 		d.Skills = r.Skills

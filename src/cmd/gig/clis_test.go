@@ -234,7 +234,7 @@ func TestClis_InvalidProcessIsSkippedWithTheFieldNamed(t *testing.T) {
 		{"empty-version", "process: { binary: x, version: [] }", "process.version"},
 		{"empty-version-first", "process: { binary: x, version: ['', --version] }", "process.version"},
 		{"version-placeholder", "process: { binary: x, version: [x, '{model}'] }", "process.version"},
-		{"unknown-key", "process: { binary: x, path: /x }", "clis.Process"},
+		{"unknown-key", "process: { binary: x, path: /x }", "clis.rawProcess"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

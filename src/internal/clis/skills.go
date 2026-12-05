@@ -3,6 +3,7 @@ package clis
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -14,6 +15,35 @@ type SkillDirs struct {
 	CLI     string   `json:"cli"`
 	Dirs    []string `json:"dirs"`
 	Project []string `json:"project"`
+}
+
+// SkillDirsRows returns the rows `gig skills dirs` prints. With a CLI name it
+// is that CLI, installed or not; with no name it is every definition that is
+// installed (per the supplied predicate) and carries skills, in List order.
+func (s *Set) SkillDirsRows(cli string, installed func(*Definition) bool) ([]SkillDirs, error) {
+	var chosen []*Definition
+	if cli != "" {
+		def, err := s.Lookup(cli)
+		if err != nil {
+			return nil, err
+		}
+		chosen = append(chosen, def)
+	} else {
+		for _, def := range s.List() {
+			if def.Skills != nil && installed(def) {
+				chosen = append(chosen, def)
+			}
+		}
+	}
+	rows := make([]SkillDirs, 0, len(chosen))
+	for _, def := range chosen {
+		row, err := SkillDirsFor(def)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
 }
 
 // SkillDirsFor expands def's skills for the current environment. A definition
@@ -39,12 +69,13 @@ func SkillDirsFor(def *Definition) (SkillDirs, error) {
 }
 
 // ExpandSkillDir expands one user skill directory: ~ and ~/… use $HOME, and
-// ${NAME:-default} uses $NAME when it is set and non-empty, otherwise the
-// default (~-expanded).
+// ${NAME:-default} uses $NAME when it is set, non-empty and absolute, otherwise
+// the default (~-expanded). A relative override is treated as unset, so every
+// user row stays absolute.
 func ExpandSkillDir(entry string) (string, error) {
 	if m := envDirRE.FindStringSubmatch(entry); m != nil {
 		prefix, rest := os.Getenv(m[1]), entry[len(m[0]):]
-		if prefix == "" {
+		if !filepath.IsAbs(prefix) {
 			expanded, err := expandHome(m[2])
 			if err != nil {
 				return "", err

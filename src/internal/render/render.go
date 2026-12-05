@@ -249,10 +249,10 @@ func SkillDirs(rows []clis.SkillDirs) string {
 	var table [][]string
 	for _, row := range rows {
 		for _, dir := range row.Dirs {
-			table = append(table, []string{row.CLI, "user", dir})
+			table = append(table, []string{EscapeCell(row.CLI), "user", EscapeCell(dir)})
 		}
 		for _, dir := range row.Project {
-			table = append(table, []string{row.CLI, "project", dir})
+			table = append(table, []string{EscapeCell(row.CLI), "project", EscapeCell(dir)})
 		}
 	}
 	return columns([]string{"CLI", "SCOPE", "DIR"}, table)

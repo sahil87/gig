@@ -5,10 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -22,8 +20,13 @@ const CheckVersionPrefix = "version:"
 
 // versionBudget bounds each version probe, as the toolkit's version standard
 // bounds shll's own probe. The probes run concurrently, so doctor's total wait
-// stays about this long.
-const versionBudget = 2 * time.Second
+// stays about this long. versionWaitDelay bounds draining the output pipes once
+// the command itself has exited, so a helper it left behind cannot hold doctor.
+const (
+	versionBudget    = 2 * time.Second
+	versionWaitDelay = 100 * time.Millisecond
+	versionMaxOutput = 64 << 10 // bytes kept from each stream; more is discarded
+)
 
 var versionTokenRE = regexp.MustCompile(`[0-9]+(\.[0-9]+)+`)
 
@@ -82,17 +85,18 @@ func probeVersion(argv []string) (version, reason string) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	proc.Isolate(cmd)
-	if null, err := os.Open(os.DevNull); err == nil {
-		defer null.Close()
-		cmd.Stdin = null
-	}
-	var stdout, stderr bytes.Buffer
+	cmd.WaitDelay = versionWaitDelay
+	var stdout, stderr capped
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return "", fmt.Sprintf("timed out after %s", versionBudget)
 	}
-	if err != nil {
+	switch {
+	case err == nil, errors.Is(err, exec.ErrWaitDelay):
+		// The command itself exited; ErrWaitDelay means a helper kept a pipe
+		// open and the bounded wait gave up on it.
+	default:
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
 			return "", fmt.Sprintf("exited with status %d", proc.ExitStatus(exit.ProcessState))
@@ -108,6 +112,23 @@ func probeVersion(argv []string) (version, reason string) {
 	return "", "no version in the output"
 }
 
+// capped keeps at most versionMaxOutput bytes while accepting every write, so
+// a chatty version command cannot grow gig's memory.
+type capped struct {
+	buf bytes.Buffer
+}
+
+func (c *capped) Write(p []byte) (int, error) {
+	if room := versionMaxOutput - c.buf.Len(); len(p) > room {
+		c.buf.Write(p[:max(room, 0)])
+	} else {
+		c.buf.Write(p)
+	}
+	return len(p), nil
+}
+
+func (c *capped) String() string { return c.buf.String() }
+
 // firstVersionToken takes the first version token on the first non-empty line.
 func firstVersionToken(text string) string {
 	for _, line := range strings.Split(text, "\n") {
@@ -120,25 +141,36 @@ func firstVersionToken(text string) string {
 }
 
 // compareVersions compares dotted versions numerically per segment, missing
-// segments counting as 0.
+// segments counting as 0. Segments are compared as decimal strings, so a part
+// wider than a machine integer cannot saturate to a false equality.
 func compareVersions(a, b string) int {
 	as, bs := strings.Split(a, "."), strings.Split(b, ".")
 	for i := 0; i < max(len(as), len(bs)); i++ {
-		x, y := segment(as, i), segment(bs, i)
-		switch {
-		case x < y:
-			return -1
-		case x > y:
-			return 1
+		if c := compareDecimal(segment(as, i), segment(bs, i)); c != 0 {
+			return c
 		}
 	}
 	return 0
 }
 
-func segment(parts []string, i int) int {
+// segment returns a canonical decimal: leading zeros removed, "" as "0".
+func segment(parts []string, i int) string {
 	if i >= len(parts) {
-		return 0
+		return "0"
 	}
-	n, _ := strconv.Atoi(parts[i])
-	return n
+	s := strings.TrimLeft(parts[i], "0")
+	if s == "" {
+		return "0"
+	}
+	return s
+}
+
+func compareDecimal(a, b string) int {
+	switch {
+	case len(a) < len(b):
+		return -1
+	case len(a) > len(b):
+		return 1
+	}
+	return strings.Compare(a, b)
 }
