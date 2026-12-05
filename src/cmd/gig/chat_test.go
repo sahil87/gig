@@ -463,6 +463,9 @@ const opencodeSlowID = "ses_000000000000EEEEEEEEEEEEEE"
 // A second good id, so the capacity test can exercise distinct exports.
 const opencodeID2 = "ses_000000000000BBBBBBBBBBBBBB"
 
+// A healthy exporter that finishes just inside the 15 s budget.
+const opencodeHealthyID = "ses_00000000000099999999999999"
+
 // writeFakeOpencode installs a fake opencode that insists on the real export
 // shape (session export --sanitize -- <id>), exports a known id, parks a
 // pipe-holding child for the slow id, and fails every other one. An extra
@@ -484,6 +487,9 @@ case "$id" in
     ` + extra + `
     printf '{"session":"SANITIZED","content":"SANITIZED"}\n'; exit 0;;
   ` + opencodeID2 + `)
+    printf '{"session":"SANITIZED","content":"SANITIZED"}\n'; exit 0;;
+  ` + opencodeHealthyID + `)
+    /bin/sleep 14.4
     printf '{"session":"SANITIZED","content":"SANITIZED"}\n'; exit 0;;
   ` + opencodeSlowID + `)
     /usr/bin/setsid /bin/sleep 60 &
