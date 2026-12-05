@@ -71,7 +71,7 @@ scripts/            # build.sh, demo.sh, install.sh, release.sh, render-formula.
 - `just demo <name> [--before [<ref>]]` generates PR evidence.
 - `just release [patch|minor|major]` tags and pushes; CI builds the release and updates the Homebrew tap (`sahil87/tap/gig`). Releasing is the user's action.
 
-**PR evidence** uses committed `docs/demos/<name>.demo` command lists for transcripts and `docs/demos/<name>.tape` for VHS recordings. Each pass runs with a temporary `HOME` and fake agent CLIs. With `--before`, the same demo also runs against the merge-base build in a detached worktree. Pass a ref after `--before` to select a different base. The recipe saves output in the gitignored `.demo/` directory and prints a Markdown block for the PR body, plus a `gh pr edit --attach` command for any recordings it produced. If `vhs`, `ttyd` or `ffmpeg` is missing, the PR author must run `brew install vhs` before recording. The formula installs all three tools.
+**PR evidence** follows the toolkit's `pr-evidence` standard (`shll standards pr-evidence`), and `just demo` implements its recipe interface. gig's demos are committed `docs/demos/<name>.demo` command lists for transcripts and `docs/demos/<name>.tape` for VHS recordings. Each pass runs with a temporary `HOME` and fake agent CLIs. With `--before`, the same demo also runs against the merge-base build in a detached worktree; the base branch comes from `fab resolve --base-branch`, falling back to `origin/main` and then `main`. Pass a ref after `--before` to select a different base. Recording prerequisites are in the constitution's § PR Evidence.
 
 | The diff… | Evidence |
 |---|---|
@@ -79,7 +79,8 @@ scripts/            # build.sh, demo.sh, install.sh, release.sh, render-formula.
 | Changes the role menu opened by bare `gig` | Run `just demo menu --before` with `docs/demos/menu.tape`. |
 | Changes shell completion | Record Tab behavior in `docs/demos/<name>.tape` and run `just demo <name> --before`. |
 | Changes how `gig start` hands over to an agent | Record the handover to the fake agent in `docs/demos/<name>.tape` and run `just demo <name> --before`. |
-| Has no observable effect | Write `No evidence: <reason>` and describe how you validated the change. |
+
+A change with no observable effect, an incomplete run, and attachments follow the standard.
 
 ## Related repos
 
