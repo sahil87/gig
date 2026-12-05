@@ -856,6 +856,71 @@ func TestDoctor_VersionTokenCompleteWithinTruncatedOutput(t *testing.T) {
 	requireDoctorCheck(t, doctorJSON(t, f.opts(), 0), "version:probe", "warn", "1.2.3, newer than the verified 1.0.0")
 }
 
+// R11 § Reading at the output cap, rules 1–3: a truncated first line decides
+// the read on its own; stderr is consulted only when stdout has no non-empty
+// line and was not truncated.
+func TestDoctor_VersionReadingAtTheOutputCap(t *testing.T) {
+	cases := []struct{ name, body, verified, detail string }{
+		// Rule 3: only whitespace was kept, so the first non-empty stdout line
+		// is unknown. Warn naming the cap; the stderr token must not be used.
+		{
+			"unknown-first-line-does-not-read-stderr",
+			`printf '%65536s' ''; printf '1.20\n'; printf 'diagnostic 1.2\n' >&2`,
+			"1.2",
+			"output exceeded 64 KiB",
+		},
+		// Rule 2: the kept bytes show the token ends (a '.' followed by a
+		// space), even though the line runs past the cap.
+		{
+			"token-end-visible-on-a-long-line",
+			`printf 'CLI 1.20. Build '; printf '%70000s' ''`,
+			"1.0.0",
+			"1.20, newer than the verified 1.0.0",
+		},
+		// Rule 2: a '.' that is the last kept byte may be a cut-off segment.
+		{
+			"trailing-dot-at-the-cap-is-unreliable",
+			`printf '%65534s' ''; printf '1.2.0'`,
+			"1.2",
+			"output exceeded 64 KiB",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := doctorAgents(t)
+			fakeVersion(t, f.bin, "probe", c.body)
+			verifiedCLI(t, f.home, "probe", c.verified)
+			requireDoctorCheck(t, doctorJSON(t, f.opts(), 0), "version:probe", "warn", c.detail)
+		})
+	}
+}
+
+// Rule 3: a complete first stdout line with no token ends the read; a version
+// printed to stderr is not consulted.
+func TestDoctor_VersionCompleteFirstLineWithoutTokenDoesNotReadStderr(t *testing.T) {
+	f := doctorAgents(t)
+	fakeVersion(t, f.bin, "probe", `printf 'banner line\n'; printf '1.2.3\n' >&2`)
+	verifiedCLI(t, f.home, "probe", "1.0.0")
+	requireDoctorCheck(t, doctorJSON(t, f.opts(), 0), "version:probe", "warn", "no version in the output")
+}
+
+// Rule 1: an untruncated stream's last line counts as complete even without a
+// trailing newline.
+func TestDoctor_VersionExactEOFIsComplete(t *testing.T) {
+	f := doctorAgents(t)
+	fakeVersion(t, f.bin, "probe", `printf '1.2.3'`)
+	verifiedCLI(t, f.home, "probe", "1.0.0")
+	requireDoctorCheck(t, doctorJSON(t, f.opts(), 0), "version:probe", "warn", "1.2.3, newer than the verified 1.0.0")
+}
+
+// Rule 4: the fallback to stderr applies when stdout is empty and untruncated.
+func TestDoctor_VersionEmptyStdoutFallsBackToStderr(t *testing.T) {
+	f := doctorAgents(t)
+	fakeVersion(t, f.bin, "probe", `printf 'probe 1.0.0\n' >&2`)
+	verifiedCLI(t, f.home, "probe", "1.0.0")
+	requireDoctorCheck(t, doctorJSON(t, f.opts(), 0), "version:probe", "ok", "1.0.0 (verified 1.0.0)")
+}
+
 func TestDoctor_VersionComparisonDoesNotSaturate(t *testing.T) {
 	f := doctorAgents(t)
 	fakeVersion(t, f.bin, "huge", `printf '100000000000000000000.1\n'`)

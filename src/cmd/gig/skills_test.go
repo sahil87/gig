@@ -143,6 +143,28 @@ func TestSkillsDirs_RelativeHomeIsAnError(t *testing.T) {
 	}
 }
 
+// A near-miss clause belongs to an unknown-name error, not to a path-expansion
+// error for a name that does exist.
+func TestSkillsDirs_SuggestsOnlyForAnUnknownName(t *testing.T) {
+	parent := t.TempDir()
+	home := filepath.Join(parent, "home")
+	writeCLI(t, home, "codex2", "description: c2\nstart: [codex2]\n")
+	// A relative $HOME makes codex's ~ expansion fail, although codex exists.
+	o := opts{home: "home", dir: parent}
+	r := runEnv(t, o, "skills", "dirs", "codex", "--json")
+	if r.exit != 1 || !strings.Contains(r.stderr, "not absolute") {
+		t.Fatalf("known name with a relative HOME: exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if strings.Contains(r.stderr, "did you mean") {
+		t.Errorf("stderr = %q; a path-expansion error must not suggest a name", r.stderr)
+	}
+	// An unknown name still gets its near miss.
+	r = runEnv(t, o, "skills", "dirs", "codxe", "--json")
+	if r.exit != 1 || !strings.Contains(r.stderr, `unknown CLI "codxe"`) || !strings.Contains(r.stderr, `did you mean "codex"?`) {
+		t.Errorf("unknown name: exit %d, stderr %q; want the near-miss suggestion", r.exit, r.stderr)
+	}
+}
+
 func TestSkillsDirs_NamedCLIAndErrors(t *testing.T) {
 	_, o := skillsRig(t)
 	// gemini is not installed here, but naming it is an explicit ask.
