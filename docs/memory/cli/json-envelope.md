@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Schema-1 JSON success and error envelopes for role decisions, rosters, CLI installation status, doctor, models, presets, hooks and roles. Covers cached model sources, built-in preset marks, preset documents and field-specific write refusals."
+description: "Schema-1 JSON success and error envelopes for role decisions, rosters, CLI definitions and skill directories, doctor checks, models, presets, hooks and roles. Covers cached model sources, built-in preset marks, preset documents and field-specific write refusals."
 ---
 # JSON Envelope
 
@@ -13,7 +13,7 @@ Gig's `--json` responses are indented schema-1 objects on stdout, built by `src/
 ## Requirements
 
 ### Requirement: Success envelope
-A success envelope SHALL contain `schema: 1`, `result` and `warnings`. The `warnings` array contains strings and is `[]` when empty. Warnings in that array also go to stderr as `warning: <text>`. Doctor reports warning checks in `result.checks` and sets `warnings` to `[]`. A single-role `gig who` response has a top-level `sources` array. `gig who --all`, `gig clis`, `gig clis show`, `gig doctor`, `gig models` and every `gig preset`, `gig hook` and `gig role` subcommand omit top-level `sources`.
+A success envelope SHALL contain `schema: 1`, `result` and `warnings`. The `warnings` array contains strings and is `[]` when empty. Warnings in that array also go to stderr as `warning: <text>`. Doctor reports warning checks in `result.checks` and sets `warnings` to `[]`. A single-role `gig who` response has a top-level `sources` array. `gig who --all`, `gig clis`, `gig clis show`, `gig skills dirs`, `gig doctor`, `gig models` and every `gig preset`, `gig hook` and `gig role` subcommand omit top-level `sources`.
 
 ### Requirement: `gig who` single-role result
 `result` SHALL carry `role`, `registered`, `preset`, `cli`, `model`, `effort`, `command`, `env`, `can` and `skill_prefix`.
@@ -62,13 +62,33 @@ A layer appears even when its `set` is empty. `hook`, `config` and `repo` are sh
 ### Requirement: `gig clis` result
 `result` SHALL be an array in CLI name order with entries of the form `{name, source, path?, description, extends?, can, installed}`. `source` is `shipped` or `user`, `path` appears only for a user definition, `extends` appears when set and `can` is `{run, effort?, resume, native}`. The boolean `installed` is always present and uses the same launch executable check as the human list. Skipped definition warnings appear in `warnings`. See [commands](/cli/commands.md#requirement-gig-clis).
 
+With `--full`, `result` is an array in the same order whose entries are exactly the [definition object](/cli/json-envelope.md#requirement-gig-clis-show-result) that `gig clis show <name> --json` returns, including `installed`. `--full` requires `--json`.
+
 ### Requirement: `gig clis show` result
-`result` SHALL be the flattened definition: `{name, source, path?, description, extends?, start, run?, prompt, roles, can, env, skill_prefix, discover?}`. `discover` is `{"reader": "<name>"}` or `{"argv": [...]}` and is omitted when the CLI has no discovery. The `gig clis` list entries do not carry it.
+`result` SHALL be the flattened definition: `{name, source, path?, description, extends?, start, run?, prompt, roles, can, env, skill_prefix, discover?, process?, skills?, screen?, verified?, installed}`. Each optional key is omitted when the flattened definition has none and is otherwise present:
+
+- `discover` is `{"reader": "<name>"}` or `{"argv": [...]}`.
+- `process` is `{binary, comm, host?, version?}`; `comm` defaults to `[binary]` and `version` to `[binary, --version]`.
+- `skills` is `{dirs, project}`, with both arrays always present under the key when `skills` is set.
+- `screen` is `{composer?, walls?, paste_chips?, image_chips?, popups?}`, each array present when set and a wall `{kind, text}`.
+- `verified` is the version string.
+- `installed` is the boolean launch lookup, the same value the `gig clis` list uses.
+
+The `gig clis` list entries do not carry these keys.
+
+### Requirement: `gig skills dirs` result
+`gig skills dirs [cli] --json` SHALL print a schema-1 envelope whose `result` is an array of `{cli, dirs, project}` in `gig clis` order:
+
+- `cli` is the definition name.
+- `dirs` is the user-scope directories expanded to absolute paths at call time, `[]` when the definition has none.
+- `project` is the project-scope directories as written (relative to a repository root), `[]` when none.
+
+Both arrays are always present. An explicitly empty CLI argument is an unknown-CLI error, not the list form. See [commands](/cli/commands.md#requirement-gig-skills-dirs-cli).
 
 ### Requirement: `gig doctor` result
 `gig doctor --json` SHALL print one schema-1 success envelope with `warnings: []` and the following `result`.
 
-- `checks` is an array of `{name, status, detail}` in report order. Each `status` is `ok`, `warn` or `fail`, and `detail` is a string. Check identifiers and their order are defined in [commands](/cli/commands.md#checks).
+- `checks` is an array of `{name, status, detail}` in report order. Each `status` is `ok`, `warn` or `fail`, and `detail` is a string. Check identifiers and their order are defined in [commands](/cli/commands.md#checks). A `version:<cli>` detail carries `<installed> (verified <verified>)` or `<installed>, newer than the verified <verified>`; an unreadable read carries `could not read a version from "<argv>": <reason>`, where the reason can be a timeout, an exit status or `output exceeded 64 KiB before a complete version line`.
 - `here` is `{role, preset, sources}` with `role: "session"` and the selected preset's name. The key is always present. Its value is `null` when `$HOME` is unset or empty or the working directory cannot be read.
 - Each `here.sources` entry is `{source, name?, outcome, used}`. `source` is `hook`, `config`, `repo` or `built-in`, in the lookup order of the human report. The `name` key appears only for hooks and contains the hook name. Hook source text is used in the human label. `outcome` is the human outcome string, and `used` is always present as a boolean with exactly one `true` in the array.
 

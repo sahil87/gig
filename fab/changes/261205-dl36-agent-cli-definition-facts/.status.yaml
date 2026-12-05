@@ -8,14 +8,14 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
     task_count: 19
     acceptance_count: 30
-    acceptance_completed: 28
+    acceptance_completed: 30
 confidence:
     certain: 9
     confident: 14
@@ -32,14 +32,15 @@ stage_metrics:
     intake: {started_at: "2026-12-05T18:19:12Z", driver: fab-new, iterations: 1, completed_at: "2026-12-05T18:24:38Z"}
     apply: {started_at: "2026-12-05T19:12:50Z", driver: fab-fff, iterations: 4, completed_at: "2026-12-05T19:16:20Z"}
     review: {started_at: "2026-12-05T19:16:20Z", driver: fab-fff, iterations: 4, completed_at: "2026-12-05T19:18:08Z"}
-    hydrate: {started_at: "2026-12-05T19:18:08Z", driver: fab-fff, iterations: 1}
+    hydrate: {started_at: "2026-12-05T19:18:08Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T19:22:25Z"}
+    ship: {started_at: "2026-12-05T19:22:25Z", driver: fab-fff, iterations: 1}
 prs: []
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 2988
+    added: 3033
     deleted: 101
-    net: 2887
+    net: 2932
     excluding:
         added: 2181
         deleted: 90
@@ -48,8 +49,9 @@ true_impact:
         added: 1206
         deleted: 60
         net: 1146
-    computed_at: "2026-12-05T19:16:20Z"
-    computed_at_stage: apply
+    computed_at: "2026-12-05T19:22:25Z"
+    computed_at_stage: hydrate
+summary: 'every agent CLI fact is data: seven shipped definitions carry process, skills, screen and verified; gig clis --json --full, gig skills dirs and doctor version checks read it'
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T19:18:08Z
+last_updated: 2026-12-05T19:22:25Z

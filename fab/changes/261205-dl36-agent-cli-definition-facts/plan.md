@@ -291,12 +291,12 @@ Commit discipline (plan Rule 7, Constitution IX): each part's failing tests are 
 - [x] A-009 R10: `gig skills dirs` lists installed CLIs (or the named one) with expanded user dirs and verbatim project dirs, in both human and JSON forms
 - [x] A-010 R11: Doctor emits `version:<cli>` rows per installed CLI with `verified`, in the specified position
 - [x] A-011 R12: `docs/site/clis.md` exists, README links it, and the drift test pins binary and verified per shipped CLI
-- [ ] A-012 R13: The skill page (≤150 lines, synced), README, help and the demo file are updated; no "four CLIs" claim remains — The corrected Before and After transcripts show exit 2 and exit 0 for `--full`. Only the four-definition count in memory is pending hydrate.
+- [x] A-012 R13: The skill page (≤150 lines, synced), README, help and the demo file are updated; no "four CLIs" claim remains — The corrected Before and After transcripts show exit 2 and exit 0 for `--full`. Only the four-definition count in memory is pending hydrate.
 
 ### Behavioral Correctness
 
 - [x] A-013 R9: The four pre-existing rows of `gig clis --json` are byte-identical to the pre-change golden
-- [ ] A-014 R11: Doctor's wording and memory no longer claim it only probes paths; it runs version commands and never starts an agent session — Doctor help is updated. The old description still appears in `docs/memory/cli/commands.md:170`, which the apply dispatch reserved for hydrate.
+- [x] A-014 R11: Doctor's wording and memory no longer claim it only probes paths; it runs version commands and never starts an agent session — Doctor help is updated. The old description still appears in `docs/memory/cli/commands.md:170`, which the apply dispatch reserved for hydrate.
 
 ### Scenario Coverage
 

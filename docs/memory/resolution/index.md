@@ -8,7 +8,7 @@
 
 | File | Description |
 |------|-------------|
-| [agent-cli-definitions](agent-cli-definitions.md) | Agent CLI definitions covering YAML format and shipped descriptions, placeholders, empty-argument dropping and executable lookup, headless prompt delivery, env references, model discovery, extends flattening, user overrides and fail-open validation. |
+| [agent-cli-definitions](agent-cli-definitions.md) | Agent CLI definitions covering YAML format, the seven shipped CLIs, placeholders, empty-argument dropping and executable lookup, headless prompt delivery, env references, model discovery, process, skills with call-time path expansion, screen patterns, verified versions, extends flattening, user overrides and fail-open validation. |
 | [context-hooks](context-hooks.md) | Context hook registration and execution, including per-role lookups, named and built-in preset answers, precedence, timeouts, warnings, outcome records, source reporting and the gig doctor Here section. |
 | [model-discovery](model-discovery.md) | Configured model discovery, bounded runs, merge order, the 24-hour cache and cached-only gig models lookups. Covers the menu picker, read-only cache use by completion and preset validation, and cache-free role resolution. |
 | [presets](presets.md) | Preset formats, shipped role defaults, the built-in preset mark, precedence and inheritance. Covers strict JSON replacement, validation and previews, shared effort choices and refusals, atomic writes, copy descriptions, rename diagnostics and preset references. |
