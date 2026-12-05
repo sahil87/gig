@@ -2,6 +2,7 @@ package clis
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,12 +18,14 @@ type SkillDirs struct {
 	Project []string `json:"project"`
 }
 
-// SkillDirsRows returns the rows `gig skills dirs` prints. With a CLI name it
-// is that CLI, installed or not; with no name it is every definition that is
-// installed (per the supplied predicate) and carries skills, in List order.
-func (s *Set) SkillDirsRows(cli string, installed func(*Definition) bool) ([]SkillDirs, error) {
+// SkillDirsRows returns the rows `gig skills dirs` prints. When named, it is
+// the lookup of cli (installed or not); otherwise it is every definition that
+// is installed (per the supplied predicate) and carries skills, in List order.
+// named is distinct from cli != "": an explicitly supplied empty name is the
+// lookup of an unknown CLI, not the no-argument form.
+func (s *Set) SkillDirsRows(cli string, named bool, installed func(*Definition) bool) ([]SkillDirs, error) {
 	var chosen []*Definition
-	if cli != "" {
+	if named {
 		def, err := s.Lookup(cli)
 		if err != nil {
 			return nil, err
@@ -70,8 +73,9 @@ func SkillDirsFor(def *Definition) (SkillDirs, error) {
 
 // ExpandSkillDir expands one user skill directory: ~ and ~/… use $HOME, and
 // ${NAME:-default} uses $NAME when it is set, non-empty and absolute, otherwise
-// the default (~-expanded). A relative override is treated as unset, so every
-// user row stays absolute.
+// the default (~-expanded). A relative override is treated as unset, and a
+// relative $HOME is an error rather than a relative row, so every user path
+// that is returned is absolute.
 func ExpandSkillDir(entry string) (string, error) {
 	if m := envDirRE.FindStringSubmatch(entry); m != nil {
 		prefix, rest := os.Getenv(m[1]), entry[len(m[0]):]
@@ -94,6 +98,9 @@ func expandHome(path string) (string, error) {
 	home := os.Getenv("HOME")
 	if home == "" {
 		return "", errors.New("cannot expand ~: $HOME is not set")
+	}
+	if !filepath.IsAbs(home) {
+		return "", fmt.Errorf("cannot expand ~: $HOME=%q is not absolute", home)
 	}
 	return home + path[1:], nil
 }

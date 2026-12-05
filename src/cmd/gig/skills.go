@@ -41,12 +41,13 @@ func skillsDirsCmd() *cobra.Command {
 With a CLI name, list that CLI whether or not it is installed.
 
 User SCOPE rows are expanded to absolute paths at call time: ~ is $HOME, and
-${NAME:-default} uses $NAME when it is set and non-empty, otherwise the
-default. Project rows are printed as written and are relative to a repository
-root. The command probes nothing and creates nothing; copying skills is the
-caller's job.
+${NAME:-default} uses $NAME when it is set, non-empty and absolute; a relative
+override falls back to the default. Project rows are printed as written and are
+relative to a repository root. The command probes nothing and creates nothing;
+copying skills is the caller's job.
 
-Exit codes: 0 success, 1 unknown CLI or no $HOME, 2 usage error.`,
+Exit codes: 0 success, 1 unknown CLI or unusable $HOME (unset, empty or
+relative), 2 usage error.`,
 		Example: `  gig skills dirs
   gig skills dirs codex --json`,
 		Args:              usageArgs(cobra.MaximumNArgs(1)),
@@ -57,13 +58,14 @@ Exit codes: 0 success, 1 unknown CLI or no $HOME, 2 usage error.`,
 				return err
 			}
 			printWarnings(cmd, defs.Warnings)
+			named := len(args) == 1
 			cli := ""
-			if len(args) == 1 {
+			if named {
 				cli = args[0]
 			}
-			rows, err := defs.SkillDirsRows(cli, launch.Installed)
+			rows, err := defs.SkillDirsRows(cli, named, launch.Installed)
 			if err != nil {
-				if nearest, ok := suggest.Nearest(cli, defs.Names()); cli != "" && ok {
+				if nearest, ok := suggest.Nearest(cli, defs.Names()); named && ok {
 					return fmt.Errorf("%v%s", err, suggest.Clause(nearest))
 				}
 				return err

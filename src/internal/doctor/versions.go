@@ -103,24 +103,37 @@ func probeVersion(argv []string) (version, reason string) {
 		}
 		return "", err.Error()
 	}
-	if token := firstVersionToken(stdout.String()); token != "" {
+	if token, complete := firstVersionToken(stdout.String(), stdout.truncated); !complete {
+		return "", versionCapReason()
+	} else if token != "" {
 		return token, ""
 	}
-	if token := firstVersionToken(stderr.String()); token != "" {
+	if token, complete := firstVersionToken(stderr.String(), stderr.truncated); !complete {
+		return "", versionCapReason()
+	} else if token != "" {
 		return token, ""
 	}
 	return "", "no version in the output"
 }
 
+// versionCapReason explains that the output cap stopped a reliable read.
+func versionCapReason() string {
+	return fmt.Sprintf("output exceeded %d KiB before a complete version line", versionMaxOutput>>10)
+}
+
 // capped keeps at most versionMaxOutput bytes while accepting every write, so
-// a chatty version command cannot grow gig's memory.
+// a chatty version command cannot grow gig's memory. It records whether any
+// bytes were dropped.
 type capped struct {
-	buf bytes.Buffer
+	buf       bytes.Buffer
+	truncated bool
 }
 
 func (c *capped) Write(p []byte) (int, error) {
-	if room := versionMaxOutput - c.buf.Len(); len(p) > room {
+	room := versionMaxOutput - c.buf.Len()
+	if len(p) > room {
 		c.buf.Write(p[:max(room, 0)])
+		c.truncated = true
 	} else {
 		c.buf.Write(p)
 	}
@@ -129,15 +142,34 @@ func (c *capped) Write(p []byte) (int, error) {
 
 func (c *capped) String() string { return c.buf.String() }
 
-// firstVersionToken takes the first version token on the first non-empty line.
-func firstVersionToken(text string) string {
-	for _, line := range strings.Split(text, "\n") {
+// firstVersionToken returns the first version token on the first non-empty
+// line, and whether that line was read whole. When truncated is set the final
+// line may be a prefix of the real one; a token there is trusted only when a
+// following non-version character proves it ended. An incomplete line yields
+// no token and false, so the caller reports the cap instead of comparing a
+// partial number.
+func firstVersionToken(text string, truncated bool) (token string, complete bool) {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		return versionTokenRE.FindString(line)
+		lineComplete := !(truncated && i == len(lines)-1)
+		loc := versionTokenRE.FindStringIndex(line)
+		if loc == nil {
+			return "", lineComplete
+		}
+		if lineComplete {
+			return line[loc[0]:loc[1]], true
+		}
+		// On a possibly cut final line, a following '.' could still be a
+		// truncated segment; any other character proves the token ended.
+		if loc[1] < len(line) && line[loc[1]] != '.' {
+			return line[loc[0]:loc[1]], true
+		}
+		return "", false
 	}
-	return ""
+	return "", true
 }
 
 // compareVersions compares dotted versions numerically per segment, missing
