@@ -838,6 +838,24 @@ func TestDoctor_VersionProbeBoundsPipeWait(t *testing.T) {
 	}
 }
 
+// The cap discards the tail of a chatty version command. A token straddling
+// the cap is not complete, so it must not be compared: "1.20" truncated to
+// "1.2" would otherwise report OK against a verified 1.2.
+func TestDoctor_VersionTokenTruncatedByOutputCapIsNotCompared(t *testing.T) {
+	f := doctorAgents(t)
+	fakeVersion(t, f.bin, "probe", `printf '%65533s1.20\n' ''`)
+	verifiedCLI(t, f.home, "probe", "1.2")
+	requireDoctorCheck(t, doctorJSON(t, f.opts(), 0), "version:probe", "warn", "output exceeded 64 KiB")
+}
+
+// Bytes dropped after a complete first line do not make its token partial.
+func TestDoctor_VersionTokenCompleteWithinTruncatedOutput(t *testing.T) {
+	f := doctorAgents(t)
+	fakeVersion(t, f.bin, "probe", `printf '1.2.3\n'; printf '%70000s' ''`)
+	verifiedCLI(t, f.home, "probe", "1.0.0")
+	requireDoctorCheck(t, doctorJSON(t, f.opts(), 0), "version:probe", "warn", "1.2.3, newer than the verified 1.0.0")
+}
+
 func TestDoctor_VersionComparisonDoesNotSaturate(t *testing.T) {
 	f := doctorAgents(t)
 	fakeVersion(t, f.bin, "huge", `printf '100000000000000000000.1\n'`)

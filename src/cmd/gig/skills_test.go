@@ -123,6 +123,26 @@ func TestSkillsDirs_ExpandsTheCLIsHomeVariableAtCallTime(t *testing.T) {
 	}
 }
 
+// A relative $HOME cannot produce an absolute user path, so expansion fails
+// with the same class of error as an unset $HOME rather than emitting a
+// relative row.
+func TestSkillsDirs_RelativeHomeIsAnError(t *testing.T) {
+	o := opts{home: "relative-home"}
+	r := runEnv(t, o, "skills", "dirs", "claude", "--json")
+	if r.exit != 1 || !strings.Contains(r.stderr, "$HOME") || !strings.Contains(r.stderr, "not absolute") {
+		t.Errorf("relative HOME: exit %d, stderr %q; want exit 1 naming an absolute $HOME", r.exit, r.stderr)
+	}
+	// An absolute override needs no ~ expansion and is still listed.
+	o.env = []string{"CLAUDE_CONFIG_DIR=/x"}
+	env, r := skillsJSON(t, o, "claude")
+	if r.exit != 0 || r.stderr != "" {
+		t.Fatalf("absolute override under relative HOME: exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if row := skillsRowOf(t, env, "claude"); row == nil || row.Dirs[0] != "/x/skills" {
+		t.Errorf("claude dirs = %+v, want /x/skills", row)
+	}
+}
+
 func TestSkillsDirs_NamedCLIAndErrors(t *testing.T) {
 	_, o := skillsRig(t)
 	// gemini is not installed here, but naming it is an explicit ask.
@@ -137,6 +157,12 @@ func TestSkillsDirs_NamedCLIAndErrors(t *testing.T) {
 	env, r = skillsJSON(t, o, "nosuch")
 	if r.exit != 1 || env.Error == nil || !strings.Contains(env.Error.Message, `unknown CLI "nosuch"`) {
 		t.Errorf("unknown CLI: exit %d, error %+v", r.exit, env.Error)
+	}
+	// An explicitly empty argument is a lookup of an unknown CLI, not the
+	// no-argument form that lists every installed CLI.
+	env, r = skillsJSON(t, o, "")
+	if r.exit != 1 || env.Error == nil || !strings.Contains(env.Error.Message, `unknown CLI ""`) {
+		t.Errorf("empty CLI argument: exit %d, error %+v; want an unknown-CLI error", r.exit, env.Error)
 	}
 	// A near miss gets the same suggestion other commands give.
 	r = runEnv(t, o, "skills", "dirs", "codxe")
