@@ -2,7 +2,11 @@
 // CLI, shipped inside the binary or supplied by the user.
 package clis
 
-import "github.com/sahil87/gig/internal/roles"
+import (
+	"regexp"
+
+	"github.com/sahil87/gig/internal/roles"
+)
 
 // Source says where a definition came from.
 const (
@@ -24,12 +28,36 @@ type RoleEntry struct {
 	Effort string `yaml:"effort,omitempty" json:"effort,omitempty"`
 }
 
-// Can describes what a CLI supports.
+// Can describes what a CLI supports. Resume and Fork are derived from
+// chat.resume and chat.fork rather than written by a definition.
 type Can struct {
 	Run    bool     `yaml:"run" json:"run"`
 	Effort []string `yaml:"effort,omitempty" json:"effort,omitempty"`
 	Resume bool     `yaml:"resume" json:"resume"`
+	Fork   bool     `yaml:"fork" json:"fork"`
 	Native bool     `yaml:"native" json:"native"`
+}
+
+// ChatLocate says how a CLI's chats are located: a built-in reader, or the
+// CLI's own export command with {id} substituted.
+type ChatLocate struct {
+	Reader string   `yaml:"reader,omitempty" json:"reader,omitempty"`
+	Export []string `yaml:"export,omitempty" json:"export,omitempty"`
+}
+
+// ChatReader names one built-in reader (used by chat.live).
+type ChatReader struct {
+	Reader string `yaml:"reader" json:"reader"`
+}
+
+// Chat is a CLI's chat facts: the id grammar and how to locate, list, resume
+// and fork a chat.
+type Chat struct {
+	ID     string      `yaml:"id,omitempty" json:"id,omitempty"`
+	Locate *ChatLocate `yaml:"locate,omitempty" json:"locate,omitempty"`
+	Live   *ChatReader `yaml:"live,omitempty" json:"live,omitempty"`
+	Resume []string    `yaml:"resume,omitempty" json:"resume,omitempty"`
+	Fork   []string    `yaml:"fork,omitempty" json:"fork,omitempty"`
 }
 
 // Discover says how a CLI's models are discovered: by one of the built-in
@@ -95,7 +123,17 @@ type Definition struct {
 	Process     *Process  // nil when the definition carries no process facts
 	Skills      *Skills   // nil when the definition says nothing about skills
 	Screen      *Screen   // nil when the definition has no screen patterns
+	Chat        *Chat     // nil when the definition carries no chat facts
+	StartPrompt string    // "", "argument" or "flag:<name>"
 	Verified    string    // the CLI version these facts were last checked against
+
+	chatIDRe *regexp.Regexp // compiled chat.id, anchored; nil without a chat
+}
+
+// ChatIDMatches reports whether id satisfies the definition's chat.id grammar.
+// The hard code floor is applied separately, in front of every path or argv.
+func (d *Definition) ChatIDMatches(id string) bool {
+	return d.chatIDRe != nil && d.chatIDRe.MatchString(id)
 }
 
 // RoleEntry returns the role's entry, or its parent's when the role has no entry.
@@ -144,6 +182,8 @@ type Full struct {
 	Process     *Process             `json:"process,omitempty"`
 	Skills      *Skills              `json:"skills,omitempty"`
 	Screen      *Screen              `json:"screen,omitempty"`
+	Chat        *Chat                `json:"chat,omitempty"`
+	StartPrompt string               `json:"start_prompt,omitempty"`
 	Verified    string               `json:"verified,omitempty"`
 	Installed   bool                 `json:"installed"`
 }
@@ -155,7 +195,7 @@ func (d *Definition) Full() Full {
 		Extends: d.Extends, Start: d.Start, Run: d.Run, Prompt: d.Prompt,
 		Roles: d.Roles, Can: d.Can, Env: d.Env, SkillPrefix: d.SkillPrefix,
 		Discover: d.Discover, Process: d.Process, Skills: d.Skills, Screen: d.Screen,
-		Verified: d.Verified,
+		Chat: d.Chat, StartPrompt: d.StartPrompt, Verified: d.Verified,
 	}
 }
 
@@ -175,6 +215,8 @@ type YAMLView struct {
 	Process     *Process             `yaml:"process,omitempty"`
 	Skills      *Skills              `yaml:"skills,omitempty"`
 	Screen      *Screen              `yaml:"screen,omitempty"`
+	Chat        *Chat                `yaml:"chat,omitempty"`
+	StartPrompt string               `yaml:"start_prompt,omitempty"`
 	Verified    string               `yaml:"verified,omitempty"`
 }
 
@@ -184,6 +226,7 @@ func (d *Definition) YAMLView() YAMLView {
 		Description: d.Description, Extends: d.Extends, Start: d.Start, Run: d.Run,
 		Prompt: d.Prompt, Roles: d.Roles, Can: d.Can, Env: d.Env,
 		SkillPrefix: d.SkillPrefix, Discover: d.Discover, Process: d.Process,
-		Skills: d.Skills, Screen: d.Screen, Verified: d.Verified,
+		Skills: d.Skills, Screen: d.Screen, Chat: d.Chat, StartPrompt: d.StartPrompt,
+		Verified: d.Verified,
 	}
 }

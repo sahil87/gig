@@ -15,7 +15,7 @@ it is newer. The `run` column says whether the CLI has a headless form.
 | `agy` | `agy` | `agy`, `antigravity` | yes | `flag:-p` | — | `~/.gemini/config/skills`, `~/.agents/skills` / `.agents/skills` | 1.5.23 |
 | `claude` | `claude` | `claude`, `claude-code` | yes | `stdin` | low, medium, high, xhigh, max | `${CLAUDE_CONFIG_DIR:-~/.claude}/skills` / `.claude/skills` | 2.1.332 |
 | `codex` | `codex` | `codex` | yes | `stdin` | low, medium, high, xhigh | `${CODEX_HOME:-~/.codex}/skills`, `~/.agents/skills` / `.agents/skills` | 0.174.0 |
-| `copilot` | `copilot` | `copilot` | yes | `flag:-p` | none, minimal, low, medium, high, xhigh, max | `${COPILOT_HOME:-~/.copilot}/skills`, `~/.agents/skills` / `.github/skills`, `.agents/skills`, `.claude/skills` | 1.0.115 |
+| `copilot` | `copilot` | `copilot` | yes | `flag:-p` | none, minimal, low, medium, high, xhigh, max | `${COPILOT_HOME:-~/.copilot}/skills`, `~/.agents/skills` / `.github/skills`, `.agents/skills`, `.claude/skills` | 1.0.121 |
 | `gemini` | `gemini` | `gemini` (under `node`) | yes | `flag:-p` | — | `~/.gemini/skills`, `~/.agents/skills` / `.gemini/skills`, `.agents/skills` | 0.65.0 |
 | `kimi` | `kimi` | `kimi`, `kimi-code` | yes | `flag:-p` | — | `${KIMI_CODE_HOME:-~/.kimi-code}/skills`, `~/.agents/skills` / `.kimi-code/skills`, `.agents/skills` | 2.9.0 |
 | `opencode` | `opencode` | `opencode` | yes | `argument` | — | `${XDG_CONFIG_HOME:-~/.config}/opencode/skills`, `~/.claude/skills`, `~/.agents/skills` / `.opencode/skills`, `.claude/skills`, `.agents/skills` | 2.4.4 |

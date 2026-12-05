@@ -1,11 +1,12 @@
-# Flags checked against GitHub Copilot CLI 1.0.115 (`copilot --help`):
+# Flags checked against GitHub Copilot CLI 1.0.121 (`copilot --help`):
+# Chats: copilot 1.0.121 (`--resume=<session-id>`, `--interactive <prompt>`); no chat locator in hexokit.
 # --yolo enables all permissions, -s prints only the agent response, -p runs
 # non-interactively and --reasoning-effort lists none..max. comm observed: copilot.
 description: "GitHub Copilot CLI; uses its default model unless a preset names one"
 start: [copilot, --yolo, --model, "{model}", --reasoning-effort, "{effort}"]
 run: [copilot, --yolo, -s, --model, "{model}", --reasoning-effort, "{effort}"]
 prompt: "flag:-p"
-can: { run: true, effort: [none, minimal, low, medium, high, xhigh, max], resume: false, native: false }
+can: { run: true, effort: [none, minimal, low, medium, high, xhigh, max], native: false }
 skill_prefix: "/"
 process: { binary: copilot }
 # Skills: `copilot skill --help` 1.0.115 and `copilot help environment`
@@ -17,4 +18,8 @@ skills:
 # copilot under the bare ">" of Gemini CLI; the installed CLI shows "❯".
 screen:
   composer: ["❯"]
-verified: "1.0.115"
+chat:
+  id: '(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+  resume: ["--resume={id}"]
+start_prompt: "flag:--interactive"
+verified: "1.0.121"

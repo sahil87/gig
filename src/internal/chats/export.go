@@ -1,0 +1,204 @@
+package chats
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/sahil87/gig/internal/clis"
+	"github.com/sahil87/gig/internal/config"
+)
+
+const (
+	// exportTimeout bounds the CLI's export subprocess.
+	exportTimeout = 15 * time.Second
+	// exportMaxBytes bounds the captured stdout.
+	exportMaxBytes = 32 << 20
+	// exportGrace is how long a handed-out export path stays valid.
+	exportGrace = time.Hour
+	// exportCap bounds the in-grace artifacts; at the cap a new export is
+	// refused rather than evicting a path already handed out.
+	exportCap = 16
+)
+
+var (
+	errExportTooLarge = errors.New("export exceeded the output bound")
+	errExportCapacity = errors.New("too many recent exports; retry within the hour")
+)
+
+// boundedBuffer fails a write past the byte cap, which exec surfaces from
+// Wait/Run.
+type boundedBuffer struct {
+	buf      bytes.Buffer
+	limit    int64
+	overflow bool
+}
+
+func (b *boundedBuffer) Write(p []byte) (int, error) {
+	if int64(b.buf.Len())+int64(len(p)) > b.limit {
+		b.overflow = true
+		return 0, errExportTooLarge
+	}
+	return b.buf.Write(p)
+}
+
+// export runs the definition's export argv for id and writes its stdout to a
+// private file under gig's state home, returning the file's path.
+func export(def *clis.Definition, id string) (string, error) {
+	argv := clis.ChatArgv(def.Chat.Locate.Export, id)
+	if len(argv) == 0 || argv[0] == "" {
+		return "", fmt.Errorf("%s has an empty export command", def.Name)
+	}
+	if _, err := exec.LookPath(argv[0]); err != nil {
+		return "", fmt.Errorf("%s is not on PATH; install it to locate %s chats", argv[0], def.Name)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), exportTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	out := &boundedBuffer{limit: exportMaxBytes}
+	cmd.Stdout = out
+	cmd.Stderr = io.Discard // may echo the id; never printed raw
+	err := cmd.Run()
+	if out.overflow {
+		return "", errExportTooLarge
+	}
+	var exitErr *exec.ExitError
+	switch {
+	case err == nil && out.buf.Len() > 0:
+		// proceed
+	case errors.As(err, &exitErr), err == nil && out.buf.Len() == 0:
+		return "", ErrNotFound
+	case errors.Is(err, context.DeadlineExceeded):
+		return "", fmt.Errorf("%s export timed out after %s", def.Name, exportTimeout)
+	default:
+		return "", fmt.Errorf("%s export: %w", def.Name, err)
+	}
+
+	dir, err := ensureExportDir(def.Name)
+	if err != nil {
+		return "", err
+	}
+	lock, err := lockExportDir(dir)
+	if err != nil {
+		return "", err
+	}
+	defer unlockExportDir(lock)
+	if inGrace := prunePastGrace(dir, time.Now()); inGrace >= exportCap {
+		return "", errExportCapacity
+	}
+	return writeExport(dir, id, out.buf.Bytes())
+}
+
+// exportDir is the private per-CLI directory under gig's state home
+// (<state>/gig/chats/<cli>).
+func exportDir(cli string) (string, error) {
+	state, err := config.StateDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(state, "chats", cli), nil
+}
+
+// ensureExportDir creates the export directory private (0700) or verifies and
+// tightens an existing one. A symlink or non-directory is refused, as is a
+// directory owned by another uid.
+func ensureExportDir(cli string) (string, error) {
+	dir, err := exportDir(cli)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return "", fmt.Errorf("export dir %s is not a real directory — refusing to use it", dir)
+	}
+	if st, ok := info.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
+		return "", fmt.Errorf("export dir %s is owned by uid %d — refusing to use it", dir, st.Uid)
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			return "", fmt.Errorf("tightening export dir perms: %w", err)
+		}
+	}
+	return dir, nil
+}
+
+// lockExportDir takes the cross-process flock that serializes prune-check-write.
+func lockExportDir(dir string) (*os.File, error) {
+	f, err := os.OpenFile(filepath.Join(dir, ".lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+func unlockExportDir(f *os.File) {
+	syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	f.Close()
+}
+
+// prunePastGrace removes artifacts past their one-hour validity and returns
+// the in-grace count. Best-effort per file.
+func prunePastGrace(dir string, now time.Time) int {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	inGrace := 0
+	for _, e := range entries {
+		if e.IsDir() || filepath.Ext(e.Name()) != ".json" {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		if now.Sub(info.ModTime()) > exportGrace {
+			_ = os.Remove(filepath.Join(dir, e.Name()))
+			continue
+		}
+		inGrace++
+	}
+	return inGrace
+}
+
+// writeExport writes data to <dir>/<id>.json race-safely: a CreateTemp
+// sibling (0600, random name) then an atomic rename onto the target.
+func writeExport(dir, id string, data []byte) (string, error) {
+	tmp, err := os.CreateTemp(dir, ".export-*")
+	if err != nil {
+		return "", err
+	}
+	tmpName := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		os.Remove(tmpName)
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmpName)
+		return "", err
+	}
+	target := filepath.Join(dir, id+".json")
+	if err := os.Rename(tmpName, target); err != nil {
+		os.Remove(tmpName)
+		return "", err
+	}
+	return target, nil
+}
