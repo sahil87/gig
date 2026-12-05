@@ -466,6 +466,10 @@ const opencodeID2 = "ses_000000000000BBBBBBBBBBBBBB"
 // A healthy exporter that finishes just inside the 15 s budget.
 const opencodeHealthyID = "ses_00000000000099999999999999"
 
+// An exporter that exits at once but leaves a same-group child holding stdout
+// open: only a deadline that also signals the group ends the call.
+const opencodeGroupChildID = "ses_00000000000077777777777777"
+
 // writeFakeOpencode installs a fake opencode that insists on the real export
 // shape (session export --sanitize -- <id>), exports a known id, parks a
 // pipe-holding child for the slow id, and fails every other one. An extra
@@ -493,6 +497,10 @@ case "$id" in
     printf '{"session":"SANITIZED","content":"SANITIZED"}\n'; exit 0;;
   ` + opencodeSlowID + `)
     /usr/bin/setsid /bin/sleep 60 &
+    exit 0;;
+  ` + opencodeGroupChildID + `)
+    /bin/sleep 60 &
+    printf '%s' "$!" > "$FAKE_OPENCODE_PIDFILE"
     exit 0;;
 esac
 printf 'Session not found\n' >&2; exit 1
