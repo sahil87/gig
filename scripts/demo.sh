@@ -142,7 +142,6 @@ check_recording_tools() {
   if [[ -n "$missing" ]]; then
     printf 'The PR author must install the recording tools (brew install vhs) and rerun the demo.\n' >&2
     recording_problem="the recording tools are missing ($missing)"
-    return 1
   fi
 }
 
@@ -278,6 +277,13 @@ transcript_before() {
   fi
 }
 
+# Names one reason for every requested pass, then prints the report.
+report_unproduced() {
+  [[ -z "$compare" ]] || before_problem="$1"
+  after_problem="$1"
+  print_report
+}
+
 record_passes() {
   local before_rig="$1" after_rig="$2" output
   if [[ -n "$before_ready" ]]; then
@@ -288,6 +294,7 @@ record_passes() {
       before_problem="${before_problem:+$before_problem and }the base recording failed"
     fi
   fi
+  [[ -n "$after_ready" ]] || return 0
   output="$OUTPUT_DIR/$demo_name-after.gif"
   if record "$after_rig" "$output"; then
     after_gif="$output"
@@ -296,39 +303,8 @@ record_passes() {
   fi
 }
 
-# Once a run starts, every requested pass that was not produced is named in the
-# stdout report. Missing After evidence exits 1; missing Before evidence alone does not.
-main() {
-  local compare='' before_ref='' before_sha='' before_problem='' before_ready=''
-  local before_md='' after_md='' before_gif='' after_gif='' after_problem=''
-  local recording_problem='' commit
-  before_tree=''
-  select_demo "$@"
-  if [[ -f "$demo_tape" ]]; then
-    check_recording_tools || true
-  fi
-  if [[ -n "$compare" ]]; then
-    if ! commit="$(resolve_before)"; then
-      printf 'Could not resolve the Before commit. Check the base branch or pass a valid --before ref.\n' >&2
-      return 1
-    fi
-    before_sha="$(git rev-parse --short "$commit")"
-  fi
-  if [[ -n "$recording_problem" && ! -f "$demo_commands" ]]; then
-    # Nothing can be produced, so skip the builds.
-    [[ -z "$compare" ]] || before_problem="$recording_problem"
-    after_problem="$recording_problem"
-    print_report
-    return 1
-  fi
-
-  scratch="$(mktemp -d "${TMPDIR:-/tmp}/gig-demo.XXXXXXXX")"
-  trap cleanup EXIT
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
-  trap 'exit 129' HUP
-
-  mkdir -p "$OUTPUT_DIR"
+# Runs every requested pass. Each pass that fails records its reason for the report.
+run_passes() {
   local before_rig="$scratch/before" after_rig="$scratch/after"
   if [[ -n "$compare" ]] && prepare_before "$commit" "$before_rig"; then
     before_ready=1
@@ -342,12 +318,10 @@ main() {
   elif ! build_gig "$REPO_ROOT" "$after_rig/bin/gig" >&2; then
     printf 'Could not build the working tree.\n' >&2
     after_problem='the working-tree build failed'
+  else
+    after_ready=1
   fi
-  if [[ -n "$after_problem" ]]; then
-    print_report
-    return 1
-  fi
-  if [[ -f "$demo_commands" ]]; then
+  if [[ -n "$after_ready" && -f "$demo_commands" ]]; then
     if transcript "$after_rig" "$OUTPUT_DIR/$demo_name-after.md"; then
       after_md="$OUTPUT_DIR/$demo_name-after.md"
     else
@@ -358,10 +332,54 @@ main() {
     if [[ -n "$before_ready" ]]; then
       before_problem="${before_problem:+$before_problem and }$recording_problem"
     fi
-    after_problem="${after_problem:+$after_problem and }$recording_problem"
+    if [[ -n "$after_ready" ]]; then
+      after_problem="${after_problem:+$after_problem and }$recording_problem"
+    fi
   elif [[ -f "$demo_tape" ]]; then
     record_passes "$before_rig" "$after_rig"
   fi
+}
+
+# Once a run starts, every requested pass that was not produced is named in the
+# stdout report. Missing After evidence exits 1; missing Before evidence alone does not.
+main() {
+  local compare='' before_ref='' before_sha='' before_problem='' before_ready=''
+  local before_md='' after_md='' before_gif='' after_gif='' after_problem='' after_ready=''
+  local recording_problem='' commit
+  before_tree=''
+  scratch=''
+  select_demo "$@"
+  if [[ -f "$demo_tape" ]]; then
+    check_recording_tools
+  fi
+  if [[ -n "$compare" ]]; then
+    if ! commit="$(resolve_before)"; then
+      printf 'Could not resolve the Before commit. Check the base branch or pass a valid --before ref.\n' >&2
+      return 1
+    fi
+    before_sha="$(git rev-parse --short "$commit")"
+  fi
+  if [[ -n "$recording_problem" && ! -f "$demo_commands" ]]; then
+    # Nothing can be produced, so skip the builds.
+    report_unproduced "$recording_problem"
+    return 1
+  fi
+
+  if ! scratch="$(mktemp -d "${TMPDIR:-/tmp}/gig-demo.XXXXXXXX")"; then
+    scratch=''
+    report_unproduced 'the scratch directory could not be created'
+    return 1
+  fi
+  trap cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  trap 'exit 129' HUP
+
+  if ! mkdir -p "$OUTPUT_DIR"; then
+    report_unproduced "the $OUTPUT_DIR output directory could not be created"
+    return 1
+  fi
+  run_passes
   print_report
   [[ -z "$after_problem" ]]
 }
