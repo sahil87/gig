@@ -43,7 +43,8 @@ Built so far:
   in and whether a live process still holds it. gig locates chats and never
   prints their content (Constitution X); an OpenCode chat, which has no
   per-chat file, is written by OpenCode's own sanitizing export to a private
-  file under gig's state home for an hour. `--resume <cli>:<id>` and
+  file under gig's state home; a later export removes such files once they
+  are past an hour. `--resume <cli>:<id>` and
   `--fork <cli>:<id>` on `gig who` and `gig start` reopen or branch a chat with
   the CLI that wrote it.
 - **Shipped roles** are `session`, `orchestrator`, `worker`, `review` and `fast`,

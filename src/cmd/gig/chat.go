@@ -22,8 +22,8 @@ func chatCmd() *cobra.Command {
 never prints their content (Principle X): chat path names a path, and chat ls
 lists paths and directories, never what the conversation says.
 
-A chat reference is <cli>:<id>, the same form hexokit writes into its pane
-option, for example claude:6f1c2a9e-0000-4000-8000-000000000001.
+A chat reference is <cli>:<id>, for example
+claude:6f1c2a9e-0000-4000-8000-000000000001.
 
 Exit codes: 0 success, 1 a chat or CLI cannot be located, 2 usage error.`,
 		Example: `  gig chat path claude:6f1c2a9e-0000-4000-8000-000000000001
@@ -69,10 +69,15 @@ chats, 2 a malformed reference, unknown CLI or invalid id.`,
 		Example: `  gig chat path claude:6f1c2a9e-0000-4000-8000-000000000001
   gig chat path opencode:ses_000000000000AAAAAAAAAAAAAA --json`,
 		Args:              usageArgs(cobra.ExactArgs(1)),
-		ValidArgsFunction: completeChatReferences,
+		ValidArgsFunction: firstArgCompletion(completeChatReferences),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cli, id, err := chats.ParseReference(args[0])
 			if err != nil {
+				return err
+			}
+			// The structural token check needs no definitions; it runs before
+			// any definition file is read.
+			if err := chats.CheckToken(id); err != nil {
 				return err
 			}
 			defs, err := loadDefinitions()

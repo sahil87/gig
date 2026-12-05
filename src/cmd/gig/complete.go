@@ -221,6 +221,7 @@ func completeRegisteredRoles(cmd *cobra.Command, args []string, prefix string) (
 
 // completeChatReferences offers `<cli>:` for every CLI whose chats can be
 // located, so completing `gig chat path` lists the CLIs that have a locator.
+// The no-space directive lets the id follow the colon immediately.
 func completeChatReferences(cmd *cobra.Command, args []string, prefix string) ([]string, cobra.ShellCompDirective) {
 	defs, err := loadDefinitions()
 	if err != nil {
@@ -232,5 +233,6 @@ func completeChatReferences(cmd *cobra.Command, args []string, prefix string) ([
 			names = append(names, def.Name+":")
 		}
 	}
-	return completeNames(names, prefix)
+	matches, _ := completeNames(names, prefix)
+	return matches, cobra.ShellCompDirectiveNoFileComp | cobra.ShellCompDirectiveNoSpace
 }

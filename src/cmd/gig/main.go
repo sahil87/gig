@@ -211,6 +211,8 @@ var valueFlags = map[string]bool{
 	"--" + modelFlag: true, "-" + modelShort: true,
 	"--" + effortFlag: true, "-" + effortShort: true,
 	"--" + presetFlag: true, "-" + presetShort: true,
+	"--" + resumeFlag: true,
+	"--" + forkFlag:   true,
 }
 
 // jsonRequested reports whether --json is on in the raw arguments: bare

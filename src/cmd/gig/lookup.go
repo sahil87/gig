@@ -30,6 +30,8 @@ const (
 	modelFlag   = "model"
 	effortFlag  = "effort"
 	presetFlag  = "preset"
+	resumeFlag  = "resume"
+	forkFlag    = "fork"
 	cliShort    = "c"
 	modelShort  = "m"
 	effortShort = "e"
@@ -66,54 +68,44 @@ func (r *lookupRequest) addFlags(cmd *cobra.Command, scope, jsonUsage string) {
 
 // addChatFlags registers --resume and --fork on who and start (never on run).
 func (r *lookupRequest) addChatFlags(cmd *cobra.Command) {
-	cmd.Flags().StringVar(&r.resume, "resume", "", "resume this chat (<cli>:<id>) instead of starting a new one")
-	cmd.Flags().StringVar(&r.fork, "fork", "", "fork this chat (<cli>:<id>) instead of starting a new one")
+	cmd.Flags().StringVar(&r.resume, resumeFlag, "", "resume this chat (<cli>:<id>) instead of starting a new one")
+	cmd.Flags().StringVar(&r.fork, forkFlag, "", "fork this chat (<cli>:<id>) instead of starting a new one")
 }
 
-// chatReference validates --resume/--fork and returns the chat's CLI, its
-// reference, and the substituted resume/fork args. The chat's CLI acts exactly
-// like --cli: the resolver's replaced-CLI rule follows from it.
-func (r *lookupRequest) chatReference(defs *clis.Set) (cli, ref string, args []string, err error) {
-	if r.resume != "" && r.fork != "" {
-		return "", "", nil, envelope.Usage("--resume and --fork are mutually exclusive")
-	}
-	fork := r.resume == ""
-	ref = r.resume
-	if fork {
-		ref = r.fork
-	}
-	cli, id, err := chats.ParseReference(ref)
+// chatReference validates one chat reference and returns the chat's CLI and
+// the substituted resume/fork args. The CLI's own id grammar is applied before
+// any capability is reported, so a malformed id is a usage error even on a CLI
+// that cannot resume or fork. The chat's CLI acts exactly like --cli: the
+// resolver's replaced-CLI rule follows from it.
+func (r *lookupRequest) chatReference(defs *clis.Set, ref string, fork bool) (cli string, args []string, err error) {
+	cli, id, err := chats.ParseReference(ref) // an explicitly empty reference is a usage error
 	if err != nil {
-		return "", "", nil, err
+		return "", nil, err
 	}
-	def, lerr := defs.Lookup(cli)
-	if lerr != nil {
-		if nearest, ok := suggest.Nearest(cli, defs.Names()); ok {
-			return "", "", nil, envelope.Usage("%v%s", lerr, suggest.Clause(nearest))
-		}
-		return "", "", nil, envelope.Usage("%v", lerr)
+	if err := chats.CheckToken(id); err != nil {
+		return "", nil, err
+	}
+	def, err := lookupCLI(defs, cli)
+	if err != nil {
+		return "", nil, err
 	}
 	if r.flags.CLI != "" && r.flags.CLI != cli {
-		return "", "", nil, envelope.Usage("--cli %s conflicts with the chat's CLI %s", r.flags.CLI, cli)
-	}
-	verb := "resume"
-	var argv []string
-	if def.Chat != nil {
-		argv = def.Chat.Resume
-		if fork {
-			argv = def.Chat.Fork
-		}
-	}
-	if fork {
-		verb = "fork"
-	}
-	if len(argv) == 0 {
-		return "", "", nil, fmt.Errorf("%s cannot %s a chat (no chat.%s in its definition)", cli, verb, verb)
+		return "", nil, envelope.Usage("--cli %s conflicts with the chat's CLI %s", r.flags.CLI, cli)
 	}
 	if err := chats.CheckID(def, id); err != nil {
-		return "", "", nil, err
+		return "", nil, err
 	}
-	return cli, ref, clis.ChatArgv(argv, id), nil
+	verb, argv := "resume", def.Chat.Resume
+	if fork {
+		verb, argv = "fork", def.Chat.Fork
+	}
+	if def.Chat == nil {
+		argv = nil
+	}
+	if len(argv) == 0 {
+		return "", nil, fmt.Errorf("%s cannot %s a chat (no chat.%s in its definition)", cli, verb, verb)
+	}
+	return cli, clis.ChatArgv(argv, id), nil
 }
 
 // normalizeEmptyShortValues expands -x= to --name= for a value-taking flag.
@@ -330,10 +322,22 @@ func (r *lookupRequest) resolve(cmd *cobra.Command, role string) (*resolve.Outco
 			return nil, nil, envelope.Usage("unknown role %q%s", role, suggest.Clause(name))
 		}
 	}
+	// Flag presence decides the chat mode, not a nonempty value: an
+	// explicitly empty --resume is a usage error, not "no chat".
+	flags := cmd.Flags()
+	resumeSet, forkSet := flags.Changed(resumeFlag), flags.Changed(forkFlag)
 	chatRef := ""
 	var chatArgs []string
-	if r.resume != "" || r.fork != "" {
-		cli, ref, args, err := r.chatReference(lookup.defs)
+	if resumeSet || forkSet {
+		if resumeSet && forkSet {
+			printWarnings(cmd, lookup.loadingWarnings)
+			return nil, nil, envelope.Usage("--resume and --fork are mutually exclusive")
+		}
+		ref := r.resume
+		if forkSet {
+			ref = r.fork
+		}
+		cli, args, err := r.chatReference(lookup.defs, ref, forkSet)
 		if err != nil {
 			printWarnings(cmd, lookup.loadingWarnings)
 			return nil, nil, err
@@ -347,6 +351,13 @@ func (r *lookupRequest) resolve(cmd *cobra.Command, role string) (*resolve.Outco
 		return nil, nil, err
 	}
 	if chatRef != "" {
+		// Resume or fork arguments never supply the executable: a start
+		// command emptied by placeholder substitution fails here, before
+		// anything is appended.
+		if len(out.Decision.Command.Start) == 0 {
+			printWarnings(cmd, append(append([]string{}, lookup.loadingWarnings...), out.Warnings...))
+			return nil, nil, fmt.Errorf("CLI %q has an empty command", out.Decision.CLI)
+		}
 		out.Decision.Chat = chatRef
 		out.Decision.Command.Start = append(append([]string{}, out.Decision.Command.Start...), chatArgs...)
 	}

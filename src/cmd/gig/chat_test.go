@@ -480,7 +480,7 @@ case "$id" in
     ` + extra + `
     printf '{"session":"SANITIZED","content":"SANITIZED"}\n'; exit 0;;
   ` + opencodeSlowID + `)
-    sh -c '/bin/sleep 60' &
+    /bin/sh -c '/bin/sleep 60' &
     exit 0;;
 esac
 printf 'Session not found\n' >&2; exit 1

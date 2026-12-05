@@ -159,21 +159,21 @@ CLI's own sanitized export, and the version SHALL become 1.5.0 (MINOR).
 
 ### Phase 2: Core implementation (Part 1 — tests first)
 
-- [ ] T002 <!-- rework: review cycle 1: strengthen per-reader guard, FIFO, live, export-cap and flag-presence tests --> Write the failing Part 1 tests: `src/cmd/gig/chat_test.go` (readers, guards, FIFO/dir, content leaks, ls order/limit/cwd/live/export, help, completion), `src/internal/clis/load_test.go` and `src/cmd/gig/clis_test.go` additions (chat validation, derived can, JSON keys); commit alone as `test:` <!-- R1 R2 R3 R4 R5 R6 R7 R8 R12 -->
-- [ ] T003 <!-- rework: review cycle 1: compileChatID must wrap the whole expression for a full-string match --> Add `Chat`, `Locate`, `ChatReader`, `StartPrompt` and `Can.Fork` to `src/internal/clis/definition.go`, `raw.go`, `flatten.go` (per-sub-key merge, derived can, disagreement check, `chat.id` anchoring) and `substitute.go` (`{id}` substitution) <!-- R1 R2 -->
+- [x] T002 <!-- rework: review cycle 1: strengthen per-reader guard, FIFO, live, export-cap and flag-presence tests --> Write the failing Part 1 tests: `src/cmd/gig/chat_test.go` (readers, guards, FIFO/dir, content leaks, ls order/limit/cwd/live/export, help, completion), `src/internal/clis/load_test.go` and `src/cmd/gig/clis_test.go` additions (chat validation, derived can, JSON keys); commit alone as `test:` <!-- R1 R2 R3 R4 R5 R6 R7 R8 R12 -->
+- [x] T003 <!-- rework: review cycle 1: compileChatID must wrap the whole expression for a full-string match --> Add `Chat`, `Locate`, `ChatReader`, `StartPrompt` and `Can.Fork` to `src/internal/clis/definition.go`, `raw.go`, `flatten.go` (per-sub-key merge, derived can, disagreement check, `chat.id` anchoring) and `substitute.go` (`{id}` substitution) <!-- R1 R2 -->
 - [x] T004 Add chat/start_prompt facts and drop `resume: false` in `src/internal/clis/shipped/*.yaml` <!-- R1 R2 -->
-- [ ] T005 <!-- rework: review cycle 1: reader guards, literal roots, kimi list fallback, live JSON, export hardening --> Create `src/internal/chats/` (reference parsing, id guards, roots, `claude`/`codex`/`gemini`/`kimi`/`agy` readers, header reads, live, OpenCode export lifecycle) <!-- R3 R4 R5 -->
-- [ ] T006 <!-- rework: review cycle 1: token check before load, neutral help, completion position and no-space --> Create `src/cmd/gig/chat.go` (`chat`, `chat path`, `chat ls`), register in `src/cmd/gig/main.go`, add completion in `src/cmd/gig/complete.go`, render in `src/internal/render/render.go` <!-- R6 R7 R8 -->
+- [x] T005 <!-- rework: review cycle 1: reader guards, literal roots, kimi list fallback, live JSON, export hardening --> Create `src/internal/chats/` (reference parsing, id guards, roots, `claude`/`codex`/`gemini`/`kimi`/`agy` readers, header reads, live, OpenCode export lifecycle) <!-- R3 R4 R5 -->
+- [x] T006 <!-- rework: review cycle 1: token check before load, neutral help, completion position and no-space --> Create `src/cmd/gig/chat.go` (`chat`, `chat path`, `chat ls`), register in `src/cmd/gig/main.go`, add completion in `src/cmd/gig/complete.go`, render in `src/internal/render/render.go` <!-- R6 R7 R8 -->
 - [x] T007 Add `chat`/`start_prompt` to `Full`/`YAMLView` and update the `clis --json` golden `src/cmd/gig/testdata/clis-before.json`; commit the Part 1 code <!-- R2 R12 -->
 
 ### Phase 3: Core implementation (Part 2 — tests first) and integration
 
 - [x] T008 Write the failing Part 2 tests: `src/cmd/gig/who_test.go`/`launch_test.go` additions (resume/fork argv, replaced-CLI, capability errors, flag conflicts, start_prompt, human chat line); commit alone as `test:` <!-- R9 R10 -->
-- [ ] T009 <!-- rework: review cycle 1: flag presence, grammar before capability, empty-command guard before append --> Add `Chat`, `StartPrompt` to `resolve.Decision` in `src/internal/resolve/resolve.go`; add `--resume`/`--fork` to `src/cmd/gig/lookup.go`, `who.go`, `start.go`; append substituted args in the shared resolve path; human `chat` line in `src/internal/render/render.go`; commit the Part 2 code <!-- R9 R10 -->
+- [x] T009 <!-- rework: review cycle 1: flag presence, grammar before capability, empty-command guard before append --> Add `Chat`, `StartPrompt` to `resolve.Decision` in `src/internal/resolve/resolve.go`; add `--resume`/`--fork` to `src/cmd/gig/lookup.go`, `who.go`, `start.go`; append substituted args in the shared resolve path; human `chat` line in `src/internal/render/render.go`; commit the Part 2 code <!-- R9 R10 -->
 
 ### Phase 4: Polish
 
-- [ ] T010 <!-- rework: review cycle 1: skill page run/XDG wording, retention wording, fork demo example --> Update `docs/site/skill.md` (net-zero 150 lines) then `just sync-skill`, `README.md`, `docs/site/clis.md`, `fab/project/context.md`, and add `docs/demos/chats.demo` <!-- R12 -->
+- [x] T010 <!-- rework: review cycle 1: skill page run/XDG wording, retention wording, fork demo example --> Update `docs/site/skill.md` (net-zero 150 lines) then `just sync-skill`, `README.md`, `docs/site/clis.md`, `fab/project/context.md`, and add `docs/demos/chats.demo` <!-- R12 -->
 - [x] T011 `gofmt`, `go vet ./...`, `cd src && go test ./...` green <!-- R12 -->
 
 ## Execution Order

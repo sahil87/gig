@@ -10,4 +10,5 @@ gig chat ls
 gig chat ls --cwd /home/demo/work
 gig chat ls --cli claude --limit 5 --json
 gig who worker --resume claude:6f1c2a9e-0000-4000-8000-000000000001 --json
+gig who worker --fork codex:01a06319-6a63-7791-84df-86736cd58e2e --json
 gig chat path claude:../not-an-id

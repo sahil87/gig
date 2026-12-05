@@ -37,6 +37,14 @@ var ErrNotFound = errors.New("chat not found")
 // built: no leading dash, nothing path- or glob-bearing, at most 128 bytes.
 var hardIDFloor = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
 
+// The readers' own id grammars, ported from hexokit. A user definition can
+// narrow what its chat.id accepts, but never widen what reaches a path.
+var (
+	claudeIDRe    = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	uuidAnyCaseRe = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	safeTokenRe   = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+)
+
 // headerLimit bounds a metadata header read (sessionId/id and cwd only).
 const headerLimit = 1 << 20
 
@@ -70,6 +78,15 @@ func ParseReference(ref string) (cli, id string, err error) {
 	return cli, id, nil
 }
 
+// CheckToken applies the hard code floor alone, before any definition is
+// loaded: the token is structurally invalid for every CLI or for none.
+func CheckToken(id string) error {
+	if !hardIDFloor.MatchString(id) {
+		return envelope.Usage("invalid chat id %q", id)
+	}
+	return nil
+}
+
 // CheckID applies the two guards that stand in front of every path and argv:
 // the hard code floor and the definition's own chat.id grammar.
 func CheckID(def *clis.Definition, id string) error {
@@ -79,13 +96,15 @@ func CheckID(def *clis.Definition, id string) error {
 	return nil
 }
 
-// Locate resolves a chat id to its path.
+// Locate resolves a chat id to its path. The id is checked against both
+// guards — the definition's grammar, then the reader's own — before any
+// filesystem access.
 func Locate(def *clis.Definition, id string) (Path, error) {
-	if def.Chat == nil || def.Chat.Locate == nil {
-		return Path{}, fmt.Errorf("gig cannot locate %s chats", def.Name)
-	}
 	if err := CheckID(def, id); err != nil {
 		return Path{}, err
+	}
+	if def.Chat == nil || def.Chat.Locate == nil {
+		return Path{}, fmt.Errorf("gig cannot locate %s chats", def.Name)
 	}
 	var path string
 	var err error
@@ -95,6 +114,9 @@ func Locate(def *clis.Definition, id string) (Path, error) {
 		r, ok := fileReaders[def.Chat.Locate.Reader]
 		if !ok {
 			return Path{}, fmt.Errorf("gig cannot locate %s chats (unknown reader %q)", def.Name, def.Chat.Locate.Reader)
+		}
+		if !r.ValidID(id) {
+			return Path{}, envelope.Usage("invalid chat id for %s: %q", def.Name, id)
 		}
 		path, err = r.Locate(readerRoot(def.Chat.Locate.Reader), id)
 	}
@@ -134,10 +156,12 @@ func ExportInstalled(def *clis.Definition) bool {
 
 // List returns the chats of the given listable definitions, newest first. It
 // stops header reads once one row past the limit is known, so the work is
-// bounded by the limit rather than the whole store.
+// bounded by the limit rather than the whole store, and it never sizes an
+// allocation from the limit alone.
 func List(defs []*clis.Definition, cwdFilter string, limit int) ([]Row, bool) {
 	type candidate struct {
 		def  *clis.Definition
+		r    fileReader
 		item scanItem
 		mod  time.Time
 	}
@@ -153,7 +177,7 @@ func List(defs []*clis.Definition, cwdFilter string, limit int) ([]Row, bool) {
 			if err != nil || !info.Mode().IsRegular() {
 				continue
 			}
-			candidates = append(candidates, candidate{def: def, item: item, mod: info.ModTime()})
+			candidates = append(candidates, candidate{def: def, r: r, item: item, mod: info.ModTime()})
 		}
 	}
 	sort.SliceStable(candidates, func(i, j int) bool {
@@ -163,14 +187,24 @@ func List(defs []*clis.Definition, cwdFilter string, limit int) ([]Row, bool) {
 		return candidates[i].mod.After(candidates[j].mod)
 	})
 
+	capacity := limit
+	if len(candidates) < capacity {
+		capacity = len(candidates)
+	}
+	rows := make([]Row, 0, capacity)
 	live := map[string]map[string]bool{}
-	rows := make([]Row, 0, limit)
 	for _, c := range candidates {
 		id, cwd := c.item.ID, c.item.Cwd
 		if c.item.Header {
-			id, cwd = fileReaders[c.def.Chat.Locate.Reader].Describe(c.item.Path)
+			if d, ok := c.r.(describer); ok {
+				id, cwd = d.Describe(c.item.Path)
+			} else {
+				id = ""
+			}
 		}
-		if id == "" || !c.def.ChatIDMatches(id) {
+		// Both guards apply to every emitted row, so a widened definition can
+		// never produce a reference the readers themselves would refuse.
+		if id == "" || !c.def.ChatIDMatches(id) || !c.r.ValidID(id) {
 			continue
 		}
 		if cwdFilter != "" && (cwd == nil || *cwd != cwdFilter) {
@@ -207,17 +241,21 @@ func scanWithCwd(r fileReader, root, cwdFilter string) []scanItem {
 		return r.Scan(root)
 	}
 	if _, ok := r.(claudeReader); ok {
+		dir := filepath.Join(root, "projects", claudeSlug(cwdFilter))
 		var items []scanItem
-		for _, m := range glob(filepath.Join(root, "projects", claudeSlug(cwdFilter), "*.jsonl")) {
-			items = append(items, scanItem{Path: m, Header: true})
+		for _, name := range listDir(dir) {
+			if strings.HasSuffix(name, ".jsonl") {
+				items = append(items, scanItem{Path: filepath.Join(dir, name), Header: true})
+			}
 		}
 		return items
 	}
 	return r.Scan(root)
 }
 
-// scanItem is one candidate file. When Header is set, Describe reads the
-// id and cwd from it; otherwise ID and Cwd are already known.
+// scanItem is one candidate file. When Header is set, the reader's Describe
+// reads the id and cwd from the file itself (an unreadable file yields no
+// row); otherwise ID and Cwd are already known and Scan verified the file.
 type scanItem struct {
 	Path   string
 	ID     string
@@ -225,10 +263,17 @@ type scanItem struct {
 	Header bool
 }
 
-// fileReader locates and lists one CLI's chat files.
+// fileReader locates and lists one CLI's chat files, keeping its own id guard
+// in front of every path it builds.
 type fileReader interface {
 	Locate(root, id string) (string, error)
 	Scan(root string) []scanItem
+	ValidID(id string) bool
+}
+
+// describer is the optional header-reading capability: candidates whose id or
+// cwd lives inside the file.
+type describer interface {
 	Describe(path string) (id string, cwd *string)
 }
 
@@ -294,15 +339,44 @@ func openRegularFile(path string) (*os.File, error) {
 	return f, nil
 }
 
+// regularFile reports whether path opens as a regular file.
+func regularFile(path string) bool {
+	f, err := openRegularFile(path)
+	if err != nil {
+		return false
+	}
+	f.Close()
+	return true
+}
+
+// listDir returns the entry names of dir, or nil when it cannot be read. The
+// names are literals: no glob metacharacter in a root or an entry is ever
+// interpreted (a root from an environment override may contain them).
+func listDir(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
 // readHeader calls fn with successive whitespace-trimmed lines from the first
 // at most headerLimit bytes of a regular file, stopping when fn returns true
-// or the bound is reached.
+// or the bound is reached. An unreadable file calls nothing.
 func readHeader(path string, fn func(line []byte) bool) {
 	f, err := openRegularFile(path)
 	if err != nil {
 		return
 	}
 	defer f.Close()
+	scanHeader(f, fn)
+}
+
+func scanHeader(f *os.File, fn func(line []byte) bool) {
 	r := bufio.NewReader(io.LimitReader(f, headerLimit))
 	for {
 		line, err := r.ReadBytes('\n')
@@ -341,42 +415,50 @@ func stringField(line []byte, key string) (string, bool) {
 	return s, true
 }
 
-func glob(pattern string) []string {
-	matches, err := filepath.Glob(pattern)
-	if err != nil {
-		return nil
-	}
-	return matches
-}
-
 func ptr(s string) *string { return &s }
 
 // --- claude ---
 
 type claudeReader struct{}
 
+func (claudeReader) ValidID(id string) bool { return claudeIDRe.MatchString(id) }
+
 func (claudeReader) Locate(root, id string) (string, error) {
-	for _, m := range glob(filepath.Join(root, "projects", "*", id+".jsonl")) {
-		if f, err := openRegularFile(m); err == nil {
-			f.Close()
-			return m, nil
+	projects := filepath.Join(root, "projects")
+	for _, name := range listDir(projects) {
+		path := filepath.Join(projects, name, id+".jsonl")
+		if regularFile(path) {
+			return path, nil
 		}
 	}
 	return "", ErrNotFound
 }
 
 func (claudeReader) Scan(root string) []scanItem {
+	projects := filepath.Join(root, "projects")
 	var items []scanItem
-	for _, m := range glob(filepath.Join(root, "projects", "*", "*.jsonl")) {
-		items = append(items, scanItem{Path: m, Header: true})
+	for _, proj := range listDir(projects) {
+		dir := filepath.Join(projects, proj)
+		for _, name := range listDir(dir) {
+			if strings.HasSuffix(name, ".jsonl") {
+				items = append(items, scanItem{Path: filepath.Join(dir, name), Header: true})
+			}
+		}
 	}
 	return items
 }
 
+// Describe reads the id from the filename and the cwd from the first record
+// carrying one. An unreadable file describes nothing.
 func (claudeReader) Describe(path string) (string, *string) {
+	f, err := openRegularFile(path)
+	if err != nil {
+		return "", nil
+	}
+	defer f.Close()
 	id := strings.TrimSuffix(filepath.Base(path), ".jsonl")
 	var cwd *string
-	readHeader(path, func(line []byte) bool {
+	scanHeader(f, func(line []byte) bool {
 		if v, ok := stringField(line, "cwd"); ok {
 			cwd = ptr(v)
 			return true
@@ -387,28 +469,53 @@ func (claudeReader) Describe(path string) (string, *string) {
 }
 
 // claudeSlug is the projects/<slug> directory name: every byte outside
-// [A-Za-z0-9] becomes a dash.
+// [A-Za-z0-9] becomes a dash (a multi-byte character becomes one dash per
+// byte).
 func claudeSlug(dir string) string {
-	var b strings.Builder
-	for _, r := range dir {
-		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
-			b.WriteRune(r)
+	b := make([]byte, len(dir))
+	for i := 0; i < len(dir); i++ {
+		c := dir[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' {
+			b[i] = c
 		} else {
-			b.WriteByte('-')
+			b[i] = '-'
 		}
 	}
-	return b.String()
+	return string(b)
 }
 
 // --- codex ---
 
 type codexReader struct{}
 
+func (codexReader) ValidID(id string) bool { return uuidAnyCaseRe.MatchString(id) }
+
+// codexDayDirs lists the date directories under root/sessions, literally.
+func codexDayDirs(root string) []string {
+	var days []string
+	sessions := filepath.Join(root, "sessions")
+	for _, year := range listDir(sessions) {
+		ydir := filepath.Join(sessions, year)
+		for _, month := range listDir(ydir) {
+			mdir := filepath.Join(ydir, month)
+			for _, day := range listDir(mdir) {
+				days = append(days, filepath.Join(mdir, day))
+			}
+		}
+	}
+	return days
+}
+
 func (codexReader) Locate(root, id string) (string, error) {
-	for _, m := range glob(filepath.Join(root, "sessions", "*", "*", "*", "rollout-*-"+strings.ToLower(id)+".jsonl")) {
-		if f, err := openRegularFile(m); err == nil {
-			f.Close()
-			return m, nil
+	suffix := "-" + strings.ToLower(id) + ".jsonl"
+	for _, day := range codexDayDirs(root) {
+		for _, name := range listDir(day) {
+			if strings.HasPrefix(name, "rollout-") && strings.HasSuffix(name, suffix) {
+				path := filepath.Join(day, name)
+				if regularFile(path) {
+					return path, nil
+				}
+			}
 		}
 	}
 	return "", ErrNotFound
@@ -416,13 +523,18 @@ func (codexReader) Locate(root, id string) (string, error) {
 
 func (codexReader) Scan(root string) []scanItem {
 	var items []scanItem
-	for _, m := range glob(filepath.Join(root, "sessions", "*", "*", "*", "rollout-*.jsonl")) {
-		items = append(items, scanItem{Path: m, Header: true})
+	for _, day := range codexDayDirs(root) {
+		for _, name := range listDir(day) {
+			if strings.HasPrefix(name, "rollout-") && strings.HasSuffix(name, ".jsonl") {
+				items = append(items, scanItem{Path: filepath.Join(day, name), Header: true})
+			}
+		}
 	}
 	return items
 }
 
 type codexMeta struct {
+	Type    string `json:"type"`
 	Payload struct {
 		ID        string `json:"id"`
 		SessionID string `json:"session_id"`
@@ -430,12 +542,14 @@ type codexMeta struct {
 	} `json:"payload"`
 }
 
+// Describe reads the id and cwd from the first session_meta record. A record
+// of any other type — or an unreadable file — describes nothing.
 func (codexReader) Describe(path string) (string, *string) {
 	var id string
 	var cwd *string
 	firstLine(path, func(line []byte) {
 		var meta codexMeta
-		if json.Unmarshal(line, &meta) != nil {
+		if json.Unmarshal(line, &meta) != nil || meta.Type != "session_meta" {
 			return
 		}
 		id = meta.Payload.ID
@@ -453,14 +567,31 @@ func (codexReader) Describe(path string) (string, *string) {
 
 type geminiReader struct{}
 
+func (geminiReader) ValidID(id string) bool { return claudeIDRe.MatchString(id) }
+
+// geminiChatDirs lists the tmp/<slug>/chats directories, literally.
+func geminiChatDirs(root string) []string {
+	var dirs []string
+	for _, slug := range listDir(filepath.Join(root, "tmp")) {
+		dirs = append(dirs, filepath.Join(root, "tmp", slug, "chats"))
+	}
+	return dirs
+}
+
 func (geminiReader) Locate(root, id string) (string, error) {
 	prefix := id
 	if len(prefix) > 8 {
 		prefix = prefix[:8]
 	}
-	for _, m := range glob(filepath.Join(root, "tmp", "*", "chats", "session-*-"+prefix+".jsonl")) {
-		if geminiSessionID(m) == id {
-			return m, nil
+	suffix := "-" + prefix + ".jsonl"
+	for _, dir := range geminiChatDirs(root) {
+		for _, name := range listDir(dir) {
+			if strings.HasPrefix(name, "session-") && strings.HasSuffix(name, suffix) {
+				path := filepath.Join(dir, name)
+				if geminiSessionID(path) == id {
+					return path, nil
+				}
+			}
 		}
 	}
 	return "", ErrNotFound
@@ -468,8 +599,12 @@ func (geminiReader) Locate(root, id string) (string, error) {
 
 func (geminiReader) Scan(root string) []scanItem {
 	var items []scanItem
-	for _, m := range glob(filepath.Join(root, "tmp", "*", "chats", "session-*.jsonl")) {
-		items = append(items, scanItem{Path: m, Header: true})
+	for _, dir := range geminiChatDirs(root) {
+		for _, name := range listDir(dir) {
+			if strings.HasPrefix(name, "session-") && strings.HasSuffix(name, ".jsonl") {
+				items = append(items, scanItem{Path: filepath.Join(dir, name), Header: true})
+			}
+		}
 	}
 	return items
 }
@@ -490,44 +625,55 @@ func geminiSessionID(path string) string {
 
 type kimiReader struct{}
 
+func (kimiReader) ValidID(id string) bool { return safeTokenRe.MatchString(id) }
+
+// kimiWire is the transcript path inside one session directory.
+func kimiWire(sessionDir string) string {
+	return filepath.Join(sessionDir, "agents", "main", "wire.jsonl")
+}
+
 func (kimiReader) Locate(root, id string) (string, error) {
 	if dir := kimiSessionDir(root, id); dir != "" {
-		path := filepath.Join(dir, "agents", "main", "wire.jsonl")
-		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+		if path := kimiWire(dir); regularFile(path) {
 			return path, nil
 		}
 	}
-	for _, m := range glob(filepath.Join(root, "sessions", "*", id, "agents", "main", "wire.jsonl")) {
-		if f, err := openRegularFile(m); err == nil {
-			f.Close()
-			return m, nil
+	sessions := filepath.Join(root, "sessions")
+	for _, wdKey := range listDir(sessions) {
+		if path := kimiWire(filepath.Join(sessions, wdKey, id)); regularFile(path) {
+			return path, nil
 		}
 	}
 	return "", ErrNotFound
 }
 
+// Scan enumerates the supported sessions tree and uses the session index only
+// to enrich rows (its workDir), so a session missing from the index still
+// lists.
 func (kimiReader) Scan(root string) []scanItem {
-	var items []scanItem
+	index := map[string]string{} // sessionId -> workDir
 	for _, rec := range kimiIndex(root) {
-		dir := rec.SessionDir
-		if !underRoot(root, dir) {
-			continue
-		}
-		path := filepath.Join(dir, "agents", "main", "wire.jsonl")
-		if _, err := os.Stat(path); err != nil {
-			continue
-		}
-		var cwd *string
 		if rec.WorkDir != "" {
-			cwd = ptr(rec.WorkDir)
+			index[rec.SessionID] = rec.WorkDir
 		}
-		items = append(items, scanItem{Path: path, ID: rec.SessionID, Cwd: cwd})
+	}
+	var items []scanItem
+	sessions := filepath.Join(root, "sessions")
+	for _, wdKey := range listDir(sessions) {
+		wdDir := filepath.Join(sessions, wdKey)
+		for _, sid := range listDir(wdDir) {
+			path := kimiWire(filepath.Join(wdDir, sid))
+			if !regularFile(path) {
+				continue
+			}
+			var cwd *string
+			if workDir, ok := index[sid]; ok {
+				cwd = ptr(workDir)
+			}
+			items = append(items, scanItem{Path: path, ID: sid, Cwd: cwd})
+		}
 	}
 	return items
-}
-
-func (kimiReader) Describe(path string) (string, *string) {
-	return filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(path))))), nil
 }
 
 type kimiIndexRecord struct {
@@ -574,10 +720,11 @@ func underRoot(root, dir string) bool {
 
 type agyReader struct{}
 
+func (agyReader) ValidID(id string) bool { return uuidAnyCaseRe.MatchString(id) }
+
 func (agyReader) Locate(root, id string) (string, error) {
 	path := filepath.Join(root, strings.ToLower(id), ".system_generated", "logs", "transcript.jsonl")
-	if f, err := openRegularFile(path); err == nil {
-		f.Close()
+	if regularFile(path) {
 		return path, nil
 	}
 	return "", ErrNotFound
@@ -585,12 +732,11 @@ func (agyReader) Locate(root, id string) (string, error) {
 
 func (agyReader) Scan(root string) []scanItem {
 	var items []scanItem
-	for _, m := range glob(filepath.Join(root, "*", ".system_generated", "logs", "transcript.jsonl")) {
-		items = append(items, scanItem{Path: m, ID: filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(m))))})
+	for _, name := range listDir(root) {
+		path := filepath.Join(root, name, ".system_generated", "logs", "transcript.jsonl")
+		if regularFile(path) {
+			items = append(items, scanItem{Path: path, ID: name})
+		}
 	}
 	return items
-}
-
-func (agyReader) Describe(path string) (string, *string) {
-	return filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(path)))), nil
 }

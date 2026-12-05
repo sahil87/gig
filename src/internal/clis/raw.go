@@ -367,13 +367,13 @@ func checkChatShape(c *Chat) error {
 	return nil
 }
 
-// compileChatID compiles a chat-id grammar, anchoring it with ^(?:…)$ when the
-// author did not anchor both ends.
+// compileChatID compiles a chat-id grammar into a full-string match. The
+// whole expression is wrapped in ^(?:…)$ — an alternation anchored on
+// opposite ends (^a|b$) must not admit partial ids, so the wrap is not
+// conditional on the first and last characters.
 func compileChatID(pattern string) (*regexp.Regexp, error) {
-	if !strings.HasPrefix(pattern, "^") || !strings.HasSuffix(pattern, "$") {
-		pattern = "^(?:" + pattern + ")$"
-	}
-	re, err := regexp.Compile(pattern)
+	anchored := "^(?:" + pattern + ")$"
+	re, err := regexp.Compile(anchored)
 	if err != nil {
 		return nil, fmt.Errorf("%q is not a valid RE2 pattern: %v", pattern, err)
 	}

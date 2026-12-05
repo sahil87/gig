@@ -9,15 +9,17 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/sahil87/gig/internal/clis"
 	"github.com/sahil87/gig/internal/config"
+	"github.com/sahil87/gig/internal/proc"
 )
 
 const (
-	// exportTimeout bounds the CLI's export subprocess.
+	// exportTimeout bounds the CLI's export subprocess, its children included.
 	exportTimeout = 15 * time.Second
 	// exportMaxBytes bounds the captured stdout.
 	exportMaxBytes = 32 << 20
@@ -26,6 +28,11 @@ const (
 	// exportCap bounds the in-grace artifacts; at the cap a new export is
 	// refused rather than evicting a path already handed out.
 	exportCap = 16
+	// exportWaitDelay bounds how long the export's output pipes may stay open
+	// after its process exited. It sits past the deadline on purpose: the
+	// deadline kills the process group first, and only a straggler that
+	// survived the kill is cut off by the delay.
+	exportWaitDelay = exportTimeout + 3*time.Second
 )
 
 var (
@@ -62,12 +69,43 @@ func export(def *clis.Definition, id string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), exportTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	// The exporter runs in its own process group so a descendant cannot
+	// outlive the deadline.
+	proc.Isolate(cmd)
+	cmd.WaitDelay = exportWaitDelay
 	out := &boundedBuffer{limit: exportMaxBytes}
 	cmd.Stdout = out
 	cmd.Stderr = io.Discard // may echo the id; never printed raw
-	err := cmd.Run()
+	if err := cmd.Start(); err != nil {
+		return "", fmt.Errorf("%s export: %w", def.Name, err)
+	}
+	waitDone := make(chan error, 1)
+	go func() { waitDone <- cmd.Wait() }()
+	var err error
+	select {
+	case err = <-waitDone:
+	case <-ctx.Done():
+		// Kill the whole group even when the exporter itself already exited
+		// and left a descendant holding the output pipe: the deadline is
+		// enforced here, not by the child's exit status. The pipe wait that
+		// follows is bounded by WaitDelay.
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		err = <-waitDone
+		if out.overflow {
+			return "", errExportTooLarge
+		}
+		return "", fmt.Errorf("%s export timed out after %s", def.Name, exportTimeout)
+	}
 	if out.overflow {
 		return "", errExportTooLarge
+	}
+	// The deadline is checked before the exit status: a killed exporter is a
+	// timeout, not a missing chat.
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "", fmt.Errorf("%s export timed out after %s", def.Name, exportTimeout)
+	}
+	if errors.Is(err, exec.ErrWaitDelay) {
+		return "", fmt.Errorf("%s export did not finish draining its output", def.Name)
 	}
 	var exitErr *exec.ExitError
 	switch {
@@ -75,8 +113,6 @@ func export(def *clis.Definition, id string) (string, error) {
 		// proceed
 	case errors.As(err, &exitErr), err == nil && out.buf.Len() == 0:
 		return "", ErrNotFound
-	case errors.Is(err, context.DeadlineExceeded):
-		return "", fmt.Errorf("%s export timed out after %s", def.Name, exportTimeout)
 	default:
 		return "", fmt.Errorf("%s export: %w", def.Name, err)
 	}
@@ -90,7 +126,11 @@ func export(def *clis.Definition, id string) (string, error) {
 		return "", err
 	}
 	defer unlockExportDir(lock)
-	if inGrace := prunePastGrace(dir, time.Now()); inGrace >= exportCap {
+	inGrace, err := prunePastGrace(dir, time.Now())
+	if err != nil {
+		return "", fmt.Errorf("reading the export dir: %w", err)
+	}
+	if inGrace >= exportCap {
 		return "", errExportCapacity
 	}
 	return writeExport(dir, id, out.buf.Bytes())
@@ -106,33 +146,55 @@ func exportDir(cli string) (string, error) {
 	return filepath.Join(state, "chats", cli), nil
 }
 
-// ensureExportDir creates the export directory private (0700) or verifies and
-// tightens an existing one. A symlink or non-directory is refused, as is a
-// directory owned by another uid.
+// ensureExportDir creates the export directory chain private (0700 per
+// component) and verifies every gig-owned component: a symlink or a
+// foreign-owned directory anywhere on the chain is refused, so nothing can
+// redirect creation, pruning or writing outside the state home.
 func ensureExportDir(cli string) (string, error) {
-	dir, err := exportDir(cli)
+	state, err := config.StateDir()
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	root := filepath.Dir(state) // $XDG_STATE_HOME, or ~/.local/state
+	if err := os.MkdirAll(root, 0o700); err != nil {
 		return "", err
 	}
-	info, err := os.Lstat(dir)
-	if err != nil {
-		return "", err
-	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return "", fmt.Errorf("export dir %s is not a real directory — refusing to use it", dir)
-	}
-	if st, ok := info.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
-		return "", fmt.Errorf("export dir %s is owned by uid %d — refusing to use it", dir, st.Uid)
-	}
-	if info.Mode().Perm()&0o077 != 0 {
-		if err := os.Chmod(dir, 0o700); err != nil {
-			return "", fmt.Errorf("tightening export dir perms: %w", err)
+	cur := root
+	for _, part := range []string{filepath.Base(state), "chats", cli} {
+		cur = filepath.Join(cur, part)
+		if err := ensureDirComponent(cur); err != nil {
+			return "", err
 		}
 	}
-	return dir, nil
+	return cur, nil
+}
+
+// ensureDirComponent creates or verifies one directory on the chain. An
+// existing component must be a real directory owned by us, and its owner
+// permissions are normalized to 0700 so the inventory is always readable.
+func ensureDirComponent(dir string) error {
+	info, err := os.Lstat(dir)
+	if os.IsNotExist(err) {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			return err
+		}
+		info, err = os.Lstat(dir)
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("export dir %s is not a real directory — refusing to use it", dir)
+	}
+	if st, ok := info.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
+		return fmt.Errorf("export dir %s is owned by uid %d — refusing to use it", dir, st.Uid)
+	}
+	if info.Mode().Perm() != 0o700 {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			return fmt.Errorf("tightening export dir perms: %w", err)
+		}
+	}
+	return nil
 }
 
 // lockExportDir takes the cross-process flock that serializes prune-check-write.
@@ -153,16 +215,21 @@ func unlockExportDir(f *os.File) {
 	f.Close()
 }
 
-// prunePastGrace removes artifacts past their one-hour validity and returns
-// the in-grace count. Best-effort per file.
-func prunePastGrace(dir string, now time.Time) int {
+// prunePastGrace removes artifacts past their one-hour validity — exported
+// chats and abandoned .export-* temporaries alike — and returns the in-grace
+// count. A directory that cannot be read is an error, not an empty inventory.
+func prunePastGrace(dir string, now time.Time) (int, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return 0
+		return 0, err
 	}
 	inGrace := 0
 	for _, e := range entries {
-		if e.IsDir() || filepath.Ext(e.Name()) != ".json" {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if filepath.Ext(name) != ".json" && !strings.HasPrefix(name, ".export-") {
 			continue
 		}
 		info, err := e.Info()
@@ -170,12 +237,12 @@ func prunePastGrace(dir string, now time.Time) int {
 			continue
 		}
 		if now.Sub(info.ModTime()) > exportGrace {
-			_ = os.Remove(filepath.Join(dir, e.Name()))
+			_ = os.Remove(filepath.Join(dir, name))
 			continue
 		}
 		inGrace++
 	}
-	return inGrace
+	return inGrace, nil
 }
 
 // writeExport writes data to <dir>/<id>.json race-safely: a CreateTemp

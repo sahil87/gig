@@ -9,8 +9,8 @@ People and tools such as `fab` and `hexokit` use the same commands. Generate she
   the decision for a role (default `session`). Flags are one-launch, never saved.
 - Use `gig who --all [--preset P] [--json]` for the roster, with shipped roles first
   and registered roles by name. Bare `gig` opens an interactive menu on a terminal.
-- `gig start [role]` starts the agent. `gig run [role] [prompt]` takes a prompt argument or stdin.
-  Both take lookup flags, `--resume`/`--fork <cli>:<id>` and `[-- args…]`. For a known role, `gig <role>` is `gig start <role>`. Commands win.
+- `gig start [role]` starts the agent; `--resume`/`--fork <cli>:<id>` reopen or branch a chat. `gig run [role] [prompt]`
+  takes a prompt argument or stdin. Both take lookup flags and `[-- args…]`; `gig <role>` is `gig start <role>`. Commands win.
 - `gig clis` lists CLI definitions; `--json --full` returns every fact about each CLI. `INSTALLED` checks the
   session executable; `gig clis show <name>` prints the flattened definition. `gig skills dirs [cli] [--json]` says where skills load.
 - `gig doctor [--json]` checks the local setup, runs each installed CLI's version command (never an agent session)
@@ -128,8 +128,8 @@ Failed checks in `gig doctor --json` cause exit 1 with the normal result envelop
 
 ## Starting an agent
 
-Both resolve the role as `gig who` does, hooks included. `--resume`/`--fork <cli>:<id>` select the
-chat's CLI and append its resume or fork arguments. Everything after `--` goes to the agent. `start` replaces gig with the CLI's `start` command (same PID,
+Both resolve the role as `gig who` does, hooks included. Everything after `--` goes to the agent.
+`start` also takes `--resume`/`--fork <cli>:<id>`, selecting the chat's CLI and appending its resume or fork args. `start` replaces gig with the CLI's `start` command (same PID,
 stdio, directory). `run` takes the prompt as a second argument after the role or
 from stdin. It passes through stdout, stderr and the exit code (128+N if signal N
 killed it) and forwards SIGINT, SIGTERM, SIGHUP and SIGQUIT. `stdin` sends the
@@ -146,5 +146,5 @@ An `env` reference error names the variable.
   `claude`, `codex`, `copilot`, `gemini`, `kimi`, `opencode`); `start`/`run` take `{model}`, `{effort}`, `{dir}`,
   `{role}` (an empty one drops its argument and the bare flag before it); a definition also carries `chat` and `start_prompt`.
 - The config root is always `$HOME/.config/gig/` (`$XDG_CONFIG_HOME` ignored; no
-  preference read from env; only the model cache honors `$XDG_STATE_HOME`). Don't
+  preference read from env; only the model cache and chat exports honor `$XDG_STATE_HOME`). Don't
   read its files: use `gig preset`, `gig who`.
