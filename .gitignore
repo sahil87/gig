@@ -35,6 +35,7 @@ go.work.sum
 
 bin/
 dist/
+.demo/
 
 # Local build artifact when `go build` is run directly inside src/
 /src/gig

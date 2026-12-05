@@ -18,6 +18,10 @@ local-install:
 test:
     cd src && go test ./...
 
+# Produce PR evidence on a throwaway rig. Add --before to compare with the base.
+demo *args:
+    ./scripts/demo.sh {{args}}
+
 # Cut a release: compute next semver tag from `git describe`, push the tag.
 # CI (.github/workflows/release.yml) takes over from there to cross-compile,
 # create the GitHub Release, and update the Homebrew tap. Working tree must be clean.

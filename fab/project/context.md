@@ -46,12 +46,13 @@ src/
     toolkit/        # help-dump builder, exit codes
     update/         # `gig update` (Homebrew self-update)
 docs/
+  demos/            # committed transcript commands (.demo) and VHS tapes (.tape)
   site/             # published pages: install.md, skill.md (canonical skill bundle)
   specs/            # design intent, human-written
   memory/           # what was built, maintained by fab hydrate (domains: cli, resolution)
   wiki/             # design studies (HTML)
 fab/plans/sahil/    # plans for the operator
-scripts/            # build.sh, install.sh, release.sh, render-formula.sh, sync-skill.sh
+scripts/            # build.sh, demo.sh, install.sh, release.sh, render-formula.sh, sync-skill.sh
 .github/            # ci.yml, release.yml, formula-template.rb
 ```
 
@@ -67,7 +68,18 @@ scripts/            # build.sh, install.sh, release.sh, render-formula.sh, sync-
 ## Commands
 
 - `just build`, `just test`, `just local-install`, `just sync-skill`
+- `just demo <name> [--before [<ref>]]` generates PR evidence.
 - `just release [patch|minor|major]` tags and pushes; CI builds the release and updates the Homebrew tap (`sahil87/tap/gig`). Releasing is the user's action.
+
+**PR evidence** uses committed `docs/demos/<name>.demo` command lists for transcripts and `docs/demos/<name>.tape` for VHS recordings. Each pass runs with a temporary `HOME` and fake agent CLIs. With `--before`, the same demo also runs against the merge-base build in a detached worktree. Pass a ref after `--before` to select a different base. The recipe saves output in the gitignored `.demo/` directory and prints a Markdown block for the PR body, plus a `gh pr edit --attach` command for any recordings it produced. If `vhs`, `ttyd` or `ffmpeg` is missing, the PR author must run `brew install vhs` before recording. The formula installs all three tools.
+
+| The diff… | Evidence |
+|---|---|
+| Changes what a command prints, including stdout, stderr, exit codes or help | Run `just demo <name> --before` with a `docs/demos/<name>.demo` transcript. |
+| Changes the role menu opened by bare `gig` | Run `just demo menu --before` with `docs/demos/menu.tape`. |
+| Changes shell completion | Record Tab behavior in `docs/demos/<name>.tape` and run `just demo <name> --before`. |
+| Changes how `gig start` hands over to an agent | Record the handover to the fake agent in `docs/demos/<name>.tape` and run `just demo <name> --before`. |
+| Has no observable effect | Write `No evidence: <reason>` and describe how you validated the change. |
 
 ## Related repos
 
