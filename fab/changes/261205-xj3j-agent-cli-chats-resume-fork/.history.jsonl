@@ -67,3 +67,4 @@
 {"event":"review","result":"failed","ts":"2026-12-05T21:29:29Z"}
 {"action":"re-entry","driver":"fab-continue","event":"stage-transition","stage":"apply","ts":"2026-12-05T21:29:29Z"}
 {"action":"start","cli":"claude","effort":"high","event":"dispatch","kind":"fresh","model":"auto[1m]","run":"ade6c7a7","rung":"pane","stage":"apply","ts":"2026-12-05T21:31:54Z"}
+{"action":"end","cli":"claude","duration_s":406,"effort":"high","event":"dispatch","kind":"fresh","model":"auto[1m]","run":"ade6c7a7","rung":"pane","stage":"apply","state":"done","ts":"2026-12-05T21:38:40Z"}
