@@ -4,3 +4,5 @@
 {"cmd":"fab-fff","event":"command","ts":"2026-12-05T19:35:39Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-05T19:35:51Z"}
 {"action":"start","cli":"claude","effort":"high","event":"dispatch","kind":"fresh","model":"auto[1m]","run":"4582c8fd","rung":"pane","stage":"apply","ts":"2026-12-05T19:36:20Z"}
+{"action":"end","cli":"claude","duration_s":802,"effort":"high","event":"dispatch","kind":"fresh","model":"auto[1m]","run":"4582c8fd","rung":"pane","stage":"apply","state":"done","ts":"2026-12-05T19:49:42Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-05T19:49:56Z"}
