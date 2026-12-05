@@ -2,7 +2,7 @@ id: xj3j
 name: 261205-xj3j-agent-cli-chats-resume-fork
 created: 2026-12-05T19:31:44Z
 created_by: sahil-noon
-change_type: refactor
+change_type: feat
 issues: []
 progress:
     intake: done
@@ -13,9 +13,9 @@ progress:
     review-pr: pending
 plan:
     generated: true
-    task_count: 13
+    task_count: 14
     acceptance_count: 26
-    acceptance_completed: 24
+    acceptance_completed: 22
 confidence:
     certain: 10
     confident: 8
@@ -30,24 +30,25 @@ confidence:
         disambiguation: 78.1
 stage_metrics:
     intake: {started_at: "2026-12-05T19:31:44Z", driver: fab-new, iterations: 1, completed_at: "2026-12-05T19:35:51Z"}
-    apply: {started_at: "2026-12-05T20:31:22Z", driver: fab-continue, iterations: 5}
-    review: {iterations: 4}
+    apply: {started_at: "2026-12-05T20:55:29Z", driver: fab-continue, iterations: 6}
+    review: {iterations: 5}
 prs: []
 base_branch: 261205-dl36-agent-cli-definition-facts
 true_impact:
-    added: 4245
+    added: 4371
     deleted: 73
-    net: 4172
+    net: 4298
     excluding:
-        added: 3434
+        added: 3551
         deleted: 48
-        net: 3386
+        net: 3503
     tests:
-        added: 1607
+        added: 1680
         deleted: 6
-        net: 1601
-    computed_at: "2026-12-05T20:28:05Z"
+        net: 1674
+    computed_at: "2026-12-05T20:40:27Z"
     computed_at_stage: apply
+change_type_source: explicit
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T20:31:26Z
+last_updated: 2026-12-05T21:04:05Z
