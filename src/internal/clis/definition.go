@@ -95,6 +95,7 @@ type Definition struct {
 	Process     *Process  // nil when the definition carries no process facts
 	Skills      *Skills   // nil when the definition says nothing about skills
 	Screen      *Screen   // nil when the definition has no screen patterns
+	Verified    string    // the CLI version these facts were last checked against
 }
 
 // RoleEntry returns the role's entry, or its parent's when the role has no entry.
@@ -143,6 +144,7 @@ type Full struct {
 	Process     *Process             `json:"process,omitempty"`
 	Skills      *Skills              `json:"skills,omitempty"`
 	Screen      *Screen              `json:"screen,omitempty"`
+	Verified    string               `json:"verified,omitempty"`
 	Installed   bool                 `json:"installed"`
 }
 
@@ -153,6 +155,7 @@ func (d *Definition) Full() Full {
 		Extends: d.Extends, Start: d.Start, Run: d.Run, Prompt: d.Prompt,
 		Roles: d.Roles, Can: d.Can, Env: d.Env, SkillPrefix: d.SkillPrefix,
 		Discover: d.Discover, Process: d.Process, Skills: d.Skills, Screen: d.Screen,
+		Verified: d.Verified,
 	}
 }
 
@@ -172,6 +175,7 @@ type YAMLView struct {
 	Process     *Process             `yaml:"process,omitempty"`
 	Skills      *Skills              `yaml:"skills,omitempty"`
 	Screen      *Screen              `yaml:"screen,omitempty"`
+	Verified    string               `yaml:"verified,omitempty"`
 }
 
 // YAMLView returns the printable form of d.
@@ -180,6 +184,6 @@ func (d *Definition) YAMLView() YAMLView {
 		Description: d.Description, Extends: d.Extends, Start: d.Start, Run: d.Run,
 		Prompt: d.Prompt, Roles: d.Roles, Can: d.Can, Env: d.Env,
 		SkillPrefix: d.SkillPrefix, Discover: d.Discover, Process: d.Process,
-		Skills: d.Skills, Screen: d.Screen,
+		Skills: d.Skills, Screen: d.Screen, Verified: d.Verified,
 	}
 }

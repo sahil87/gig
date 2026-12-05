@@ -121,7 +121,9 @@ for building from source, and [hexokit.com](https://hexokit.com) for the whole
 toolkit.
 
 The [shell completion guide](docs/site/install.md#shell-completion) covers zsh,
-bash and fish.
+bash and fish. The [agent CLI matrix](docs/site/clis.md) lists, per shipped CLI,
+its binary and process names, headless form, prompt delivery, efforts, skill
+directories and the version its facts were verified against.
 
 ## Commands
 

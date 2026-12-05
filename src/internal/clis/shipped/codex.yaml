@@ -1,4 +1,4 @@
-# Flags from fab 2.31.1 defaults.yaml (clis.codex), checked against codex-cli 0.172.0.
+# Flags from fab 2.31.1 defaults.yaml (clis.codex), re-checked against codex-cli 0.174.0.
 description: "OpenAI Codex CLI"
 start: [codex, --dangerously-bypass-approvals-and-sandbox, -m, "{model}", -c, "model_reasoning_effort={effort}"]
 run: [codex, exec, --dangerously-bypass-approvals-and-sandbox, -m, "{model}", -c, "model_reasoning_effort={effort}"]
@@ -23,3 +23,4 @@ screen:
   paste_chips: ['\[PastedContent\d+chars?\](?:#\d+)?']
   popups: ["Press enter to insert"]
 discover: { reader: codex }
+verified: "0.174.0"

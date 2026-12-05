@@ -1,4 +1,4 @@
-# Flags from fab 2.31.1 defaults.yaml (clis.kimi), checked against kimi 2.7.3.
+# Flags from fab 2.31.1 defaults.yaml (clis.kimi), re-checked against kimi 2.9.0.
 # This definition ships no model, so kimi uses the user's default_model.
 description: "Kimi CLI; uses your default_model unless a preset names a model"
 start: [kimi, --auto, -m, "{model}"]
@@ -18,3 +18,4 @@ screen:
   composer: [">"]
   paste_chips: ['\[paste#\d+chars?\]']
 discover: { reader: kimi }
+verified: "2.9.0"

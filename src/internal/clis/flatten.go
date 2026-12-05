@@ -135,6 +135,9 @@ func overlay(d *Definition, can *rawCan, r raw) {
 	if r.Screen != nil { // absent inherits; present replaces whole
 		d.Screen = r.Screen
 	}
+	if r.Verified != "" { // absent inherits; non-empty replaces
+		d.Verified = r.Verified
+	}
 	for role, e := range r.Roles {
 		cur := d.Roles[role]
 		if e.Model != "" {

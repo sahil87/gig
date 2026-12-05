@@ -17,3 +17,4 @@ skills:
 # copilot under the bare ">" of Gemini CLI; the installed CLI shows "❯".
 screen:
   composer: ["❯"]
+verified: "1.0.115"

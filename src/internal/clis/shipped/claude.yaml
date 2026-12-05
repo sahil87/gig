@@ -1,4 +1,4 @@
-# Flags from fab 2.31.1 defaults.yaml (clis.claude), checked against claude 2.1.325.
+# Flags from fab 2.31.1 defaults.yaml (clis.claude), re-checked against claude 2.1.332.
 description: "Claude Code"
 start: [claude, --permission-mode, bypassPermissions, -n, "{dir}", --model, "{model}", --effort, "{effort}"]
 run: [claude, -p, --permission-mode, bypassPermissions, --model, "{model}", --effort, "{effort}"]
@@ -24,3 +24,4 @@ screen:
   paste_chips: ['\[Pastedtext#\d+(?:\+\d+lines?|\d+chars?)?\]']  # [Pasted text #1 +12 lines]
   image_chips: ['\[Image#\d+\]']                                  # [Image #1]
 discover: { reader: claude }
+verified: "2.1.332"

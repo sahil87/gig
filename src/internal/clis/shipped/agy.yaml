@@ -1,5 +1,4 @@
-# Flags from fab 2.31.1 defaults.yaml (clis.agy).
-# agy was not checked because it was not installed on the authoring machine.
+# Flags from fab 2.31.1 defaults.yaml (clis.agy), re-checked against agy 1.5.23.
 description: "agy (Gemini)"
 start: [agy, --dangerously-skip-permissions, --model, "{model}"]
 run: [agy, --dangerously-skip-permissions, --print-timeout, 120m, --model, "{model}"]
@@ -21,3 +20,4 @@ skills:
 # Screen: no composer glyph is known. hexokit had none, and agy 1.5.23 was
 # signed out on the authoring machine, so its input line could not be observed.
 # The composer is therefore left unset rather than guessed.
+verified: "1.5.23"

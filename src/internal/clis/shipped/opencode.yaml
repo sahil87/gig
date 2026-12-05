@@ -20,3 +20,4 @@ skills:
 # chip is hexokit's pattern, rendering [Pasted ~1 lines].
 screen:
   paste_chips: ['\[Pasted~\d+lines?\]']
+verified: "2.4.4"

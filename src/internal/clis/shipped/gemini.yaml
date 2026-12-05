@@ -16,3 +16,4 @@ skills:
 screen:
   composer: [">"]
   paste_chips: ['\[PastedText:\d+(?:chars?|lines?)(?:#\d+)?\]']  # [Pasted Text: 1433 chars]
+verified: "0.65.0"

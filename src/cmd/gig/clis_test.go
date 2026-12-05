@@ -410,11 +410,17 @@ func TestClis_ExistingRowsAreByteIdenticalToTheGolden(t *testing.T) {
 }
 
 func TestClis_ShippedYAMLKeepsProvenance(t *testing.T) {
-	for name, facts := range map[string][]string{
-		"agy":    {"not checked", "not installed on the authoring machine"},
-		"claude": {"claude 2.1.325"},
-		"codex":  {"codex-cli 0.172.0"},
-		"kimi":   {"kimi 2.7.3", "ships no model", "default_model"},
+	for name, tc := range map[string]struct {
+		facts []string
+		fab   bool
+	}{
+		"agy":      {[]string{"agy 1.5.23"}, true},
+		"claude":   {[]string{"claude 2.1.332"}, true},
+		"codex":    {[]string{"codex-cli 0.174.0"}, true},
+		"copilot":  {[]string{"1.0.115"}, false},
+		"gemini":   {[]string{"not installed", "unverified"}, false},
+		"kimi":     {[]string{"kimi 2.9.0", "ships no model", "default_model"}, true},
+		"opencode": {[]string{"2.4.4"}, false},
 	} {
 		content := readFile(t, filepath.Join("..", "..", "internal", "clis", "shipped", name+".yaml"))
 		var comments []string
@@ -424,7 +430,10 @@ func TestClis_ShippedYAMLKeepsProvenance(t *testing.T) {
 			}
 			comments = append(comments, line)
 		}
-		for _, fact := range append(facts, "fab 2.31.1 defaults.yaml (clis."+name+")") {
+		if tc.fab {
+			tc.facts = append(tc.facts, "fab 2.31.1 defaults.yaml (clis."+name+")")
+		}
+		for _, fact := range tc.facts {
 			if !strings.Contains(strings.Join(comments, " "), fact) {
 				t.Errorf("%s leading comments lack %q", name, fact)
 			}

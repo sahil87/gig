@@ -1,0 +1,144 @@
+package doctor
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/sahil87/gig/internal/clis"
+	"github.com/sahil87/gig/internal/proc"
+)
+
+// CheckVersionPrefix names one installed CLI's version row, e.g. version:claude.
+const CheckVersionPrefix = "version:"
+
+// versionBudget bounds each version probe, as the toolkit's version standard
+// bounds shll's own probe. The probes run concurrently, so doctor's total wait
+// stays about this long.
+const versionBudget = 2 * time.Second
+
+var versionTokenRE = regexp.MustCompile(`[0-9]+(\.[0-9]+)+`)
+
+// captureVersionChecks probes each installed definition that carries
+// `verified`, concurrently, and returns the rows in definition order. It runs
+// with the other path checks, before any roster hook.
+func captureVersionChecks(defs []*clis.Definition, defaults map[string]definitionStart, execs map[executable]executableCheck) []Check {
+	checks := make([]Check, len(defs))
+	var wg sync.WaitGroup
+	for i, def := range defs {
+		start, ok := defaults[def.Name]
+		if def.Verified == "" || !ok || start.err != nil {
+			continue
+		}
+		if installed := execs[executable{def.Name, start.binary}]; installed.err != nil {
+			continue
+		}
+		wg.Add(1)
+		go func(i int, def *clis.Definition, binary string) {
+			defer wg.Done()
+			checks[i] = versionCheck(def, binary)
+		}(i, def, start.binary)
+	}
+	wg.Wait()
+	rows := make([]Check, 0, len(defs))
+	for _, c := range checks {
+		if c.Name != "" {
+			rows = append(rows, c)
+		}
+	}
+	return rows
+}
+
+func versionCheck(def *clis.Definition, startBinary string) Check {
+	name := CheckVersionPrefix + def.Name
+	argv := []string{startBinary, "--version"}
+	if def.Process != nil {
+		argv = def.Process.Version
+	}
+	installed, reason := probeVersion(argv)
+	if reason != "" {
+		return Check{name, Warn, fmt.Sprintf("could not read a version from %q: %s", strings.Join(argv, " "), reason)}
+	}
+	if compareVersions(installed, def.Verified) > 0 {
+		return Check{name, Warn, fmt.Sprintf("%s, newer than the verified %s", installed, def.Verified)}
+	}
+	return Check{name, OK, fmt.Sprintf("%s (verified %s)", installed, def.Verified)}
+}
+
+// probeVersion runs argv directly, with no shell and stdin /dev/null, in its
+// own process group under the version budget. It returns the first version
+// token of the first non-empty stdout line (falling back to stderr), or a
+// reason the version could not be read.
+func probeVersion(argv []string) (version, reason string) {
+	ctx, cancel := context.WithTimeout(context.Background(), versionBudget)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	proc.Isolate(cmd)
+	if null, err := os.Open(os.DevNull); err == nil {
+		defer null.Close()
+		cmd.Stdin = null
+	}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return "", fmt.Sprintf("timed out after %s", versionBudget)
+	}
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			return "", fmt.Sprintf("exited with status %d", proc.ExitStatus(exit.ProcessState))
+		}
+		return "", err.Error()
+	}
+	if token := firstVersionToken(stdout.String()); token != "" {
+		return token, ""
+	}
+	if token := firstVersionToken(stderr.String()); token != "" {
+		return token, ""
+	}
+	return "", "no version in the output"
+}
+
+// firstVersionToken takes the first version token on the first non-empty line.
+func firstVersionToken(text string) string {
+	for _, line := range strings.Split(text, "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		return versionTokenRE.FindString(line)
+	}
+	return ""
+}
+
+// compareVersions compares dotted versions numerically per segment, missing
+// segments counting as 0.
+func compareVersions(a, b string) int {
+	as, bs := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < max(len(as), len(bs)); i++ {
+		x, y := segment(as, i), segment(bs, i)
+		switch {
+		case x < y:
+			return -1
+		case x > y:
+			return 1
+		}
+	}
+	return 0
+}
+
+func segment(parts []string, i int) int {
+	if i >= len(parts) {
+		return 0
+	}
+	n, _ := strconv.Atoi(parts[i])
+	return n
+}

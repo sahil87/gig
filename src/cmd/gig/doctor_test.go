@@ -345,8 +345,9 @@ func TestDoctor_DoesNotDiscoverOrChangeState(t *testing.T) {
 	if m.runs("probe") != 0 {
 		t.Error("doctor ran a discovery command")
 	}
-	if got := m.runs("codex") + m.runs("claude") + m.runs("agy") + m.runs("kimi"); got != 4 {
-		t.Errorf("doctor ran the installed CLIs %d times, want one version probe each", got)
+	// The test runs doctor twice; each run probes the four installed CLIs once.
+	if got := m.runs("codex") + m.runs("claude") + m.runs("agy") + m.runs("kimi"); got != 8 {
+		t.Errorf("doctor ran the installed CLIs %d times, want one version probe each per run", got)
 	}
 	if !reflect.DeepEqual(snapshotFiles(t, m.home), before) || exists(state) {
 		t.Error("doctor changed HOME or created the state directory")
@@ -791,11 +792,10 @@ func TestDoctor_VersionCheckStatuses(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			f := newFake(t)
-			f.agent("claude") // still shows the shipped verified version as an ok row
+			f := doctorAgents(t) // the shipped CLIs stay ok on their fake versions
 			fakeVersion(t, f.bin, "probe", c.body)
 			verifiedCLI(t, f.home, "probe", "1.0.0")
-			o := f.opts("PATH=" + f.bin)
+			o := f.opts()
 			report := doctorJSON(t, o, 0)
 			requireDoctorCheck(t, report, "version:probe", c.status, c.detail)
 			requireDoctorCheck(t, report, "version:claude", "ok", "(verified 2.1.332)")
@@ -804,15 +804,15 @@ func TestDoctor_VersionCheckStatuses(t *testing.T) {
 }
 
 func TestDoctor_VersionCheckFallsBackToStderr(t *testing.T) {
-	f := newFake(t)
+	f := doctorAgents(t)
 	fakeVersion(t, f.bin, "probe", `printf 'probe 1.0.0\n' >&2`)
 	verifiedCLI(t, f.home, "probe", "1.0.0")
 	requireDoctorCheck(t, doctorJSON(t, f.opts("PATH="+f.bin), 0), "version:probe", "ok", "1.0.0 (verified 1.0.0)")
 }
 
 func TestDoctor_VersionProbeTimesOut(t *testing.T) {
-	f := newFake(t)
-	fakeVersion(t, f.bin, "slow", "sleep 5")
+	f := doctorAgents(t)
+	fakeVersion(t, f.bin, "slow", "/bin/sleep 5")
 	verifiedCLI(t, f.home, "slow", "1.0.0")
 	start := time.Now()
 	report := doctorJSON(t, f.opts("PATH="+f.bin), 0)
@@ -824,8 +824,7 @@ func TestDoctor_VersionProbeTimesOut(t *testing.T) {
 }
 
 func TestDoctor_VersionRowNeedsInstalledAndVerified(t *testing.T) {
-	f := newFake(t)
-	f.agent("claude")
+	f := doctorAgents(t)
 	verifiedCLI(t, f.home, "ghost", "1.0.0") // no ghost binary on PATH
 	writeCLI(t, f.home, "untracked", "description: u\nstart: [untracked]\n")
 	f.agent("untracked") // installed, but no verified
@@ -838,8 +837,7 @@ func TestDoctor_VersionRowNeedsInstalledAndVerified(t *testing.T) {
 }
 
 func TestDoctor_VersionRowComesAfterEnvAndBeforeFiles(t *testing.T) {
-	f := newFake(t)
-	f.agent("claude")
+	f := doctorAgents(t)
 	writeCLI(t, f.home, "moonshot", moonshotDef+"verified: \"1.0.0\"\n")
 	report := doctorJSON(t, f.opts("PATH="+f.bin), 0)
 	index := map[string]int{}

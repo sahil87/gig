@@ -20,7 +20,10 @@ func doctorCmd() *cobra.Command {
 		Use:   "doctor",
 		Short: "Check the local gig setup and explain which preset applies",
 		Long: `Run read-only checks on agent executables, environment references and gig
-configuration. The Here section shows how gig selected the session preset.
+configuration. Each installed CLI's version command is run, with a 2 s budget
+and never an agent session, and compared with the version its definition was
+verified against. A newer or unreadable version warns and never fails a check.
+The Here section shows how gig selected the session preset.
 If the working directory is unavailable, doctor reports the failure alongside
 the checks that can run without it.
 

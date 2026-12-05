@@ -32,6 +32,7 @@ type raw struct {
 	Process     *Process             `yaml:"process"`
 	Skills      *Skills              `yaml:"skills"`
 	Screen      *Screen              `yaml:"screen"`
+	Verified    string               `yaml:"verified"`
 }
 
 // rawCan keeps "unset" apart from "false" so `can` merges per field.
@@ -54,6 +55,7 @@ var (
 	placeholderRE = regexp.MustCompile(`\{[^{}]*\}`)
 	envRefRE      = regexp.MustCompile(`^\$[A-Za-z_][A-Za-z0-9_]*$`)
 	flagPromptRE  = regexp.MustCompile("^" + regexp.QuoteMeta(PromptFlagPref) + `\S+$`)
+	verifiedRE    = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*$`)
 )
 
 func knownPlaceholder(p string) bool {
@@ -109,6 +111,9 @@ func (r raw) validate() error {
 	}
 	if err := checkScreen(r.Screen); err != nil {
 		return err
+	}
+	if r.Verified != "" && !verifiedRE.MatchString(r.Verified) {
+		return fmt.Errorf("verified %q must be a dotted numeric version", r.Verified)
 	}
 	for role := range r.Roles {
 		if !roles.ValidName(role) {
