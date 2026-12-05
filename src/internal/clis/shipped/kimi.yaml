@@ -6,4 +6,5 @@ run: [kimi, -m, "{model}"]
 prompt: "flag:-p"
 can: { run: true, resume: false, native: false }
 skill_prefix: "/"
+process: { binary: kimi, comm: [kimi, kimi-code] }
 discover: { reader: kimi }

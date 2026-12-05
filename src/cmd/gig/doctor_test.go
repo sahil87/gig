@@ -14,7 +14,7 @@ import (
 func doctorAgents(t *testing.T, missing ...string) *fakeEnv {
 	t.Helper()
 	f := newFake(t)
-	for _, name := range []string{"agy", "claude", "codex", "kimi"} {
+	for _, name := range []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode"} {
 		if !slices.Contains(missing, name) {
 			f.agent(name)
 		}
@@ -148,7 +148,7 @@ func TestDoctor_AllOK(t *testing.T) {
 			t.Errorf("want an OK check, got %q", line)
 		}
 	}
-	if lines[len(lines)-1] != "12 checks: 12 ok, 0 warn, 0 fail" {
+	if lines[len(lines)-1] != "15 checks: 15 ok, 0 warn, 0 fail" {
 		t.Errorf("summary: %s", checks)
 	}
 
@@ -160,7 +160,7 @@ func TestDoctor_AllOK(t *testing.T) {
 			t.Errorf("check = %+v, want ok with detail", c)
 		}
 	}
-	want := []string{"config-root", "cli:agy", "cli:claude", "cli:codex", "cli:kimi",
+	want := []string{"config-root", "cli:agy", "cli:claude", "cli:codex", "cli:copilot", "cli:gemini", "cli:kimi", "cli:opencode",
 		"files:clis", "files:presets", "files:roles.d", "files:hooks.d", "config.yaml", "gig.yaml", "model-cache"}
 	if !slices.Equal(names, want) {
 		t.Errorf("checks = %v, want %v", names, want)
@@ -732,7 +732,7 @@ func TestDoctor_FromRemovedWorkingDirectory(t *testing.T) {
 		report := parseDoctorJSON(t, r, true)
 		requireDoctorCheck(t, report, "working-directory", "fail", "cannot read the working directory")
 		requireDoctorCheck(t, report, "config-root", "ok", filepath.Dir(configPath(h.home)))
-		for _, cli := range []string{"agy", "claude", "codex", "kimi"} {
+		for _, cli := range []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode"} {
 			requireDoctorCheck(t, report, "cli:"+cli, "ok", filepath.Join(f.bin, cli))
 		}
 		requireDoctorCheck(t, report, "cli:drops-dir", "ok", filepath.Join(f.bin, "actual"))

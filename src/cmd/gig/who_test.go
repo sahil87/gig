@@ -381,7 +381,7 @@ func TestWho_UnknownCLI(t *testing.T) {
 	if r.exit != 1 || r.stdout != "" {
 		t.Fatalf("exit %d, stdout %q", r.exit, r.stdout)
 	}
-	if !strings.Contains(r.stderr, `gig: unknown CLI "nope" (known: agy, claude, codex, kimi)`) {
+	if !strings.Contains(r.stderr, `gig: unknown CLI "nope" (known: agy, claude, codex, copilot, gemini, kimi, opencode)`) {
 		t.Errorf("stderr = %q", r.stderr)
 	}
 

@@ -1,0 +1,10 @@
+# Written from hexokit f39ba09d (agent_registry.go) and Gemini CLI's documented
+# flags. gemini was not installed on the authoring machine, so these facts are
+# unverified; process.comm is the node interpreter it runs under as a script.
+description: "Gemini CLI; uses its default model unless a preset names one"
+start: [gemini, --yolo, -m, "{model}"]
+run: [gemini, --yolo, -m, "{model}"]
+prompt: "flag:-p"
+can: { run: true, resume: false, native: false }
+skill_prefix: "/"
+process: { binary: gemini, host: node }

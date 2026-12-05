@@ -11,4 +11,5 @@ roles:
   fast: { model: sonnet, effort: medium }
 can: { run: true, effort: [low, medium, high, xhigh, max], resume: false, native: true }
 skill_prefix: "/"
+process: { binary: claude, comm: [claude, claude-code] }
 discover: { reader: claude }

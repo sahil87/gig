@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"gopkg.in/yaml.v3"
 
@@ -28,6 +29,7 @@ type raw struct {
 	Env         map[string]string    `yaml:"env"`
 	SkillPrefix string               `yaml:"skill_prefix"`
 	Discover    *Discover            `yaml:"discover"`
+	Process     *Process             `yaml:"process"`
 }
 
 // rawCan keeps "unset" apart from "false" so `can` merges per field.
@@ -97,6 +99,9 @@ func (r raw) validate() error {
 	if err := checkDiscover(r.Discover); err != nil {
 		return err
 	}
+	if err := checkProcess(r.Process); err != nil {
+		return err
+	}
 	for role := range r.Roles {
 		if !roles.ValidName(role) {
 			return fmt.Errorf("roles: %q is not a valid role name", role)
@@ -120,6 +125,42 @@ func checkPlaceholders(field string, argv []string) error {
 		}
 	}
 	return nil
+}
+
+// checkProcess validates the process facts a definition may carry: the PATH
+// executable, the names the running process reports, the interpreter it runs
+// under as a script, and the argv that prints its version.
+func checkProcess(p *Process) error {
+	if p == nil {
+		return nil
+	}
+	if p.Binary == "" || strings.Contains(p.Binary, "/") {
+		return errors.New("process.binary is required and must be a bare executable name with no slash")
+	}
+	for _, comm := range p.Comm {
+		if !validProcessName(comm) {
+			return fmt.Errorf("process.comm %q must be a non-empty name with no slash or whitespace", comm)
+		}
+	}
+	if p.Host != "" && !validProcessName(p.Host) {
+		return fmt.Errorf("process.host %q must be a non-empty name with no slash or whitespace", p.Host)
+	}
+	if p.Version != nil {
+		if len(p.Version) == 0 || p.Version[0] == "" {
+			return errors.New("process.version must be a command: a non-empty list whose first element is not empty")
+		}
+		for _, a := range p.Version {
+			if ph := placeholderRE.FindString(a); ph != "" {
+				return fmt.Errorf("process.version: %s is not allowed (process.version takes no placeholders)", ph)
+			}
+		}
+	}
+	return nil
+}
+
+// validProcessName accepts a single process name: no slash, no whitespace.
+func validProcessName(name string) bool {
+	return name != "" && !strings.Contains(name, "/") && strings.IndexFunc(name, unicode.IsSpace) < 0
 }
 
 func checkPrompt(p string) error {

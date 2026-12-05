@@ -104,12 +104,15 @@ func TestConfigRoot_UnsetHomeIsAnActionableError(t *testing.T) {
 
 func TestClis_ListsShippedDefinitions(t *testing.T) {
 	env, r := clisJSON(t, opts{})
-	if got := names(env.Result); !reflect.DeepEqual(got, []string{"agy", "claude", "codex", "kimi"}) {
-		t.Errorf("names = %v, want agy claude codex kimi (sorted)", got)
+	if got := names(env.Result); !reflect.DeepEqual(got, []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode"}) {
+		t.Errorf("names = %v, want the seven shipped CLIs (sorted)", got)
 	}
 	descriptions := map[string]string{
 		"agy": "agy (Gemini)", "claude": "Claude Code", "codex": "OpenAI Codex CLI",
-		"kimi": "Kimi CLI; uses your default_model unless a preset names a model",
+		"copilot":  "GitHub Copilot CLI; uses its default model unless a preset names one",
+		"gemini":   "Gemini CLI; uses its default model unless a preset names one",
+		"kimi":     "Kimi CLI; uses your default_model unless a preset names a model",
+		"opencode": "OpenCode; uses its default model unless a preset names one",
 	}
 	for _, e := range env.Result {
 		if e.Source != "shipped" || e.Path != "" {
@@ -241,7 +244,7 @@ func TestClis_InvalidProcessIsSkippedWithTheFieldNamed(t *testing.T) {
 		{"empty-version", "process: { binary: x, version: [] }", "process.version"},
 		{"empty-version-first", "process: { binary: x, version: ['', --version] }", "process.version"},
 		{"version-placeholder", "process: { binary: x, version: [x, '{model}'] }", "process.version"},
-		{"unknown-key", "process: { binary: x, path: /x }", "process"},
+		{"unknown-key", "process: { binary: x, path: /x }", "clis.Process"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -390,14 +393,14 @@ func TestClis_ListFromRemovedWorkingDirectory(t *testing.T) {
 			}
 		}
 	}
-	checkJSON(4)
+	checkJSON(7)
 	writeCLI(t, f.home, "needs-dir", "start: ['agent-{dir}']\n")
 	writeCLI(t, f.home, "drops-dir", "start: ['agent-{dir}-{model}', actual]\n")
 	writeCLI(t, f.home, "session-only", "start: ['agent-{role}']\n")
 	writeCLI(t, f.home, "bare-flag", "start: ['-optional', '{model}', actual]\n")
 	f.agent("agent-session")
 	f.agent("actual")
-	checkJSON(8)
+	checkJSON(11)
 }
 
 func TestClis_UserFileOverridesShippedAndAdds(t *testing.T) {
@@ -410,7 +413,7 @@ roles:
 	writeCLI(t, home, "extra", "description: an added one\nstart: [extra]\n")
 
 	env, _ := clisJSON(t, opts{home: home})
-	if got := names(env.Result); !reflect.DeepEqual(got, []string{"agy", "claude", "codex", "extra", "kimi"}) {
+	if got := names(env.Result); !reflect.DeepEqual(got, []string{"agy", "claude", "codex", "copilot", "extra", "gemini", "kimi", "opencode"}) {
 		t.Errorf("names = %v", got)
 	}
 	codex := find(env.Result, "codex")
@@ -486,7 +489,7 @@ func TestClis_ValidationRefusesBadFiles(t *testing.T) {
 			home := t.TempDir()
 			path := writeCLI(t, home, c.file, c.body)
 			env, r := clisJSON(t, opts{home: home})
-			if got := names(env.Result); !reflect.DeepEqual(got, []string{"agy", "claude", "codex", "kimi"}) {
+			if got := names(env.Result); !reflect.DeepEqual(got, []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode"}) {
 				t.Errorf("names = %v, the invalid file must be skipped", got)
 			}
 			if !strings.Contains(r.stderr, "warning:") || !strings.Contains(r.stderr, path) || !strings.Contains(r.stderr, c.wantInWarning) {
@@ -714,8 +717,8 @@ func TestClis_HumanColumns(t *testing.T) {
 		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
 	}
 	lines := strings.Split(strings.TrimRight(r.stdout, "\n"), "\n")
-	if len(lines) != 6 {
-		t.Fatalf("want a header plus 5 CLIs, got %d lines:\n%s", len(lines), r.stdout)
+	if len(lines) != 9 {
+		t.Fatalf("want a header plus 8 CLIs, got %d lines:\n%s", len(lines), r.stdout)
 	}
 	if !reflect.DeepEqual(strings.Fields(lines[0]), []string{"NAME", "SOURCE", "INSTALLED", "DESCRIPTION"}) {
 		t.Fatalf("header = %q, want NAME SOURCE INSTALLED DESCRIPTION", lines[0])
@@ -736,10 +739,10 @@ func TestClis_HumanColumns(t *testing.T) {
 			t.Errorf("columns not aligned with the header: %q", l)
 		}
 	}
-	if !reflect.DeepEqual(order, []string{"agy", "claude", "codex", "kimi", "mine"}) {
+	if !reflect.DeepEqual(order, []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "mine", "opencode"}) {
 		t.Errorf("order = %v, want sorted by name", order)
 	}
-	if !strings.Contains(lines[5], "user") || !strings.Contains(lines[5], "my own") || !strings.Contains(lines[1], "shipped") {
+	if !strings.Contains(lines[7], "user") || !strings.Contains(lines[7], "my own") || !strings.Contains(lines[1], "shipped") {
 		t.Errorf("sources/descriptions missing:\n%s", r.stdout)
 	}
 }

@@ -12,3 +12,4 @@ roles:
   fast: { model: gemini-3.6-flash-low }
 can: { run: true, resume: false, native: false }
 skill_prefix: "/"
+process: { binary: agy, comm: [agy, antigravity] }

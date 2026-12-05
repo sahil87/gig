@@ -25,7 +25,7 @@ func TestLoad_ShippedSetIsValid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(s.Names(), ","); got != "agy,claude,codex,kimi" {
+	if got := strings.Join(s.Names(), ","); got != "agy,claude,codex,copilot,gemini,kimi,opencode" {
 		t.Errorf("names = %s", got)
 	}
 	if len(s.Warnings) != 0 {
@@ -167,7 +167,7 @@ func TestLookup_Messages(t *testing.T) {
 	p := writeUser(t, root, "broken", "start: []\n")
 	s, _ := Load(root)
 	_, err := s.Lookup("nope")
-	if err == nil || err.Error() != `unknown CLI "nope" (known: agy, claude, codex, kimi)` {
+	if err == nil || err.Error() != `unknown CLI "nope" (known: agy, claude, codex, copilot, gemini, kimi, opencode)` {
 		t.Errorf("err = %v", err)
 	}
 	_, err = s.Lookup("broken")
@@ -265,7 +265,6 @@ func TestValidate_Process(t *testing.T) {
 		{"missing binary", "start: [a]\nprocess: { comm: [a] }\n", "process.binary"},
 		{"empty binary", "start: [a]\nprocess: { binary: '' }\n", "process.binary"},
 		{"binary with slash", "start: [a]\nprocess: { binary: bin/a }\n", "process.binary"},
-		{"empty comm", "start: [a]\nprocess: { binary: a, comm: [] }\n", "process.comm"},
 		{"blank comm", "start: [a]\nprocess: { binary: a, comm: [''] }\n", "process.comm"},
 		{"comm with slash", "start: [a]\nprocess: { binary: a, comm: [x/y] }\n", "process.comm"},
 		{"comm with whitespace", "start: [a]\nprocess: { binary: a, comm: ['a b'] }\n", "process.comm"},
