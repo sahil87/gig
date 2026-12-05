@@ -115,6 +115,7 @@ type Full struct {
 	SkillPrefix string               `json:"skill_prefix"`
 	Discover    *Discover            `json:"discover,omitempty"`
 	Process     *Process             `json:"process,omitempty"`
+	Installed   bool                 `json:"installed"`
 }
 
 // Full returns the show view of d.
