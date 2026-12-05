@@ -174,7 +174,9 @@ func ExportInstalled(def *clis.Definition) bool {
 // List returns the chats of the given listable definitions, newest first. It
 // stops header reads once one row past the limit is known, so the work is
 // bounded by the limit rather than the whole store, and it never sizes an
-// allocation from the limit alone.
+// allocation from the limit alone. Each chat reference (cli:id) yields one
+// row: a chat named by several sources keeps its newest row and the repeats
+// never count toward the limit.
 func List(defs []*clis.Definition, cwdFilter string, limit int) ([]Row, bool) {
 	type candidate struct {
 		def  *clis.Definition
@@ -210,6 +212,7 @@ func List(defs []*clis.Definition, cwdFilter string, limit int) ([]Row, bool) {
 	}
 	rows := make([]Row, 0, capacity)
 	live := map[string]map[string]bool{}
+	seen := map[string]bool{}
 	for _, c := range candidates {
 		id, cwd := c.item.ID, c.item.Cwd
 		if c.item.Header {
@@ -227,8 +230,18 @@ func List(defs []*clis.Definition, cwdFilter string, limit int) ([]Row, bool) {
 		if cwdFilter != "" && (cwd == nil || *cwd != cwdFilter) {
 			continue
 		}
+		// One chat reference, one row: several sources may name the same chat
+		// (repeated Kimi index records, two paths to one wire file, two Codex
+		// rollouts with one session id). Candidates are newest-first, so the
+		// first row kept is the newest, and a repeat is skipped before it can
+		// count toward the limit or the truncation notice.
+		ref := c.def.Name + ":" + id
+		if seen[ref] {
+			continue
+		}
+		seen[ref] = true
 		row := Row{
-			Chat:     c.def.Name + ":" + id,
+			Chat:     ref,
 			CLI:      c.def.Name,
 			ID:       id,
 			Path:     c.item.Path,
