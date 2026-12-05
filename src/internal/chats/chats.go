@@ -688,7 +688,7 @@ func (kimiReader) Scan(root string) []scanItem {
 			continue
 		}
 		path := kimiWire(rec.SessionDir)
-		if !regularFile(path) {
+		if seen[path] || !regularFile(path) {
 			continue
 		}
 		var cwd *string
@@ -703,8 +703,12 @@ func (kimiReader) Scan(root string) []scanItem {
 	for _, wdKey := range listDir(sessions) {
 		wdDir := filepath.Join(sessions, wdKey)
 		for _, sid := range listDir(wdDir) {
+			// The id is guarded before any path under it is built.
+			if !kimiSafeID(sid) {
+				continue
+			}
 			path := kimiWire(filepath.Join(wdDir, sid))
-			if seen[path] || !kimiSafeID(sid) || !regularFile(path) {
+			if seen[path] || !regularFile(path) {
 				continue
 			}
 			items = append(items, scanItem{Path: path, ID: sid})

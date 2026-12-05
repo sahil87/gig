@@ -28,11 +28,6 @@ const (
 	// exportCap bounds the in-grace artifacts; at the cap a new export is
 	// refused rather than evicting a path already handed out.
 	exportCap = 16
-	// exportDrain is the slice of exportTimeout reserved for draining the
-	// output pipes after the deadline kills the process group: the deadline
-	// for the subprocess is exportTimeout - exportDrain, so the whole call —
-	// process, kill and drain — stays inside exportTimeout.
-	exportDrain = time.Second
 )
 
 var (
@@ -66,11 +61,10 @@ func export(def *clis.Definition, id string) (string, error) {
 	if _, err := exec.LookPath(argv[0]); err != nil {
 		return "", fmt.Errorf("%s is not on PATH; install it to locate %s chats", argv[0], def.Name)
 	}
-	// The whole export, pipe draining included, is bounded by exportTimeout:
-	// the subprocess gets exportTimeout - exportDrain and the rest is how
-	// long its output may take to drain after the deadline kills the group.
+	// The 15 s budget belongs to the exporter: it may use all of it, and the
+	// same deadline bounds any outstanding pipe reads afterwards.
 	deadline := time.Now().Add(exportTimeout)
-	ctx, cancel := context.WithDeadline(context.Background(), deadline.Add(-exportDrain))
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	// The exporter runs in its own process group so a descendant cannot
@@ -89,17 +83,17 @@ func export(def *clis.Definition, id string) (string, error) {
 	select {
 	case err = <-waitDone:
 	case <-ctx.Done():
-		// Kill the whole group even when the exporter itself already exited
-		// and left a descendant holding the output pipe, then wait only the
-		// drain slice — a pipe writer outside the group cannot push the call
-		// past exportTimeout.
+		// The budget is spent: kill the whole group and stop waiting on the
+		// output pipes at this same deadline (no extra drain time). Read the
+		// buffer only when the waiter has finished, so a late copy cannot race
+		// the overflow check.
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		select {
 		case err = <-waitDone:
+			if out.overflow {
+				return "", errExportTooLarge
+			}
 		case <-time.After(time.Until(deadline)):
-		}
-		if out.overflow {
-			return "", errExportTooLarge
 		}
 		return "", fmt.Errorf("%s export timed out after %s", def.Name, exportTimeout)
 	}

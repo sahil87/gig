@@ -60,6 +60,15 @@ carry a `flock` on `.lock`, and return the path with `kind: export`.
 - **WHEN** `gig chat path opencode:<id> --json` runs
 - **THEN** the result's `kind` is `export` and the file is private
 
+The 15 s timeout is the whole budget and belongs to the exporter: an exporter
+that finishes inside 15 s SHALL succeed, and at 15 s gig SHALL kill the
+exporter's process group and stop waiting on its output pipes at that same
+deadline (no fixed margin subtracted, no extra drain time after it). <!-- revised: review cycle 3 -->
+
+- **GIVEN** a fake `opencode` that sleeps 14.4 s and then prints JSON
+- **WHEN** `gig chat path opencode:<id>` runs
+- **THEN** it succeeds; and a fake that sleeps past 15 s fails with a timeout no later than shortly after 15 s
+
 #### R5: Live detection
 For `chat.live: {reader: claude}`, each `<root>/sessions/*.json` SHALL be read
 boundedly for `pid` and `sessionId`; a chat SHALL be live when a file names it and
@@ -88,6 +97,10 @@ non-null `cwd`, and SHALL state truncation (human line, JSON warning). An export
 reader SHALL be skipped with a warning only when installed or named; a CLI with no
 `chat.locate` SHALL warn only when named (exit 1 then). A missing root is zero
 rows; unreadable files are skipped; exit 0 with zero rows.
+
+A chat SHALL appear at most once in `gig chat ls`, whichever sources name it
+(for Kimi, repeated index records and the tree walk), and duplicates SHALL NOT
+count toward `--limit` or the truncation notice. <!-- revised: review cycle 3 -->
 
 - **GIVEN** three synthetic chats over two directories
 - **WHEN** `gig chat ls --cwd DIR --json` runs
@@ -176,6 +189,11 @@ CLI's own sanitized export, and the version SHALL become 1.5.0 (MINOR).
 - [x] T010 <!-- rework: review cycle 1: skill page run/XDG wording, retention wording, fork demo example --> Update `docs/site/skill.md` (net-zero 150 lines) then `just sync-skill`, `README.md`, `docs/site/clis.md`, `fab/project/context.md`, and add `docs/demos/chats.demo` <!-- R12 -->
 - [x] T011 `gofmt`, `go vet ./...`, `cd src && go test ./...` green <!-- R12 -->
 
+### Phase 5: Review cycle 3 (revised plan)
+
+- [x] T012 Write failing tests in `src/cmd/gig/chat_test.go` (or `chat_rework_test.go`): a 14.4 s fake exporter succeeds and a hung one times out at ~15 s; two identical Kimi index records list one row with no truncation warning at `--limit 1`; an invalid unindexed Kimi session directory name is refused before any path under it is built; commit alone as `test:` <!-- R3 R4 R7 -->
+- [x] T013 Fix `src/internal/chats/export.go` (full 15 s exporter budget, pipe reads bounded at the same deadline, read `overflow` only after the waiter finishes) and `src/internal/chats/chats.go` (dedupe Kimi index entries by path before appending or counting; validate the session id before `filepath.Join` in the unindexed tree walk) <!-- R3 R4 R7 -->
+
 ## Execution Order
 
 - T002's tests fail until T003–T007 land.
@@ -188,13 +206,13 @@ CLI's own sanitized export, and the version SHALL become 1.5.0 (MINOR).
 
 - [x] A-001 R1: `chat` and `start_prompt` load, validate, merge through `extends`, and reject bad placeholders <!-- Review: Cycle 1: The whole-expression regex wrap and the new alternation regression pass, together with the definition validation and inheritance tests. -->
 - [x] A-002 R2: `can.resume`/`can.fork` derive from `chat.*` and a disagreeing explicit value is refused <!-- Review: Validated inherited capabilities, disagreement warnings and all seven shipped definitions. -->
-- [x] A-003 R3: Every file reader locates a chat in a synthetic tree and refuses a FIFO or directory <!-- Review: Cycle 1: All five regular-file fixtures pass. Claude, Kimi and agy have committed FIFO checks. The shared nonblocking check is present on all five reader paths. -->
-- [ ] A-004 R4: The OpenCode export writes a private file, prunes past an hour, and caps at 16 <!-- Review: Cycle 1: Ordinary private exports, mode repair, cap and stale .json/.export-* cleanup pass. Errors inspecting or removing individual entries are still ignored, and simultaneous first-use directory creation can return EEXIST. -->
+- [x] A-003 R3: Every file reader locates a chat in a synthetic tree and refuses a FIFO or directory <!-- Review: Cycle 2: All five readers located regular-file fixtures and refused FIFOs. The added Codex and Gemini FIFO cases passed. -->
+- [x] A-004 R4: The OpenCode export writes a private file, prunes past an hour, and caps at 16 <!-- Review: Cycle 2: Private file and directory modes passed. The 16th distinct export succeeded, the 17th was refused, and the expired file was pruned. Per-entry inspection and removal errors now propagate. R4’s subprocess deadline is a separate open finding. -->
 - [x] A-005 R5: Claude live detection reports true for a live pid and false for a dead one <!-- Review: Cycle 1: Bounded JSON decoding now handles the indented live-PID fixture. The live/dead/no-reader test passed. -->
-- [ ] A-006 R6: `gig chat path` implements the result contract and exit codes <!-- Review: Cycle 1: The missing-locator case works when the CLI declares an ID grammar. A known legacy definition with no chat block returned 2 for a structurally valid token. R6 requires exit 1. -->
-- [ ] A-007 R7: `gig chat ls` implements rows, limit, cwd filter, truncation and skip warnings <!-- Review: Cycle 1: Truncation, large limit, unreadable files, Unicode cwd and unindexed Kimi cases passed. A valid indexed Kimi path with a different directory basename still disappeared from the list, and the Kimi row filter omits the hard ID floor. -->
+- [x] A-006 R6: `gig chat path` implements the result contract and exit codes <!-- Review: Cycle 2: The path and JSON tests passed. A known CLI with only a start command returned exit 1 for a valid token, and malformed or reader-invalid references returned exit 2. -->
+- [ ] A-007 R7: `gig chat ls` implements rows, limit, cwd filter, truncation and skip warnings <!-- Review: Cycle 2: Indexed Kimi sessions with a different directory basename now list alongside unindexed sessions. Two index records for the same wire file produced two identical rows and a false truncation warning with --limit 1. -->
 - [x] A-008 R8: `gig chat` prints help and completes `<cli>:` prefixes <!-- Review: Cycle 1: Parent help is caller-neutral. The binary completion tests verify CLI prefixes with no-space and stop offering them after the reference position. -->
-- [ ] A-009 R9: `--resume`/`--fork` resolve the CLI from the reference, append argv, and refuse unsupported CLIs <!-- Review: Cycle 1: Flag presence, mutual exclusion and the empty-start guard passed. A CLI without chat facts got usage exit 2, and who accepted a widened-definition ID that chat path rejected. Malformed flags can also be masked by a config failure. -->
+- [x] A-009 R9: `--resume`/`--fork` resolve the CLI from the reference, append argv, and refuse unsupported CLIs <!-- Review: Cycle 2: The capability, argv and flag tests passed. Legacy definitions returned exit 1 naming the capability. Resume and fork rejected the same reader-invalid ID as chat path. -->
 - [x] A-010 R10: `start_prompt` appears in `who --json`; `chat`/`start_prompt` appear in `clis show` <!-- Review: The command tests and Full/YAMLView definitions verify optional fields and their values. -->
 - [x] A-011 R11: The constitution is 1.5.0 with the amended Principle X <!-- Review: Cycle 1: Version 1.5.0 and the sanitized-export exception are present. Principle X now explains that a later export performs the age-based cleanup. -->
 - [x] A-012 R12: The docs and demo describe the new surface; the skill page stays 150 lines <!-- Review: Cycle 1: The canonical and embedded pages match at 150 lines. They document chat flags on who/start and the export state home. The demo now includes a fork. -->
@@ -206,7 +224,7 @@ CLI's own sanitized export, and the version SHALL become 1.5.0 (MINOR).
 
 ### Removal Verification
 
-- [ ] A-015 R2: No shipped definition writes `resume: false`; no dead reader code remains <!-- Review: Cycle 1: Shipped declarations and the two unused Describe methods are gone. The export rework removed the only caller of exportDir (export.go:141, :154). -->
+- [x] A-015 R2: No shipped definition writes `resume: false`; no dead reader code remains <!-- Review: Cycle 2: Source searches found no exportDir declaration or references, and no shipped definition declares resume: false. -->
 
 ### Scenario Coverage
 
@@ -215,8 +233,11 @@ CLI's own sanitized export, and the version SHALL become 1.5.0 (MINOR).
 
 ### Edge Cases & Error Handling
 
-- [ ] A-018 R6: Malformed reference, unknown CLI and bad id exit 2 before any filesystem access <!-- Review: Cycle 1: chat path rejects structurally invalid ID tokens before loading definitions. It still loads definitions for syntactically impossible CLI names. Who/start also load config before checking malformed chat flags. -->
+- [x] A-018 R6: Malformed reference, unknown CLI and bad id exit 2 before any filesystem access <!-- Review: Cycle 2: chat path, who and start reject structural reference errors before config loading. The bad CLI name and missing-HOME tests passed. Unknown names and definition-specific grammars are checked against loaded definitions before chat-store access. -->
 - [x] A-019 R4: Unknown, oversized, or not-installed OpenCode export paths fail without writing a file <!-- Review: Cycle 1: Unknown, oversized and missing exporter tests passed. The fake exporter now also checks the sanitizer and end-of-options flags. -->
+- [ ] A-024 R3: Every reader validates a candidate id (from a reference, an index or a directory name) before building any path from it
+- [ ] A-025 R4: An exporter finishing inside 15 s succeeds, and one running past 15 s is killed and reported as a timeout at that deadline
+- [ ] A-026 R7: Repeated sources for one chat yield one `chat ls` row and do not affect `--limit` or the truncation notice
 
 ### Code Quality
 
@@ -226,7 +247,7 @@ CLI's own sanitized export, and the version SHALL become 1.5.0 (MINOR).
 ### Security
 
 - [x] A-022 R3: Chat content never appears in stdout, stderr or the state home for the file readers <!-- Review: All five synthetic readers kept a unique content marker out of stdout and stderr for human/JSON path and list, and created no state directory. -->
-- [x] A-023 R4: Export files are 0600 in a 0700 directory and a symlinked/foreign-owned dir is refused <!-- Review: Cycle 1: Mode and symlinked-ancestor binary tests passed. Each gig-owned path component is checked for ownership and directory type before use (export.go:163, :186, :189). -->
+- [x] A-023 R4: Export files are 0600 in a 0700 directory and a symlinked/foreign-owned dir is refused <!-- Review: Cycle 2: The mode and symlink regressions passed. Concurrent first-use creation passed, and an EEXIST result now leads to a fresh directory-type and owner check before use. -->
 
 ## Assumptions
 
@@ -242,10 +263,9 @@ CLI's own sanitized export, and the version SHALL become 1.5.0 (MINOR).
 
 ## Deletion Candidates
 
-- `src/internal/chats/export.go:141` — `exportDir` lost its only caller when `ensureExportDir` began validating each path component.
+None — this change adds new functionality without making existing code redundant.
 
 ## Deferred Findings
 
-- should-fix — `src/cmd/gig/chat_rework_test.go:60` — Committed FIFO tests now cover Claude, Kimi and agy. Add the remaining Codex and Gemini reader cases so format-specific changes cannot silently lose the nonblocking behavior.
-- should-fix — `src/cmd/gig/chat_test.go:555` — The cap test keeps the initial export and seeds 16 more recent files. It checks refusal with 17 already present. Exercise success for the 16th distinct export and refusal for the 17th.
+- should-fix — `src/internal/chats/export.go:101` — The deadline timer can return control before cmd.Wait finishes. The timeout path then reads out.overflow while the stdout copier can still write it. Read the flag only after the waiter signals completion, or return the timeout directly when the timer fires.
 - should-fix — `docs/memory/cli/json-envelope.md:23` — During hydrate, update command, definition, resolver and schema memory and add the planned resolution/chats topic. Those pages still describe the pre-GB contract.
