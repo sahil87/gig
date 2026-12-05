@@ -557,10 +557,13 @@ func codexDayDirs(root string) []string {
 }
 
 func (codexReader) Locate(root, id string) (string, error) {
-	suffix := "-" + strings.ToLower(id) + ".jsonl"
 	for _, day := range codexDayDirs(root) {
 		for _, name := range listDir(day) {
-			if strings.HasPrefix(name, "rollout-") && strings.HasSuffix(name, suffix) {
+			// One filename convention for scan and locate: codexRolloutID
+			// accepts the literal lowercase rollout- prefix and .jsonl
+			// extension, and the UUID is compared case-insensitively (the id
+			// is lower-cased, as the suffix comparison did before).
+			if fid, ok := codexRolloutID(name); ok && strings.EqualFold(fid, id) {
 				path := filepath.Join(day, name)
 				if regularFile(path) {
 					return path, nil
@@ -572,8 +575,10 @@ func (codexReader) Locate(root, id string) (string, error) {
 }
 
 // codexRolloutRe splits a rollout filename, which already carries the full
-// UUID: rollout-<timestamp>-<uuid>.jsonl.
-var codexRolloutRe = regexp.MustCompile(`(?i)^rollout-.+-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$`)
+// UUID: rollout-<timestamp>-<uuid>.jsonl. The prefix and the extension are
+// literal lowercase; only the UUID is case-insensitive, so a ROLLOUT- file is
+// not a rollout — the one convention scan and locate share.
+var codexRolloutRe = regexp.MustCompile(`^rollout-.+-(?i:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))\.jsonl$`)
 
 // codexRolloutID extracts the id a rollout filename ends with.
 func codexRolloutID(name string) (string, bool) {
@@ -704,10 +709,14 @@ func (kimiReader) Locate(root, id string) (string, error) {
 	// Several index records may name one id; a stale record whose directory is
 	// gone must not hide a later, readable one.
 	for _, rec := range kimiIndex(root) {
-		if rec.SessionID != id || !underRoot(root, rec.SessionDir) {
+		if rec.SessionID != id {
 			continue
 		}
-		if path := kimiWire(rec.SessionDir); regularFile(path) {
+		dir, ok := kimiSessionDir(root, rec.SessionDir)
+		if !ok {
+			continue
+		}
+		if path := kimiWire(dir); regularFile(path) {
 			return path, nil
 		}
 	}
@@ -731,10 +740,14 @@ func (kimiReader) Scan(root string, accept func(string) bool) []scanItem {
 	// workDir the tree walk cannot see. Both guards run on the known id before
 	// a path is built from its record.
 	for _, rec := range kimiIndex(root) {
-		if !underRoot(root, rec.SessionDir) || !kimiSafeID(rec.SessionID) || !accept(rec.SessionID) {
+		if !kimiSafeID(rec.SessionID) || !accept(rec.SessionID) {
 			continue
 		}
-		path := kimiWire(rec.SessionDir)
+		dir, ok := kimiSessionDir(root, rec.SessionDir)
+		if !ok {
+			continue
+		}
+		path := kimiWire(dir)
 		if seen[path] || !regularFile(path) {
 			continue
 		}
@@ -796,10 +809,31 @@ func kimiIndex(root string) []kimiIndexRecord {
 	return records
 }
 
-// underRoot reports whether dir is a clean path exactly under root/sessions.
-func underRoot(root, dir string) bool {
+// kimiSessionDir resolves an index record's sessionDir into the root's
+// coordinate system and applies the containment check. The root is absolute
+// (readerRoot), while an index record may carry its directory in the relative
+// coordinates the CLI was started from: a relative, clean directory resolves
+// against the process working directory — the same base a relative root
+// resolved against — so the two are compared like for like. An absolute
+// directory keeps today's behavior. The resolved directory must be clean and
+// strictly under <root>/sessions/, so an index record cannot point the reader
+// outside the sessions tree.
+func kimiSessionDir(root, dir string) (string, bool) {
+	if dir == "" || filepath.Clean(dir) != dir {
+		return "", false
+	}
+	if !filepath.IsAbs(dir) {
+		abs, err := filepath.Abs(dir)
+		if err != nil {
+			return "", false
+		}
+		dir = abs
+	}
 	prefix := filepath.Join(root, "sessions") + string(os.PathSeparator)
-	return dir != "" && filepath.Clean(dir) == dir && len(dir) > len(prefix) && dir[:len(prefix)] == prefix
+	if len(dir) <= len(prefix) || dir[:len(prefix)] != prefix {
+		return "", false
+	}
+	return dir, true
 }
 
 // --- agy ---
