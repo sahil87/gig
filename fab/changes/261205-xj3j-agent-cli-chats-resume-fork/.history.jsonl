@@ -1,0 +1,6 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-05T19:31:44Z"}
+{"args":"Execute step GB (Chats: chat.locate, chat.live, the five file readers and the OpenCode export; gig chat path, gig chat ls; chat.resume, chat.fork, start_prompt; --resume and --fork on who and start; can.fork) of the plan at /home/sahil/code/sahil87/gig/fab/plans/sahil/26-12-05-agent-cli-facts-from-hexokit.md","cmd":"fab-new","event":"command","ts":"2026-12-05T19:31:44Z"}
+{"delta":"+4.2","event":"confidence","score":4.2,"trigger":"calc-score","ts":"2026-12-05T19:34:02Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-05T19:35:39Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-05T19:35:51Z"}
+{"action":"start","cli":"claude","effort":"high","event":"dispatch","kind":"fresh","model":"auto[1m]","run":"4582c8fd","rung":"pane","stage":"apply","ts":"2026-12-05T19:36:20Z"}
