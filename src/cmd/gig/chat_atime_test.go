@@ -48,6 +48,41 @@ chat:
 	}
 }
 
+// A204 for Codex: the rollout filename already carries the full UUID, so the
+// definition's chat.id applies to it before the file is stat'ed or opened. A
+// rollout the definition excludes must never be touched.
+func TestChatLS_CodexDefinitionGuardBeforeOpeningCandidate(t *testing.T) {
+	home := t.TempDir()
+	writeCLI(t, home, "codex", `description: narrowed codex
+start: [codex]
+chat:
+  id: '^`+codexID+`$'
+  locate: {reader: codex}
+`)
+	excludedID := "11a06319-6a63-7791-84df-86736cd58e2e"
+	excluded := writeCodexChat(t, filepath.Join(home, ".codex"), excludedID, "/w")
+
+	if !atimeObservable(t, home) {
+		t.Skip("this filesystem does not update access times")
+	}
+	old := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	now := time.Now()
+	if err := os.Chtimes(excluded, old, now); err != nil {
+		t.Fatal(err)
+	}
+
+	rows, _, r := chatLSJSON(t, chatOpts(t, home), "--cli", "codex")
+	if r.exit != 0 {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if len(rows) != 0 {
+		t.Fatalf("rows = %+v, want none (the only rollout is excluded)", rows)
+	}
+	if got := accessTime(t, excluded); !got.Equal(old) {
+		t.Errorf("the excluded rollout was opened: its access time moved from %s to %s", old, got)
+	}
+}
+
 // atimeObservable reports whether this filesystem records reads (relatime and
 // stricter mounts may not), so the assertion can be skipped rather than fail on
 // a mount policy.
