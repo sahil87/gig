@@ -9,6 +9,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 func doctorAgents(t *testing.T, missing ...string) *fakeEnv {
@@ -148,7 +151,7 @@ func TestDoctor_AllOK(t *testing.T) {
 			t.Errorf("want an OK check, got %q", line)
 		}
 	}
-	if lines[len(lines)-1] != "15 checks: 15 ok, 0 warn, 0 fail" {
+	if lines[len(lines)-1] != "22 checks: 22 ok, 0 warn, 0 fail" {
 		t.Errorf("summary: %s", checks)
 	}
 
@@ -161,12 +164,10 @@ func TestDoctor_AllOK(t *testing.T) {
 		}
 	}
 	want := []string{"config-root", "cli:agy", "cli:claude", "cli:codex", "cli:copilot", "cli:gemini", "cli:kimi", "cli:opencode",
+		"version:agy", "version:claude", "version:codex", "version:copilot", "version:gemini", "version:kimi", "version:opencode",
 		"files:clis", "files:presets", "files:roles.d", "files:hooks.d", "config.yaml", "gig.yaml", "model-cache"}
 	if !slices.Equal(names, want) {
 		t.Errorf("checks = %v, want %v", names, want)
-	}
-	if f.ran() {
-		t.Error("doctor launched an agent")
 	}
 }
 
@@ -340,8 +341,12 @@ func TestDoctor_DoesNotDiscoverOrChangeState(t *testing.T) {
 	before := snapshotFiles(t, m.home)
 	doctorResult(t, o, 0)
 	doctorJSON(t, o, 0)
-	if m.runs("probe")+m.runs("codex")+m.runs("claude")+m.runs("agy")+m.runs("kimi") != 0 {
-		t.Error("doctor ran an agent or a discovery command")
+	// The version probe runs each installed CLI once; discovery never runs.
+	if m.runs("probe") != 0 {
+		t.Error("doctor ran a discovery command")
+	}
+	if got := m.runs("codex") + m.runs("claude") + m.runs("agy") + m.runs("kimi"); got != 4 {
+		t.Errorf("doctor ran the installed CLIs %d times, want one version probe each", got)
 	}
 	if !reflect.DeepEqual(snapshotFiles(t, m.home), before) || exists(state) {
 		t.Error("doctor changed HOME or created the state directory")
@@ -756,6 +761,140 @@ func TestDoctor_FromRemovedWorkingDirectory(t *testing.T) {
 	code, message := errorEnvelope(t, r)
 	if r.exit != 1 || code != "operational" || !strings.Contains(message, "cannot read the working directory") || !strings.Contains(r.stderr, message) {
 		t.Errorf("who changed its working-directory error: %+v", r)
+	}
+}
+
+// --- version checks (GA Part 5) ---
+
+// fakeVersion writes a script at dir/name that runs body.
+func fakeVersion(t *testing.T, dir, name, body string) {
+	t.Helper()
+	path := writeFile(t, filepath.Join(dir, name), "#!/bin/sh\n"+body+"\n")
+	if err := os.Chmod(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func verifiedCLI(t *testing.T, home, name, verified string) {
+	t.Helper()
+	writeCLI(t, home, name, "description: probe\nstart: ["+name+"]\nprocess: { binary: "+name+" }\nverified: \""+verified+"\"\n")
+}
+
+func TestDoctor_VersionCheckStatuses(t *testing.T) {
+	cases := []struct{ name, body, status, detail string }{
+		{"newer", `printf '1.2.3 (fake)\n'`, "warn", "1.2.3, newer than the verified 1.0.0"},
+		{"equal", `printf '1.0.0\n'`, "ok", "1.0.0 (verified 1.0.0)"},
+		{"missing-segment-equals-zero", `printf '1.0\n'`, "ok", "1.0 (verified 1.0.0)"},
+		{"older", `printf 'v0.9.9\n'`, "ok", "0.9.9 (verified 1.0.0)"},
+		{"no-token", `printf 'no version here\n'`, "warn", `could not read a version from "probe --version"`},
+		{"nonzero-exit", `printf '1.2.3\n'; exit 3`, "warn", "exited with status 3"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFake(t)
+			f.agent("claude") // still shows the shipped verified version as an ok row
+			fakeVersion(t, f.bin, "probe", c.body)
+			verifiedCLI(t, f.home, "probe", "1.0.0")
+			o := f.opts("PATH=" + f.bin)
+			report := doctorJSON(t, o, 0)
+			requireDoctorCheck(t, report, "version:probe", c.status, c.detail)
+			requireDoctorCheck(t, report, "version:claude", "ok", "(verified 2.1.332)")
+		})
+	}
+}
+
+func TestDoctor_VersionCheckFallsBackToStderr(t *testing.T) {
+	f := newFake(t)
+	fakeVersion(t, f.bin, "probe", `printf 'probe 1.0.0\n' >&2`)
+	verifiedCLI(t, f.home, "probe", "1.0.0")
+	requireDoctorCheck(t, doctorJSON(t, f.opts("PATH="+f.bin), 0), "version:probe", "ok", "1.0.0 (verified 1.0.0)")
+}
+
+func TestDoctor_VersionProbeTimesOut(t *testing.T) {
+	f := newFake(t)
+	fakeVersion(t, f.bin, "slow", "sleep 5")
+	verifiedCLI(t, f.home, "slow", "1.0.0")
+	start := time.Now()
+	report := doctorJSON(t, f.opts("PATH="+f.bin), 0)
+	elapsed := time.Since(start)
+	requireDoctorCheck(t, report, "version:slow", "warn", `could not read a version from "slow --version": timed out after 2s`)
+	if elapsed > 5*time.Second {
+		t.Errorf("doctor took %v; the version probe budget is 2s", elapsed)
+	}
+}
+
+func TestDoctor_VersionRowNeedsInstalledAndVerified(t *testing.T) {
+	f := newFake(t)
+	f.agent("claude")
+	verifiedCLI(t, f.home, "ghost", "1.0.0") // no ghost binary on PATH
+	writeCLI(t, f.home, "untracked", "description: u\nstart: [untracked]\n")
+	f.agent("untracked") // installed, but no verified
+	report := doctorJSON(t, f.opts("PATH="+f.bin), 0)
+	for _, c := range report.Checks {
+		if c.Name == "version:ghost" || c.Name == "version:untracked" {
+			t.Errorf("unexpected row %+v: only installed CLIs with verified get one", c)
+		}
+	}
+}
+
+func TestDoctor_VersionRowComesAfterEnvAndBeforeFiles(t *testing.T) {
+	f := newFake(t)
+	f.agent("claude")
+	writeCLI(t, f.home, "moonshot", moonshotDef+"verified: \"1.0.0\"\n")
+	report := doctorJSON(t, f.opts("PATH="+f.bin), 0)
+	index := map[string]int{}
+	for i, c := range report.Checks {
+		index[c.Name] = i
+	}
+	if !(index["env:moonshot"] < index["version:claude"] && index["version:claude"] < index["files:clis"]) {
+		t.Errorf("version row is out of place: %v", report.Checks)
+	}
+}
+
+func TestDoctor_InvalidVerifiedIsSkippedWithTheFieldNamed(t *testing.T) {
+	home := t.TempDir()
+	path := writeCLI(t, home, "badver", "description: b\nstart: [badver]\nverified: v1\n")
+	report := doctorJSON(t, opts{home: home}, 0)
+	requireDoctorCheck(t, report, "files:clis", "warn", path)
+	requireDoctorCheck(t, report, "files:clis", "warn", "verified")
+}
+
+func TestDocs_CLIMatrixMatchesShippedDefinitions(t *testing.T) {
+	page := readFile(t, filepath.Join("..", "..", "..", "docs", "site", "clis.md"))
+	files, err := filepath.Glob(filepath.Join("..", "..", "internal", "clis", "shipped", "*.yaml"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no shipped definitions: %v", err)
+	}
+	for _, file := range files {
+		name := strings.TrimSuffix(filepath.Base(file), ".yaml")
+		var def struct {
+			Process  struct{ Binary string }
+			Verified string
+		}
+		if err := yaml.Unmarshal([]byte(readFile(t, file)), &def); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		row := ""
+		for _, line := range strings.Split(page, "\n") {
+			if strings.HasPrefix(strings.TrimSpace(line), "| `"+name+"` |") {
+				row = strings.TrimSpace(line)
+				break
+			}
+		}
+		if row == "" {
+			t.Errorf("docs/site/clis.md has no row for shipped CLI %s", name)
+			continue
+		}
+		cells := strings.Split(strings.Trim(row, "|"), "|")
+		for i := range cells {
+			cells[i] = strings.TrimSpace(cells[i])
+		}
+		if !strings.Contains(row, "`"+def.Process.Binary+"`") {
+			t.Errorf("%s row does not name the binary %q: %s", name, def.Process.Binary, row)
+		}
+		if last := cells[len(cells)-1]; !strings.Contains(last, def.Verified) {
+			t.Errorf("%s row verified cell = %q, want %q", name, last, def.Verified)
+		}
 	}
 }
 

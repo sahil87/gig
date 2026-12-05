@@ -413,6 +413,47 @@ func TestFlatten_SkillsAndScreenInheritanceAndReplacement(t *testing.T) {
 	}
 }
 
+// --- verified versions (GA Part 5) ---
+
+func TestValidate_Verified(t *testing.T) {
+	for _, tt := range []struct{ name, body, wantErr string }{
+		{"version", "start: [a]\nverified: '2.1.332'\n", ""},
+		{"minor", "start: [a]\nverified: '1.0'\n", ""},
+		{"major", "start: [a]\nverified: '7'\n", ""},
+		{"v prefix", "start: [a]\nverified: 'v1'\n", "verified"},
+		{"two dots", "start: [a]\nverified: '1..2'\n", "verified"},
+		{"trailing dot", "start: [a]\nverified: '1.'\n", "verified"},
+		{"empty", "start: [a]\nverified: ''\n", ""},
+	} {
+		r, err := decode([]byte(tt.body))
+		if err == nil {
+			err = r.validate()
+		}
+		switch {
+		case tt.wantErr == "" && err != nil:
+			t.Errorf("%s: unexpected error %v", tt.name, err)
+		case tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)):
+			t.Errorf("%s: err = %v, want it to contain %q", tt.name, err, tt.wantErr)
+		}
+	}
+}
+
+func TestFlatten_VerifiedChildWins(t *testing.T) {
+	root := t.TempDir()
+	writeUser(t, root, "inherits", "extends: claude\n")
+	writeUser(t, root, "replaced", "extends: claude\nverified: '9.9.9'\n")
+	s, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := s.Lookup("inherits"); d.Verified != "2.1.332" {
+		t.Errorf("inherits verified = %q, want the parent's", d.Verified)
+	}
+	if d, _ := s.Lookup("replaced"); d.Verified != "9.9.9" {
+		t.Errorf("replaced verified = %q, want the child's", d.Verified)
+	}
+}
+
 func TestFlatten_DiscoverInheritanceAndReplacement(t *testing.T) {
 	root := t.TempDir()
 	writeUser(t, root, "inherits", "extends: codex\n")
