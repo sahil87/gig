@@ -7,11 +7,11 @@
 The agent CLI facts. `gig` is the one place that answers "which agent CLI,
 model and effort plays this role, here?", knows how to start that agent, and
 holds every other fact the toolkit needs about each CLI — the process it runs
-as, where it loads skills, what its screen looks like and the version those
-facts were checked against — so that tools and people ask the same question
-the same way.
+as, where it loads skills, what its screen looks like, where its chats live,
+how to resume or fork one, and the version those facts were checked against —
+so that tools and people ask the same question the same way.
 
-**Status: lookup, presets, launching, hooks, roles and models.** `gig who`
+**Status: lookup, presets, launching, hooks, roles, models and chats.** `gig who`
 answers the question, `gig clis` lists the agent CLIs it knows, `gig models`
 summarises the models each one offers (`gig models <cli>` lists them),
 `gig preset` manages the presets that assign them to roles, `gig start` and `gig run` launch the agent, `gig hook` registers
@@ -34,9 +34,18 @@ Built so far:
 - **A table of agent CLIs:** how to start each one, interactively or headless,
   how it takes a model and an effort level, the process it runs as, where it
   loads skills from, what its screen shows and the version those facts were
-  checked against. Seven ship in the binary (`agy`, `claude`, `codex`,
+  checked against, and where its chats live and how to resume or fork one.
+  Seven ship in the binary (`agy`, `claude`, `codex`,
   `copilot`, `gemini`, `kimi`, `opencode`); files in `~/.config/gig/clis/` add
   more or replace a shipped one.
+- **Chats:** `gig chat path <cli>:<id>` prints where one conversation lives and
+  `gig chat ls` lists recent ones newest first, with the directory each started
+  in and whether a live process still holds it. gig locates chats and never
+  prints their content (Constitution X); an OpenCode chat, which has no
+  per-chat file, is written by OpenCode's own sanitizing export to a private
+  file under gig's state home for an hour. `--resume <cli>:<id>` and
+  `--fork <cli>:<id>` on `gig who` and `gig start` reopen or branch a chat with
+  the CLI that wrote it.
 - **Shipped roles** are `session`, `orchestrator`, `worker`, `review` and `fast`,
   each with model and effort defaults per CLI. By default, `orchestrator` follows
   the session's CLI, while `review` and `fast` follow the worker's CLI. A tool
@@ -125,7 +134,7 @@ toolkit.
 The [shell completion guide](docs/site/install.md#shell-completion) covers zsh,
 bash and fish. The [agent CLI matrix](docs/site/clis.md) lists, per shipped CLI,
 its binary and process names, headless form, prompt delivery, efforts, skill
-directories and the version its facts were verified against.
+directories, chat facts and the version its facts were verified against.
 
 ## Commands
 
@@ -145,6 +154,10 @@ gig clis                     # every agent CLI definition with an INSTALLED colu
 gig clis --json --full       # every fact about every CLI in one read
 gig clis show codex          # one definition, flattened through extends
 gig skills dirs              # where each installed CLI loads skills from
+gig chat path claude:6f1c…   # where that conversation is stored
+gig chat ls --cwd .          # conversations started here, newest first
+gig who worker --resume claude:6f1c… --json   # reopen one, with the CLI that wrote it
+gig start --fork codex:01J…  # branch one
 gig doctor                   # check the local setup and see which preset applies here
 gig preset ls                # every preset, its source, and the machine default
 gig preset use codex         # make a preset the machine default (use --clear to unset)

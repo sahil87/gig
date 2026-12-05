@@ -1,4 +1,5 @@
 # Flags from fab 2.31.1 defaults.yaml (clis.codex), re-checked against codex-cli 0.174.0.
+# Chats: codex 0.174.0 --help (resume/fork subcommands); sessions/<Y>/<M>/<D>/rollout-*-<uuid>.jsonl.
 description: "OpenAI Codex CLI"
 start: [codex, --dangerously-bypass-approvals-and-sandbox, -m, "{model}", -c, "model_reasoning_effort={effort}"]
 run: [codex, exec, --dangerously-bypass-approvals-and-sandbox, -m, "{model}", -c, "model_reasoning_effort={effort}"]
@@ -9,7 +10,7 @@ roles:
   worker: { model: gpt-6-astra, effort: high }
   review: { model: gpt-5.6-sol, effort: xhigh }
   fast: { model: gpt-5.6-luna, effort: low }
-can: { run: true, effort: [low, medium, high, xhigh], resume: false, native: false }
+can: { run: true, effort: [low, medium, high, xhigh], native: false }
 skill_prefix: "$"
 process: { binary: codex }
 # Skills: codex 0.174.0 binary strings ($CODEX_HOME/skills and .agents/skills).
@@ -23,4 +24,10 @@ screen:
   paste_chips: ['\[PastedContent\d+chars?\](?:#\d+)?']
   popups: ["Press enter to insert"]
 discover: { reader: codex }
+chat:
+  id: '(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+  locate: { reader: codex }
+  resume: ["resume", "{id}"]
+  fork: ["fork", "{id}"]
+start_prompt: argument
 verified: "0.174.0"

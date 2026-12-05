@@ -79,6 +79,7 @@ that assign them to roles (preset), let a tool register the roles it uses
 		start,
 		run,
 		clisCmd(),
+		chatCmd(),
 		doctorCmd(),
 		skillsCmd(),
 		modelsCmd(),

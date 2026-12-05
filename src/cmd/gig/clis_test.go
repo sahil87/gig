@@ -405,7 +405,7 @@ func TestClis_ShippedYAMLKeepsProvenance(t *testing.T) {
 		"agy":      {[]string{"agy 1.5.23"}, true},
 		"claude":   {[]string{"claude 2.1.332"}, true},
 		"codex":    {[]string{"codex-cli 0.174.0"}, true},
-		"copilot":  {[]string{"1.0.115"}, false},
+		"copilot":  {[]string{"1.0.121"}, false},
 		"gemini":   {[]string{"not installed", "unverified"}, false},
 		"kimi":     {[]string{"kimi 2.9.0", "ships no model", "default_model"}, true},
 		"opencode": {[]string{"2.4.4"}, false},
@@ -1137,5 +1137,76 @@ func TestClis_ListIsUnchangedByDiscover(t *testing.T) {
 	r := runEnv(t, opts{}, "clis", "--json")
 	if r.exit != 0 || strings.Contains(r.stdout, "discover") {
 		t.Errorf("gig clis --json must not carry discover (exit %d):\n%s", r.exit, r.stdout)
+	}
+}
+
+// can.resume and can.fork are derived from chat.resume and chat.fork.
+func TestClis_CanResumeAndForkAreDerived(t *testing.T) {
+	r := runEnv(t, opts{env: []string{"PATH=" + t.TempDir()}}, "clis", "--json")
+	if r.exit != 0 || r.stderr != "" {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	var env struct {
+		Result []struct {
+			Name string `json:"name"`
+			Can  struct {
+				Resume bool `json:"resume"`
+				Fork   bool `json:"fork"`
+			} `json:"can"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &env); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][2]bool{
+		"agy": {true, false}, "claude": {true, true}, "codex": {true, true},
+		"copilot": {true, false}, "gemini": {false, false}, "kimi": {true, false},
+		"opencode": {true, false},
+	}
+	for _, row := range env.Result {
+		w, ok := want[row.Name]
+		if !ok {
+			t.Fatalf("unexpected CLI %s", row.Name)
+		}
+		if row.Can.Resume != w[0] || row.Can.Fork != w[1] {
+			t.Errorf("%s: can.resume=%v can.fork=%v, want %v %v", row.Name, row.Can.Resume, row.Can.Fork, w[0], w[1])
+		}
+	}
+}
+
+// clis show --json carries the chat facts and the start prompt.
+func TestClisShow_CarriesChatAndStartPrompt(t *testing.T) {
+	r := runEnv(t, opts{env: []string{"PATH=" + t.TempDir()}}, "clis", "show", "claude", "--json")
+	if r.exit != 0 {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	var env struct {
+		Result struct {
+			Chat struct {
+				ID     string `json:"id"`
+				Locate struct {
+					Reader string `json:"reader"`
+				} `json:"locate"`
+				Live struct {
+					Reader string `json:"reader"`
+				} `json:"live"`
+				Resume []string `json:"resume"`
+				Fork   []string `json:"fork"`
+			} `json:"chat"`
+			StartPrompt string `json:"start_prompt"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &env); err != nil {
+		t.Fatal(err)
+	}
+	c := env.Result.Chat
+	if c.ID == "" || c.Locate.Reader != "claude" || c.Live.Reader != "claude" {
+		t.Errorf("chat = %+v", c)
+	}
+	if len(c.Resume) == 0 || len(c.Fork) == 0 {
+		t.Errorf("chat resume/fork = %v / %v", c.Resume, c.Fork)
+	}
+	if env.Result.StartPrompt != "argument" {
+		t.Errorf("start_prompt = %q, want argument", env.Result.StartPrompt)
 	}
 }

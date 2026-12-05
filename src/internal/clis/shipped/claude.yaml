@@ -1,4 +1,5 @@
 # Flags from fab 2.31.1 defaults.yaml (clis.claude), re-checked against claude 2.1.332.
+# Chats: claude 2.1.332 --help (--resume, --fork-session); layout projects/<slug>/<uuid>.jsonl.
 description: "Claude Code"
 start: [claude, --permission-mode, bypassPermissions, -n, "{dir}", --model, "{model}", --effort, "{effort}"]
 run: [claude, -p, --permission-mode, bypassPermissions, --model, "{model}", --effort, "{effort}"]
@@ -9,7 +10,7 @@ roles:
   worker: { model: sonnet, effort: high }
   review: { model: opus, effort: high }
   fast: { model: sonnet, effort: medium }
-can: { run: true, effort: [low, medium, high, xhigh, max], resume: false, native: true }
+can: { run: true, effort: [low, medium, high, xhigh, max], native: true }
 skill_prefix: "/"
 process: { binary: claude, comm: [claude, claude-code] }
 # Skills: Claude Code reads its own directory, not .agents/skills.
@@ -24,4 +25,12 @@ screen:
   paste_chips: ['\[Pastedtext#\d+(?:\+\d+lines?|\d+chars?)?\]']  # [Pasted text #1 +12 lines]
   image_chips: ['\[Image#\d+\]']                                  # [Image #1]
 discover: { reader: claude }
+# Chats: the id is a lowercase UUID; the live check reads sessions/<pid>.json.
+chat:
+  id: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+  locate: { reader: claude }
+  live: { reader: claude }
+  resume: ["--resume", "{id}"]
+  fork: ["--resume", "{id}", "--fork-session"]
+start_prompt: argument
 verified: "2.1.332"
