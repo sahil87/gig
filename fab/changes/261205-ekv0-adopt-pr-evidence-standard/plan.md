@@ -76,41 +76,54 @@ Diagnostics (build output, VHS output, "Missing recording prerequisite: …", th
 
 ### Phase 2: Script fix, test first
 
-- [x] T003 Write failing tests in `src/cmd/gig/demo_test.go`: extend `TestDemoMissingRecordingTools` (stdout names missing recordings, tape-only no longer empty, `--before` sub-case), add `TestDemoRecordingFailure` and `TestDemoAfterBuildFailure`, assert diagnostics never reach stdout; run them to confirm they fail and commit <!-- R4 R5 -->
-- [x] T004 Fix `scripts/demo.sh` (`main`, `record_passes`, `print_report`, missing-tools early return) so every requested pass that was not produced is named in the stdout report <!-- R4 R5 -->
+- [x] T003 Write failing tests in `src/cmd/gig/demo_test.go`: extend `TestDemoMissingRecordingTools` (stdout names missing recordings, tape-only no longer empty, `--before` sub-case), add `TestDemoRecordingFailure` and `TestDemoAfterBuildFailure`, assert diagnostics never reach stdout; run them to confirm they fail and commit <!-- R4 R5 --> <!-- rework: cycle 1 — added TestDemoSetupFailure and the recording case of TestDemoAfterBuildFailure -->
+- [x] T004 Fix `scripts/demo.sh` (`main`, `record_passes`, `print_report`, missing-tools early return) so every requested pass that was not produced is named in the stdout report <!-- R4 R5 --> <!-- rework: cycle 1 — keep the Before recording when the After build fails; report scratch and .demo setup failures; split run_passes out of main -->
 - [x] T005 Run `cd src && go test ./...` and confirm the whole suite passes <!-- R4 R5 -->
 
 ## Acceptance
 
 ### Functional Completeness
 
-- [ ] A-001 R1: § PR Evidence names the standard in one sentence, keeps the four gig-specific items, and restates none of the standard's rules
-- [ ] A-002 R2: Governance shows 1.4.1 / Last Amended 2026-12-05 with a dated comment recording the patch bump
-- [ ] A-003 R3: context.md § Commands points to the standard, keeps gig's specifics and four table rows, and no longer carries the `No evidence:` row or `brew install vhs`
-- [ ] A-004 R4: `scripts/demo.sh` names every requested pass that was not produced in the stdout report, with exit codes unchanged
+- [x] A-001 R1: § PR Evidence names the standard in one sentence, keeps the four gig-specific items, and restates none of the standard's rules
+- [x] A-002 R2: Governance shows 1.4.1 / Last Amended 2026-12-05 with a dated comment recording the patch bump
+- [x] A-003 R3: context.md § Commands points to the standard, keeps gig's specifics and four table rows, and no longer carries the `No evidence:` row or `brew install vhs`
+- [x] A-004 R4: `scripts/demo.sh` names every requested pass that was not produced in the stdout report, with exit codes unchanged
+  - `TestDemoAfterBuildFailure/recording` verifies that the report includes the Before recording and its attach line when the After build fails. In a separate mixed-input fixture, the report included both Before artifacts, named the After failure, and exited 1 for both a failed build and a failed rig.
+  - `TestDemoSetupFailure/scratch` and `/output` verify that both requested passes receive a reason on stdout, the filesystem diagnostic goes to stderr, and the recipe exits 1.
 
 ### Scenario Coverage
 
-- [ ] A-005 R4: Tests cover missing recording tools (tape-only and both, with `--before`), a failed recording, and a failed After build
-- [ ] A-006 R5: Tests assert diagnostic lines never appear on stdout
+- [x] A-005 R4: Tests cover missing recording tools (tape-only and both, with `--before`), a failed recording, and a failed After build
+- [x] A-006 R5: Tests assert diagnostic lines never appear on stdout
 
 ### Edge Cases & Error Handling
 
-- [ ] A-007 R4: A Before-only failure still exits 0 (`TestDemoBeforeBuildFailure` unchanged); usage errors still exit 2 with empty stdout
-- [ ] A-008 R4: No `gh pr edit --attach` line names a GIF that was not produced; worktrees and scratch are cleaned up on the After build failure
+- [x] A-007 R4: A Before-only failure still exits 0 (`TestDemoBeforeBuildFailure` unchanged); usage errors still exit 2 with empty stdout
+- [x] A-008 R4: No `gh pr edit --attach` line names a GIF that was not produced; worktrees and scratch are cleaned up on the After build failure
 
 ### Code Quality
 
-- [ ] A-009 Pattern consistency: new report lines follow the existing "Before was not produced: …" / "… evidence is incomplete: …" style
-- [ ] A-010 No unnecessary duplication: report logic reuses the existing `print_report` structure rather than adding parallel reporting paths
-- [ ] A-011 Tests first: the failing tests are committed before the script fix (Constitution IX)
-- [ ] A-012 No god functions or magic strings: `main` stays readable; reasons are built in one place
+- [x] A-009 Pattern consistency: new report lines follow the existing "Before was not produced: …" / "… evidence is incomplete: …" style
+- [x] A-010 No unnecessary duplication: report logic reuses the existing `print_report` structure rather than adding parallel reporting paths
+- [x] A-011 Tests first: the failing tests are committed before the script fix (Constitution IX)
+  - The three affected tests failed at `fc04e3f`. The full Go suite passed at `5f70d8a`.
+  - The recording, scratch-directory, and output-directory regression cases failed at `a40504c` and passed at `5f97ee1`. The full Go suite also passed at `5f97ee1`.
+- [x] A-012 No god functions or magic strings: `main` stays readable; reasons are built in one place
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `scripts/demo.sh:350` and `scripts/demo.sh:369` — Both empty assignments to `scratch` are redundant. The cleanup trap is installed only after `mktemp` assigns the path, and the failure report does not read it.
+
+## Deferred Findings
+
+- scope — `scripts/demo.sh:62` — Bare `--before` can use the wrong merge base when the configured base branch exists only under `refs/remotes/origin/`. In a local fixture targeting `release`, the report identified the merge base with `origin/main` (`8ce7f82`) instead of the one with `origin/release` (`fc04e3f`). This resolver predates the change.
+- should-fix — `docs/memory/cli/pr-evidence.md:81` — During hydrate, point the recording-tools installation instruction to the constitution's § PR Evidence. The memory still directs readers to the context for the install command.
 
 ## Assumptions
 

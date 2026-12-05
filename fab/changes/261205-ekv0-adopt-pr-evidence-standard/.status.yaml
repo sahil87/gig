@@ -7,15 +7,15 @@ issues: []
 progress:
     intake: done
     apply: done
-    review: active
-    hydrate: pending
+    review: done
+    hydrate: active
     ship: pending
     review-pr: pending
 plan:
     generated: true
     task_count: 5
     acceptance_count: 12
-    acceptance_completed: 0
+    acceptance_completed: 12
 confidence:
     certain: 3
     confident: 7
@@ -30,24 +30,26 @@ confidence:
         disambiguation: 66.5
 stage_metrics:
     intake: {started_at: "2026-12-05T19:58:01Z", driver: fab-new, iterations: 1, completed_at: "2026-12-05T20:04:38Z"}
-    apply: {started_at: "2026-12-05T20:04:38Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T20:07:26Z"}
-    review: {started_at: "2026-12-05T20:07:26Z", driver: fab-fff, iterations: 1}
-prs: []
+    apply: {started_at: "2026-12-05T20:12:28Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-05T20:14:05Z"}
+    review: {started_at: "2026-12-05T20:14:05Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-05T20:15:32Z"}
+    hydrate: {started_at: "2026-12-05T20:15:32Z", driver: fab-fff, iterations: 1}
+prs:
+    - https://github.com/sahil87/gig/pull/38
 base_branch: main
 true_impact:
-    added: 131
-    deleted: 20
-    net: 111
+    added: 589
+    deleted: 48
+    net: 541
     excluding:
-        added: 116
-        deleted: 9
-        net: 107
+        added: 241
+        deleted: 37
+        net: 204
     tests:
-        added: 116
+        added: 166
         deleted: 9
-        net: 107
-    computed_at: "2026-12-05T20:07:26Z"
+        net: 157
+    computed_at: "2026-12-05T20:14:05Z"
     computed_at_stage: apply
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T20:07:26Z
+last_updated: 2026-12-05T20:15:32Z
