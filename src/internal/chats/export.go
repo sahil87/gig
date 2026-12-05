@@ -28,11 +28,11 @@ const (
 	// exportCap bounds the in-grace artifacts; at the cap a new export is
 	// refused rather than evicting a path already handed out.
 	exportCap = 16
-	// exportWaitDelay bounds how long the export's output pipes may stay open
-	// after its process exited. It sits past the deadline on purpose: the
-	// deadline kills the process group first, and only a straggler that
-	// survived the kill is cut off by the delay.
-	exportWaitDelay = exportTimeout + 3*time.Second
+	// exportDrain is the slice of exportTimeout reserved for draining the
+	// output pipes after the deadline kills the process group: the deadline
+	// for the subprocess is exportTimeout - exportDrain, so the whole call —
+	// process, kill and drain — stays inside exportTimeout.
+	exportDrain = time.Second
 )
 
 var (
@@ -66,13 +66,17 @@ func export(def *clis.Definition, id string) (string, error) {
 	if _, err := exec.LookPath(argv[0]); err != nil {
 		return "", fmt.Errorf("%s is not on PATH; install it to locate %s chats", argv[0], def.Name)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), exportTimeout)
+	// The whole export, pipe draining included, is bounded by exportTimeout:
+	// the subprocess gets exportTimeout - exportDrain and the rest is how
+	// long its output may take to drain after the deadline kills the group.
+	deadline := time.Now().Add(exportTimeout)
+	ctx, cancel := context.WithDeadline(context.Background(), deadline.Add(-exportDrain))
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	// The exporter runs in its own process group so a descendant cannot
 	// outlive the deadline.
 	proc.Isolate(cmd)
-	cmd.WaitDelay = exportWaitDelay
+	cmd.WaitDelay = exportTimeout // only bounds an abandoned wait; the deadline governs
 	out := &boundedBuffer{limit: exportMaxBytes}
 	cmd.Stdout = out
 	cmd.Stderr = io.Discard // may echo the id; never printed raw
@@ -86,11 +90,14 @@ func export(def *clis.Definition, id string) (string, error) {
 	case err = <-waitDone:
 	case <-ctx.Done():
 		// Kill the whole group even when the exporter itself already exited
-		// and left a descendant holding the output pipe: the deadline is
-		// enforced here, not by the child's exit status. The pipe wait that
-		// follows is bounded by WaitDelay.
+		// and left a descendant holding the output pipe, then wait only the
+		// drain slice — a pipe writer outside the group cannot push the call
+		// past exportTimeout.
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		err = <-waitDone
+		select {
+		case err = <-waitDone:
+		case <-time.After(time.Until(deadline)):
+		}
 		if out.overflow {
 			return "", errExportTooLarge
 		}
@@ -136,16 +143,6 @@ func export(def *clis.Definition, id string) (string, error) {
 	return writeExport(dir, id, out.buf.Bytes())
 }
 
-// exportDir is the private per-CLI directory under gig's state home
-// (<state>/gig/chats/<cli>).
-func exportDir(cli string) (string, error) {
-	state, err := config.StateDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(state, "chats", cli), nil
-}
-
 // ensureExportDir creates the export directory chain private (0700 per
 // component) and verifies every gig-owned component: a symlink or a
 // foreign-owned directory anywhere on the chain is refused, so nothing can
@@ -175,9 +172,11 @@ func ensureExportDir(cli string) (string, error) {
 func ensureDirComponent(dir string) error {
 	info, err := os.Lstat(dir)
 	if os.IsNotExist(err) {
-		if err := os.Mkdir(dir, 0o700); err != nil {
-			return err
+		if mkErr := os.Mkdir(dir, 0o700); mkErr != nil && !errors.Is(mkErr, os.ErrExist) {
+			return mkErr
 		}
+		// EEXIST means another exporter won the race; re-inspect what it made
+		// with the same validation.
 		info, err = os.Lstat(dir)
 	}
 	if err != nil {
@@ -234,10 +233,12 @@ func prunePastGrace(dir string, now time.Time) (int, error) {
 		}
 		info, err := e.Info()
 		if err != nil {
-			continue
+			return 0, fmt.Errorf("inspecting %s: %w", name, err)
 		}
 		if now.Sub(info.ModTime()) > exportGrace {
-			_ = os.Remove(filepath.Join(dir, name))
+			if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return 0, fmt.Errorf("removing %s: %w", name, err)
+			}
 			continue
 		}
 		inGrace++

@@ -87,11 +87,31 @@ func CheckToken(id string) error {
 	return nil
 }
 
-// CheckID applies the two guards that stand in front of every path and argv:
-// the hard code floor and the definition's own chat.id grammar.
+// CheckID applies the guards that stand in front of every path and argv: the
+// hard code floor, then the definition's own chat.id grammar when it has one.
+// A definition with no chat facts has no grammar to reject.
 func CheckID(def *clis.Definition, id string) error {
-	if !hardIDFloor.MatchString(id) || !def.ChatIDMatches(id) {
+	if !hardIDFloor.MatchString(id) {
 		return envelope.Usage("invalid chat id for %s: %q", def.Name, id)
+	}
+	if def.Chat != nil && !def.ChatIDMatches(id) {
+		return envelope.Usage("invalid chat id for %s: %q", def.Name, id)
+	}
+	return nil
+}
+
+// CheckLocatorID applies CheckID and, when the definition selects a file
+// reader, that reader's own ported guard — the same checks `chat path` makes,
+// without touching a chat store. Resolution calls it so a widened definition
+// cannot admit an id the reader would refuse.
+func CheckLocatorID(def *clis.Definition, id string) error {
+	if err := CheckID(def, id); err != nil {
+		return err
+	}
+	if def.Chat != nil && def.Chat.Locate != nil && def.Chat.Locate.Reader != "" {
+		if r, ok := fileReaders[def.Chat.Locate.Reader]; ok && !r.ValidID(id) {
+			return envelope.Usage("invalid chat id for %s: %q", def.Name, id)
+		}
 	}
 	return nil
 }
@@ -100,7 +120,7 @@ func CheckID(def *clis.Definition, id string) error {
 // guards — the definition's grammar, then the reader's own — before any
 // filesystem access.
 func Locate(def *clis.Definition, id string) (Path, error) {
-	if err := CheckID(def, id); err != nil {
+	if err := CheckLocatorID(def, id); err != nil {
 		return Path{}, err
 	}
 	if def.Chat == nil || def.Chat.Locate == nil {
@@ -114,9 +134,6 @@ func Locate(def *clis.Definition, id string) (Path, error) {
 		r, ok := fileReaders[def.Chat.Locate.Reader]
 		if !ok {
 			return Path{}, fmt.Errorf("gig cannot locate %s chats (unknown reader %q)", def.Name, def.Chat.Locate.Reader)
-		}
-		if !r.ValidID(id) {
-			return Path{}, envelope.Usage("invalid chat id for %s: %q", def.Name, id)
 		}
 		path, err = r.Locate(readerRoot(def.Chat.Locate.Reader), id)
 	}
@@ -204,7 +221,7 @@ func List(defs []*clis.Definition, cwdFilter string, limit int) ([]Row, bool) {
 		}
 		// Both guards apply to every emitted row, so a widened definition can
 		// never produce a reference the readers themselves would refuse.
-		if id == "" || !c.def.ChatIDMatches(id) || !c.r.ValidID(id) {
+		if id == "" || !hardIDFloor.MatchString(id) || !c.def.ChatIDMatches(id) || !c.r.ValidID(id) {
 			continue
 		}
 		if cwdFilter != "" && (cwd == nil || *cwd != cwdFilter) {
@@ -244,8 +261,8 @@ func scanWithCwd(r fileReader, root, cwdFilter string) []scanItem {
 		dir := filepath.Join(root, "projects", claudeSlug(cwdFilter))
 		var items []scanItem
 		for _, name := range listDir(dir) {
-			if strings.HasSuffix(name, ".jsonl") {
-				items = append(items, scanItem{Path: filepath.Join(dir, name), Header: true})
+			if id, ok := claudeFilenameID(name); ok {
+				items = append(items, scanItem{Path: filepath.Join(dir, name), Header: true, ID: id})
 			}
 		}
 		return items
@@ -440,12 +457,22 @@ func (claudeReader) Scan(root string) []scanItem {
 	for _, proj := range listDir(projects) {
 		dir := filepath.Join(projects, proj)
 		for _, name := range listDir(dir) {
-			if strings.HasSuffix(name, ".jsonl") {
-				items = append(items, scanItem{Path: filepath.Join(dir, name), Header: true})
+			if id, ok := claudeFilenameID(name); ok {
+				items = append(items, scanItem{Path: filepath.Join(dir, name), Header: true, ID: id})
 			}
 		}
 	}
 	return items
+}
+
+// claudeFilenameID accepts a chat filename whose id passes the reader's guard,
+// so a candidate path is never opened for a name the reader would refuse.
+func claudeFilenameID(name string) (string, bool) {
+	id, ok := strings.CutSuffix(name, ".jsonl")
+	if !ok || !hardIDFloor.MatchString(id) || !claudeIDRe.MatchString(id) {
+		return "", false
+	}
+	return id, true
 }
 
 // Describe reads the id from the filename and the cwd from the first record
@@ -651,29 +678,45 @@ func (kimiReader) Locate(root, id string) (string, error) {
 // to enrich rows (its workDir), so a session missing from the index still
 // lists.
 func (kimiReader) Scan(root string) []scanItem {
-	index := map[string]string{} // sessionId -> workDir
-	for _, rec := range kimiIndex(root) {
-		if rec.WorkDir != "" {
-			index[rec.SessionID] = rec.WorkDir
-		}
-	}
 	var items []scanItem
+	seen := map[string]bool{}
+	// Validated index entries come first: their sessionId is authoritative
+	// even when the session directory's basename differs, and they carry a
+	// workDir the tree walk cannot see.
+	for _, rec := range kimiIndex(root) {
+		if !underRoot(root, rec.SessionDir) || !kimiSafeID(rec.SessionID) {
+			continue
+		}
+		path := kimiWire(rec.SessionDir)
+		if !regularFile(path) {
+			continue
+		}
+		var cwd *string
+		if rec.WorkDir != "" {
+			cwd = ptr(rec.WorkDir)
+		}
+		items = append(items, scanItem{Path: path, ID: rec.SessionID, Cwd: cwd})
+		seen[path] = true
+	}
+	// Then the unindexed tree, keyed by its directory name.
 	sessions := filepath.Join(root, "sessions")
 	for _, wdKey := range listDir(sessions) {
 		wdDir := filepath.Join(sessions, wdKey)
 		for _, sid := range listDir(wdDir) {
 			path := kimiWire(filepath.Join(wdDir, sid))
-			if !regularFile(path) {
+			if seen[path] || !kimiSafeID(sid) || !regularFile(path) {
 				continue
 			}
-			var cwd *string
-			if workDir, ok := index[sid]; ok {
-				cwd = ptr(workDir)
-			}
-			items = append(items, scanItem{Path: path, ID: sid, Cwd: cwd})
+			items = append(items, scanItem{Path: path, ID: sid})
 		}
 	}
 	return items
+}
+
+// kimiSafeID is the two guards for a kimi id before any path is built: the
+// hard floor (no leading dash, bounded length) and the token shape.
+func kimiSafeID(id string) bool {
+	return hardIDFloor.MatchString(id) && safeTokenRe.MatchString(id)
 }
 
 type kimiIndexRecord struct {
@@ -733,6 +776,9 @@ func (agyReader) Locate(root, id string) (string, error) {
 func (agyReader) Scan(root string) []scanItem {
 	var items []scanItem
 	for _, name := range listDir(root) {
+		if !hardIDFloor.MatchString(name) || !uuidAnyCaseRe.MatchString(name) {
+			continue
+		}
 		path := filepath.Join(root, name, ".system_generated", "logs", "transcript.jsonl")
 		if regularFile(path) {
 			items = append(items, scanItem{Path: path, ID: name})

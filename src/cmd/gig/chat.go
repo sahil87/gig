@@ -10,6 +10,7 @@ import (
 	"github.com/sahil87/gig/internal/clis"
 	"github.com/sahil87/gig/internal/envelope"
 	"github.com/sahil87/gig/internal/render"
+	"github.com/sahil87/gig/internal/roles"
 	"github.com/sahil87/gig/internal/suggest"
 )
 
@@ -75,10 +76,13 @@ chats, 2 a malformed reference, unknown CLI or invalid id.`,
 			if err != nil {
 				return err
 			}
-			// The structural token check needs no definitions; it runs before
-			// any definition file is read.
+			// The structural checks need no definitions; they run before any
+			// definition file is read.
 			if err := chats.CheckToken(id); err != nil {
 				return err
+			}
+			if !roles.ValidName(cli) {
+				return envelope.Usage("invalid CLI name %q", cli)
 			}
 			defs, err := loadDefinitions()
 			if err != nil {
