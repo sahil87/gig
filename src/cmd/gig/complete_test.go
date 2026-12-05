@@ -121,7 +121,7 @@ func TestComplete_Positions(t *testing.T) {
 		{[]string{"who", "--all", ""}, nil},
 		{[]string{"who", "--cli", "codex", "--model", ""}, []string{"fake-codex", "gpt-5.6-luna", "gpt-5.6-sol", "gpt-6-astra"}},
 		{[]string{"who", "--cli", "codex", "--effort", ""}, []string{"low", "medium", "high", "xhigh"}},
-		{[]string{"start", "-c=codex", "quick", "-e", ""}, []string{"low", "medium", "high", "xhigh"}},
+		{[]string{"start", "-c=codex", "fast", "-e", ""}, []string{"low", "medium", "high", "xhigh"}},
 		{[]string{"run", "-e", ""}, []string{"low", "medium", "high", "xhigh", "max", "tiny"}},
 		{[]string{"who", "--cli=kimi", "--effort", ""}, nil},
 		{[]string{"who", "--cli", "nope", "--effort", ""}, nil},
@@ -172,11 +172,11 @@ func TestComplete_Models(t *testing.T) {
 
 	writeFile(t, m.cacheFile("codex"), oldCodexCache)
 	checkCompletion(t, o, cached, ":4", "who", "-c", "codex", "-m", "")
-	checkCompletion(t, o, cached, ":4", "start", "quick", "--cli=codex", "--model=")
+	checkCompletion(t, o, cached, ":4", "start", "fast", "--cli=codex", "--model=")
 	checkCompletion(t, o, cached, ":4", "run", "-ccodex", "-m", "")
 	checkCompletion(t, o, nil, ":4", "who", "--cli", "nope", "--model", "")
 
-	writeCLI(t, m.home, "mycli", "start: [mycli]\nroles: {worker: {model: opus}, quick: {model: openrouter/moonshotai/kimi-k3.1-pro}}\n")
+	writeCLI(t, m.home, "mycli", "start: [mycli]\nroles: {worker: {model: opus}, fast: {model: openrouter/moonshotai/kimi-k3.1-pro}}\n")
 	allModels := append([]string{"gemini-3.1-pro-high", "gemini-3.6-flash-low", "opus", "sonnet"}, cached...)
 	allModels = append(allModels, "openrouter/moonshotai/kimi-k3.1-pro")
 	checkCompletion(t, o, allModels, ":4", "who", "--model", "")
@@ -223,7 +223,7 @@ func TestComplete_OtherPositions(t *testing.T) {
 	for _, args := range [][]string{
 		{"who", "review", ""},
 		{"start", "worker", ""},
-		{"run", "quick", ""},
+		{"run", "fast", ""},
 		{"clis", "show", "codex", ""},
 		{"models", "codex", ""},
 		{"preset", "show", "codex", ""},
@@ -274,7 +274,7 @@ func TestComplete_AlreadyTypedOverrides(t *testing.T) {
 		{[]string{"who", "-c=codex", "re"}, []string{"review"}},
 		{[]string{"who", "-mopus", "re"}, []string{"review"}},
 		{[]string{"who", "-ehigh", "re"}, []string{"review"}},
-		{[]string{"run", "quick", "-ccodex", ""}, nil},
+		{[]string{"run", "fast", "-ccodex", ""}, nil},
 		{[]string{"-c", "codex", "re"}, []string{"review"}},
 		{[]string{"-ccodex", "re"}, []string{"review"}},
 		{[]string{"--cli=codex", "re"}, []string{"review"}},
@@ -284,7 +284,7 @@ func TestComplete_AlreadyTypedOverrides(t *testing.T) {
 	} {
 		checkCompletion(t, o, tc.want, ":4", tc.args...)
 	}
-	checkCompletion(t, o, nil, ":0", "run", "quick", "--", "-ccodex", "-m", "-p")
+	checkCompletion(t, o, nil, ":0", "run", "fast", "--", "-ccodex", "-m", "-p")
 	checkCompletion(t, o, nil, ":4", "-v", "-")
 	checkCompletionRequest(t, o, "__completeNoDesc",
 		[]string{"--all", "--cli", "-c", "--effort", "-e", "--help", "-h", "--json", "--model", "-m", "--preset", "-p"},
@@ -357,7 +357,7 @@ func TestComplete_SkipsCandidateDelimiters(t *testing.T) {
 roles:
   session: {model: "m-tab\tdescription"}
   worker: {model: "m-lf\nextra"}
-  quick: {model: "m-cr\rextra"}
+  fast: {model: "m-cr\rextra"}
   review: {model: ordinary-model}
 can: {effort: ["e-tab\tdescription", low, "e-lf\nextra", "e-cr\rextra", high]}
 discover: {reader: codex}
@@ -396,7 +396,7 @@ func TestComplete_SkipsCandidatesWithInnerWhitespace(t *testing.T) {
 roles:
   session: {model: "model alpha"}
   worker: {model: ordinary-model}
-  quick: {model: "wide\u2003gap"}
+  fast: {model: "wide\u2003gap"}
 can: {effort: ["normal speed", high, "no\u00a0break"]}
 discover: {reader: codex}
 `)

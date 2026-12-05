@@ -13,10 +13,10 @@ A role is a name for a job an agent does. The resolver turns a role plus optiona
 ## Requirements
 
 ### Requirement: Shipped roles
-gig SHALL ship five roles in this order: `session` (who you talk to), `orchestrator` (who coordinates the work), `worker` (who does the work), `review` (who checks the work), `quick` (who does the small stuff). `orchestrator` is a kind of session. `review` and `quick` are kinds of worker. gig assigns the roles meaning only for resolution. Roles have no configurable parent field or strength scale. Tools may register further roles ([role-registration](/resolution/role-registration.md)). A role is *known* when it is shipped or registered by at least one tool. Role, CLI, preset, tool and hook names share one rule, `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$` (`roles.ValidName`).
+gig SHALL ship five roles in this order: `session` (who you talk to), `orchestrator` (who coordinates the work), `worker` (who does the work), `review` (who checks the work), `fast` (who does the small stuff). `orchestrator` is a kind of session. `review` and `fast` are kinds of worker. gig assigns the roles meaning only for resolution. Roles have no configurable parent field or strength scale. Tools may register further roles ([role-registration](/resolution/role-registration.md)). A role is *known* when it is shipped or registered by at least one tool. Role, CLI, preset, tool and hook names share one rule, `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$` (`roles.ValidName`).
 
 ### Requirement: Unknown roles
-`who`, `start` and `run` validate the role name before loading the lookup context. After loading, they SHALL refuse a well-formed unknown role that is a [near miss](/cli/commands.md#requirement-near-miss-suggestions) of a known role with exit 2 and `unknown role "<typed>"; did you mean "<known>"?`. Candidates are `orchestrator`, `quick`, `review`, `session` and `worker` in that order, followed by registered names alphabetically. The check runs before the resolver selects a preset or starts a context hook.
+`who`, `start` and `run` validate the role name before loading the lookup context. After loading, they SHALL refuse a well-formed unknown role that is a [near miss](/cli/commands.md#requirement-near-miss-suggestions) of a known role with exit 2 and `unknown role "<typed>"; did you mean "<known>"?`. Candidates are `fast`, `orchestrator`, `review`, `session` and `worker` in that order, followed by registered names alphabetically. The check runs before the resolver selects a preset or starts a context hook.
 
 Every other well-formed unknown role passed to `gig who`, `gig start` or `gig run` reaches the resolver and uses worker fallbacks, as registered names do. The resolver warns `role "<R>" is not registered; resolving it as a worker` (stderr as `warning: …`, and in `warnings`) and reports `registered: false`. Known roles resolve directly and report `registered: true` without an unknown-role warning.
 
@@ -57,7 +57,7 @@ Step 2 SHALL pick the first of: `--preset P`; the preset a context hook names ([
 Step 3 SHALL flatten the selected preset through `extends` (child over parent, per field) and read only the flattened result. The decision's preset is the selected preset's name.
 
 ### Requirement: CLI selection
-For role `R`, the CLI is the first available value in this order: `--cli`, the flattened preset's `roles.R.cli`, the flattened preset's CLI for the fallback role, `claude`. The fallback is `session` for `orchestrator` and `worker` for `review`, `quick`, registered names and unknown names. For `session` and `worker`, only the role's own assignment is checked. The same rule supplies the fallback role for definition defaults.
+For role `R`, the CLI is the first available value in this order: `--cli`, the flattened preset's `roles.R.cli`, the flattened preset's CLI for the fallback role, `claude`. The fallback is `session` for `orchestrator` and `worker` for `review`, `fast`, registered names and unknown names. For `session` and `worker`, only the role's own assignment is checked. The same rule supplies the fallback role for definition defaults.
 
 A CLI with no valid definition is an operational error (exit 1). The message is `unknown CLI "C" (known: <sorted names>)`, with `; its definition <path> is invalid and was skipped` appended when an invalid user file is why it is missing.
 
@@ -89,12 +89,12 @@ On the default preset (`claude`):
 | `gig who orchestrator` | claude | sonnet | medium |
 | `gig who worker` | claude | sonnet | high |
 | `gig who review` | claude | opus | high |
-| `gig who quick` | claude | sonnet | medium |
+| `gig who fast` | claude | sonnet | medium |
 | `gig who session --cli codex` | codex | gpt-6-astra | high |
 | `gig who orchestrator --cli codex` | codex | gpt-6-astra | medium |
 | `gig who worker --cli codex` | codex | gpt-6-astra | high |
 | `gig who review --cli codex` | codex | gpt-5.6-sol | xhigh |
-| `gig who quick --cli codex` | codex | gpt-5.6-luna | low |
+| `gig who fast --cli codex` | codex | gpt-5.6-luna | low |
 
 #### Scenario: Definition with only a session entry
 - **GIVEN** a user definition `custom` with only `roles.session: { model: s, effort: low }` and a preset `pin` that extends `claude` and sets the session model to `haiku`
@@ -104,7 +104,7 @@ On the default preset (`claude`):
 #### Scenario: Definition with only a worker entry
 - **GIVEN** a user definition with only `roles.worker: { model: w, effort: low }`
 - **WHEN** the five shipped roles are resolved against it without preset model or effort pins
-- **THEN** `worker`, `review` and `quick` resolve `w` and `low`, while `session` and `orchestrator` resolve an empty model and effort
+- **THEN** `worker`, `review` and `fast` resolve `w` and `low`, while `session` and `orchestrator` resolve an empty model and effort
 
 ### Requirement: Effort override warnings
 For a non-empty `--effort`, the resolver SHALL check the resolved CLI's definition alone.
@@ -141,8 +141,14 @@ The config root SHALL be `$HOME/.config/gig`. `$XDG_CONFIG_HOME` is never read a
 ### `orchestrator` is a shipped role that follows `session`
 **Decision**: A coordinating chat has its own shipped role. It follows the session's CLI by default and can use separate model and effort defaults from that CLI's definition.
 **Why**: Coordination needs a lower-cost default than the general-purpose session. Following the session's CLI keeps the chat on the same tool when a preset moves implementation to a different CLI.
-**Rejected**: `worker` uses implementation settings, and a registered role follows the worker's CLI by default. Sharing `quick` would couple the chat's settings to unattended runs.
+**Rejected**: `worker` uses implementation settings, and a registered role follows the worker's CLI by default. Sharing `fast` would couple the chat's settings to unattended runs.
 *Introduced by*: 261203-tuht-ship-orchestrator-role
+
+### The small-stuff role is `fast`, with one name only
+**Decision**: The fifth shipped role is `fast`. No other spelling resolves to it: `quick` is an ordinary unknown name (`gig quick` is an unknown command; `gig who quick` takes the worker fallback with a warning), and gig carries no alias or preset migration.
+**Why**: `fast` is fab's name for the role, so the toolkit keeps one vocabulary. gig, fab-kit and hexokit release together, so no consumer needs a transition.
+**Rejected**: Accepting `quick` as an alias of `fast`, which would keep two vocabularies for one role.
+*Introduced by*: 261204-x6iy-rename-quick-role-fast
 
 ### The shipped `claude` preset is the only built-in
 **Decision**: No assignment is hard-coded in the resolver; when no source names a preset, the shipped `claude` preset is read like any other.

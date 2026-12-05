@@ -24,7 +24,7 @@ func TestHereFrame(t *testing.T) {
 		"",
 		"   ROLE      CLI      MODEL   EFFORT",
 		" > session   claude   opus    high",
-		"   quick     kimi     -       -",
+		"   fast      kimi     -       -",
 		"",
 		" preset   claude   hook test (workspace)",
 		" typed    gig session",
@@ -286,8 +286,8 @@ func TestWideSymbolsAlignInTheTable(t *testing.T) {
 	if want := " > session   claude   cup\u2615   high"; frame[5] != want {
 		t.Errorf("session row = %q, want %q", frame[5], want)
 	}
-	if want := "   quick     kimi     abcde   -"; frame[6] != want {
-		t.Errorf("quick row = %q, want %q", frame[6], want)
+	if want := "   fast      kimi     abcde   -"; frame[6] != want {
+		t.Errorf("fast row = %q, want %q", frame[6], want)
 	}
 }
 
@@ -381,7 +381,7 @@ func longRows(origin resolve.Origin) []Row {
 			Command: resolve.Command{Start: []string{n.cli, "--model", n.model, "--effort", "high"}},
 			Origin:  origin,
 		}},
-		{Decision: resolve.Decision{Role: "quick", Preset: n.preset, CLI: n.cli, Origin: origin,
+		{Decision: resolve.Decision{Role: "fast", Preset: n.preset, CLI: n.cli, Origin: origin,
 			Command: resolve.Command{Start: []string{n.cli}}}},
 	}
 }
@@ -421,7 +421,7 @@ func TestRequiredFieldsSurviveLongNamesAtTheMinimumWidth(t *testing.T) {
 					}
 					wantLine(t, frame, 4, "ROLE", "CLI", "MODEL", "EFFORT")
 					wantLine(t, frame, 5, "> rrr", "ccc", "vendor/", "high")
-					wantLine(t, frame, 6, "quick", "ccc", "-")
+					wantLine(t, frame, 6, "fast", "ccc", "-")
 					wantLine(t, frame, 8, " preset   ppp", source)
 					// The typed command wraps with continuations but keeps every argument.
 					wantLine(t, frame, 9, " typed    gig")

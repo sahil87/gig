@@ -36,7 +36,7 @@ A role SHALL be known when it is shipped or registered by at least one tool. A r
 
 - A lookup of a known role reports `registered: true` and no unknown-role warning; the `who` role row reads `shipped` or `registered`.
 - For `who`, `start` and `run`, an unknown name that is a near miss of any known role is a usage error (exit 2). Other unknown roles take the worker fallback with a warning and `registered: false`. See [unknown roles](/resolution/roles-and-resolver.md#requirement-unknown-roles).
-- A preset write accepts known role keys. For an unknown role it exits 1 and writes nothing. The diagnostic lists `session, orchestrator, worker, review, quick` followed by any registered names in alphabetical order. Read-time preset loading stays structural.
+- A preset write accepts known role keys. For an unknown role it exits 1 and writes nothing. The diagnostic lists `session, orchestrator, worker, review, fast` followed by any registered names in alphabetical order. Read-time preset loading stays structural.
 
 #### Scenario: A preset can assign a registered role
 - **GIVEN** no registrations
@@ -57,7 +57,7 @@ The role list SHALL hold one entry per role. Shipped roles appear first, each wi
 | `orchestrator` | who coordinates the work |
 | `worker` | who does the work |
 | `review` | who checks the work |
-| `quick` | who does the small stuff |
+| `fast` | who does the small stuff |
 
 Registered roles follow in alphabetical order, with `by` listing the owning tools in alphabetical order. A registered role's `about` is the first non-empty `about` among its owners in that order, or `""` when none. A role registered by several tools appears once.
 

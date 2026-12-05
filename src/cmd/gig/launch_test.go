@@ -229,7 +229,7 @@ func TestStart_OverridesMatchWho(t *testing.T) {
 	cases := [][]string{
 		{"worker", "--cli", "codex", "--model", "m1", "--effort", "low"},
 		{"review", "--preset", "claude-codex"},
-		{"quick", "--model", "sonnet", "--effort", "low"},
+		{"fast", "--model", "sonnet", "--effort", "low"},
 		{"--effort", "max"},
 		{"worker", "--cli", "claude", "--model", "haiku"},
 	}
@@ -315,7 +315,7 @@ func TestRun_PromptModes(t *testing.T) {
 			f.cli(c.name, c.prompt, "")
 			o := f.opts("GIG_FAKE_EXIT=7")
 			o.stdin = "do it\n"
-			r := runEnv(t, o, "run", "quick", "--cli", c.name, "--", "--x")
+			r := runEnv(t, o, "run", "fast", "--cli", c.name, "--", "--x")
 			if r.exit != 7 {
 				t.Errorf("exit = %d, want the agent's 7", r.exit)
 			}
@@ -344,7 +344,7 @@ func TestRun_PromptArgument(t *testing.T) {
 					f.cli("fake", mode, "")
 					o := f.opts("GIG_FAKE_EXIT=7")
 					o.stdinFile = openPipe(t)
-					r := runEnv(t, o, "run", "quick", prompt.text, "--cli", "fake", "--", "--flag")
+					r := runEnv(t, o, "run", "fast", prompt.text, "--cli", "fake", "--", "--flag")
 					if r != (result{stdout: "out", stderr: "err", exit: 7}) {
 						t.Fatalf("gig run = %+v, want the agent's output and exit 7", r)
 					}
@@ -384,7 +384,7 @@ exit 7
 		t.Fatal(err)
 	}
 	started := time.Now()
-	got := runEnv(t, f.opts(), "run", "quick", strings.Repeat("x", 96_000), "--cli", "fake", "--json")
+	got := runEnv(t, f.opts(), "run", "fast", strings.Repeat("x", 96_000), "--cli", "fake", "--json")
 	if got != (result{stdout: "out", stderr: "err", exit: 7}) {
 		t.Errorf("gig run = %+v, want the agent's output and exit 7", got)
 	}
@@ -409,7 +409,7 @@ func TestRun_RedirectedStdin(t *testing.T) {
 			defer stdin.Close()
 			o := f.opts()
 			o.stdinFile = stdin
-			if r := runEnv(t, o, "run", "quick", "--cli", "fake"); r != (result{stdout: "out", stderr: "err"}) {
+			if r := runEnv(t, o, "run", "fast", "--cli", "fake"); r != (result{stdout: "out", stderr: "err"}) {
 				t.Fatalf("gig run = %+v, want the agent's output and exit 0", r)
 			}
 			f.wantArgv("--run", strings.TrimSuffix(input.contents, "\n"))
@@ -428,7 +428,7 @@ func TestRun_PromptArgumentFailsBeforeDelivery(t *testing.T) {
 		code, message string
 	}{
 		{"near miss", []string{"sesion", "x"}, 2, "usage", `unknown role "sesion"; did you mean "session"?`},
-		{"no run", []string{"quick", "x", "--cli", "nohead"}, 1, "operational", `CLI "nohead" cannot run headless (its definition has no run command)`},
+		{"no run", []string{"fast", "x", "--cli", "nohead"}, 1, "operational", `CLI "nohead" cannot run headless (its definition has no run command)`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFake(t)
@@ -724,7 +724,7 @@ func TestStartRun_JSONLeavesTheAgentAlone(t *testing.T) {
 	f.cli("fake", "", "")
 	for _, cmd := range []string{"start", "run"} {
 		t.Run(cmd, func(t *testing.T) {
-			r := runEnv(t, f.opts("GIG_FAKE_EXIT=4"), cmd, "quick", "--cli", "fake", "--json")
+			r := runEnv(t, f.opts("GIG_FAKE_EXIT=4"), cmd, "fast", "--cli", "fake", "--json")
 			if r.exit != 4 || r.stdout != "out" || strings.Contains(r.stderr, "gig:") {
 				t.Errorf("exit %d, stdout %q, stderr %q; want the agent's 4, out, no gig: line", r.exit, r.stdout, r.stderr)
 			}
@@ -774,7 +774,7 @@ func TestStartRun_UsageErrors(t *testing.T) {
 		{"worker", "--bogus", "--", "x"},
 	}
 	for _, cmd := range []string{"start", "run"} {
-		tooMany := []string{"quick", "a"}
+		tooMany := []string{"fast", "a"}
 		if cmd == "run" {
 			tooMany = append(tooMany, "b")
 		}
@@ -800,9 +800,9 @@ func TestStartRun_PositionalLimits(t *testing.T) {
 	f.agent("claude")
 	o := f.opts()
 	o.stdinFile = openPipe(t)
-	assertNameError(t, runEnv(t, o, "run", "quick", "a", "b"), 2, "",
+	assertNameError(t, runEnv(t, o, "run", "fast", "a", "b"), 2, "",
 		"accepts at most 2 arg(s) before --, received 3")
-	for _, args := range [][]string{{"start", "quick", "a"}, {"quick", "a"}} {
+	for _, args := range [][]string{{"start", "fast", "a"}, {"fast", "a"}} {
 		assertNameError(t, runEnv(t, o, args...), 2, "", "accepts at most 1 arg(s) before --, received 2")
 	}
 	assertNameError(t, runEnv(t, o, "run", "do it"), 2, "", `invalid role name "do it" (`+nameRule+")")

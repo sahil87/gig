@@ -41,7 +41,7 @@ func TestResolve_BuiltinAssignment(t *testing.T) {
 		{"session", "claude", "opus", "high", Flags{}},
 		{"worker", "claude", "sonnet", "high", Flags{}},
 		{"review", "claude", "opus", "high", Flags{}},
-		{"quick", "claude", "sonnet", "medium", Flags{}},
+		{"fast", "claude", "sonnet", "medium", Flags{}},
 		{"foo", "claude", "sonnet", "high", Flags{}},
 		{"review", "codex", "gpt-5.6-sol", "xhigh", Flags{CLI: "codex"}},
 		{"review", "claude", "m", "e", Flags{Model: "m", Effort: "e"}},
@@ -231,7 +231,7 @@ func TestResolve_PresetModelComesFromTheRoleOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for role, want := range map[string]string{"worker": "haiku", "review": "opus", "quick": "sonnet"} {
+	for role, want := range map[string]string{"worker": "haiku", "review": "opus", "fast": "sonnet"} {
 		out, err := Resolve(role, Flags{Preset: "pin"}, defs(t), ps, "/x", Deps{})
 		if err != nil {
 			t.Fatal(err)

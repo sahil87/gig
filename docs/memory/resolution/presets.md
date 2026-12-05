@@ -16,7 +16,7 @@ A preset assigns an agent CLI, model and effort to roles. It is the only configu
 A preset SHALL be a YAML document with exactly the keys `description` (string), `extends` (one preset name) and `roles` (map of role name to `{cli?, model?, effort?}`, every field optional). Decoding is strict: an unknown key or a wrong type is invalid. Preset names, role names and the `extends` target follow `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$` (`roles.ValidName`).
 
 ```yaml
-description: Session and orchestrator on Claude Code; worker, review and quick on Codex
+description: Session and orchestrator on Claude Code; worker, review and fast on Codex
 extends: claude
 roles:
   worker: { cli: codex }
@@ -36,18 +36,18 @@ Four presets SHALL be embedded in the binary (`src/internal/presets/shipped/*.ya
 | `claude-codex` | `extends: claude`, `roles: { worker: { cli: codex } }` |
 | `claude-kimi` | `extends: claude`, `roles: { worker: { cli: kimi } }` |
 
-The hybrid preset descriptions are `Session and orchestrator on Claude Code; worker, review and quick on Codex` and `Session and orchestrator on Claude Code; worker, review and quick on Kimi`.
+The hybrid preset descriptions are `Session and orchestrator on Claude Code; worker, review and fast on Codex` and `Session and orchestrator on Claude Code; worker, review and fast on Kimi`.
 
 These are the five shipped roles' values with no flags.
 
-| Preset | session | orchestrator | worker | review | quick |
+| Preset | session | orchestrator | worker | review | fast |
 |---|---|---|---|---|---|
 | `claude` | claude opus/high | claude sonnet/medium | claude sonnet/high | claude opus/high | claude sonnet/medium |
 | `codex` | codex gpt-6-astra/high | codex gpt-6-astra/medium | codex gpt-6-astra/high | codex gpt-5.6-sol/xhigh | codex gpt-5.6-luna/low |
 | `claude-codex` | claude opus/high | claude sonnet/medium | codex gpt-6-astra/high | codex gpt-5.6-sol/xhigh | codex gpt-5.6-luna/low |
 | `claude-kimi` | claude opus/high | claude sonnet/medium | kimi, no model or effort | kimi, no model or effort | kimi, no model or effort |
 
-The shipped presets assign CLIs to `session` and `worker`. `orchestrator` follows the session's CLI, while `review` and `quick` follow the worker's CLI. The CLI definition supplies model and effort defaults for the requested role.
+The shipped presets assign CLIs to `session` and `worker`. `orchestrator` follows the session's CLI, while `review` and `fast` follow the worker's CLI. The CLI definition supplies model and effort defaults for the requested role.
 
 `presets.Default` names `claude`, the built-in fallback. Every `gig preset ls --json` row SHALL carry a `builtin` boolean that is true only for the preset named by `presets.Default`. The `default` boolean independently marks the preset selected in `config.yaml`. Both can be true on the same row. See [preset results](/cli/json-envelope.md#requirement-gig-preset-results).
 
@@ -101,7 +101,7 @@ Every preset write (`put`, `set`, `unset`, `cp`, `mv`) and `put --check` SHALL v
 
 1. Malformed input is a usage error (exit 2): a bad preset, role or `extends` name; a `model` that spans lines or exceeds 128 characters.
 2. The name is not a shipped name (exit 1).
-3. Every role key is a known role, shipped or registered by a tool (exit 1). For an unknown role, the diagnostic is `roles.<r>: "<r>" is not a known role (known: session, orchestrator, worker, review, quick)` with any registered names appended to the list in alphabetical order. See [role-registration](/resolution/role-registration.md).
+3. Every role key is a known role, shipped or registered by a tool (exit 1). For an unknown role, the diagnostic is `roles.<r>: "<r>" is not a known role (known: session, orchestrator, worker, review, fast)` with any registered names appended to the list in alphabetical order. See [role-registration](/resolution/role-registration.md).
 4. Every `cli` has a definition (exit 1).
 5. `extends` names an existing user or shipped preset (exit 1). A preset defined only in a repo's `gig.yaml` is refused with `preset "x" is defined only in <path>; user presets can extend only user or shipped presets`.
 6. The chain has no cycle and is at most 5 long, and so are the chains of the existing user presets that extend the one written (exit 1): `preset "d" would become unusable: …`.

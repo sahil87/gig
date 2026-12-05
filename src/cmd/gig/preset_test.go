@@ -263,8 +263,8 @@ func TestPresetLs_HumanColumns(t *testing.T) {
 	r := runEnv(t, m.opts(), "preset", "ls")
 	const want = `NAME           SOURCE    DEFAULT   DESCRIPTION
 claude         shipped             Claude Code for session and worker; the built-in default
-claude-codex   shipped             Session and orchestrator on Claude Code; worker, review and quick on Codex
-claude-kimi    shipped             Session and orchestrator on Claude Code; worker, review and quick on Kimi
+claude-codex   shipped             Session and orchestrator on Claude Code; worker, review and fast on Codex
+claude-kimi    shipped             Session and orchestrator on Claude Code; worker, review and fast on Kimi
 codex          shipped   *         OpenAI Codex for session and worker
 `
 	if r.exit != 0 || r.stderr != "" || r.stdout != want {
@@ -283,13 +283,13 @@ func TestPresetShow_JSON(t *testing.T) {
 	e := showJSON(t, opts{}, "claude-codex")
 	want := presetEntry{
 		Name: "claude-codex", Source: "shipped", Default: false, Extends: "claude",
-		Description: "Session and orchestrator on Claude Code; worker, review and quick on Codex",
+		Description: "Session and orchestrator on Claude Code; worker, review and fast on Codex",
 		Roles:       map[string]map[string]string{"worker": {"cli": "codex"}},
 	}
 	if !reflect.DeepEqual(e, want) {
 		t.Errorf("show claude-codex = %+v", e)
 	}
-	if e := showJSON(t, opts{}, "claude-kimi"); e.Description != "Session and orchestrator on Claude Code; worker, review and quick on Kimi" {
+	if e := showJSON(t, opts{}, "claude-kimi"); e.Description != "Session and orchestrator on Claude Code; worker, review and fast on Kimi" {
 		t.Errorf("show claude-kimi description = %q", e.Description)
 	}
 
@@ -493,7 +493,7 @@ func TestPresetPut_CreatesAndReplaces(t *testing.T) {
 
 func TestPresetPut_StableKeyOrder(t *testing.T) {
 	home := t.TempDir()
-	stdin := `{"roles":{"quick":{"effort":"low","model":"mq","cli":"codex"},"zeta":{"cli":"codex"},"session":{"cli":"claude"},` +
+	stdin := `{"roles":{"fast":{"effort":"low","model":"mq","cli":"codex"},"zeta":{"cli":"codex"},"session":{"cli":"claude"},` +
 		`"review":{"cli":"codex"},"worker":{"effort":"high","cli":"codex","model":"m"}},` +
 		`"extends":"claude","description":"d"}`
 	r := runEnv(t, opts{home: home, stdin: stdin}, "preset", "put", "ordered")
@@ -515,7 +515,7 @@ roles:
     effort: high
   review:
     cli: codex
-  quick:
+  fast:
     cli: codex
     model: mq
     effort: low

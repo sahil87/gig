@@ -19,7 +19,7 @@ func TestValidName(t *testing.T) {
 }
 
 func TestIsShipped(t *testing.T) {
-	for _, r := range []string{"session", "orchestrator", "worker", "review", "quick"} {
+	for _, r := range []string{"session", "orchestrator", "worker", "review", "fast"} {
 		if !IsShipped(r) {
 			t.Errorf("IsShipped(%q) = false", r)
 		}

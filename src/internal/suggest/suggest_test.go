@@ -8,12 +8,12 @@ func TestDistance(t *testing.T) {
 		want int
 	}{
 		{"", "", 0},
-		{"quick", "quick", 0},
+		{"fast", "fast", 0},
 		{"sesion", "session", 1},
 		{"session", "sesion", 1},
-		{"quack", "quick", 1},
-		{"quikc", "quick", 1},
-		{"quibs", "quick", 2},
+		{"last", "fast", 1},
+		{"fsat", "fast", 1},
+		{"fxsty", "fast", 2},
 		{"workrs", "worker", 2},
 		{"Session", "session", 1},
 		{"a界", "界a", 1},
@@ -36,17 +36,17 @@ func TestNearest(t *testing.T) {
 		candidates  []string
 		want        string
 	}{
-		{"five characters", "quibs", []string{"quick"}, ""},
+		{"five characters", "fxsty", []string{"fast"}, ""},
 		{"six characters", "workrs", []string{"worker"}, "worker"},
 		{"five runes", "界uibs", []string{"界uick"}, ""},
-		{"transposition", "quikc", []string{"quick"}, "quick"},
+		{"transposition", "fsat", []string{"fast"}, "fast"},
 		{"overlapping edits", "sessni", []string{"session"}, "session"},
 		{"case difference", "Session", []string{"session"}, "session"},
 		{"tie keeps first", "cat", []string{"cut", "bat"}, "cut"},
 		{"closer candidate wins", "sesion", []string{"sessions", "session"}, "session"},
-		{"equal ignored", "quick", []string{"quick"}, ""},
-		{"empty candidates", "quick", nil, ""},
-		{"far name", "triage", []string{"quick", "review", "session", "worker"}, ""},
+		{"equal ignored", "fast", []string{"fast"}, ""},
+		{"empty candidates", "fast", nil, ""},
+		{"far name", "triage", []string{"fast", "review", "session", "worker"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, ok := Nearest(tc.typed, tc.candidates)

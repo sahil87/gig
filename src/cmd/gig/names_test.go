@@ -79,7 +79,7 @@ func TestNearMissRoleIsCaseSensitive(t *testing.T) {
 }
 
 func TestFarUnknownRolesResolveAsWorker(t *testing.T) {
-	for _, name := range []string{"triage", "quibs"} {
+	for _, name := range []string{"triage", "quibs", "quick"} {
 		t.Run(name, func(t *testing.T) {
 			env, r := whoJSON(t, opts{}, name)
 			worker, _ := whoJSON(t, opts{}, "worker")
@@ -97,7 +97,7 @@ func TestFarUnknownRolesResolveAsWorker(t *testing.T) {
 }
 
 func TestNearMissRoleThreshold(t *testing.T) {
-	assertNameError(t, run(t, "who", "quikc"), 2, "", `unknown role "quikc"; did you mean "quick"?`)
+	assertNameError(t, run(t, "who", "fsat"), 2, "", `unknown role "fsat"; did you mean "fast"?`)
 	assertNameError(t, run(t, "who", "workrs"), 2, "", `unknown role "workrs"; did you mean "worker"?`)
 }
 
@@ -135,6 +135,8 @@ func TestCommandNameSuggestions(t *testing.T) {
 		{[]string{"wh", "--json"}, "usage", wh},
 		{[]string{"wh", "--cli", "x"}, "", wh},
 		{[]string{"bogus"}, "", `unknown command "bogus" for "gig"`},
+		{[]string{"quick"}, "", `unknown command "quick" for "gig"`},
+		{[]string{"quick", "--json"}, "usage", `unknown command "quick" for "gig"`},
 		{[]string{"sesion"}, "", session},
 		{[]string{"sesion", "--json"}, "usage", session},
 		{[]string{"help-dum"}, "", `unknown command "help-dum" for "gig"`},

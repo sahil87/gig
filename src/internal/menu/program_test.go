@@ -88,11 +88,11 @@ func TestProgramMapsKeysToActions(t *testing.T) {
 		keys []tea.KeyPressMsg
 		want string
 	}{
-		{"down", []tea.KeyPressMsg{key(tea.KeyDown)}, "> quick"},
-		{"up wraps", []tea.KeyPressMsg{key(tea.KeyUp)}, "> quick"},
-		{"j", []tea.KeyPressMsg{text('j')}, "> quick"},
-		{"k", []tea.KeyPressMsg{text('k')}, "> quick"},
-		{"row number", []tea.KeyPressMsg{text('2')}, "> quick"},
+		{"down", []tea.KeyPressMsg{key(tea.KeyDown)}, "> fast"},
+		{"up wraps", []tea.KeyPressMsg{key(tea.KeyUp)}, "> fast"},
+		{"j", []tea.KeyPressMsg{text('j')}, "> fast"},
+		{"k", []tea.KeyPressMsg{text('k')}, "> fast"},
+		{"row number", []tea.KeyPressMsg{text('2')}, "> fast"},
 		{"right", []tea.KeyPressMsg{key(tea.KeyRight)}, "[claude•]"},
 		{"l", []tea.KeyPressMsg{text('l')}, "[claude•]"},
 		{"left wraps", []tea.KeyPressMsg{key(tea.KeyLeft)}, "[claude•]"},

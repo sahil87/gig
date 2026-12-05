@@ -49,7 +49,7 @@ Resolution rules are in [roles-and-resolver](/resolution/roles-and-resolver.md);
 - **THEN** exit 1 with `gig: unknown CLI "nope" (known: agy, claude, codex, kimi)` on stderr and empty stdout
 
 ### Requirement: `gig who --all [--preset P] [--json]`
-`gig who --all` SHALL resolve every known role in registry order. The shipped roles appear first (`session`, `orchestrator`, `worker`, `review`, `quick`), followed by registered roles sorted by name. Each decision follows the same lookup as `gig who <role>` for the same inputs. The command loads the lookup context and hook set once and resolves roles in sequence. Each role gets its own hook lookup. A non-empty preset override skips hook execution. Both `--preset=` and `-p=` use normal preset selection, as in a single-role lookup. See [context-hooks](/resolution/context-hooks.md).
+`gig who --all` SHALL resolve every known role in registry order. The shipped roles appear first (`session`, `orchestrator`, `worker`, `review`, `fast`), followed by registered roles sorted by name. Each decision follows the same lookup as `gig who <role>` for the same inputs. The command loads the lookup context and hook set once and resolves roles in sequence. Each role gets its own hook lookup. A non-empty preset override skips hook execution. Both `--preset=` and `-p=` use normal preset selection, as in a single-role lookup. See [context-hooks](/resolution/context-hooks.md).
 
 `--all` has no shorthand and accepts `--preset` (`-p`) and `--json` as its only lookup options. A positional role or the presence of `--cli` (`-c`), `--model` (`-m`) or `--effort` (`-e`) with `--all` is a usage error (exit 2), including when one of those flags has an empty value. The message is `gig: --all cannot be combined with a role, --cli, --model or --effort`. With `--json`, this error also produces a schema-1 error envelope with code `usage` on stdout.
 
@@ -133,7 +133,7 @@ With `--json` before `--`, a gig failure before the agent starts (usage error, u
 
 #### Scenario: Prompt in flag mode
 - **GIVEN** a user definition whose `prompt` is `flag:-p`, whose agent prints `out` and exits 7
-- **WHEN** `printf 'do it\n' | gig run quick --cli <that> -- --x` runs
+- **WHEN** `printf 'do it\n' | gig run fast --cli <that> -- --x` runs
 - **THEN** the agent's arguments end `--x -p "do it"`, gig's stdout is `out`, and gig exits 7 with no `gig:` line
 
 #### Scenario: Unset env reference
@@ -297,7 +297,7 @@ After the summary the command prints one line on stderr, `gig models <cli> lists
 **`rm`**: deletes the file. A hook that does not exist is exit 1, `hook "<name>" does not exist`. Prints `removed hook "<name>"`; JSON `result` is `{name, removed: true}`.
 
 ### Requirement: `gig role`
-`gig role` is a group with three subcommands. Bare `gig role` prints help listing the five shipped roles in order (`session`, `orchestrator`, `worker`, `review`, `quick`) and explains how tools register more. Every subcommand accepts `--json`, with the same envelope rules as `gig hook`. Registrations are in `~/.config/gig/roles.d/<tool>.yaml` ([role-registration](/resolution/role-registration.md)).
+`gig role` is a group with three subcommands. Bare `gig role` prints help listing the five shipped roles in order (`session`, `orchestrator`, `worker`, `review`, `fast`) and explains how tools register more. Every subcommand accepts `--json`, with the same envelope rules as `gig hook`. Registrations are in `~/.config/gig/roles.d/<tool>.yaml` ([role-registration](/resolution/role-registration.md)).
 
 | Command | Does | Exit codes |
 |---|---|---|
@@ -365,7 +365,7 @@ The scripts from `gig completion <shell>` ask Cobra's hidden `gig __complete <wo
 | `role rm <name>` | Registered role names, sorted, with shipped roles excluded. |
 | Positional after `doctor` | No candidates, with file completion suppressed (`:4`). |
 
-Registry order is `session`, `orchestrator`, `worker`, `review`, `quick`, then registered roles by name. The two root positions that offer shorthand roles exclude every name reserved by a command or alias. Both `--model` and `--effort` use the parsed `--cli` or `-c` override wherever it appears among the words already typed. An unknown CLI yields no candidates. An absent or empty override visits every CLI in name order and keeps each model ID or effort at its first appearance.
+Registry order is `session`, `orchestrator`, `worker`, `review`, `fast`, then registered roles by name. The two root positions that offer shorthand roles exclude every name reserved by a command or alias. Both `--model` and `--effort` use the parsed `--cli` or `-c` override wherever it appears among the words already typed. An unknown CLI yields no candidates. An absent or empty override visits every CLI in name order and keeps each model ID or effort at its first appearance.
 
 Gig SHALL offer bare names that start with the typed prefix. Cobra supplies its own command descriptions at the root and handles the attached `--flag=` spelling. Both request commands use the same filter for gig's candidates. A name must be non-empty and consist only of ASCII letters, digits and `. _ - / : @ + = , [ ]`. Names outside that set are entered manually with shell quoting.
 
@@ -384,7 +384,7 @@ Command help puts a short summary first and usage examples after the flags (the 
 
 `gig who`, `start` and `run` help list `-p, --preset`, `-c, --cli`, `-m, --model` and `-e, --effort`, show at least one short-flag example each, and describe the lookup order, hook included. Their shared role paragraph describes the near-miss threshold, the exit 2 suggestion and the worker fallback with a warning for other unknown roles. The shared help explains effort passthrough and the warning when a CLI takes no effort. Both that help and the `--effort` flag description say that unlisted values warn only if the CLI lists effort levels. The flag description marks the override `(not saved)`. `gig start` and `gig run` help state the default role, that the lookup is `gig who`'s, the `--` passthrough, the exit codes, and that gig launches the CLI directly with no shell (a non-interactive caller runs gig under `$SHELL -i -c`).
 
-`gig run` help summarizes a headless launch on a prompt. It gives both prompt sources, explains that an argument requires a role and is delivered as given while gig skips stdin, and describes delivery by mode, leading-`-` prompts on stdin, and the terminal hint. The first example is `gig run quick "summarise the diff"`, followed by a piped example. The `Use` string is `run [role] [prompt] [-- args...]`. Both `-h` and the `help-dump` run node give usage as `gig run [role] [prompt] [-- args...] [flags]`.
+`gig run` help summarizes a headless launch on a prompt. It gives both prompt sources, explains that an argument requires a role and is delivered as given while gig skips stdin, and describes delivery by mode, leading-`-` prompts on stdin, and the terminal hint. The first example is `gig run fast "summarise the diff"`, followed by a piped example. The `Use` string is `run [role] [prompt] [-- args...]`. Both `-h` and the `help-dump` run node give usage as `gig run [role] [prompt] [-- args...] [flags]`.
 
 `gig clis` help defines `INSTALLED` in terms of the launch executable lookup and names the directory and definition session values used for placeholders. `gig doctor` help summarizes the read-only checks, the `Here` explanation and the report when the working directory is unavailable. It lists exit codes 0, 1 and 2, and gives `gig doctor` and `gig doctor --json` as examples. The `doctor` node in `help-dump` carries the same help text.
 

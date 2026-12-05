@@ -677,7 +677,7 @@ func TestDoctor_ChecksTheExecutableOfEveryRoleUsingACLI(t *testing.T) {
 	f := doctorAgents(t)
 	f.agent("agent-session")
 	writeCLI(t, f.home, "template", "start: ['agent-{role}']\n")
-	writePreset(t, f.home, "mine", "roles: {session: {cli: template}, orchestrator: {cli: claude}, worker: {cli: template}, review: {cli: claude}, quick: {cli: claude}}\n")
+	writePreset(t, f.home, "mine", "roles: {session: {cli: template}, orchestrator: {cli: claude}, worker: {cli: template}, review: {cli: claude}, fast: {cli: claude}}\n")
 	writeConfig(t, f.home, "preset: mine\n")
 	o := f.opts("PATH=" + f.bin)
 	report := doctorJSON(t, o, 1)

@@ -102,7 +102,7 @@ func TestLoad_ListOrderingAndOwners(t *testing.T) {
 	for _, e := range r.List() {
 		names = append(names, e.Name)
 	}
-	want := []string{"session", "orchestrator", "worker", "review", "quick", "operator", "ship", "triage"}
+	want := []string{"session", "orchestrator", "worker", "review", "fast", "operator", "ship", "triage"}
 	if !reflect.DeepEqual(names, want) {
 		t.Errorf("order = %v, want shipped first then alphabetical %v", names, want)
 	}

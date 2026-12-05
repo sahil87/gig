@@ -47,13 +47,13 @@ func TestPresetDocument_ShowMatchesWho(t *testing.T) {
 	doc := decodePresetDocument(t, env)
 	want := presetEntry{
 		Name: "claude-codex", Source: "shipped", Extends: "claude",
-		Description: "Session and orchestrator on Claude Code; worker, review and quick on Codex",
+		Description: "Session and orchestrator on Claude Code; worker, review and fast on Codex",
 		Roles:       map[string]map[string]string{"worker": {"cli": "codex"}},
 	}
 	if !reflect.DeepEqual(doc.presetEntry, want) || (doc.Editable != nil && *doc.Editable) {
 		t.Errorf("shipped document = %+v, want %+v with editable false", doc, want)
 	}
-	names := []string{"session", "orchestrator", "worker", "review", "quick", "docs"}
+	names := []string{"session", "orchestrator", "worker", "review", "fast", "docs"}
 	if len(doc.Applies) != len(names) || len(doc.Options) != len(names) {
 		t.Errorf("expected applies and options for all six roles: %+v", doc)
 	}
@@ -105,7 +105,7 @@ func TestPresetDocument_OptionsOnlyReadConfigAndCache(t *testing.T) {
 		modelRow{ID: "pinned", Efforts: []string{"low", "turbo", "max", "turbo"}, Source: "tool"})
 	hook := m.script("record-hook", "printf '%s\\n' '{\"preset\":\"codex\"}'")
 	writeFile(t, hookFilePath(m.home, "record-hook"), fmt.Sprintf("argv: [%q]\n", hook))
-	writePreset(t, m.home, "base", "roles:\n  worker: {cli: custom}\n  review: {model: pinned}\n  quick: {cli: agy}\n")
+	writePreset(t, m.home, "base", "roles:\n  worker: {cli: custom}\n  review: {model: pinned}\n  fast: {cli: agy}\n")
 	writePreset(t, m.home, "mine", "extends: base\n")
 	root := filepath.Dir(configPath(m.home))
 	beforeConfig, beforeState := snapshotFiles(t, root), snapshotFiles(t, m.state)
@@ -115,7 +115,7 @@ func TestPresetDocument_OptionsOnlyReadConfigAndCache(t *testing.T) {
 	for role, want := range map[string][]string{
 		"worker": {"low", "medium", "high", "max"},
 		"review": {"low", "medium", "high", "turbo", "max"},
-		"quick":  {},
+		"fast":   {},
 	} {
 		if got := doc.Options[role].Efforts; !reflect.DeepEqual(got, want) {
 			t.Errorf("options.%s.efforts = %#v, want %#v", role, got, want)
@@ -248,7 +248,7 @@ func TestPresetDocument_HumanOutput(t *testing.T) {
 		want string
 	}{
 		{[]string{"show", "claude-codex"}, "# claude-codex (shipped)\n" +
-			"description: Session and orchestrator on Claude Code; worker, review and quick on Codex\n" +
+			"description: Session and orchestrator on Claude Code; worker, review and fast on Codex\n" +
 			"extends: claude\nroles:\n  worker:\n    cli: codex\n"},
 		{[]string{"put", "mine"}, saved},
 		{[]string{"set", "mine", "worker.cli", "codex"}, saved},

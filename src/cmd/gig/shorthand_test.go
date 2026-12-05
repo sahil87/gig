@@ -91,16 +91,16 @@ func TestShorthand_StdinGoesToInteractiveAgent(t *testing.T) {
 	f.agent("claude")
 	o := f.opts()
 	o.stdin = "hi\n"
-	got := runEnv(t, o, "quick")
+	got := runEnv(t, o, "fast")
 	if got != (result{stdout: "out", stderr: "err"}) {
-		t.Fatalf("gig quick = %+v, want the agent's output and exit 0", got)
+		t.Fatalf("gig fast = %+v, want the agent's output and exit 0", got)
 	}
 	if stdin := f.read("stdin"); stdin != o.stdin {
 		t.Errorf("agent stdin = %q, want %q", stdin, o.stdin)
 	}
 	argv := f.argv()
-	if want := runEnv(t, o, "start", "quick"); got != want {
-		t.Errorf("gig quick = %+v, gig start quick = %+v", got, want)
+	if want := runEnv(t, o, "start", "fast"); got != want {
+		t.Errorf("gig fast = %+v, gig start fast = %+v", got, want)
 	}
 	f.wantArgv(argv...)
 }

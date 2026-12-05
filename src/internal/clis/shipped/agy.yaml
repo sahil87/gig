@@ -9,6 +9,6 @@ roles:
   orchestrator: { model: gemini-3.1-pro-high }
   worker: { model: gemini-3.1-pro-high }
   review: { model: gemini-3.1-pro-high }
-  quick: { model: gemini-3.6-flash-low }
+  fast: { model: gemini-3.6-flash-low }
 can: { run: true, resume: false, native: false }
 skill_prefix: "/"

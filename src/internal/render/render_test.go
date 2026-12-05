@@ -119,7 +119,7 @@ func TestRoster_AlignsColumnsAndLabelsThePresetSource(t *testing.T) {
 			Origin: resolve.Origin{Preset: resolve.OriginHook, PresetHook: "context"}},
 		{Role: "review", CLI: "claude", Model: "sonnet", Effort: "medium", Preset: "base",
 			Origin: resolve.Origin{Preset: resolve.OriginHook, PresetHook: "context", PresetDetail: "group infra"}},
-		{Role: "quick", CLI: "claude", Model: "sonnet", Effort: "low", Preset: "base",
+		{Role: "fast", CLI: "claude", Model: "sonnet", Effort: "low", Preset: "base",
 			Origin: resolve.Origin{Preset: resolve.OriginConfig}},
 		{Role: "alpha", CLI: "claude", Model: "sonnet", Effort: "high", Preset: "base",
 			Origin: resolve.Origin{Preset: resolve.OriginRepo, PresetPath: "/r/gig.yaml"}},
@@ -130,7 +130,7 @@ func TestRoster_AlignsColumnsAndLabelsThePresetSource(t *testing.T) {
 		"session   claude   opus     high     base     --preset\n" +
 		"worker    kimi     -        -        base     hook context\n" +
 		"review    claude   sonnet   medium   base     hook context (group infra)\n" +
-		"quick     claude   sonnet   low      base     config\n" +
+		"fast      claude   sonnet   low      base     config\n" +
 		"alpha     claude   sonnet   high     base     repo /r/gig.yaml\n" +
 		"zeta      claude   sonnet   high     base     built-in\n"
 	if got := Roster(decisions); got != want {
@@ -143,13 +143,13 @@ func TestRoster_AlignsByDisplayWidth(t *testing.T) {
 		{Role: "session", CLI: "claude", Model: "模型模型模型", Effort: "high", Preset: "base"},
 		{Role: "worker", CLI: "claude", Model: "Cafe\u0301", Effort: "medium", Preset: "base"},
 		{Role: "review", CLI: "claude", Model: "ＡＢ", Effort: "low", Preset: "base"},
-		{Role: "quick", CLI: "claude", Model: "sonnet", Effort: "low", Preset: "base"},
+		{Role: "fast", CLI: "claude", Model: "sonnet", Effort: "low", Preset: "base"},
 	}
 	const want = "ROLE      CLI      MODEL          EFFORT   PRESET   SOURCE\n" +
 		"session   claude   模型模型模型   high     base     built-in\n" +
 		"worker    claude   Cafe\u0301           medium   base     built-in\n" +
 		"review    claude   ＡＢ           low      base     built-in\n" +
-		"quick     claude   sonnet         low      base     built-in\n"
+		"fast      claude   sonnet         low      base     built-in\n"
 	if got := Roster(decisions); got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}

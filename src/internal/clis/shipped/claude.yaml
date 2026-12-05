@@ -8,7 +8,7 @@ roles:
   orchestrator: { model: sonnet, effort: medium }
   worker: { model: sonnet, effort: high }
   review: { model: opus, effort: high }
-  quick: { model: sonnet, effort: medium }
+  fast: { model: sonnet, effort: medium }
 can: { run: true, effort: [low, medium, high, xhigh, max], resume: false, native: true }
 skill_prefix: "/"
 discover: { reader: claude }

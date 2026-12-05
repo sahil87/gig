@@ -1,4 +1,4 @@
-description: Session and orchestrator on Claude Code; worker, review and quick on Codex
+description: Session and orchestrator on Claude Code; worker, review and fast on Codex
 extends: claude
 roles:
   worker: { cli: codex }

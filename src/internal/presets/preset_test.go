@@ -11,7 +11,7 @@ func TestMarshal_StableOrderAndQuoting(t *testing.T) {
 		Description: "true", // a string that YAML would read as a boolean
 		Extends:     "claude",
 		Roles: map[string]RolePick{
-			"quick":   {Effort: "low", Model: "mq", CLI: "codex"},
+			"fast":    {Effort: "low", Model: "mq", CLI: "codex"},
 			"session": {CLI: "claude"},
 			"worker":  {Model: "m"},
 			"review":  {CLI: "codex"},
@@ -26,7 +26,7 @@ roles:
     model: m
   review:
     cli: codex
-  quick:
+  fast:
     cli: codex
     model: mq
     effort: low
@@ -37,7 +37,7 @@ roles:
 	}
 	// Whatever is written reads back identically.
 	back, err := decodeYAML(got)
-	if err != nil || back.Description != "true" || back.Roles["quick"] != p.Roles["quick"] {
+	if err != nil || back.Description != "true" || back.Roles["fast"] != p.Roles["fast"] {
 		t.Errorf("round trip: %+v, %v", back, err)
 	}
 }
@@ -85,9 +85,9 @@ func TestParseJSON(t *testing.T) {
 }
 
 func TestRoleNames_ShippedFirstThenAlphabetical(t *testing.T) {
-	m := map[string]RolePick{"zed": {}, "quick": {}, "alpha": {}, "session": {}, "review": {}}
+	m := map[string]RolePick{"zed": {}, "fast": {}, "alpha": {}, "session": {}, "review": {}}
 	got := strings.Join(roleNames(m), " ")
-	if got != "session review quick alpha zed" {
+	if got != "session review fast alpha zed" {
 		t.Errorf("order = %s", got)
 	}
 }
@@ -98,7 +98,7 @@ func TestParseField(t *testing.T) {
 		"extends":      {top: "extends"},
 		"worker.cli":   {role: "worker", name: "cli"},
 		"review.model": {role: "review", name: "model"},
-		"quick.effort": {role: "quick", name: "effort"},
+		"fast.effort":  {role: "fast", name: "effort"},
 		"custom_1.cli": {role: "custom_1", name: "cli"},
 	}
 	for path, want := range good {

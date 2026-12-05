@@ -27,7 +27,7 @@ Any other key is ignored with `<path>: key "x" ignored`. A file that does not pa
 - **THEN** exit 0, a warning names the file, and resolution continues without that hook
 
 ### Requirement: When hooks run
-Hook execution SHALL be limited to single-role `gig who`, `gig start` and `gig run` lookups and the roster lookups from `gig who --all`, bare `gig` and `gig doctor`. A roster runs the hook stage once per role in order (`session`, `orchestrator`, `worker`, `review`, `quick`, then registered roles by name), with that role in the request. A non-empty `--preset` skips hook execution for every role. An omitted preset or `--preset=` enables it. Doctor runs the roster's hooks when the working directory is available.
+Hook execution SHALL be limited to single-role `gig who`, `gig start` and `gig run` lookups and the roster lookups from `gig who --all`, bare `gig` and `gig doctor`. A roster runs the hook stage once per role in order (`session`, `orchestrator`, `worker`, `review`, `fast`, then registered roles by name), with that role in the request. A non-empty `--preset` skips hook execution for every role. An omitted preset or `--preset=` enables it. Doctor runs the roster's hooks when the working directory is available.
 
 Bare `gig` resolves the roster before checking the terminal. The [role menu](/cli/menu.md) uses those decisions for `here`. Each named preset tab resolves with an explicit preset on first visit. Navigation, previews and the model picker start no hooks. Enter starts a fresh `gig start` lookup for the selected role. On `here`, that lookup runs the hook stage again. On a named tab it passes the explicit preset and skips hooks.
 

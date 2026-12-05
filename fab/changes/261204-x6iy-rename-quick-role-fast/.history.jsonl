@@ -1,0 +1,12 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-04T19:11:04Z"}
+{"args":"Coordinated rename across gig, fab-kit and hexokit: gig's shipped role quick becomes fast (no alias, no migration)","cmd":"fab-new","event":"command","ts":"2026-12-04T19:11:05Z"}
+{"delta":"+4.9","event":"confidence","score":4.9,"trigger":"calc-score","ts":"2026-12-04T19:13:07Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-04T19:16:14Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-04T19:16:19Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-04T19:20:20Z"}
+{"action":"start","cli":"claude","effort":"xhigh","event":"dispatch","kind":"fresh","model":"opus","run":"8c8150e0","rung":"pane","stage":"review","ts":"2026-12-04T19:21:44Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-04T19:22:00Z"}
+{"action":"end","cli":"claude","duration_s":207,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"opus","run":"8c8150e0","rung":"pane","stage":"review","state":"done","ts":"2026-12-04T19:25:11Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-04T19:25:22Z"}
+{"event":"review","result":"passed","ts":"2026-12-04T19:25:22Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-04T19:26:01Z"}

@@ -70,7 +70,7 @@ func TestMergeAddsDefinitionModelsSortedAndUnique(t *testing.T) {
 			"session": {Model: "z-model"},
 			"worker":  {Model: "a-model"},
 			"review":  {Model: "z-model"},
-			"quick":   {}, // empty means the CLI's own default: no row
+			"fast":    {}, // empty means the CLI's own default: no row
 		},
 		Can: clis.Can{Effort: []string{"low", "high"}},
 	}

@@ -10,7 +10,7 @@ The first cut is built and released (`v0.2.0`, in the Homebrew tap and the `shll
 - **Launching**: `gig start [role]` replaces gig with the agent's interactive command; `gig run [role]` runs it headless on a prompt from stdin.
 - **Agent CLI definitions**: `gig clis`, `gig clis show`. Four ship in the binary (`claude`, `codex`, `agy`, `kimi`); user files add or replace them.
 - **Presets**: every `gig preset` subcommand (`ls`, `show`, `use`, `cp`, `mv`, `rm`, `set`, `unset`, `put`). Four ship (`claude`, `codex`, `claude-codex`, `claude-kimi`).
-- **Roles**: four shipped (`session`, `worker`, `review`, `quick`), plus `gig role ls|add|rm` for the roles tools register.
+- **Roles**: five shipped (`session`, `orchestrator`, `worker`, `review`, `fast`), plus `gig role ls|add|rm` for the roles tools register.
 - **Context hooks**: `gig hook ls|add|rm`. A hook names the preset for where you are.
 - **Model discovery**: `gig models [cli]`, cached for 24 hours.
 - **Toolkit plumbing**: `gig skill`, `gig update`, `gig --version`, the hidden `help-dump`.
@@ -42,7 +42,7 @@ src/
     proc/           # what the child-process runners share (exit status, process-group isolation)
     render/         # human (non-JSON) output
     resolve/        # the resolver: picks the preset, then the role's CLI, model and effort
-    roles/          # the four shipped roles, the name rule, the roles.d registry
+    roles/          # the five shipped roles, the name rule, the roles.d registry
     toolkit/        # help-dump builder, exit codes
     update/         # `gig update` (Homebrew self-update)
 docs/

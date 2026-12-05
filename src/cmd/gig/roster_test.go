@@ -9,7 +9,7 @@ import (
 )
 
 // shippedRoles is the roster's order for the roles gig ships.
-var shippedRoles = []string{"session", "orchestrator", "worker", "review", "quick"}
+var shippedRoles = []string{"session", "orchestrator", "worker", "review", "fast"}
 
 func TestRoster_HumanTable(t *testing.T) {
 	const want = "ROLE           CLI      MODEL    EFFORT   PRESET   SOURCE\n" +
@@ -17,7 +17,7 @@ func TestRoster_HumanTable(t *testing.T) {
 		"orchestrator   claude   sonnet   medium   claude   built-in\n" +
 		"worker         claude   sonnet   high     claude   built-in\n" +
 		"review         claude   opus     high     claude   built-in\n" +
-		"quick          claude   sonnet   medium   claude   built-in\n"
+		"fast           claude   sonnet   medium   claude   built-in\n"
 	r := runEnv(t, opts{}, "who", "--all")
 	if r.exit != 0 || r.stderr != "" || r.stdout != want {
 		t.Errorf("exit %d, stderr %q, stdout:\n%s\nwant:\n%s", r.exit, r.stderr, r.stdout, want)

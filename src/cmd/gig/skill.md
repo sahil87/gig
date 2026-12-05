@@ -49,12 +49,12 @@ If the CLI lists efforts, writes accept those and the role's model efforts from 
 ## Roles and how they resolve
 
 gig ships `session` (you talk to it), `orchestrator` (coordinates the work), `worker` (does
-the work), `review` (checks it) and `quick` (small stuff). A near miss of a known role is a
+the work), `review` (checks it) and `fast` (small stuff). A near miss of a known role is a
 usage error with a suggestion; others warn and resolve as a `worker` (`registered: false`).
 
 1. Use `--cli`, then the preset's `roles.<role>.cli`, then its parent role's
    CLI, then `claude`. `orchestrator` follows `session`, which has no parent.
-   `review`, `quick` and other role names use the `worker` fallback.
+   `review`, `fast` and other role names use the `worker` fallback.
 2. For model and effort separately, use the flag, then the preset's own value
    for the role if `--cli` did not change the CLI, then the CLI definition's role
    entry (its parent's entry if absent). Empty fields use CLI defaults.

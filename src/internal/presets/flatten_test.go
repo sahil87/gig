@@ -19,7 +19,7 @@ func TestFlatten_ChildOverParentPerField(t *testing.T) {
 		}},
 		"child": {Description: "child", Extends: "parent", Roles: map[string]RolePick{
 			"worker": {Model: "cm"},
-			"quick":  {CLI: "kimi"},
+			"fast":   {CLI: "kimi"},
 		}},
 	})
 	flat, err := flatten("child", get)
@@ -32,7 +32,7 @@ func TestFlatten_ChildOverParentPerField(t *testing.T) {
 	want := map[string]RolePick{
 		"worker": {CLI: "codex", Model: "cm", Effort: "low"},
 		"review": {Effort: "medium"},
-		"quick":  {CLI: "kimi"},
+		"fast":   {CLI: "kimi"},
 	}
 	for role, pick := range want {
 		if flat.Roles[role] != pick {
@@ -88,7 +88,7 @@ func TestChainOf_CycleAndMissing(t *testing.T) {
 
 func TestFlat_CLIFor(t *testing.T) {
 	f := Flat{Roles: map[string]RolePick{"worker": {CLI: "codex"}, "session": {CLI: "claude"}, "review": {CLI: "agy"}}}
-	for role, want := range map[string]string{"session": "claude", "orchestrator": "claude", "worker": "codex", "review": "agy", "quick": "codex", "custom": "codex"} {
+	for role, want := range map[string]string{"session": "claude", "orchestrator": "claude", "worker": "codex", "review": "agy", "fast": "codex", "custom": "codex"} {
 		if got := f.CLIFor(role); got != want {
 			t.Errorf("CLIFor(%s) = %q, want %q", role, got, want)
 		}

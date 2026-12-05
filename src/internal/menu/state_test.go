@@ -17,7 +17,7 @@ func fixtureRows() []Row {
 			Command: resolve.Command{Start: []string{"claude", "--permission-mode", "bypassPermissions", "-n", "two words"}},
 			Origin:  resolve.Origin{Preset: resolve.OriginHook, PresetHook: "test", PresetDetail: "workspace"},
 		}},
-		{Decision: resolve.Decision{Role: "quick", Preset: "claude", CLI: "kimi"}},
+		{Decision: resolve.Decision{Role: "fast", Preset: "claude", CLI: "kimi"}},
 	}
 }
 
@@ -48,8 +48,8 @@ func TestTableMovement(t *testing.T) {
 		role string
 		tab  string
 	}{
-		{KeyUp, "quick", ""}, {'k', "quick", ""}, {KeyDown, "quick", ""}, {'j', "quick", ""},
-		{'2', "quick", ""}, {'0', "session", ""}, {'9', "session", ""},
+		{KeyUp, "fast", ""}, {'k', "fast", ""}, {KeyDown, "fast", ""}, {'j', "fast", ""},
+		{'2', "fast", ""}, {'0', "session", ""}, {'9', "session", ""},
 		{KeyLeft, "session", "codex"}, {'h', "session", "codex"},
 		{KeyRight, "session", "claude"}, {'l', "session", "claude"},
 	} {

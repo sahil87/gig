@@ -36,22 +36,22 @@ func TestPresets_ShippedTable(t *testing.T) {
 		"claude": {
 			"orchestrator": {"claude", "sonnet", "medium"},
 			"session":      {"claude", "opus", "high"}, "worker": {"claude", "sonnet", "high"},
-			"review": {"claude", "opus", "high"}, "quick": {"claude", "sonnet", "medium"},
+			"review": {"claude", "opus", "high"}, "fast": {"claude", "sonnet", "medium"},
 		},
 		"codex": {
 			"orchestrator": {"codex", "gpt-6-astra", "medium"},
 			"session":      {"codex", "gpt-6-astra", "high"}, "worker": {"codex", "gpt-6-astra", "high"},
-			"review": {"codex", "gpt-5.6-sol", "xhigh"}, "quick": {"codex", "gpt-5.6-luna", "low"},
+			"review": {"codex", "gpt-5.6-sol", "xhigh"}, "fast": {"codex", "gpt-5.6-luna", "low"},
 		},
 		"claude-codex": {
 			"orchestrator": {"claude", "sonnet", "medium"},
 			"session":      {"claude", "opus", "high"}, "worker": {"codex", "gpt-6-astra", "high"},
-			"review": {"codex", "gpt-5.6-sol", "xhigh"}, "quick": {"codex", "gpt-5.6-luna", "low"},
+			"review": {"codex", "gpt-5.6-sol", "xhigh"}, "fast": {"codex", "gpt-5.6-luna", "low"},
 		},
 		"claude-kimi": {
 			"orchestrator": {"claude", "sonnet", "medium"},
 			"session":      {"claude", "opus", "high"}, "worker": {"kimi", "", ""},
-			"review": {"kimi", "", ""}, "quick": {"kimi", "", ""},
+			"review": {"kimi", "", ""}, "fast": {"kimi", "", ""},
 		},
 	}
 	for name, roles := range table {
@@ -327,7 +327,7 @@ func TestPresets_HumanPresetLabels(t *testing.T) {
 	check("repo", r.stdout, "cli", "codex", "preset claude-codex")
 }
 
-// A pinned worker model does not flow to review or quick.
+// A pinned worker model does not flow to review or fast.
 func TestPresets_PinnedWorkerModelDoesNotFlowToReview(t *testing.T) {
 	home := t.TempDir()
 	writePreset(t, home, "pin", "extends: claude\nroles:\n  worker: { model: haiku }\n")
@@ -336,9 +336,9 @@ func TestPresets_PinnedWorkerModelDoesNotFlowToReview(t *testing.T) {
 	if got := picked(env); got != (pick{"claude", "opus", "high"}) {
 		t.Errorf("review = %+v, want claude's own review entry", got)
 	}
-	env, _ = whoJSON(t, opts{home: home}, "quick", "--preset", "pin")
+	env, _ = whoJSON(t, opts{home: home}, "fast", "--preset", "pin")
 	if got := picked(env); got != (pick{"claude", "sonnet", "medium"}) {
-		t.Errorf("quick = %+v, want claude's own quick entry", got)
+		t.Errorf("fast = %+v, want claude's own fast entry", got)
 	}
 	env, _ = whoJSON(t, opts{home: home}, "worker", "--preset", "pin")
 	if got := picked(env); got != (pick{"claude", "haiku", "high"}) {

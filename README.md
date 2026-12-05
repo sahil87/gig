@@ -32,9 +32,9 @@ Built so far:
   and how it takes a model and an effort level. Four ship in the binary
   (`claude`, `codex`, `agy`, `kimi`); files in `~/.config/gig/clis/` add more or
   replace a shipped one.
-- **Shipped roles** are `session`, `orchestrator`, `worker`, `review` and `quick`,
+- **Shipped roles** are `session`, `orchestrator`, `worker`, `review` and `fast`,
   each with model and effort defaults per CLI. By default, `orchestrator` follows
-  the session's CLI, while `review` and `quick` follow the worker's CLI. A tool
+  the session's CLI, while `review` and `fast` follow the worker's CLI. A tool
   can register more roles with `gig role add <name> --by <tool>` (stored in
   `~/.config/gig/roles.d/<tool>.yaml`). Shipped role names and gig command names
   cannot be registered. Presets can assign registered roles and lookups resolve
@@ -132,8 +132,8 @@ gig who worker --json        # schema-1 JSON envelope for tools
 gig start                    # replace gig with the session agent, interactive
 gig review                   # shorthand for gig start review
 gig start worker --preset claude-codex -- --resume   # extra args after -- go to the agent
-gig run quick "fix the typo"          # headless with a prompt argument
-echo "fix the typo" | gig run quick   # headless: prompt on stdin, the agent's output and exit code out
+gig run fast "fix the typo"           # headless with a prompt argument
+echo "fix the typo" | gig run fast    # headless: prompt on stdin, the agent's output and exit code out
 gig clis                     # every agent CLI definition with an INSTALLED column
 gig clis show codex          # one definition, flattened through extends
 gig doctor                   # check the local setup and see which preset applies here
