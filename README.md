@@ -32,9 +32,11 @@ config to use them. `gig` takes that question out of both.
 Built so far:
 
 - **A table of agent CLIs:** how to start each one, interactively or headless,
-  and how it takes a model and an effort level. Four ship in the binary
-  (`claude`, `codex`, `agy`, `kimi`); files in `~/.config/gig/clis/` add more or
-  replace a shipped one.
+  how it takes a model and an effort level, the process it runs as, where it
+  loads skills from, what its screen shows and the version those facts were
+  checked against. Seven ship in the binary (`agy`, `claude`, `codex`,
+  `copilot`, `gemini`, `kimi`, `opencode`); files in `~/.config/gig/clis/` add
+  more or replace a shipped one.
 - **Shipped roles** are `session`, `orchestrator`, `worker`, `review` and `fast`,
   each with model and effort defaults per CLI. By default, `orchestrator` follows
   the session's CLI, while `review` and `fast` follow the worker's CLI. A tool
@@ -140,7 +142,9 @@ gig start worker --preset claude-codex -- --resume   # extra args after -- go to
 gig run fast "fix the typo"           # headless with a prompt argument
 echo "fix the typo" | gig run fast    # headless: prompt on stdin, the agent's output and exit code out
 gig clis                     # every agent CLI definition with an INSTALLED column
+gig clis --json --full       # every fact about every CLI in one read
 gig clis show codex          # one definition, flattened through extends
+gig skills dirs              # where each installed CLI loads skills from
 gig doctor                   # check the local setup and see which preset applies here
 gig preset ls                # every preset, its source, and the machine default
 gig preset use codex         # make a preset the machine default (use --clear to unset)

@@ -11,10 +11,10 @@ People and tools such as `fab` and `hexokit` use the same commands. Generate she
   and registered roles by name. Bare `gig` opens an interactive menu on a terminal.
 - `gig start [role]` starts the agent. `gig run [role] [prompt]` takes a prompt argument or stdin.
   Both take lookup flags and `[-- args…]`. For a known role, `gig <role>` is `gig start <role>`. Commands win.
-- `gig clis` lists CLI definitions. `INSTALLED` checks the executable using the definition's session defaults.
-  JSON includes boolean `installed`. `gig clis show <name>` prints the flattened definition.
-- `gig doctor [--json]` checks the local setup and shows how gig picked the session preset.
-  The read-only report includes every check. Exit 1 if any check fails, 0 otherwise.
+- `gig clis` lists CLI definitions; `--json --full` returns every fact about each CLI. `INSTALLED` checks the
+  session executable; `gig clis show <name>` prints the flattened definition. `gig skills dirs [cli] [--json]` says where skills load.
+- `gig doctor [--json]` checks the local setup, runs each installed CLI's version command (never an agent session)
+  against its `verified`, and shows how gig picked the session preset. Exit 1 if any check fails, 0 otherwise.
 - `gig preset ls` lists presets. `gig preset show <name>` shows one as written.
   `use <name>` and `use --clear` set or clear the default. `put <name> [--check]`
   replaces a preset from one UTF-8 JSON object on stdin. `--check` previews without saving.
@@ -142,8 +142,8 @@ An `env` reference error names the variable.
 
 ## Gotchas
 
-- `~/.config/gig/clis/<name>.yaml` adds a CLI or replaces a shipped one (`claude`,
-  `codex`, `agy`, `kimi`); `start`/`run` take `{model}`, `{effort}`, `{dir}`,
+- `~/.config/gig/clis/<name>.yaml` adds a CLI or replaces a shipped one (`agy`,
+  `claude`, `codex`, `copilot`, `gemini`, `kimi`, `opencode`); `start`/`run` take `{model}`, `{effort}`, `{dir}`,
   `{role}` (an empty one drops its argument and the bare flag before it).
 - The config root is always `$HOME/.config/gig/` (`$XDG_CONFIG_HOME` ignored; no
   preference read from env; only the model cache honors `$XDG_STATE_HOME`). Don't
