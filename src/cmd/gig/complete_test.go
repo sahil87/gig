@@ -41,7 +41,15 @@ func checkCompletionStderr(t *testing.T, r result) {
 	}
 }
 
-var completionRootCommands = []string{"clis", "completion", "doctor", "help", "hook", "models", "preset", "role", "run", "skill", "skills", "start", "update", "who"}
+var completionRootCommands = []string{"chat", "clis", "completion", "doctor", "help", "hook", "models", "preset", "role", "run", "skill", "skills", "start", "update", "who"}
+
+func TestComplete_ChatReferencesAndCLIs(t *testing.T) {
+	o := opts{env: isolatedPATH(t)}
+	// The positional chat argument offers <cli>: for CLIs with a locator.
+	checkCompletion(t, o, []string{"agy:", "claude:", "codex:", "gemini:", "kimi:", "opencode:"}, ":4", "chat", "path", "")
+	// --cli completes every CLI name, locator or not.
+	checkCompletion(t, o, []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode"}, ":4", "chat", "ls", "--cli", "")
+}
 
 func TestComplete_DoctorTakesNoArguments(t *testing.T) {
 	checkCompletion(t, opts{env: []string{"PATH=" + t.TempDir()}}, nil, ":4", "doctor", "")
