@@ -130,16 +130,18 @@ transcript() {
   done < "$demo_commands" > "$output"
 }
 
+# Sets recording_problem to the report's reason when tools are missing.
 check_recording_tools() {
   local tool missing=''
   for tool in "${RECORDING_TOOLS[@]}"; do
     if ! command -v "$tool" >/dev/null; then
       printf 'Missing recording prerequisite: %s\n' "$tool" >&2
-      missing=1
+      missing="${missing:+$missing, }$tool"
     fi
   done
   if [[ -n "$missing" ]]; then
     printf 'The PR author must install the recording tools (brew install vhs) and rerun the demo.\n' >&2
+    recording_problem="the recording tools are missing ($missing)"
     return 1
   fi
 }
@@ -227,6 +229,11 @@ print_report() {
   fi
   if [[ -n "$after_md" || -n "$after_gif" ]]; then
     print_section 'After (working tree)' after "$after_md" "$after_gif"
+    if [[ -n "$after_problem" ]]; then
+      printf '\nAfter evidence is incomplete: %s.\n' "$after_problem"
+    fi
+  elif [[ -n "$after_problem" ]]; then
+    printf '\nAfter was not produced: %s.\n' "$after_problem"
   fi
   if [[ -n "$before_gif" || -n "$after_gif" ]]; then
     printf '\ngh pr edit'
@@ -285,18 +292,20 @@ record_passes() {
   if record "$after_rig" "$output"; then
     after_gif="$output"
   else
-    return 1
+    after_problem="${after_problem:+$after_problem and }the recording failed"
   fi
 }
 
+# Once a run starts, every requested pass that was not produced is named in the
+# stdout report. Missing After evidence exits 1; missing Before evidence alone does not.
 main() {
   local compare='' before_ref='' before_sha='' before_problem='' before_ready=''
-  local before_md='' after_md='' before_gif='' after_gif='' record_status=0 commit
+  local before_md='' after_md='' before_gif='' after_gif='' after_problem=''
+  local recording_problem='' commit
   before_tree=''
   select_demo "$@"
-  if [[ -f "$demo_tape" ]] && ! check_recording_tools; then
-    record_status=1
-    [[ -f "$demo_commands" ]] || return 1
+  if [[ -f "$demo_tape" ]]; then
+    check_recording_tools || true
   fi
   if [[ -n "$compare" ]]; then
     if ! commit="$(resolve_before)"; then
@@ -304,6 +313,13 @@ main() {
       return 1
     fi
     before_sha="$(git rev-parse --short "$commit")"
+  fi
+  if [[ -n "$recording_problem" && ! -f "$demo_commands" ]]; then
+    # Nothing can be produced, so skip the builds.
+    [[ -z "$compare" ]] || before_problem="$recording_problem"
+    after_problem="$recording_problem"
+    print_report
+    return 1
   fi
 
   scratch="$(mktemp -d "${TMPDIR:-/tmp}/gig-demo.XXXXXXXX")"
@@ -321,20 +337,33 @@ main() {
     fi
   fi
   printf 'Building gig from the working tree\n' >&2
-  prepare_rig "$after_rig"
-  if ! build_gig "$REPO_ROOT" "$after_rig/bin/gig" >&2; then
+  if ! prepare_rig "$after_rig"; then
+    after_problem='the rig could not be prepared'
+  elif ! build_gig "$REPO_ROOT" "$after_rig/bin/gig" >&2; then
     printf 'Could not build the working tree.\n' >&2
+    after_problem='the working-tree build failed'
+  fi
+  if [[ -n "$after_problem" ]]; then
+    print_report
     return 1
   fi
   if [[ -f "$demo_commands" ]]; then
-    after_md="$OUTPUT_DIR/$demo_name-after.md"
-    transcript "$after_rig" "$after_md"
+    if transcript "$after_rig" "$OUTPUT_DIR/$demo_name-after.md"; then
+      after_md="$OUTPUT_DIR/$demo_name-after.md"
+    else
+      after_problem='the transcript could not be written'
+    fi
   fi
-  if [[ -f "$demo_tape" && "$record_status" -eq 0 ]]; then
-    record_passes "$before_rig" "$after_rig" || record_status=1
+  if [[ -n "$recording_problem" ]]; then
+    if [[ -n "$before_ready" ]]; then
+      before_problem="${before_problem:+$before_problem and }$recording_problem"
+    fi
+    after_problem="${after_problem:+$after_problem and }$recording_problem"
+  elif [[ -f "$demo_tape" ]]; then
+    record_passes "$before_rig" "$after_rig"
   fi
   print_report
-  return "$record_status"
+  [[ -z "$after_problem" ]]
 }
 
 main "$@"

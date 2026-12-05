@@ -1,0 +1,6 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-05T19:58:01Z"}
+{"args":"Adopt the shll toolkit's new pr-evidence standard in gig: trim constitution § PR Evidence to gig-specific rules, align context.md and docs/memory/cli/pr-evidence.md, and make scripts/demo.sh report every pass that could not run","cmd":"fab-new","event":"command","ts":"2026-12-05T19:58:01Z"}
+{"delta":"+3.9","event":"confidence","score":3.9,"trigger":"calc-score","ts":"2026-12-05T19:59:31Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-05T20:04:35Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-05T20:04:38Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-05T20:07:26Z"}
