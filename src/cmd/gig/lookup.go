@@ -96,17 +96,22 @@ func (r *lookupRequest) chatReference(defs *clis.Set) (cli, ref string, args []s
 	if r.flags.CLI != "" && r.flags.CLI != cli {
 		return "", "", nil, envelope.Usage("--cli %s conflicts with the chat's CLI %s", r.flags.CLI, cli)
 	}
-	if err := chats.CheckID(def, id); err != nil {
-		return "", "", nil, err
-	}
 	verb := "resume"
-	argv := def.Chat.Resume
+	var argv []string
+	if def.Chat != nil {
+		argv = def.Chat.Resume
+		if fork {
+			argv = def.Chat.Fork
+		}
+	}
 	if fork {
 		verb = "fork"
-		argv = def.Chat.Fork
 	}
 	if len(argv) == 0 {
 		return "", "", nil, fmt.Errorf("%s cannot %s a chat (no chat.%s in its definition)", cli, verb, verb)
+	}
+	if err := chats.CheckID(def, id); err != nil {
+		return "", "", nil, err
 	}
 	return cli, ref, clis.ChatArgv(argv, id), nil
 }
