@@ -1,0 +1,7 @@
+gig clis
+gig clis --json --full
+gig clis show copilot
+gig skills dirs
+gig skills dirs codex --json
+gig doctor
+gig who --cli opencode --json

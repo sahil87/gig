@@ -10,7 +10,7 @@ SYSTEM_PATH="/usr/bin:/bin"
 DEMO_TERM="xterm-256color"
 DEMO_LANG="C.UTF-8"
 COMMAND_LIMIT="10s"
-FAKE_CLIS=(claude codex agy kimi)
+FAKE_CLIS=(agy claude codex copilot gemini kimi opencode)
 RECORDING_TOOLS=(vhs ttyd ffmpeg)
 
 usage_error() {
@@ -82,6 +82,8 @@ prepare_rig() {
   for cli in "${FAKE_CLIS[@]}"; do
     cat > "$rig/bin/$cli" <<'FAKE' || return 1
 #!/bin/sh
+# doctor runs each installed CLI's version command; keep it older than verified.
+if [ "$1" = "--version" ]; then printf 'fake %s 0.0.1\n' "${0##*/}"; exit 0; fi
 printf 'fake %s: %s\n' "${0##*/}" "$*"
 FAKE
     chmod +x "$rig/bin/$cli" || return 1
