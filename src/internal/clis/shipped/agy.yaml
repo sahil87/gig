@@ -1,4 +1,5 @@
 # Flags from fab 2.31.1 defaults.yaml (clis.agy), re-checked against agy 1.5.23.
+# Chats: agy 1.5.23 --help (--conversation, --prompt-interactive); no fork.
 description: "agy (Gemini)"
 start: [agy, --dangerously-skip-permissions, --model, "{model}"]
 run: [agy, --dangerously-skip-permissions, --print-timeout, 120m, --model, "{model}"]
@@ -9,7 +10,7 @@ roles:
   worker: { model: gemini-3.1-pro-high }
   review: { model: gemini-3.1-pro-high }
   fast: { model: gemini-3.6-flash-low }
-can: { run: true, resume: false, native: false }
+can: { run: true, native: false }
 skill_prefix: "/"
 process: { binary: agy, comm: [agy, antigravity] }
 # Skills: agy 1.5.23 strings (<workspace>/.agents/skills and
@@ -23,4 +24,9 @@ skills:
 # hexokit's pattern (agy 1.4.7), rendering [Pasted text #1 1426 chars].
 screen:
   paste_chips: ['\[Pastedtext#\d+(?:\+\d+lines?|\d+chars?)?\]']
+chat:
+  id: '(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+  locate: { reader: agy }
+  resume: ["--conversation", "{id}"]
+start_prompt: "flag:--prompt-interactive"
 verified: "1.5.23"

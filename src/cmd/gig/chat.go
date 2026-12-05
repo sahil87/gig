@@ -1,0 +1,190 @@
+package main
+
+import (
+	"fmt"
+	"path/filepath"
+
+	"github.com/spf13/cobra"
+
+	"github.com/sahil87/gig/internal/chats"
+	"github.com/sahil87/gig/internal/clis"
+	"github.com/sahil87/gig/internal/envelope"
+	"github.com/sahil87/gig/internal/render"
+	"github.com/sahil87/gig/internal/suggest"
+)
+
+func chatCmd() *cobra.Command {
+	var unused bool
+	cmd := &cobra.Command{
+		Use:   "chat",
+		Short: "Locate the conversations an agent CLI keeps",
+		Long: `Locate an agent CLI's conversations (chats). gig only locates chats and
+never prints their content (Principle X): chat path names a path, and chat ls
+lists paths and directories, never what the conversation says.
+
+A chat reference is <cli>:<id>, the same form hexokit writes into its pane
+option, for example claude:6f1c2a9e-0000-4000-8000-000000000001.
+
+Exit codes: 0 success, 1 a chat or CLI cannot be located, 2 usage error.`,
+		Example: `  gig chat path claude:6f1c2a9e-0000-4000-8000-000000000001
+  gig chat ls
+  gig chat ls --cwd . --json`,
+		Args: usageArgs(cobra.NoArgs),
+		RunE: func(cmd *cobra.Command, args []string) error { return cmd.Help() },
+	}
+	// Hidden: lets `gig chat bogus --json` report the unknown command instead
+	// of an unknown flag.
+	cmd.Flags().BoolVar(&unused, "json", false, "")
+	_ = cmd.Flags().MarkHidden("json")
+	cmd.AddCommand(chatPathCmd(), chatLSCmd())
+	return cmd
+}
+
+// lookupCLI resolves a CLI name, turning a failed lookup into an exit-2 usage
+// error with a near-miss suggestion.
+func lookupCLI(defs *clis.Set, name string) (*clis.Definition, error) {
+	def, err := defs.Lookup(name)
+	if err == nil {
+		return def, nil
+	}
+	if nearest, ok := suggest.Nearest(name, defs.Names()); ok {
+		return nil, envelope.Usage("%v%s", err, suggest.Clause(nearest))
+	}
+	return nil, envelope.Usage("%v", err)
+}
+
+func chatPathCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "path <cli>:<id>",
+		Short: "Print where an agent CLI keeps one chat",
+		Long: `Print the path of one chat. The reference is <cli>:<id>. The id is checked
+against the CLI's id grammar before any file is touched. An OpenCode chat has
+no per-chat file, so gig runs OpenCode's own sanitizing export into a private
+file under its state home and prints that path (kind export; valid for an
+hour).
+
+Exit codes: 0 success, 1 the chat was not found or the CLI cannot locate
+chats, 2 a malformed reference, unknown CLI or invalid id.`,
+		Example: `  gig chat path claude:6f1c2a9e-0000-4000-8000-000000000001
+  gig chat path opencode:ses_000000000000AAAAAAAAAAAAAA --json`,
+		Args:              usageArgs(cobra.ExactArgs(1)),
+		ValidArgsFunction: completeChatReferences,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cli, id, err := chats.ParseReference(args[0])
+			if err != nil {
+				return err
+			}
+			defs, err := loadDefinitions()
+			if err != nil {
+				return err
+			}
+			printWarnings(cmd, defs.Warnings)
+			def, err := lookupCLI(defs, cli)
+			if err != nil {
+				return err
+			}
+			p, err := chats.Locate(def, id)
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				return writeEnvelope(cmd, p, nil, defs.Warnings)
+			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), p.Path)
+			return err
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the path as a schema-1 JSON envelope")
+	return cmd
+}
+
+const defaultChatLimit = 20
+
+func chatLSCmd() *cobra.Command {
+	var asJSON bool
+	var cli, cwd string
+	limit := defaultChatLimit
+	cmd := &cobra.Command{
+		Use:   "ls",
+		Short: "List the recent chats across the agent CLIs",
+		Long: `List chats newest first by file modification time. Rows carry the chat
+reference, its path, the directory it was started in when the CLI records one,
+the modification time and whether a live process still holds it (null when the
+CLI gives no way to tell).
+
+The default limit is 20. When rows were cut, the human output says so and the
+JSON carries a warning. --cwd keeps only chats whose recorded directory equals
+that directory (made absolute; null directories are excluded). A CLI that
+exports rather than lists its chats (OpenCode) is skipped with a warning only
+when it is installed or named; a CLI with no chat locator is not listed.
+
+Exit codes: 0 success, 1 a named CLI cannot locate chats, 2 usage error.`,
+		Example: `  gig chat ls
+  gig chat ls --cwd .
+  gig chat ls --cli claude --limit 5 --json`,
+		Args: usageArgs(cobra.NoArgs),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if limit < 1 {
+				return envelope.Usage("--limit must be at least 1")
+			}
+			defs, err := loadDefinitions()
+			if err != nil {
+				return err
+			}
+			warnings := append([]string{}, defs.Warnings...)
+
+			var cwdAbs string
+			if cwd != "" {
+				cwdAbs, err = filepath.Abs(cwd)
+				if err != nil {
+					return fmt.Errorf("cannot resolve --cwd: %w", err)
+				}
+			}
+
+			var chosen []*clis.Definition
+			if cli != "" {
+				def, err := lookupCLI(defs, cli)
+				if err != nil {
+					return err
+				}
+				switch {
+				case chats.Listable(def):
+					chosen = append(chosen, def)
+				case chats.Exporter(def):
+					warnings = append(warnings, fmt.Sprintf("skipping %s: its chats are exported, not listed", cli))
+				default:
+					return fmt.Errorf("gig cannot locate %s chats", cli)
+				}
+			} else {
+				for _, def := range defs.List() {
+					switch {
+					case chats.Listable(def):
+						chosen = append(chosen, def)
+					case chats.Exporter(def) && chats.ExportInstalled(def):
+						warnings = append(warnings, fmt.Sprintf("skipping %s: its chats are exported, not listed", def.Name))
+					}
+				}
+			}
+
+			rows, truncated := chats.List(chosen, cwdAbs, limit)
+			printWarnings(cmd, warnings)
+			if truncated {
+				warnings = append(warnings, fmt.Sprintf("showing the %d most recent chats; raise --limit to see more", limit))
+			}
+			if asJSON {
+				return writeEnvelope(cmd, rows, nil, warnings)
+			}
+			_, err = fmt.Fprint(cmd.OutOrStdout(), render.ChatList(rows, truncated, limit))
+			return err
+		},
+	}
+	cmd.Flags().StringVar(&cli, "cli", "", "list only this agent CLI")
+	cmd.Flags().StringVar(&cwd, "cwd", "", "list only chats started in this directory")
+	cmd.Flags().IntVar(&limit, "limit", defaultChatLimit, "maximum rows to return (at least 1)")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the rows as a schema-1 JSON envelope")
+	if err := cmd.RegisterFlagCompletionFunc("cli", completeCLIs); err != nil {
+		panic(err)
+	}
+	return cmd
+}
