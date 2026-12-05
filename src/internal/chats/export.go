@@ -70,36 +70,67 @@ func export(def *clis.Definition, id string) (string, error) {
 	// The exporter runs in its own process group so a descendant cannot
 	// outlive the deadline.
 	proc.Isolate(cmd)
-	cmd.WaitDelay = exportTimeout // only bounds an abandoned wait; the deadline governs
-	out := &boundedBuffer{limit: exportMaxBytes}
-	cmd.Stdout = out
-	cmd.Stderr = io.Discard // may echo the id; never printed raw
-	if err := cmd.Start(); err != nil {
+	cmd.WaitDelay = exportTimeout // backstop for a straggler that outlives the kill
+	// A private pipe, not exec's copier goroutines: passing the write end as a
+	// file hands the child the descriptor directly, and the read end is ours
+	// to close at the deadline, so no background copier can retain the
+	// descriptor or the output buffer past it.
+	pr, pw, err := os.Pipe()
+	if err != nil {
 		return "", fmt.Errorf("%s export: %w", def.Name, err)
 	}
+	cmd.Stdout = pw
+	cmd.Stderr = nil // the null device; stderr may echo the id, never printed
+	out := &boundedBuffer{limit: exportMaxBytes}
+	if err := cmd.Start(); err != nil {
+		pr.Close()
+		pw.Close()
+		return "", fmt.Errorf("%s export: %w", def.Name, err)
+	}
+	// The child holds its own duplicate of the write end.
+	pw.Close()
+	defer pr.Close() // a second close after an explicit one is harmless
 	waitDone := make(chan error, 1)
 	go func() { waitDone <- cmd.Wait() }()
-	var err error
-	select {
-	case err = <-waitDone:
-	case <-ctx.Done():
-		// The budget is spent: kill the whole group and stop waiting on the
-		// output pipes at this same deadline (no extra drain time). Read the
-		// buffer only when the waiter has finished, so a late copy cannot race
-		// the overflow check.
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		select {
-		case err = <-waitDone:
-			if out.overflow {
-				return "", errExportTooLarge
-			}
-		case <-time.After(time.Until(deadline)):
+	readDone := make(chan error, 1)
+	go func() {
+		_, copyErr := io.Copy(out, pr)
+		if copyErr != nil {
+			// Past the bound: closing the read end stops the exporter's
+			// writes (EPIPE) instead of letting it fill the pipe forever.
+			pr.Close()
 		}
+		readDone <- copyErr
+	}()
+	var waitErr error
+	select {
+	case waitErr = <-waitDone:
+		// The exporter exited; a descendant may still hold the write end, so
+		// the same deadline bounds the drain.
+		select {
+		case <-readDone:
+		case <-ctx.Done():
+			// The budget is spent: close the read end at this same deadline
+			// (no extra drain time after it); the kill came with it.
+			pr.Close()
+			<-readDone
+			return "", fmt.Errorf("%s export timed out after %s", def.Name, exportTimeout)
+		}
+	case <-ctx.Done():
+		// The budget is spent: kill the whole group and close the read end at
+		// this same deadline, so neither the waiter nor the reader retains
+		// the pipe past it.
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		pr.Close()
+		<-readDone
 		return "", fmt.Errorf("%s export timed out after %s", def.Name, exportTimeout)
 	}
+	// The reader has finished, so the buffer is quiescent when the overflow
+	// flag is read.
 	if out.overflow {
 		return "", errExportTooLarge
 	}
+	err = waitErr
 	// The deadline is checked before the exit status: a killed exporter is a
 	// timeout, not a missing chat.
 	if errors.Is(err, context.DeadlineExceeded) {
