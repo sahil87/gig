@@ -369,29 +369,136 @@ func TestDemoBeforeRejectsOptionAsRef(t *testing.T) {
 	requireDemoText(t, r.stderr, "Usage:", "ref must not start with")
 }
 
+// demoDiagnostics are stderr-only lines. The stdout report never carries them.
+var demoDiagnostics = []string{"Missing recording prerequisite", "brew install", "Building gig",
+	"Could not record", "Could not build", "VHS output"}
+
+func requireNoDemoDiagnostics(t *testing.T, stdout string) {
+	t.Helper()
+	for _, diagnostic := range demoDiagnostics {
+		if strings.Contains(stdout, diagnostic) {
+			t.Errorf("diagnostic %q reached stdout:\n%s", diagnostic, stdout)
+		}
+	}
+}
+
+func requireNoDemoGIF(t *testing.T, root, name string) {
+	t.Helper()
+	for _, pass := range []string{"before", "after"} {
+		if _, err := os.Stat(filepath.Join(root, ".demo", name+"-"+pass+".gif")); !os.IsNotExist(err) {
+			t.Errorf("unexpected %s GIF or stat error: %v", pass, err)
+		}
+	}
+}
+
 func TestDemoMissingRecordingTools(t *testing.T) {
 	root := demoFixture(t, map[string]string{
 		"menu.tape": "Type \"gig\"\nEnter\n",
 		"both.tape": "Type \"gig\"\nEnter\n",
 		"both.demo": "gig\n",
 	})
-	for _, name := range []string{"menu", "both"} {
-		t.Run(name, func(t *testing.T) {
-			r := runDemo(t, root, opts{}, name)
+	sha := commitDemo(t, root)
+	const missing = "the recording tools are missing (vhs, ttyd, ffmpeg)."
+	for _, tc := range []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{"menu", []string{"menu"}, []string{
+			"Before was not produced. Use --before",
+			"After was not produced: " + missing,
+		}},
+		{"both", []string{"both"}, []string{
+			"### After (working tree)", "$ gig\nfixture gig\n[exit 0]",
+			"After evidence is incomplete: " + missing,
+		}},
+		{"menu before", []string{"menu", "--before", "HEAD"}, []string{
+			"Before was not produced: " + missing,
+			"After was not produced: " + missing,
+		}},
+		{"both before", []string{"both", "--before", "HEAD"}, []string{
+			"### Before (" + sha + ")", "Before evidence is incomplete: " + missing,
+			"### After (working tree)", "After evidence is incomplete: " + missing,
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tmp := t.TempDir()
+			r := runDemo(t, root, opts{env: []string{"TMPDIR=" + tmp}}, tc.args...)
 			if r.exit != 1 {
 				t.Fatalf("exit = %d, stdout = %q, stderr = %q", r.exit, r.stdout, r.stderr)
 			}
 			requireDemoText(t, r.stderr, "vhs", "ttyd", "ffmpeg", "brew install vhs", "author")
-			if name == "both" {
-				requireDemoText(t, r.stdout, "### After (working tree)", "$ gig\nfixture gig\n[exit 0]")
-			} else if r.stdout != "" {
-				t.Errorf("tape-only stdout = %q, want empty", r.stdout)
+			requireDemoText(t, r.stdout, tc.want...)
+			requireNoDemoDiagnostics(t, r.stdout)
+			if strings.Contains(r.stdout, "gh pr edit") {
+				t.Errorf("attach line without recordings:\n%s", r.stdout)
 			}
-			if _, err := os.Stat(filepath.Join(root, ".demo", name+"-after.gif")); !os.IsNotExist(err) {
-				t.Errorf("unexpected GIF or stat error: %v", err)
-			}
+			requireNoDemoGIF(t, root, tc.args[0])
+			checkDemoWorktrees(t, root)
+			checkDemoScratchEmpty(t, tmp)
 		})
 	}
+}
+
+func TestDemoRecordingFailure(t *testing.T) {
+	root := demoFixture(t, map[string]string{
+		"menu.tape": "Type \"gig\"\nEnter\n",
+		"both.tape": "Type \"gig\"\nEnter\n",
+		"both.demo": "gig\n",
+	})
+	commitDemo(t, root)
+	path := fakeRecordingPath(t)
+	writeFile(t, filepath.Join(path, "vhs"), "#!/bin/sh\necho 'VHS output: render failed' >&2\nexit 1\n")
+	for _, tc := range []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{"menu before", []string{"menu", "--before", "HEAD"}, []string{
+			"Before was not produced: the base recording failed.",
+			"After was not produced: the recording failed.",
+		}},
+		{"both", []string{"both"}, []string{
+			"### After (working tree)", "$ gig\nfixture gig\n[exit 0]",
+			"After evidence is incomplete: the recording failed.",
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := runDemo(t, root, opts{env: []string{"PATH=" + path}}, tc.args...)
+			if r.exit != 1 {
+				t.Fatalf("exit = %d, stdout = %q, stderr = %q", r.exit, r.stdout, r.stderr)
+			}
+			requireDemoText(t, r.stderr, "VHS output: render failed", "Could not record")
+			requireDemoText(t, r.stdout, tc.want...)
+			requireNoDemoDiagnostics(t, r.stdout)
+			if strings.Contains(r.stdout, "gh pr edit") {
+				t.Errorf("attach line names a GIF that was not produced:\n%s", r.stdout)
+			}
+			requireNoDemoGIF(t, root, tc.args[0])
+			checkDemoWorktrees(t, root)
+		})
+	}
+}
+
+func TestDemoAfterBuildFailure(t *testing.T) {
+	root := demoFixture(t, map[string]string{"x.demo": "gig\n"})
+	sha := commitDemo(t, root)
+	writeFile(t, filepath.Join(root, "src", "cmd", "gig", "main.go"), "package main\nfunc incomplete(")
+
+	tmp := t.TempDir()
+	r := runDemo(t, root, opts{env: []string{"TMPDIR=" + tmp}}, "x", "--before", "HEAD")
+	if r.exit != 1 {
+		t.Fatalf("exit = %d, stdout = %q, stderr = %q", r.exit, r.stdout, r.stderr)
+	}
+	requireDemoText(t, r.stderr, "Could not build the working tree.")
+	requireDemoText(t, r.stdout, ".demo/x-before.md", "### Before ("+sha+")\n\n```console\n$ gig\nfixture gig\n[exit 0]",
+		"After was not produced: the working-tree build failed.")
+	requireNoDemoDiagnostics(t, r.stdout)
+	if strings.Contains(r.stdout, "### After") {
+		t.Errorf("After section without After evidence:\n%s", r.stdout)
+	}
+	checkDemoWorktrees(t, root)
+	checkDemoScratchEmpty(t, tmp)
 }
 
 func fakeRecordingPath(t *testing.T) string {
