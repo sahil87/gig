@@ -110,8 +110,11 @@ func export(def *clis.Definition, id string) (string, error) {
 		select {
 		case <-readDone:
 		case <-ctx.Done():
-			// The budget is spent: close the read end at this same deadline
-			// (no extra drain time after it); the kill came with it.
+			// The budget is spent. The exporter has exited, but a same-group
+			// descendant may hold the write end: signal the group as the other
+			// deadline branch does, then close the read end at this same
+			// deadline (no extra drain time after it).
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 			pr.Close()
 			<-readDone
 			return "", fmt.Errorf("%s export timed out after %s", def.Name, exportTimeout)

@@ -191,7 +191,7 @@ func List(defs []*clis.Definition, cwdFilter string, limit int) ([]Row, bool) {
 		}
 		r := fileReaders[def.Chat.Locate.Reader]
 		root := readerRoot(def.Chat.Locate.Reader)
-		for _, item := range scanWithCwd(r, root, cwdFilter) {
+		for _, item := range scanWithCwd(r, root, cwdFilter, def.ChatIDMatches) {
 			info, err := os.Stat(item.Path)
 			if err != nil || !info.Mode().IsRegular() {
 				continue
@@ -266,21 +266,21 @@ func List(defs []*clis.Definition, cwdFilter string, limit int) ([]Row, bool) {
 
 // scanWithCwd narrows a Claude scan to one project directory when --cwd is
 // set (the projects/<slug> directory), and otherwise scans everything.
-func scanWithCwd(r fileReader, root, cwdFilter string) []scanItem {
+func scanWithCwd(r fileReader, root, cwdFilter string, accept func(string) bool) []scanItem {
 	if cwdFilter == "" {
-		return r.Scan(root)
+		return r.Scan(root, accept)
 	}
 	if _, ok := r.(claudeReader); ok {
 		dir := filepath.Join(root, "projects", claudeSlug(cwdFilter))
 		var items []scanItem
 		for _, name := range listDir(dir) {
-			if id, ok := claudeFilenameID(name); ok {
+			if id, ok := claudeFilenameID(name); ok && accept(id) {
 				items = append(items, scanItem{Path: filepath.Join(dir, name), Header: true, ID: id})
 			}
 		}
 		return items
 	}
-	return r.Scan(root)
+	return r.Scan(root, accept)
 }
 
 // scanItem is one candidate file. When Header is set, the reader's Describe
@@ -295,9 +295,13 @@ type scanItem struct {
 
 // fileReader locates and lists one CLI's chat files, keeping its own id guard
 // in front of every path it builds.
+// A Scan enumerates candidates. accept is the definition's chat.id grammar:
+// when an id is already known from a filename, an index record or a directory
+// name, the reader applies it before building or opening any path from that
+// id, so an excluded candidate is never touched.
 type fileReader interface {
 	Locate(root, id string) (string, error)
-	Scan(root string) []scanItem
+	Scan(root string, accept func(string) bool) []scanItem
 	ValidID(id string) bool
 }
 
@@ -464,13 +468,13 @@ func (claudeReader) Locate(root, id string) (string, error) {
 	return "", ErrNotFound
 }
 
-func (claudeReader) Scan(root string) []scanItem {
+func (claudeReader) Scan(root string, accept func(string) bool) []scanItem {
 	projects := filepath.Join(root, "projects")
 	var items []scanItem
 	for _, proj := range listDir(projects) {
 		dir := filepath.Join(projects, proj)
 		for _, name := range listDir(dir) {
-			if id, ok := claudeFilenameID(name); ok {
+			if id, ok := claudeFilenameID(name); ok && accept(id) {
 				items = append(items, scanItem{Path: filepath.Join(dir, name), Header: true, ID: id})
 			}
 		}
@@ -561,7 +565,7 @@ func (codexReader) Locate(root, id string) (string, error) {
 	return "", ErrNotFound
 }
 
-func (codexReader) Scan(root string) []scanItem {
+func (codexReader) Scan(root string, _ func(string) bool) []scanItem {
 	var items []scanItem
 	for _, day := range codexDayDirs(root) {
 		for _, name := range listDir(day) {
@@ -637,7 +641,7 @@ func (geminiReader) Locate(root, id string) (string, error) {
 	return "", ErrNotFound
 }
 
-func (geminiReader) Scan(root string) []scanItem {
+func (geminiReader) Scan(root string, _ func(string) bool) []scanItem {
 	var items []scanItem
 	for _, dir := range geminiChatDirs(root) {
 		for _, name := range listDir(dir) {
@@ -690,14 +694,15 @@ func (kimiReader) Locate(root, id string) (string, error) {
 // Scan enumerates the supported sessions tree and uses the session index only
 // to enrich rows (its workDir), so a session missing from the index still
 // lists.
-func (kimiReader) Scan(root string) []scanItem {
+func (kimiReader) Scan(root string, accept func(string) bool) []scanItem {
 	var items []scanItem
 	seen := map[string]bool{}
 	// Validated index entries come first: their sessionId is authoritative
 	// even when the session directory's basename differs, and they carry a
-	// workDir the tree walk cannot see.
+	// workDir the tree walk cannot see. Both guards run on the known id before
+	// a path is built from its record.
 	for _, rec := range kimiIndex(root) {
-		if !underRoot(root, rec.SessionDir) || !kimiSafeID(rec.SessionID) {
+		if !underRoot(root, rec.SessionDir) || !kimiSafeID(rec.SessionID) || !accept(rec.SessionID) {
 			continue
 		}
 		path := kimiWire(rec.SessionDir)
@@ -716,8 +721,9 @@ func (kimiReader) Scan(root string) []scanItem {
 	for _, wdKey := range listDir(sessions) {
 		wdDir := filepath.Join(sessions, wdKey)
 		for _, sid := range listDir(wdDir) {
-			// The id is guarded before any path under it is built.
-			if !kimiSafeID(sid) {
+			// Both guards run on the known directory name before any path
+			// under it is built.
+			if !kimiSafeID(sid) || !accept(sid) {
 				continue
 			}
 			path := kimiWire(filepath.Join(wdDir, sid))
@@ -790,10 +796,10 @@ func (agyReader) Locate(root, id string) (string, error) {
 	return "", ErrNotFound
 }
 
-func (agyReader) Scan(root string) []scanItem {
+func (agyReader) Scan(root string, accept func(string) bool) []scanItem {
 	var items []scanItem
 	for _, name := range listDir(root) {
-		if !hardIDFloor.MatchString(name) || !uuidAnyCaseRe.MatchString(name) {
+		if !hardIDFloor.MatchString(name) || !uuidAnyCaseRe.MatchString(name) || !accept(name) {
 			continue
 		}
 		path := filepath.Join(root, name, ".system_generated", "logs", "transcript.jsonl")
