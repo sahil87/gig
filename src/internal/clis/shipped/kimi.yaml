@@ -1,4 +1,4 @@
-# Flags from fab 2.31.1 defaults.yaml (clis.kimi), checked against kimi 2.7.3.
+# Flags from fab 2.31.1 defaults.yaml (clis.kimi), re-checked against kimi 2.9.0.
 # This definition ships no model, so kimi uses the user's default_model.
 description: "Kimi CLI; uses your default_model unless a preset names a model"
 start: [kimi, --auto, -m, "{model}"]
@@ -6,4 +6,16 @@ run: [kimi, -m, "{model}"]
 prompt: "flag:-p"
 can: { run: true, resume: false, native: false }
 skill_prefix: "/"
+process: { binary: kimi, comm: [kimi, kimi-code] }
+# Skills: kimi 2.9.0 strings ($KIMI_CODE_HOME/skills, ~/.kimi-code/skills and
+# ~/.agents/skills); .claude/skills and .codex/skills are import sources only.
+skills:
+  dirs: ["${KIMI_CODE_HOME:-~/.kimi-code}/skills", "~/.agents/skills"]
+  project: [.kimi-code/skills, .agents/skills]
+# Screen: composer glyph observed in tmux (kimi 2.9.0); the paste chip is
+# hexokit's pattern (kimi 2.3.2), rendering [paste #1 1426 chars].
+screen:
+  composer: [">"]
+  paste_chips: ['\[paste#\d+chars?\]']
 discover: { reader: kimi }
+verified: "2.9.0"

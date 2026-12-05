@@ -101,6 +101,61 @@ func errorEnvelope(t *testing.T, r result) (code, message string) {
 	return env.Error.Code, env.Error.Message
 }
 
+// The three CLIs that joined the roster ship no role model, so an empty model
+// and effort drop with their flags, just as kimi's do.
+func TestWho_ThreeNewCLIs(t *testing.T) {
+	cases := []struct {
+		cli           string
+		start, run    []string
+		modeledStart  []string
+		modeledRun    []string
+		model, effort string
+	}{
+		{
+			cli:   "gemini",
+			start: []string{"gemini", "--yolo"}, run: []string{"gemini", "--yolo"},
+			modeledStart: []string{"gemini", "--yolo", "-m", "gem"},
+			modeledRun:   []string{"gemini", "--yolo", "-m", "gem"}, model: "gem",
+		},
+		{
+			cli:   "copilot",
+			start: []string{"copilot", "--yolo"}, run: []string{"copilot", "--yolo", "-s"},
+			modeledStart: []string{"copilot", "--yolo", "--model", "cp", "--reasoning-effort", "high"},
+			modeledRun:   []string{"copilot", "--yolo", "-s", "--model", "cp", "--reasoning-effort", "high"},
+			model:        "cp", effort: "high",
+		},
+		{
+			cli:   "opencode",
+			start: []string{"opencode", "--auto"}, run: []string{"opencode", "run", "--auto"},
+			// The top-level opencode command takes no model; only run does.
+			modeledStart: []string{"opencode", "--auto"},
+			modeledRun:   []string{"opencode", "run", "--auto", "-m", "oc"}, model: "oc",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.cli, func(t *testing.T) {
+			env, _ := whoJSON(t, opts{}, "worker", "--cli", tc.cli)
+			if got := env.Result.Command.Start; !reflect.DeepEqual(got, tc.start) {
+				t.Errorf("start = %v, want %v", got, tc.start)
+			}
+			if got := env.Result.Command.Run; !reflect.DeepEqual(got, tc.run) {
+				t.Errorf("run = %v, want %v", got, tc.run)
+			}
+			args := []string{"worker", "--cli", tc.cli, "--model", tc.model}
+			if tc.effort != "" {
+				args = append(args, "--effort", tc.effort)
+			}
+			env, _ = whoJSON(t, opts{}, args...)
+			if got := env.Result.Command.Start; !reflect.DeepEqual(got, tc.modeledStart) {
+				t.Errorf("modeled start = %v, want %v", got, tc.modeledStart)
+			}
+			if got := env.Result.Command.Run; !reflect.DeepEqual(got, tc.modeledRun) {
+				t.Errorf("modeled run = %v, want %v", got, tc.modeledRun)
+			}
+		})
+	}
+}
+
 func TestWho_DefaultRoleIsSession(t *testing.T) {
 	o := opts{home: t.TempDir(), dir: t.TempDir()} // same {dir} for both lookups
 	a, _ := whoJSON(t, o)
@@ -326,7 +381,7 @@ func TestWho_UnknownCLI(t *testing.T) {
 	if r.exit != 1 || r.stdout != "" {
 		t.Fatalf("exit %d, stdout %q", r.exit, r.stdout)
 	}
-	if !strings.Contains(r.stderr, `gig: unknown CLI "nope" (known: agy, claude, codex, kimi)`) {
+	if !strings.Contains(r.stderr, `gig: unknown CLI "nope" (known: agy, claude, codex, copilot, gemini, kimi, opencode)`) {
 		t.Errorf("stderr = %q", r.stderr)
 	}
 

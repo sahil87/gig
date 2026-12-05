@@ -243,6 +243,21 @@ func CLIList(defs []clis.Summary) string {
 	return columns([]string{"NAME", "SOURCE", "INSTALLED", "DESCRIPTION"}, rows)
 }
 
+// SkillDirs renders `gig skills dirs` as aligned CLI / SCOPE / DIR columns
+// under a header row: user rows first, then project rows, per CLI.
+func SkillDirs(rows []clis.SkillDirs) string {
+	var table [][]string
+	for _, row := range rows {
+		for _, dir := range row.Dirs {
+			table = append(table, []string{EscapeCell(row.CLI), "user", EscapeCell(dir)})
+		}
+		for _, dir := range row.Project {
+			table = append(table, []string{EscapeCell(row.CLI), "project", EscapeCell(dir)})
+		}
+	}
+	return columns([]string{"CLI", "SCOPE", "DIR"}, table)
+}
+
 // Doctor renders the checks, their totals and the session preset selection.
 func Doctor(report doctor.Report) string {
 	rows := make([][]string, 0, len(report.Checks))

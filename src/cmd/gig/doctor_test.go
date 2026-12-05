@@ -9,12 +9,15 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 func doctorAgents(t *testing.T, missing ...string) *fakeEnv {
 	t.Helper()
 	f := newFake(t)
-	for _, name := range []string{"agy", "claude", "codex", "kimi"} {
+	for _, name := range []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode"} {
 		if !slices.Contains(missing, name) {
 			f.agent(name)
 		}
@@ -148,7 +151,7 @@ func TestDoctor_AllOK(t *testing.T) {
 			t.Errorf("want an OK check, got %q", line)
 		}
 	}
-	if lines[len(lines)-1] != "12 checks: 12 ok, 0 warn, 0 fail" {
+	if lines[len(lines)-1] != "22 checks: 22 ok, 0 warn, 0 fail" {
 		t.Errorf("summary: %s", checks)
 	}
 
@@ -160,13 +163,11 @@ func TestDoctor_AllOK(t *testing.T) {
 			t.Errorf("check = %+v, want ok with detail", c)
 		}
 	}
-	want := []string{"config-root", "cli:agy", "cli:claude", "cli:codex", "cli:kimi",
+	want := []string{"config-root", "cli:agy", "cli:claude", "cli:codex", "cli:copilot", "cli:gemini", "cli:kimi", "cli:opencode",
+		"version:agy", "version:claude", "version:codex", "version:copilot", "version:gemini", "version:kimi", "version:opencode",
 		"files:clis", "files:presets", "files:roles.d", "files:hooks.d", "config.yaml", "gig.yaml", "model-cache"}
 	if !slices.Equal(names, want) {
 		t.Errorf("checks = %v, want %v", names, want)
-	}
-	if f.ran() {
-		t.Error("doctor launched an agent")
 	}
 }
 
@@ -340,8 +341,13 @@ func TestDoctor_DoesNotDiscoverOrChangeState(t *testing.T) {
 	before := snapshotFiles(t, m.home)
 	doctorResult(t, o, 0)
 	doctorJSON(t, o, 0)
-	if m.runs("probe")+m.runs("codex")+m.runs("claude")+m.runs("agy")+m.runs("kimi") != 0 {
-		t.Error("doctor ran an agent or a discovery command")
+	// The version probe runs each installed CLI once; discovery never runs.
+	if m.runs("probe") != 0 {
+		t.Error("doctor ran a discovery command")
+	}
+	// The test runs doctor twice; each run probes the four installed CLIs once.
+	if got := m.runs("codex") + m.runs("claude") + m.runs("agy") + m.runs("kimi"); got != 8 {
+		t.Errorf("doctor ran the installed CLIs %d times, want one version probe each per run", got)
 	}
 	if !reflect.DeepEqual(snapshotFiles(t, m.home), before) || exists(state) {
 		t.Error("doctor changed HOME or created the state directory")
@@ -732,7 +738,7 @@ func TestDoctor_FromRemovedWorkingDirectory(t *testing.T) {
 		report := parseDoctorJSON(t, r, true)
 		requireDoctorCheck(t, report, "working-directory", "fail", "cannot read the working directory")
 		requireDoctorCheck(t, report, "config-root", "ok", filepath.Dir(configPath(h.home)))
-		for _, cli := range []string{"agy", "claude", "codex", "kimi"} {
+		for _, cli := range []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode"} {
 			requireDoctorCheck(t, report, "cli:"+cli, "ok", filepath.Join(f.bin, cli))
 		}
 		requireDoctorCheck(t, report, "cli:drops-dir", "ok", filepath.Join(f.bin, "actual"))
@@ -756,6 +762,246 @@ func TestDoctor_FromRemovedWorkingDirectory(t *testing.T) {
 	code, message := errorEnvelope(t, r)
 	if r.exit != 1 || code != "operational" || !strings.Contains(message, "cannot read the working directory") || !strings.Contains(r.stderr, message) {
 		t.Errorf("who changed its working-directory error: %+v", r)
+	}
+}
+
+// --- version checks (GA Part 5) ---
+
+// fakeVersion writes a script at dir/name that runs body.
+func fakeVersion(t *testing.T, dir, name, body string) {
+	t.Helper()
+	path := writeFile(t, filepath.Join(dir, name), "#!/bin/sh\n"+body+"\n")
+	if err := os.Chmod(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func verifiedCLI(t *testing.T, home, name, verified string) {
+	t.Helper()
+	writeCLI(t, home, name, "description: probe\nstart: ["+name+"]\nprocess: { binary: "+name+" }\nverified: \""+verified+"\"\n")
+}
+
+func TestDoctor_VersionCheckStatuses(t *testing.T) {
+	cases := []struct{ name, body, status, detail string }{
+		{"newer", `printf '1.2.3 (fake)\n'`, "warn", "1.2.3, newer than the verified 1.0.0"},
+		{"equal", `printf '1.0.0\n'`, "ok", "1.0.0 (verified 1.0.0)"},
+		{"missing-segment-equals-zero", `printf '1.0\n'`, "ok", "1.0 (verified 1.0.0)"},
+		{"older", `printf 'v0.9.9\n'`, "ok", "0.9.9 (verified 1.0.0)"},
+		{"no-token", `printf 'no version here\n'`, "warn", `could not read a version from "probe --version"`},
+		{"nonzero-exit", `printf '1.2.3\n'; exit 3`, "warn", "exited with status 3"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := doctorAgents(t) // the shipped CLIs stay ok on their fake versions
+			fakeVersion(t, f.bin, "probe", c.body)
+			verifiedCLI(t, f.home, "probe", "1.0.0")
+			o := f.opts()
+			report := doctorJSON(t, o, 0)
+			requireDoctorCheck(t, report, "version:probe", c.status, c.detail)
+			requireDoctorCheck(t, report, "version:claude", "ok", "(verified 2.1.332)")
+		})
+	}
+}
+
+func TestDoctor_VersionCheckFallsBackToStderr(t *testing.T) {
+	f := doctorAgents(t)
+	fakeVersion(t, f.bin, "probe", `printf 'probe 1.0.0\n' >&2`)
+	verifiedCLI(t, f.home, "probe", "1.0.0")
+	requireDoctorCheck(t, doctorJSON(t, f.opts("PATH="+f.bin), 0), "version:probe", "ok", "1.0.0 (verified 1.0.0)")
+}
+
+func TestDoctor_VersionProbeTimesOut(t *testing.T) {
+	f := doctorAgents(t)
+	fakeVersion(t, f.bin, "slow", "/bin/sleep 5")
+	verifiedCLI(t, f.home, "slow", "1.0.0")
+	start := time.Now()
+	report := doctorJSON(t, f.opts("PATH="+f.bin), 0)
+	elapsed := time.Since(start)
+	requireDoctorCheck(t, report, "version:slow", "warn", `could not read a version from "slow --version": timed out after 2s`)
+	if elapsed > 5*time.Second {
+		t.Errorf("doctor took %v; the version probe budget is 2s", elapsed)
+	}
+}
+
+// A helper the version command leaves behind must not hold the probe past the
+// budget: the pipe wait is bounded once the command itself has exited.
+func TestDoctor_VersionProbeBoundsPipeWait(t *testing.T) {
+	f := doctorAgents(t)
+	fakeVersion(t, f.bin, "bg", `/bin/sh -c '/bin/sleep 5 &'; printf '1.0.0\n'`)
+	verifiedCLI(t, f.home, "bg", "1.0.0")
+	start := time.Now()
+	report := doctorJSON(t, f.opts(), 0)
+	elapsed := time.Since(start)
+	requireDoctorCheck(t, report, "version:bg", "ok", "1.0.0 (verified 1.0.0)")
+	if elapsed > 1500*time.Millisecond {
+		t.Errorf("doctor took %v; the probe must not wait on a helper's output pipe", elapsed)
+	}
+}
+
+// The cap discards the tail of a chatty version command. A token straddling
+// the cap is not complete, so it must not be compared: "1.20" truncated to
+// "1.2" would otherwise report OK against a verified 1.2.
+func TestDoctor_VersionTokenTruncatedByOutputCapIsNotCompared(t *testing.T) {
+	f := doctorAgents(t)
+	fakeVersion(t, f.bin, "probe", `printf '%65533s1.20\n' ''`)
+	verifiedCLI(t, f.home, "probe", "1.2")
+	requireDoctorCheck(t, doctorJSON(t, f.opts(), 0), "version:probe", "warn", "output exceeded 64 KiB")
+}
+
+// Bytes dropped after a complete first line do not make its token partial.
+func TestDoctor_VersionTokenCompleteWithinTruncatedOutput(t *testing.T) {
+	f := doctorAgents(t)
+	fakeVersion(t, f.bin, "probe", `printf '1.2.3\n'; printf '%70000s' ''`)
+	verifiedCLI(t, f.home, "probe", "1.0.0")
+	requireDoctorCheck(t, doctorJSON(t, f.opts(), 0), "version:probe", "warn", "1.2.3, newer than the verified 1.0.0")
+}
+
+// R11 § Reading at the output cap, rules 1–3: a truncated first line decides
+// the read on its own; stderr is consulted only when stdout has no non-empty
+// line and was not truncated.
+func TestDoctor_VersionReadingAtTheOutputCap(t *testing.T) {
+	cases := []struct{ name, body, verified, detail string }{
+		// Rule 3: only whitespace was kept, so the first non-empty stdout line
+		// is unknown. Warn naming the cap; the stderr token must not be used.
+		{
+			"unknown-first-line-does-not-read-stderr",
+			`printf '%65536s' ''; printf '1.20\n'; printf 'diagnostic 1.2\n' >&2`,
+			"1.2",
+			"output exceeded 64 KiB",
+		},
+		// Rule 2: the kept bytes show the token ends (a '.' followed by a
+		// space), even though the line runs past the cap.
+		{
+			"token-end-visible-on-a-long-line",
+			`printf 'CLI 1.20. Build '; printf '%70000s' ''`,
+			"1.0.0",
+			"1.20, newer than the verified 1.0.0",
+		},
+		// Rule 2: a '.' that is the last kept byte may be a cut-off segment.
+		{
+			"trailing-dot-at-the-cap-is-unreliable",
+			`printf '%65534s' ''; printf '1.2.0'`,
+			"1.2",
+			"output exceeded 64 KiB",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := doctorAgents(t)
+			fakeVersion(t, f.bin, "probe", c.body)
+			verifiedCLI(t, f.home, "probe", c.verified)
+			requireDoctorCheck(t, doctorJSON(t, f.opts(), 0), "version:probe", "warn", c.detail)
+		})
+	}
+}
+
+// Rule 3: a complete first stdout line with no token ends the read; a version
+// printed to stderr is not consulted.
+func TestDoctor_VersionCompleteFirstLineWithoutTokenDoesNotReadStderr(t *testing.T) {
+	f := doctorAgents(t)
+	fakeVersion(t, f.bin, "probe", `printf 'banner line\n'; printf '1.2.3\n' >&2`)
+	verifiedCLI(t, f.home, "probe", "1.0.0")
+	requireDoctorCheck(t, doctorJSON(t, f.opts(), 0), "version:probe", "warn", "no version in the output")
+}
+
+// Rule 1: an untruncated stream's last line counts as complete even without a
+// trailing newline.
+func TestDoctor_VersionExactEOFIsComplete(t *testing.T) {
+	f := doctorAgents(t)
+	fakeVersion(t, f.bin, "probe", `printf '1.2.3'`)
+	verifiedCLI(t, f.home, "probe", "1.0.0")
+	requireDoctorCheck(t, doctorJSON(t, f.opts(), 0), "version:probe", "warn", "1.2.3, newer than the verified 1.0.0")
+}
+
+// Rule 4: the fallback to stderr applies when stdout is empty and untruncated.
+func TestDoctor_VersionEmptyStdoutFallsBackToStderr(t *testing.T) {
+	f := doctorAgents(t)
+	fakeVersion(t, f.bin, "probe", `printf 'probe 1.0.0\n' >&2`)
+	verifiedCLI(t, f.home, "probe", "1.0.0")
+	requireDoctorCheck(t, doctorJSON(t, f.opts(), 0), "version:probe", "ok", "1.0.0 (verified 1.0.0)")
+}
+
+func TestDoctor_VersionComparisonDoesNotSaturate(t *testing.T) {
+	f := doctorAgents(t)
+	fakeVersion(t, f.bin, "huge", `printf '100000000000000000000.1\n'`)
+	verifiedCLI(t, f.home, "huge", "99999999999999999999.1")
+	report := doctorJSON(t, f.opts(), 0)
+	requireDoctorCheck(t, report, "version:huge", "warn", "newer than the verified 99999999999999999999.1")
+}
+
+func TestDoctor_VersionRowNeedsInstalledAndVerified(t *testing.T) {
+	f := doctorAgents(t)
+	verifiedCLI(t, f.home, "ghost", "1.0.0") // no ghost binary on PATH
+	writeCLI(t, f.home, "untracked", "description: u\nstart: [untracked]\n")
+	f.agent("untracked") // installed, but no verified
+	report := doctorJSON(t, f.opts("PATH="+f.bin), 0)
+	for _, c := range report.Checks {
+		if c.Name == "version:ghost" || c.Name == "version:untracked" {
+			t.Errorf("unexpected row %+v: only installed CLIs with verified get one", c)
+		}
+	}
+}
+
+func TestDoctor_VersionRowComesAfterEnvAndBeforeFiles(t *testing.T) {
+	f := doctorAgents(t)
+	writeCLI(t, f.home, "moonshot", moonshotDef+"verified: \"1.0.0\"\n")
+	report := doctorJSON(t, f.opts("PATH="+f.bin), 0)
+	index := map[string]int{}
+	for i, c := range report.Checks {
+		index[c.Name] = i
+	}
+	if !(index["env:moonshot"] < index["version:claude"] && index["version:claude"] < index["files:clis"]) {
+		t.Errorf("version row is out of place: %v", report.Checks)
+	}
+}
+
+func TestDoctor_InvalidVerifiedIsSkippedWithTheFieldNamed(t *testing.T) {
+	// A fake claude and an isolated PATH keep this test independent of the
+	// host's agent CLIs: the built-in session preset needs claude to resolve.
+	f := newFake(t)
+	f.agent("claude")
+	path := writeCLI(t, f.home, "badver", "description: b\nstart: [badver]\nverified: v1\n")
+	report := doctorJSON(t, f.opts("PATH="+f.bin), 0)
+	requireDoctorCheck(t, report, "files:clis", "warn", path)
+	requireDoctorCheck(t, report, "files:clis", "warn", "verified")
+}
+
+func TestDocs_CLIMatrixMatchesShippedDefinitions(t *testing.T) {
+	page := readFile(t, filepath.Join("..", "..", "..", "docs", "site", "clis.md"))
+	files, err := filepath.Glob(filepath.Join("..", "..", "internal", "clis", "shipped", "*.yaml"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no shipped definitions: %v", err)
+	}
+	for _, file := range files {
+		name := strings.TrimSuffix(filepath.Base(file), ".yaml")
+		var def struct {
+			Process  struct{ Binary string }
+			Verified string
+		}
+		if err := yaml.Unmarshal([]byte(readFile(t, file)), &def); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		row := ""
+		for _, line := range strings.Split(page, "\n") {
+			if strings.HasPrefix(strings.TrimSpace(line), "| `"+name+"` |") {
+				row = strings.TrimSpace(line)
+				break
+			}
+		}
+		if row == "" {
+			t.Errorf("docs/site/clis.md has no row for shipped CLI %s", name)
+			continue
+		}
+		cells := strings.Split(strings.Trim(row, "|"), "|")
+		for i := range cells {
+			cells[i] = strings.TrimSpace(cells[i])
+		}
+		if binary := cells[1]; binary != "`"+def.Process.Binary+"`" {
+			t.Errorf("%s row binary cell = %q, want %q", name, binary, "`"+def.Process.Binary+"`")
+		}
+		if verified := cells[len(cells)-1]; verified != def.Verified {
+			t.Errorf("%s row verified cell = %q, want %q", name, verified, def.Verified)
+		}
 	}
 }
 

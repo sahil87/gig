@@ -41,7 +41,7 @@ func checkCompletionStderr(t *testing.T, r result) {
 	}
 }
 
-var completionRootCommands = []string{"clis", "completion", "doctor", "help", "hook", "models", "preset", "role", "run", "skill", "start", "update", "who"}
+var completionRootCommands = []string{"clis", "completion", "doctor", "help", "hook", "models", "preset", "role", "run", "skill", "skills", "start", "update", "who"}
 
 func TestComplete_DoctorTakesNoArguments(t *testing.T) {
 	checkCompletion(t, opts{env: []string{"PATH=" + t.TempDir()}}, nil, ":4", "doctor", "")
@@ -94,7 +94,7 @@ func TestComplete_Positions(t *testing.T) {
 	roles := append(slices.Clone(shippedRoleNames), "models", "triage")
 	allPresets := []string{"claude", "claude-codex", "claude-kimi", "codex", "mine", "repo-one"}
 	userPresets := []string{"mine"}
-	clis := []string{"agy", "claude", "codex", "kimi", "mycli"}
+	clis := []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "mycli", "opencode"}
 	fields := []string{"description", "extends"}
 	for _, role := range roles {
 		fields = append(fields, role+".cli", role+".model", role+".effort")
@@ -110,7 +110,7 @@ func TestComplete_Positions(t *testing.T) {
 				checkCompletion(t, o, clis, ":4", command, flag, "")
 			}
 			checkCompletion(t, o, clis, ":4", command, "--cli=")
-			checkCompletion(t, o, []string{"codex"}, ":4", command, "--cli=co")
+			checkCompletion(t, o, []string{"codex", "copilot"}, ":4", command, "--cli=co")
 		})
 	}
 
@@ -122,7 +122,7 @@ func TestComplete_Positions(t *testing.T) {
 		{[]string{"who", "--cli", "codex", "--model", ""}, []string{"fake-codex", "gpt-5.6-luna", "gpt-5.6-sol", "gpt-6-astra"}},
 		{[]string{"who", "--cli", "codex", "--effort", ""}, []string{"low", "medium", "high", "xhigh"}},
 		{[]string{"start", "-c=codex", "fast", "-e", ""}, []string{"low", "medium", "high", "xhigh"}},
-		{[]string{"run", "-e", ""}, []string{"low", "medium", "high", "xhigh", "max", "tiny"}},
+		{[]string{"run", "-e", ""}, []string{"low", "medium", "high", "xhigh", "max", "none", "minimal", "tiny"}},
 		{[]string{"who", "--cli=kimi", "--effort", ""}, nil},
 		{[]string{"who", "--cli", "nope", "--effort", ""}, nil},
 		{[]string{"who", "--cli=mycli", "--effort", ""}, []string{"tiny", "medium"}},
@@ -248,7 +248,7 @@ func TestComplete_OtherPositions(t *testing.T) {
 func TestComplete_RoleShorthand(t *testing.T) {
 	m := newModelsEnv(t)
 	o := m.opts("PATH=" + m.tools)
-	clis := []string{"agy", "claude", "codex", "kimi"}
+	clis := []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode"}
 	checkCompletion(t, o, clis, ":4", "review", "-c", "")
 	checkCompletion(t, o, nil, ":4", "review", "")
 	checkCompletion(t, o, []string{"review"}, ":4", "rev")
@@ -299,7 +299,7 @@ func TestComplete_EmptyShortCLI(t *testing.T) {
 		want []string
 	}{
 		{"-m", []string{"gemini-3.1-pro-high", "gemini-3.6-flash-low", "opus", "sonnet", "gpt-5.6-luna", "gpt-5.6-sol", "gpt-6-astra"}},
-		{"-e", []string{"low", "medium", "high", "xhigh", "max"}},
+		{"-e", []string{"low", "medium", "high", "xhigh", "max", "none", "minimal"}},
 	} {
 		checkCompletion(t, o, tc.want, ":4", "who", "--cli=", tc.flag, "")
 		checkCompletion(t, o, tc.want, ":4", "who", "-c=", tc.flag, "")

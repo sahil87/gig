@@ -1,5 +1,4 @@
-# Flags from fab 2.31.1 defaults.yaml (clis.agy).
-# agy was not checked because it was not installed on the authoring machine.
+# Flags from fab 2.31.1 defaults.yaml (clis.agy), re-checked against agy 1.5.23.
 description: "agy (Gemini)"
 start: [agy, --dangerously-skip-permissions, --model, "{model}"]
 run: [agy, --dangerously-skip-permissions, --print-timeout, 120m, --model, "{model}"]
@@ -12,3 +11,16 @@ roles:
   fast: { model: gemini-3.6-flash-low }
 can: { run: true, resume: false, native: false }
 skill_prefix: "/"
+process: { binary: agy, comm: [agy, antigravity] }
+# Skills: agy 1.5.23 strings (<workspace>/.agents/skills and
+# ~/.gemini/config/skills; user-global ~/.agents/skills is also read).
+skills:
+  dirs: ["~/.gemini/config/skills", "~/.agents/skills"]
+  project: [.agents/skills]
+# Screen: no composer glyph is known. hexokit had none, and agy 1.5.23 was
+# signed out on the authoring machine, so its input line could not be observed.
+# The composer is therefore left unset rather than guessed. The paste chip is
+# hexokit's pattern (agy 1.4.7), rendering [Pasted text #1 1426 chars].
+screen:
+  paste_chips: ['\[Pastedtext#\d+(?:\+\d+lines?|\d+chars?)?\]']
+verified: "1.5.23"

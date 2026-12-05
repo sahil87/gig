@@ -15,7 +15,7 @@ Answering "who plays this role here" MUST NOT touch the network or block on a sl
 `gig` MUST NOT know about tmux, HexoKit, fab stages or any single calling tool. Callers supply their context through documented, generic inputs: flags and the context hook. `gig` ships five roles (`session`, `orchestrator`, `worker`, `review`, `fast`) and lets callers register more. It assigns no meaning to a role beyond resolution. Rationale: the reason this tool exists is that the question was trapped inside two tools.
 
 ### V. Agent CLIs Are Data
-How to start an agent CLI, and how it takes a model and an effort level, SHALL be described in data that ships with the binary and that users can extend or override, not in per-CLI code paths. Rationale: new CLIs and changed flags should not need a code change.
+Every fact `gig` holds about an agent CLI SHALL be described in data that ships with the binary and that users can extend or override, not in per-CLI code paths. That covers how to start it and how it takes a model and an effort level. It also covers the process it runs as, where it loads skills from, what its screen shows, where its chats live, how it reports lifecycle events, and the version these facts were checked against. Where reading a CLI's own files needs code, the definition names a built-in reader (`{reader: <name>}`) or a command (`argv`), and data selects it. Rationale: new CLIs and changed flags should not need a code change, and a fact held twice drifts.
 
 ### VI. Presets Are the Only Saved Choice
 A scope stores a preset name and nothing else: the user's config, a repo's `gig.yaml`, and whatever the context hook answers. `gig` MUST NOT save per-role settings outside a preset, and MUST NOT read preference overrides from environment variables (the toolkit's config-home standard). One-launch overrides are flags. Rationale: one way to configure, visible to every UI, the same in every process.
@@ -28,6 +28,12 @@ Subcommands are `cobra.Command` constructors under `src/cmd/gig/` that parse fla
 
 ### IX. Tests First
 Behavior changes SHALL be developed test-first: the failing tests that state the new behavior are written and committed before the code that makes them pass, so the history shows the order. A change that adds behavior without a test that would have failed before it is incomplete. Rationale: `gig`'s value is a stable contract, and a test written after the code tends to describe the code instead of the contract.
+
+### X. Chats Are Located, Never Read Out
+`gig` MAY locate an agent CLI's conversations (chats) and MUST NOT print, copy or cache their content. A reader may read as much of a chat file as it needs to confirm an id. Rationale: transcripts hold secrets (Principle VII), and a path is all a caller needs.
+
+### XI. Other Tools' Config Is Written Only Through `gig events`
+`gig` writes into an agent CLI's own configuration only through `gig events install`. Every entry it writes is marked with the installing tool's name, leaves other tools' and the person's entries untouched, and is removed by `gig events rm`. No other command writes outside gig's own config and state homes. Rationale: an agent's config belongs to the person and to several tools at once.
 
 ## Additional Constraints
 
@@ -57,4 +63,4 @@ For changes with no observable effect, such as documentation or a pure refactor,
 
 ## Governance
 
-**Version**: 1.3.0 | **Ratified**: 2026-12-01 | **Last Amended**: 2026-12-04
+**Version**: 1.4.0 | **Ratified**: 2026-12-01 | **Last Amended**: 2026-12-05

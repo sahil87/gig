@@ -44,6 +44,39 @@ func (d *Discover) Configured() bool {
 	return d != nil && (d.Reader != "" || d.Argv != nil)
 }
 
+// Process describes the executable a CLI runs as. Comm and Version carry
+// their defaults ([binary] and [binary, --version]) once flattened.
+type Process struct {
+	Binary  string   `yaml:"binary" json:"binary"`
+	Comm    []string `yaml:"comm,omitempty" json:"comm,omitempty"`
+	Host    string   `yaml:"host,omitempty" json:"host,omitempty"`
+	Version []string `yaml:"version,omitempty" json:"version,omitempty"`
+}
+
+// Skills says where a CLI loads skills from. Dirs are user-scope entries in
+// the grammar ~, ~/…, /… or ${NAME:-<default>}…; Project entries are relative
+// to a repository root. Both are expanded at call time (see SkillDirsFor).
+type Skills struct {
+	Dirs    []string `yaml:"dirs,omitempty" json:"dirs,omitempty"`
+	Project []string `yaml:"project,omitempty" json:"project,omitempty"`
+}
+
+// Wall is a notice that blocks input although the composer still draws.
+type Wall struct {
+	Kind string `yaml:"kind" json:"kind"`
+	Text string `yaml:"text" json:"text"`
+}
+
+// Screen describes what a CLI's screen looks like. PasteChips and ImageChips
+// are RE2 patterns matched against a capture with all whitespace removed.
+type Screen struct {
+	Composer   []string `yaml:"composer,omitempty" json:"composer,omitempty"`
+	Walls      []Wall   `yaml:"walls,omitempty" json:"walls,omitempty"`
+	PasteChips []string `yaml:"paste_chips,omitempty" json:"paste_chips,omitempty"`
+	ImageChips []string `yaml:"image_chips,omitempty" json:"image_chips,omitempty"`
+	Popups     []string `yaml:"popups,omitempty" json:"popups,omitempty"`
+}
+
 // Definition is one agent CLI definition after `extends` has been flattened.
 type Definition struct {
 	Name        string
@@ -59,6 +92,10 @@ type Definition struct {
 	Env         map[string]string // $NAME references, never values
 	SkillPrefix string
 	Discover    *Discover // nil when the CLI has no model discovery
+	Process     *Process  // nil when the definition carries no process facts
+	Skills      *Skills   // nil when the definition says nothing about skills
+	Screen      *Screen   // nil when the definition has no screen patterns
+	Verified    string    // the CLI version these facts were last checked against
 }
 
 // RoleEntry returns the role's entry, or its parent's when the role has no entry.
@@ -104,12 +141,22 @@ type Full struct {
 	Env         map[string]string    `json:"env"`
 	SkillPrefix string               `json:"skill_prefix"`
 	Discover    *Discover            `json:"discover,omitempty"`
+	Process     *Process             `json:"process,omitempty"`
+	Skills      *Skills              `json:"skills,omitempty"`
+	Screen      *Screen              `json:"screen,omitempty"`
+	Verified    string               `json:"verified,omitempty"`
+	Installed   bool                 `json:"installed"`
 }
 
 // Full returns the show view of d.
 func (d *Definition) Full() Full {
-	return Full{d.Name, d.Source, d.Path, d.Description, d.Extends, d.Start, d.Run,
-		d.Prompt, d.Roles, d.Can, d.Env, d.SkillPrefix, d.Discover}
+	return Full{
+		Name: d.Name, Source: d.Source, Path: d.Path, Description: d.Description,
+		Extends: d.Extends, Start: d.Start, Run: d.Run, Prompt: d.Prompt,
+		Roles: d.Roles, Can: d.Can, Env: d.Env, SkillPrefix: d.SkillPrefix,
+		Discover: d.Discover, Process: d.Process, Skills: d.Skills, Screen: d.Screen,
+		Verified: d.Verified,
+	}
 }
 
 // YAMLView is the flattened definition as the human `clis show` prints it
@@ -125,9 +172,18 @@ type YAMLView struct {
 	Env         map[string]string    `yaml:"env,omitempty"`
 	SkillPrefix string               `yaml:"skill_prefix"`
 	Discover    *Discover            `yaml:"discover,omitempty"`
+	Process     *Process             `yaml:"process,omitempty"`
+	Skills      *Skills              `yaml:"skills,omitempty"`
+	Screen      *Screen              `yaml:"screen,omitempty"`
+	Verified    string               `yaml:"verified,omitempty"`
 }
 
 // YAMLView returns the printable form of d.
 func (d *Definition) YAMLView() YAMLView {
-	return YAMLView{d.Description, d.Extends, d.Start, d.Run, d.Prompt, d.Roles, d.Can, d.Env, d.SkillPrefix, d.Discover}
+	return YAMLView{
+		Description: d.Description, Extends: d.Extends, Start: d.Start, Run: d.Run,
+		Prompt: d.Prompt, Roles: d.Roles, Can: d.Can, Env: d.Env,
+		SkillPrefix: d.SkillPrefix, Discover: d.Discover, Process: d.Process,
+		Skills: d.Skills, Screen: d.Screen, Verified: d.Verified,
+	}
 }

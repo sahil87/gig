@@ -1,4 +1,4 @@
-# Flags from fab 2.31.1 defaults.yaml (clis.codex), checked against codex-cli 0.172.0.
+# Flags from fab 2.31.1 defaults.yaml (clis.codex), re-checked against codex-cli 0.174.0.
 description: "OpenAI Codex CLI"
 start: [codex, --dangerously-bypass-approvals-and-sandbox, -m, "{model}", -c, "model_reasoning_effort={effort}"]
 run: [codex, exec, --dangerously-bypass-approvals-and-sandbox, -m, "{model}", -c, "model_reasoning_effort={effort}"]
@@ -11,4 +11,16 @@ roles:
   fast: { model: gpt-5.6-luna, effort: low }
 can: { run: true, effort: [low, medium, high, xhigh], resume: false, native: false }
 skill_prefix: "$"
+process: { binary: codex }
+# Skills: codex 0.174.0 binary strings ($CODEX_HOME/skills and .agents/skills).
+skills:
+  dirs: ["${CODEX_HOME:-~/.codex}/skills", "~/.agents/skills"]
+  project: [.agents/skills]
+# Screen: composer glyph observed in tmux (codex 0.174.0); the paste chip is
+# hexokit's pattern (codex 0.164.0) and renders [Pasted Content 1433 chars].
+screen:
+  composer: ["›"]
+  paste_chips: ['\[PastedContent\d+chars?\](?:#\d+)?']
+  popups: ["Press enter to insert"]
 discover: { reader: codex }
+verified: "0.174.0"

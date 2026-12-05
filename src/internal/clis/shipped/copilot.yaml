@@ -1,0 +1,20 @@
+# Flags checked against GitHub Copilot CLI 1.0.115 (`copilot --help`):
+# --yolo enables all permissions, -s prints only the agent response, -p runs
+# non-interactively and --reasoning-effort lists none..max. comm observed: copilot.
+description: "GitHub Copilot CLI; uses its default model unless a preset names one"
+start: [copilot, --yolo, --model, "{model}", --reasoning-effort, "{effort}"]
+run: [copilot, --yolo, -s, --model, "{model}", --reasoning-effort, "{effort}"]
+prompt: "flag:-p"
+can: { run: true, effort: [none, minimal, low, medium, high, xhigh, max], resume: false, native: false }
+skill_prefix: "/"
+process: { binary: copilot }
+# Skills: `copilot skill --help` 1.0.115 and `copilot help environment`
+# (COPILOT_HOME defaults to $HOME/.copilot).
+skills:
+  dirs: ["${COPILOT_HOME:-~/.copilot}/skills", "~/.agents/skills"]
+  project: [.github/skills, .agents/skills, .claude/skills]
+# Screen: composer glyph observed in tmux (copilot 1.0.115). hexokit listed
+# copilot under the bare ">" of Gemini CLI; the installed CLI shows "❯".
+screen:
+  composer: ["❯"]
+verified: "1.0.115"

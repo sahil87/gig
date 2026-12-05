@@ -4,9 +4,12 @@
 
 [![CI](https://github.com/sahil87/gig/actions/workflows/ci.yml/badge.svg)](https://github.com/sahil87/gig/actions/workflows/ci.yml)
 
-The agent CLI roster. `gig` is the one place that answers "which agent CLI,
-model and effort plays this role, here?" and knows how to start that agent, so
-that tools and people ask the same question the same way.
+The agent CLI facts. `gig` is the one place that answers "which agent CLI,
+model and effort plays this role, here?", knows how to start that agent, and
+holds every other fact the toolkit needs about each CLI — the process it runs
+as, where it loads skills, what its screen looks like and the version those
+facts were checked against — so that tools and people ask the same question
+the same way.
 
 **Status: lookup, presets, launching, hooks, roles and models.** `gig who`
 answers the question, `gig clis` lists the agent CLIs it knows, `gig models`
@@ -29,9 +32,11 @@ config to use them. `gig` takes that question out of both.
 Built so far:
 
 - **A table of agent CLIs:** how to start each one, interactively or headless,
-  and how it takes a model and an effort level. Four ship in the binary
-  (`claude`, `codex`, `agy`, `kimi`); files in `~/.config/gig/clis/` add more or
-  replace a shipped one.
+  how it takes a model and an effort level, the process it runs as, where it
+  loads skills from, what its screen shows and the version those facts were
+  checked against. Seven ship in the binary (`agy`, `claude`, `codex`,
+  `copilot`, `gemini`, `kimi`, `opencode`); files in `~/.config/gig/clis/` add
+  more or replace a shipped one.
 - **Shipped roles** are `session`, `orchestrator`, `worker`, `review` and `fast`,
   each with model and effort defaults per CLI. By default, `orchestrator` follows
   the session's CLI, while `review` and `fast` follow the worker's CLI. A tool
@@ -118,7 +123,9 @@ for building from source, and [hexokit.com](https://hexokit.com) for the whole
 toolkit.
 
 The [shell completion guide](docs/site/install.md#shell-completion) covers zsh,
-bash and fish.
+bash and fish. The [agent CLI matrix](docs/site/clis.md) lists, per shipped CLI,
+its binary and process names, headless form, prompt delivery, efforts, skill
+directories and the version its facts were verified against.
 
 ## Commands
 
@@ -135,7 +142,9 @@ gig start worker --preset claude-codex -- --resume   # extra args after -- go to
 gig run fast "fix the typo"           # headless with a prompt argument
 echo "fix the typo" | gig run fast    # headless: prompt on stdin, the agent's output and exit code out
 gig clis                     # every agent CLI definition with an INSTALLED column
+gig clis --json --full       # every fact about every CLI in one read
 gig clis show codex          # one definition, flattened through extends
+gig skills dirs              # where each installed CLI loads skills from
 gig doctor                   # check the local setup and see which preset applies here
 gig preset ls                # every preset, its source, and the machine default
 gig preset use codex         # make a preset the machine default (use --clear to unset)

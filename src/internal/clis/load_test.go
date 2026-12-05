@@ -25,7 +25,7 @@ func TestLoad_ShippedSetIsValid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(s.Names(), ","); got != "agy,claude,codex,kimi" {
+	if got := strings.Join(s.Names(), ","); got != "agy,claude,codex,copilot,gemini,kimi,opencode" {
 		t.Errorf("names = %s", got)
 	}
 	if len(s.Warnings) != 0 {
@@ -167,7 +167,7 @@ func TestLookup_Messages(t *testing.T) {
 	p := writeUser(t, root, "broken", "start: []\n")
 	s, _ := Load(root)
 	_, err := s.Lookup("nope")
-	if err == nil || err.Error() != `unknown CLI "nope" (known: agy, claude, codex, kimi)` {
+	if err == nil || err.Error() != `unknown CLI "nope" (known: agy, claude, codex, copilot, gemini, kimi, opencode)` {
 		t.Errorf("err = %v", err)
 	}
 	_, err = s.Lookup("broken")
@@ -251,6 +251,208 @@ func TestLoad_ShippedDiscover(t *testing.T) {
 		case w != nil && (d.Discover == nil || d.Discover.Reader != w.Reader || len(d.Discover.Argv) != 0):
 			t.Errorf("%s: discover = %+v, want reader %s", name, d.Discover, w.Reader)
 		}
+	}
+}
+
+// --- process facts (GA Part 2) ---
+
+func TestValidate_Process(t *testing.T) {
+	cases := []struct {
+		name, body, wantErr string
+	}{
+		{"binary only", "start: [a]\nprocess: { binary: a }\n", ""},
+		{"full", "start: [a]\nprocess: { binary: a, comm: [a, a-code], host: node, version: [a, --version] }\n", ""},
+		{"missing binary", "start: [a]\nprocess: { comm: [a] }\n", "process.binary"},
+		{"empty binary", "start: [a]\nprocess: { binary: '' }\n", "process.binary"},
+		{"binary with slash", "start: [a]\nprocess: { binary: bin/a }\n", "process.binary"},
+		{"blank comm", "start: [a]\nprocess: { binary: a, comm: [''] }\n", "process.comm"},
+		{"comm with slash", "start: [a]\nprocess: { binary: a, comm: [x/y] }\n", "process.comm"},
+		{"comm with whitespace", "start: [a]\nprocess: { binary: a, comm: ['a b'] }\n", "process.comm"},
+		{"host with slash", "start: [a]\nprocess: { binary: a, host: x/y }\n", "process.host"},
+		{"empty version", "start: [a]\nprocess: { binary: a, version: [] }\n", "process.version"},
+		{"empty version first", "start: [a]\nprocess: { binary: a, version: ['', --version] }\n", "process.version"},
+		{"version placeholder", "start: [a]\nprocess: { binary: a, version: [a, '{x}'] }\n", "process.version"},
+	}
+	for _, c := range cases {
+		r, err := decode([]byte(c.body))
+		if err == nil {
+			err = r.validate()
+		}
+		switch {
+		case c.wantErr == "" && err != nil:
+			t.Errorf("%s: unexpected error %v", c.name, err)
+		case c.wantErr != "" && (err == nil || !strings.Contains(err.Error(), c.wantErr)):
+			t.Errorf("%s: err = %v, want it to contain %q", c.name, err, c.wantErr)
+		}
+	}
+}
+
+func TestDecode_UnknownKeyUnderProcess(t *testing.T) {
+	if _, err := decode([]byte("start: [a]\nprocess: { binary: a, argv: [x] }\n")); err == nil || !strings.Contains(err.Error(), "argv") {
+		t.Errorf("err = %v, want the unknown key named", err)
+	}
+}
+
+func TestFlatten_ProcessInheritanceAndReplacement(t *testing.T) {
+	root := t.TempDir()
+	writeUser(t, root, "inherits", "extends: claude\n")
+	writeUser(t, root, "replaced", "extends: claude\nprocess: { binary: other }\n")
+	writeUser(t, root, "grandchild", "extends: replaced\n")
+	s, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Warnings) != 0 {
+		t.Fatalf("warnings = %v", s.Warnings)
+	}
+	get := func(name string) *Process {
+		d, err := s.Lookup(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d.Process
+	}
+	if p := get("inherits"); p == nil || p.Binary != "claude" || strings.Join(p.Comm, ",") != "claude,claude-code" {
+		t.Errorf("inherits: process = %+v, want claude's", p)
+	}
+	if p := get("replaced"); p == nil || p.Binary != "other" || len(p.Comm) != 1 || p.Comm[0] != "other" {
+		t.Errorf("replaced: process = %+v, want only the child's whole value", p)
+	}
+	if p := get("grandchild"); p == nil || p.Binary != "other" || p.Version[0] != "other" {
+		t.Errorf("grandchild: process = %+v, want the parent's value inherited", p)
+	}
+}
+
+// --- skills and screen facts (GA Part 4) ---
+
+func TestValidate_Skills(t *testing.T) {
+	cases := []struct {
+		name, body, wantErr string
+	}{
+		{"home", "start: [a]\nskills: { dirs: ['~'] }\n", ""},
+		{"home-subdir", "start: [a]\nskills: { dirs: ['~/skills'] }\n", ""},
+		{"absolute", "start: [a]\nskills: { dirs: [/opt/skills] }\n", ""},
+		{"env-home-default", "start: [a]\nskills: { dirs: ['${CLAUDE_CONFIG_DIR:-~/.claude}/skills'] }\n", ""},
+		{"env-absolute-default", "start: [a]\nskills: { dirs: ['${XDG_CONFIG_HOME:-/etc/xdg}/opencode/skills'] }\n", ""},
+		{"relative", "start: [a]\nskills: { dirs: [relative/skills] }\n", "skills.dirs"},
+		{"bare-env", "start: [a]\nskills: { dirs: ['$HOME/skills'] }\n", "skills.dirs"},
+		{"dollar-after-home", "start: [a]\nskills: { dirs: ['~/$SECOND/skills'] }\n", "skills.dirs"},
+		{"dollar-in-default", "start: [a]\nskills: { dirs: ['${FIRST:-~/$SECOND}/skills'] }\n", "skills.dirs"},
+		{"env-no-default", "start: [a]\nskills: { dirs: ['${HOME}/skills'] }\n", "skills.dirs"},
+		{"env-bad-name", "start: [a]\nskills: { dirs: ['${1X:-/x}/skills'] }\n", "skills.dirs"},
+		{"env-bad-default", "start: [a]\nskills: { dirs: ['${X:-relative}'] }\n", "skills.dirs"},
+		{"empty-dir", "start: [a]\nskills: { dirs: [''] }\n", "skills.dirs"},
+		{"second-dollar", "start: [a]\nskills: { dirs: ['${X:-/x}/$Y'] }\n", "skills.dirs"},
+		{"project ok", "start: [a]\nskills: { project: [.claude/skills] }\n", ""},
+		{"project absolute", "start: [a]\nskills: { project: [/abs] }\n", "skills.project"},
+		{"project home", "start: [a]\nskills: { project: ['~/.x'] }\n", "skills.project"},
+		{"project dotdot", "start: [a]\nskills: { project: [a/../b] }\n", "skills.project"},
+		{"project env", "start: [a]\nskills: { project: ['$X/skills'] }\n", "skills.project"},
+		{"project empty", "start: [a]\nskills: { project: [''] }\n", "skills.project"},
+	}
+	for _, c := range cases {
+		r, err := decode([]byte(c.body))
+		if err == nil {
+			err = r.validate()
+		}
+		switch {
+		case c.wantErr == "" && err != nil:
+			t.Errorf("%s: unexpected error %v", c.name, err)
+		case c.wantErr != "" && (err == nil || !strings.Contains(err.Error(), c.wantErr)):
+			t.Errorf("%s: err = %v, want it to contain %q", c.name, err, c.wantErr)
+		}
+	}
+}
+
+func TestValidate_Screen(t *testing.T) {
+	cases := []struct {
+		name, body, wantErr string
+	}{
+		{"full", "start: [a]\nscreen: { composer: ['>'], walls: [{kind: login, text: 'not logged in'}], paste_chips: ['\\[Pasted #\\d+\\]'], image_chips: ['\\[Image #\\d+\\]'], popups: ['Press enter to insert'] }\n", ""},
+		{"empty composer", "start: [a]\nscreen: { composer: [''] }\n", "screen.composer"},
+		{"empty popup", "start: [a]\nscreen: { popups: [''] }\n", "screen.popups"},
+		{"wall kind", "start: [a]\nscreen: { walls: [{kind: 'bad kind', text: x}] }\n", "screen.walls"},
+		{"wall text", "start: [a]\nscreen: { walls: [{kind: login, text: ''}] }\n", "screen.walls"},
+		{"paste regex", "start: [a]\nscreen: { paste_chips: ['['] }\n", "screen.paste_chips[0]"},
+		{"paste second regex", "start: [a]\nscreen: { paste_chips: ['ok', '('] }\n", "screen.paste_chips[1]"},
+		{"image regex", "start: [a]\nscreen: { image_chips: ['('] }\n", "screen.image_chips[0]"},
+	}
+	for _, c := range cases {
+		r, err := decode([]byte(c.body))
+		if err == nil {
+			err = r.validate()
+		}
+		switch {
+		case c.wantErr == "" && err != nil:
+			t.Errorf("%s: unexpected error %v", c.name, err)
+		case c.wantErr != "" && (err == nil || !strings.Contains(err.Error(), c.wantErr)):
+			t.Errorf("%s: err = %v, want it to contain %q", c.name, err, c.wantErr)
+		}
+	}
+}
+
+func TestFlatten_SkillsAndScreenInheritanceAndReplacement(t *testing.T) {
+	root := t.TempDir()
+	writeUser(t, root, "inherits", "extends: claude\n")
+	writeUser(t, root, "replaced", "extends: claude\nskills: { dirs: [/s] }\nscreen: { composer: ['>'] }\n")
+	s, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Warnings) != 0 {
+		t.Fatalf("warnings = %v", s.Warnings)
+	}
+	inherits, _ := s.Lookup("inherits")
+	if inherits.Skills == nil || inherits.Screen == nil {
+		t.Errorf("inherits = %+v, want the parent's skills and screen", inherits)
+	}
+	replaced, _ := s.Lookup("replaced")
+	if replaced.Skills == nil || len(replaced.Skills.Dirs) != 1 || replaced.Skills.Project != nil {
+		t.Errorf("replaced skills = %+v, want only the child's dirs", replaced.Skills)
+	}
+	if replaced.Screen == nil || len(replaced.Screen.Composer) != 1 || replaced.Screen.PasteChips != nil {
+		t.Errorf("replaced screen = %+v, want only the child's composer", replaced.Screen)
+	}
+}
+
+// --- verified versions (GA Part 5) ---
+
+func TestValidate_Verified(t *testing.T) {
+	for _, tt := range []struct{ name, body, wantErr string }{
+		{"version", "start: [a]\nverified: '2.1.332'\n", ""},
+		{"minor", "start: [a]\nverified: '1.0'\n", ""},
+		{"major", "start: [a]\nverified: '7'\n", ""},
+		{"v prefix", "start: [a]\nverified: 'v1'\n", "verified"},
+		{"two dots", "start: [a]\nverified: '1..2'\n", "verified"},
+		{"trailing dot", "start: [a]\nverified: '1.'\n", "verified"},
+		{"empty", "start: [a]\nverified: ''\n", ""},
+	} {
+		r, err := decode([]byte(tt.body))
+		if err == nil {
+			err = r.validate()
+		}
+		switch {
+		case tt.wantErr == "" && err != nil:
+			t.Errorf("%s: unexpected error %v", tt.name, err)
+		case tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)):
+			t.Errorf("%s: err = %v, want it to contain %q", tt.name, err, tt.wantErr)
+		}
+	}
+}
+
+func TestFlatten_VerifiedChildWins(t *testing.T) {
+	root := t.TempDir()
+	writeUser(t, root, "inherits", "extends: claude\n")
+	writeUser(t, root, "replaced", "extends: claude\nverified: '9.9.9'\n")
+	s, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := s.Lookup("inherits"); d.Verified != "2.1.332" {
+		t.Errorf("inherits verified = %q, want the parent's", d.Verified)
+	}
+	if d, _ := s.Lookup("replaced"); d.Verified != "9.9.9" {
+		t.Errorf("replaced verified = %q, want the child's", d.Verified)
 	}
 }
 

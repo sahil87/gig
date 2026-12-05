@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "result": [
+    {
+      "name": "agy",
+      "source": "shipped",
+      "description": "agy (Gemini)",
+      "can": {
+        "run": true,
+        "resume": false,
+        "native": false
+      },
+      "installed": false
+    },
+    {
+      "name": "claude",
+      "source": "shipped",
+      "description": "Claude Code",
+      "can": {
+        "run": true,
+        "effort": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "resume": false,
+        "native": true
+      },
+      "installed": false
+    },
+    {
+      "name": "codex",
+      "source": "shipped",
+      "description": "OpenAI Codex CLI",
+      "can": {
+        "run": true,
+        "effort": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
+        "resume": false,
+        "native": false
+      },
+      "installed": false
+    },
+    {
+      "name": "kimi",
+      "source": "shipped",
+      "description": "Kimi CLI; uses your default_model unless a preset names a model",
+      "can": {
+        "run": true,
+        "resume": false,
+        "native": false
+      },
+      "installed": false
+    }
+  ],
+  "warnings": []
+}

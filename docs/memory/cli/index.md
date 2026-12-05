@@ -8,8 +8,8 @@
 
 | File | Description |
 |------|-------------|
-| [commands](commands.md) | gig commands for role lookup, the terminal roster and menu, agent launches, CLI installation status, doctor, model discovery and cached reads, presets, hooks and roles. Covers built-in preset selection, preset documents and previews, completion, suggestions, output, exit codes and help. |
+| [commands](commands.md) | gig commands for role lookup, the terminal roster and menu, agent launches, CLI definitions and skill directories, doctor checks including version probes, model discovery and cached reads, presets, hooks and roles. Covers built-in preset selection, preset documents and previews, completion, suggestions, output, exit codes and help. |
 | [distribution](distribution.md) | gig release and installation through Homebrew, including tag-driven release assets, formula rendering, Homebrew's class-name rule and formula tests. Covers enabling shell completion with gig completion for zsh, Bash and fish. |
-| [json-envelope](json-envelope.md) | Schema-1 JSON success and error envelopes for role decisions, rosters, CLI installation status, doctor, models, presets, hooks and roles. Covers cached model sources, built-in preset marks, preset documents and field-specific write refusals. |
+| [json-envelope](json-envelope.md) | Schema-1 JSON success and error envelopes for role decisions, rosters, CLI definitions and skill directories, doctor checks, models, presets, hooks and roles. Covers cached model sources, built-in preset marks, preset documents and field-specific write refusals. |
 | [menu](menu.md) | The bare gig role menu on a terminal. Covers window eligibility, alternate-screen input and output, preset tabs, role navigation, launch previews, the on-demand model picker, one-launch overrides, and terminal restoration on exit. |
 | [pr-evidence](pr-evidence.md) | The just demo recipe for gig transcripts and VHS recordings. Covers demo inputs, rig isolation, before and after builds, browser caching, Markdown output, and Go tests. |

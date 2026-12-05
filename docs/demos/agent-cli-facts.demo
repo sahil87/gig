@@ -1,0 +1,7 @@
+gig clis
+out=$(gig clis --json --full) && jq -c '.result[] | {name, installed, process, skills, verified}' <<<"$out"
+gig clis show copilot
+gig skills dirs
+gig skills dirs codex --json
+gig doctor
+gig who --cli opencode --json

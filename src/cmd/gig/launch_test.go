@@ -16,6 +16,8 @@ import (
 // as told. argv is written NUL-delimited so empty and multi-line arguments
 // survive; stdin is recorded byte for byte.
 const fakeScript = `#!/bin/sh
+# A version probe must be predictable for doctor: report an old version.
+if [ "$1" = "--version" ]; then printf '%s 0.0.1 (fake)\n' "${0##*/}"; exit 0; fi
 rec="$GIG_FAKE_REC"
 : > "$rec/argv"
 for a in "$@"; do printf '%s\0' "$a" >> "$rec/argv"; done

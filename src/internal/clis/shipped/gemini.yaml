@@ -1,0 +1,19 @@
+# Written from hexokit f39ba09d (agent_registry.go) and Gemini CLI's documented
+# flags. gemini was not installed on the authoring machine, so these facts are
+# unverified; process.comm is the node interpreter it runs under as a script.
+description: "Gemini CLI; uses its default model unless a preset names one"
+start: [gemini, --yolo, -m, "{model}"]
+run: [gemini, --yolo, -m, "{model}"]
+prompt: "flag:-p"
+can: { run: true, resume: false, native: false }
+skill_prefix: "/"
+process: { binary: gemini, host: node }
+# Skills: Gemini CLI docs (unverified; gemini was not installed).
+skills:
+  dirs: ["~/.gemini/skills", "~/.agents/skills"]
+  project: [.gemini/skills, .agents/skills]
+# Screen: composer and paste chip from hexokit (gemini 0.65.0), unverified.
+screen:
+  composer: [">"]
+  paste_chips: ['\[PastedText:\d+(?:chars?|lines?)(?:#\d+)?\]']  # [Pasted Text: 1433 chars]
+verified: "0.65.0"

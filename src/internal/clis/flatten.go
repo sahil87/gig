@@ -3,6 +3,7 @@ package clis
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -46,7 +47,26 @@ func flatten(name string, entries map[string]*entry) (*Definition, error) {
 	d.Can = Can{Effort: can.Effort, Resume: deref(can.Resume, false), Native: deref(can.Native, false)}
 	// Without a headless form there is nothing to run, whatever the file says.
 	d.Can.Run = len(d.Run) > 0 && deref(can.Run, true)
+	d.Process = processDefaults(d.Process)
 	return d, nil
+}
+
+// processDefaults fills the comm and version defaults on a private copy, so
+// the raw definition shared by `extends` children is never changed.
+func processDefaults(p *Process) *Process {
+	if p == nil {
+		return nil
+	}
+	out := *p
+	out.Comm = slices.Clone(p.Comm)
+	out.Version = slices.Clone(p.Version)
+	if len(out.Comm) == 0 {
+		out.Comm = []string{out.Binary}
+	}
+	if len(out.Version) == 0 {
+		out.Version = []string{out.Binary, "--version"}
+	}
+	return &out
 }
 
 func deref(p *bool, def bool) bool {
@@ -105,6 +125,21 @@ func overlay(d *Definition, can *rawCan, r raw) {
 		if r.Discover.Configured() {
 			d.Discover = r.Discover
 		}
+	}
+	if r.Process != nil { // absent inherits; present replaces whole
+		d.Process = &Process{Binary: r.Process.Binary, Comm: r.Process.Comm, Version: r.Process.Version}
+		if r.Process.Host != nil {
+			d.Process.Host = *r.Process.Host
+		}
+	}
+	if r.Skills != nil { // absent inherits; present replaces whole
+		d.Skills = r.Skills
+	}
+	if r.Screen != nil { // absent inherits; present replaces whole
+		d.Screen = r.Screen
+	}
+	if r.Verified != "" { // absent inherits; non-empty replaces
+		d.Verified = r.Verified
 	}
 	for role, e := range r.Roles {
 		cur := d.Roles[role]

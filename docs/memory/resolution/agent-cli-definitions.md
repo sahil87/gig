@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Agent CLI definitions covering YAML format and shipped descriptions, placeholders, empty-argument dropping and executable lookup, headless prompt delivery, env references, model discovery, extends flattening, user overrides and fail-open validation."
+description: "Agent CLI definitions covering YAML format, the seven shipped CLIs, placeholders, empty-argument dropping and executable lookup, headless prompt delivery, env references, model discovery, process, skills with call-time path expansion, screen patterns, verified versions, extends flattening, user overrides and fail-open validation."
 ---
 # Agent CLI Definitions
 
@@ -8,12 +8,12 @@ description: "Agent CLI definitions covering YAML format and shipped description
 
 ## Overview
 
-How to start an agent CLI, and how it takes a model and an effort level, is data (Constitution V). One YAML file describes one CLI. Four definitions ship embedded in the binary (`src/internal/clis/shipped/*.yaml`, `go:embed`); users add or replace definitions in `~/.config/gig/clis/<name>.yaml`. Loading, validation and flattening live in `src/internal/clis`. The resolver that consumes definitions is in [roles-and-resolver](/resolution/roles-and-resolver.md); the commands that show them are in [commands](/cli/commands.md). How a definition's `discover` key is used to list models is in [model-discovery](/resolution/model-discovery.md).
+What gig knows about an agent CLI — how to start it, how it takes a model and an effort level, the process it runs as, where it loads skills from, what its screen shows and the version those facts were checked against — is data (Constitution V). One YAML file describes one CLI. Seven definitions ship embedded in the binary (`src/internal/clis/shipped/*.yaml`, `go:embed`); users add or replace definitions in `~/.config/gig/clis/<name>.yaml`. Loading, validation and flattening live in `src/internal/clis`. The resolver that consumes definitions is in [roles-and-resolver](/resolution/roles-and-resolver.md); the commands that show them, including `gig skills dirs`, are in [commands](/cli/commands.md). How a definition's `discover` key is used to list models is in [model-discovery](/resolution/model-discovery.md).
 
 ## Requirements
 
 ### Requirement: File format
-A definition SHALL be a YAML file whose keys are `description`, `start`, `run`, `prompt`, `roles`, `can`, `skill_prefix`, `extends`, `env` and `discover`. Unknown top-level keys are a validation error (strict decode).
+A definition SHALL be a YAML file whose keys are `description`, `start`, `run`, `prompt`, `roles`, `can`, `skill_prefix`, `extends`, `env`, `discover`, `process`, `skills`, `screen` and `verified`. Unknown top-level keys are a validation error (strict decode).
 
 | Key | Meaning |
 |-----|---------|
@@ -27,6 +27,10 @@ A definition SHALL be a YAML file whose keys are `description`, `start`, `run`, 
 | `extends` | Name of one parent definition |
 | `env` | Map of environment variable name to a `$OTHER` reference |
 | `discover` | How the CLI's models are discovered: `{reader: claude\|codex\|kimi}` or `{argv: [...]}`; `{}` means none. Optional |
+| `process` | The process the CLI runs as: `{binary, comm?, host?, version?}`. Optional |
+| `skills` | Where the CLI loads skills from: `{dirs?, project?}`. Optional |
+| `screen` | Screen patterns: `{composer?, walls?, paste_chips?, image_chips?, popups?}`. Optional |
+| `verified` | The CLI version these facts were last checked against. Optional |
 
 The CLI name is the file stem and SHALL match `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`; role names under `roles` and the `extends` target follow the same rule.
 
@@ -80,6 +84,48 @@ An unknown key under `discover` is a validation error (strict decode). An invali
 - **WHEN** `gig clis` runs
 - **THEN** `x` is not listed and a warning names the file and `discover must set reader or argv, not both`
 
+### Requirement: `process`
+`process` is an optional map `{binary, comm, host, version}`. Validation refuses, naming the field:
+
+| Field | Rule |
+|-------|------|
+| `binary` | Required and non-empty when `process` is set; no `/` |
+| `comm[]` | Optional list of non-empty strings, each with no `/` and no whitespace; default `[binary]` |
+| `host` | Optional non-empty string with no `/` and no whitespace: an interpreter the CLI runs under as a script, so a process whose `comm` equals `host` is this CLI only when the basename of its first argument equals `binary` |
+| `version` | Optional command: a non-empty list whose first element is non-empty, with no `{…}` placeholders (the `discover.argv` rule) |
+
+`version` defaults to `[binary, --version]`. An unknown key under `process` is a validation error (strict decode). `process` is replaced whole through `extends`. `gig clis show` prints it in human YAML and JSON when set.
+
+### Requirement: `skills` and path expansion
+`skills` is an optional map `{dirs, project}`.
+
+- `dirs[]` entries SHALL match `~/…`, `/…`, or `${NAME:-<default>}` where `NAME` matches `[A-Za-z_][A-Za-z0-9_]*` and `<default>` starts with `~/` or `/` or is exactly `~`. No other `$` form is accepted, including a `$` after `~/` or inside the default.
+- `project[]` entries SHALL be relative: no leading `/` or `~`, no `..` segment and no `$`.
+
+Expansion happens at call time, never at load: `~` and `~/…` use `$HOME`, and `${NAME:-default}` uses `$NAME` when it is set, non-empty and absolute, otherwise `default`, which is itself `~`-expanded. A relative override counts as unset. `$HOME` that is unset, empty or relative is an error rather than a relative path (see [commands](/cli/commands.md#requirement-gig-skills-dirs-cli)). Expansion reads the *agent CLI's* own home variables (CLAUDE_CONFIG_DIR, CODEX_HOME, COPILOT_HOME, KIMI_CODE_HOME, XDG_CONFIG_HOME); that is a fact about the CLI, not a gig preference, so Constitution VI does not apply. `skills` is replaced whole through `extends`, and an unknown key under it is a validation error.
+
+#### Scenario: Codex home override
+- **GIVEN** `CODEX_HOME=/x` and codex's `dirs[0]` is `${CODEX_HOME:-~/.codex}/skills`
+- **WHEN** the directory is expanded
+- **THEN** the result is `/x/skills`; with `CODEX_HOME` empty or unset it is `$HOME/.codex/skills`
+
+### Requirement: `screen`
+`screen` is an optional map `{composer, walls, paste_chips, image_chips, popups}`. Validation refuses, naming the field and, for patterns, the index:
+
+- `composer[]` and `popups[]` entries are non-empty strings.
+- Each `walls[]` entry is `{kind, text}`, both non-empty; `kind` matches the CLI-name grammar `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`.
+- Each `paste_chips[]` and `image_chips[]` entry compiles as a Go RE2 regexp.
+
+The chip patterns are matched against the capture with all whitespace removed. `screen` is replaced whole through `extends`, and an unknown key under it is a validation error.
+
+#### Scenario: Bad chip pattern
+- **GIVEN** a user file `clis/x.yaml` with `screen: { paste_chips: ["["] }`
+- **WHEN** `gig clis` runs
+- **THEN** `x` is skipped with a warning naming `screen.paste_chips[0]`
+
+### Requirement: `verified`
+`verified` is an optional string matching `^[0-9]+(\.[0-9]+)*$`; an invalid value is a validation error naming `verified`. It records the CLI version the definition's facts were last checked against. Through `extends` the child's non-empty value wins. `gig doctor` compares the installed version against it (see [commands](/cli/commands.md#requirement-gig-doctor)).
+
 ### Requirement: Headless form
 When `run` is absent or empty after flattening, `can.run` SHALL be `false` whatever the file says, and `command.run` is omitted from JSON output. When `run` is present, `can.run` defaults to `true` and the file may set it `false`.
 
@@ -106,6 +152,8 @@ A definition MAY extend one parent, resolved by name against the merged shipped 
 - `description`, `prompt` and `skill_prefix` take the child's value when non-empty.
 - Lists (`start`, `run`, `can.effort`) share one rule: absent inherits the parent's list, present replaces it, and an explicitly empty list replaces it with nothing. `run: []` therefore removes the headless form.
 - `discover` is replaced whole: absent inherits the parent's, present replaces it entirely, and `discover: {}` replaces it with no discovery.
+- `process`, `skills` and `screen` follow the same replace-whole rule as `discover`.
+- `verified` takes the child's value when non-empty.
 - `start` MUST be non-empty after flattening.
 
 A chain longer than 5 definitions, a cycle, or an unknown parent is a validation error for the definitions involved.
@@ -121,7 +169,7 @@ A chain longer than 5 definitions, a cycle, or an unknown parent is a validation
 - **THEN** `command.start` is claude's argument list with `kimi-k3`, `env` is `{"ANTHROPIC_API_KEY": "$MOONSHOT_API_KEY"}`, and `gig who session --cli claude-moonshot` still resolves claude's `opus`
 
 ### Requirement: Shipped definitions
-gig SHALL ship `claude`, `codex`, `agy` and `kimi`. Their `description` values are `Claude Code`, `OpenAI Codex CLI`, `agy (Gemini)` and `Kimi CLI; uses your default_model unless a preset names a model`, respectively. The YAML comments in each shipped file carry provenance.
+gig SHALL ship `agy`, `claude`, `codex`, `copilot`, `gemini`, `kimi` and `opencode`. Each carries `process`, `skills` and `verified`, and `screen` where values are known. Their `description` values are `agy (Gemini)`, `Claude Code`, `OpenAI Codex CLI`, `GitHub Copilot CLI; uses its default model unless a preset names one`, `Gemini CLI; uses its default model unless a preset names one`, `Kimi CLI; uses your default_model unless a preset names a model` and `OpenCode; uses its default model unless a preset names one`, respectively. The YAML comments in each shipped file carry provenance.
 
 | CLI | session | orchestrator | worker | review | fast | prompt | `can.effort` | `skill_prefix` |
 |-----|---------|--------------|--------|--------|-------|--------|--------------|----------------|
@@ -129,14 +177,75 @@ gig SHALL ship `claude`, `codex`, `agy` and `kimi`. Their `description` values a
 | codex | gpt-6-astra / high | gpt-6-astra / medium | gpt-6-astra / high | gpt-5.6-sol / xhigh | gpt-5.6-luna / low | stdin | low…xhigh | `$` |
 | agy | gemini-3.1-pro-high | gemini-3.1-pro-high | gemini-3.1-pro-high | gemini-3.1-pro-high | gemini-3.6-flash-low | `flag:-p` | none | `/` |
 | kimi | none | no entry | none | none | none | `flag:-p` | none | `/` |
+| gemini | none | no entry | none | none | none | `flag:-p` | none | `/` |
+| copilot | none | no entry | none | none | none | `flag:-p` | none…max | `/` |
+| opencode | none | no entry | none | none | none | `argument` | none | `/` |
 
 - claude `start` is `claude --permission-mode bypassPermissions -n {dir} --model {model} --effort {effort}`; `run` swaps `-n {dir}` for `-p`. Native is `true`.
 - codex `start` is `codex --dangerously-bypass-approvals-and-sandbox -m {model} -c model_reasoning_effort={effort}`; `run` inserts `exec` after `codex`.
-- agy carries the effort in the model id, so it has no `{effort}` placeholder; `run` adds `--print-timeout 120m`.
-- kimi ships no model for any role, so `-m` drops and kimi uses the user's own default model. Its `run` carries no approval flag because `-p` rejects them.
-- `resume` is `false` and, except for claude, `native` is `false`, for all four.
-- Discovery: claude, codex and kimi carry `discover: { reader: claude }`, `{ reader: codex }` and `{ reader: kimi }`; agy has none (fab had no agy adapter).
-- The YAML comments cite the corresponding `clis.<name>` key in fab 2.31.1 `defaults.yaml` for the launch flags. They record checks against claude 2.1.325, codex-cli 0.172.0 and kimi 2.7.3, and record that agy was unavailable for checking. The kimi comment records that the definition ships no model and uses the user's `default_model`.
+- agy `start` is `agy --dangerously-skip-permissions --model {model}`; its effort lives in the model id, so it has no `{effort}` placeholder, and `run` adds `--print-timeout 120m`.
+- kimi `start` is `kimi --auto -m {model}` and `run` is `kimi -m {model}`. It ships no model for any role, so `-m` drops and kimi uses the user's own default model; its `run` carries no approval flag because `-p` rejects them.
+- gemini `start` and `run` are `gemini --yolo -m {model}`.
+- copilot `start` is `copilot --yolo --model {model} --reasoning-effort {effort}`; `run` adds `-s` after `--yolo`.
+- opencode `start` is `opencode --auto`. Only `opencode run` takes `-m provider/model#variant`, so `run` is `opencode run --auto -m {model}`, `start` carries no model, effort is the model's `#variant`, and the prompt is a positional argument.
+- `resume` is `false` and, except for claude, `native` is `false`, for all seven.
+- Discovery: claude, codex and kimi carry `discover: { reader: claude }`, `{ reader: codex }` and `{ reader: kimi }`; agy, copilot, gemini and opencode have none.
+
+**Process facts**
+
+| CLI | `binary` | `comm` | `host` |
+|-----|----------|--------|--------|
+| claude | claude | `[claude, claude-code]` | — |
+| codex | codex | `[codex]` | — |
+| agy | agy | `[agy, antigravity]` | — |
+| kimi | kimi | `[kimi, kimi-code]` | — |
+| gemini | gemini | default `[gemini]` | node |
+| copilot | copilot | `[copilot]` | — |
+| opencode | opencode | `[opencode]` | — |
+
+Every definition leaves `process.version` at its default `[binary, --version]`.
+
+**Skills facts**
+
+| CLI | `dirs` (user) | `project` |
+|-----|---------------|-----------|
+| claude | `${CLAUDE_CONFIG_DIR:-~/.claude}/skills` | `.claude/skills` |
+| codex | `${CODEX_HOME:-~/.codex}/skills`, `~/.agents/skills` | `.agents/skills` |
+| agy | `~/.gemini/config/skills`, `~/.agents/skills` | `.agents/skills` |
+| kimi | `${KIMI_CODE_HOME:-~/.kimi-code}/skills`, `~/.agents/skills` | `.kimi-code/skills`, `.agents/skills` |
+| gemini | `~/.gemini/skills`, `~/.agents/skills` | `.gemini/skills`, `.agents/skills` |
+| copilot | `${COPILOT_HOME:-~/.copilot}/skills`, `~/.agents/skills` | `.github/skills`, `.agents/skills`, `.claude/skills` |
+| opencode | `${XDG_CONFIG_HOME:-~/.config}/opencode/skills`, `~/.claude/skills`, `~/.agents/skills` | `.opencode/skills`, `.claude/skills`, `.agents/skills` |
+
+Claude Code reads only its own directory, not `.agents/skills`. The opencode names were confirmed against its watcher logs.
+
+**Screen facts**
+
+The composer glyph is observed per CLI: claude `❯`, copilot `❯`, codex `›`, gemini `>`, kimi `>`. opencode draws a bare bordered input and agy could not be observed signed in, so both leave `composer` unset. claude carries a `{kind: login, text: "Not logged in · Run /login"}` wall.
+
+| CLI | `paste_chips` | Other |
+|-----|---------------|-------|
+| claude | `\[Pastedtext#\d+(?:\+\d+lines?\|\d+chars?)?\]` | image chip `\[Image#\d+\]` |
+| codex | `\[PastedContent\d+chars?\](?:#\d+)?` | popup `Press enter to insert` |
+| gemini | `\[PastedText:\d+(?:chars?\|lines?)(?:#\d+)?\]` | — |
+| kimi | `\[paste#\d+chars?\]` | — |
+| opencode | `\[Pasted~\d+lines?\]` | — |
+| agy | `\[Pastedtext#\d+(?:\+\d+lines?\|\d+chars?)?\]` | — |
+| copilot | none | — |
+
+**Verified versions**
+
+| CLI | `verified` |
+|-----|-----------|
+| claude | `2.1.332` |
+| codex | `0.174.0` |
+| copilot | `1.0.115` |
+| kimi | `2.9.0` |
+| opencode | `2.4.4` |
+| agy | `1.5.23` |
+| gemini | `0.65.0` (unverified — not installed) |
+
+The launch flags cite the `clis.<name>` keys in fab 2.31.1 `defaults.yaml` and were re-checked against the versions above. gemini's facts come from hexokit `f39ba09d` and Gemini CLI's documented flags and are marked unverified. Where a flag had changed, the shipped launch behavior was kept and the check reported rather than silently altered.
 
 A shipped definition that fails to parse or validate is a build defect and fails the load.
 
@@ -207,6 +316,24 @@ A CLI whose only definition is invalid is unknown: resolving it exits 1 with `un
 **Why**: It is the same "absent inherits, present replaces" rule the lists use, and `{}` is the only way a child can switch off an inherited discovery; a field-level merge of `reader` and `argv` would make "both set" reachable by inheritance.
 **Rejected**: Merging `reader` and `argv` across the chain.
 *Introduced by*: 261202-51oe-gig-models-discovery-cache
+
+### New definition facts are replaced whole through `extends`
+**Decision**: `process`, `skills` and `screen` follow the `discover` rule: absent inherits, present replaces whole. `verified` is child-wins.
+**Why**: One "absent inherits, present replaces" rule across every structured key is predictable, and a per-field merge of patterns or directory lists has no obvious meaning.
+**Rejected**: Per-field merge like `can`, which makes it impossible to drop an inherited glyph or directory.
+*Introduced by*: 261205-dl36-agent-cli-definition-facts
+
+### Skills directories carry the CLI's own home variable inline
+**Decision**: Each `skills.dirs` entry is one string in the grammar `~/…`, `/…` or `${NAME:-default}/…`, expanded at call time.
+**Why**: It covers CLAUDE_CONFIG_DIR, CODEX_HOME, COPILOT_HOME, KIMI_CODE_HOME and XDG_CONFIG_HOME without extra keys, and the form is familiar from the shell. Reading an agent's home variable is a fact about that agent, not a gig preference (Constitution VI).
+**Rejected**: A separate `home: {env, default}` key plus a `{home}` placeholder, which adds a key and a placeholder before GB and GC need them.
+*Introduced by*: 261205-dl36-agent-cli-definition-facts
+
+### Screen chip patterns match the whitespace-stripped capture
+**Decision**: `paste_chips` and `image_chips` are RE2 patterns over the capture with all whitespace removed, ported verbatim from hexokit.
+**Why**: hexokit's echo probe consumes exactly this form, so moving the data into definitions does not change its behavior.
+**Rejected**: Patterns over the rendered line with spaces, which every consumer that strips whitespace would have to rewrite.
+*Introduced by*: 261205-dl36-agent-cli-definition-facts
 
 ### Unset env reference fails the launch
 **Decision**: An `env` reference to an unset or empty variable is exit 1 before the agent starts, naming both variables and never a value.
