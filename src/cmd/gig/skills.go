@@ -62,12 +62,17 @@ relative), 2 usage error.`,
 			cli := ""
 			if named {
 				cli = args[0]
+				// A near miss belongs to a failed name lookup; a path-expansion
+				// error for a name that exists must not suggest another name.
+				if _, err := defs.Lookup(cli); err != nil {
+					if nearest, ok := suggest.Nearest(cli, defs.Names()); ok {
+						return fmt.Errorf("%v%s", err, suggest.Clause(nearest))
+					}
+					return err
+				}
 			}
 			rows, err := defs.SkillDirsRows(cli, named, launch.Installed)
 			if err != nil {
-				if nearest, ok := suggest.Nearest(cli, defs.Names()); named && ok {
-					return fmt.Errorf("%v%s", err, suggest.Clause(nearest))
-				}
 				return err
 			}
 			if asJSON {

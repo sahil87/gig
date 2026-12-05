@@ -77,9 +77,10 @@ func versionCheck(def *clis.Definition, startBinary string) Check {
 }
 
 // probeVersion runs argv directly, with no shell and stdin /dev/null, in its
-// own process group under the version budget. It returns the first version
-// token of the first non-empty stdout line (falling back to stderr), or a
-// reason the version could not be read.
+// own process group under the version budget. It reads the first version token
+// from the first non-empty stdout line (per R11 § Reading at the output cap),
+// falling back to stderr only when stdout is empty and untruncated, or returns
+// a reason the version could not be read.
 func probeVersion(argv []string) (version, reason string) {
 	ctx, cancel := context.WithTimeout(context.Background(), versionBudget)
 	defer cancel()
@@ -103,17 +104,25 @@ func probeVersion(argv []string) (version, reason string) {
 		}
 		return "", err.Error()
 	}
-	if token, complete := firstVersionToken(stdout.String(), stdout.truncated); !complete {
-		return "", versionCapReason()
-	} else if token != "" {
+	token, read := readVersion(stdout.String(), stdout.truncated)
+	switch read {
+	case readToken:
 		return token, ""
-	}
-	if token, complete := firstVersionToken(stderr.String(), stderr.truncated); !complete {
+	case readUnreliable:
 		return "", versionCapReason()
-	} else if token != "" {
-		return token, ""
+	case readNoToken:
+		return "", "no version in the output"
 	}
-	return "", "no version in the output"
+	// stdout had no non-empty line and was not truncated: try stderr.
+	token, read = readVersion(stderr.String(), stderr.truncated)
+	switch read {
+	case readToken:
+		return token, ""
+	case readUnreliable:
+		return "", versionCapReason()
+	default:
+		return "", "no version in the output"
+	}
 }
 
 // versionCapReason explains that the output cap stopped a reliable read.
@@ -142,35 +151,63 @@ func (c *capped) Write(p []byte) (int, error) {
 
 func (c *capped) String() string { return c.buf.String() }
 
-// firstVersionToken returns the first version token on the first non-empty
-// line, and whether that line was read whole. When truncated is set the final
-// line may be a prefix of the real one; a token there is trusted only when a
-// following non-version character proves it ended. An incomplete line yields
-// no token and false, so the caller reports the cap instead of comparing a
-// partial number.
-func firstVersionToken(text string, truncated bool) (token string, complete bool) {
+// versionRead classifies the first non-empty line of one captured stream, per
+// R11 § Reading at the output cap.
+type versionRead int
+
+const (
+	readMissing    versionRead = iota // no non-empty line; only possible untruncated
+	readNoToken                       // first non-empty line is complete but has no token
+	readUnreliable                    // truncated; the first non-empty line cannot be trusted
+	readToken                         // an accepted token
+)
+
+// readVersion reads the first non-empty line of text, following R11's cap
+// rules: a line is complete when it ends in a newline within the kept bytes,
+// or when the stream was not truncated. A token on an incomplete line counts
+// only when the kept bytes show where it ends. When truncation leaves the line
+// unknown (only whitespace kept) or its end unproved, the read is unreliable.
+func readVersion(text string, truncated bool) (token string, read versionRead) {
 	lines := strings.Split(text, "\n")
 	for i, line := range lines {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		lineComplete := !(truncated && i == len(lines)-1)
 		loc := versionTokenRE.FindStringIndex(line)
-		if loc == nil {
-			return "", lineComplete
+		if !truncated || i < len(lines)-1 {
+			if loc == nil {
+				return "", readNoToken
+			}
+			return line[loc[0]:loc[1]], readToken
 		}
-		if lineComplete {
-			return line[loc[0]:loc[1]], true
+		// The final line of a truncated stream may be a prefix of the real one.
+		if loc == nil || !tokenEndsIn(line, loc[1]) {
+			return "", readUnreliable
 		}
-		// On a possibly cut final line, a following '.' could still be a
-		// truncated segment; any other character proves the token ended.
-		if loc[1] < len(line) && line[loc[1]] != '.' {
-			return line[loc[0]:loc[1]], true
-		}
-		return "", false
+		return line[loc[0]:loc[1]], readToken
 	}
-	return "", true
+	if truncated {
+		return "", readUnreliable // only whitespace was kept: the line is unknown
+	}
+	return "", readMissing
 }
+
+// tokenEndsIn reports whether the kept bytes prove a token ending at end is
+// whole. The following byte must be present and must be neither a digit nor a
+// '.' (a '.' could begin a numeric segment that was cut off, and a trailing
+// '.' is not an end).
+func tokenEndsIn(line string, end int) bool {
+	if end >= len(line) {
+		return false
+	}
+	next := line[end]
+	if next == '.' {
+		return end+1 < len(line) && !isASCIIDigit(line[end+1])
+	}
+	return !isASCIIDigit(next)
+}
+
+func isASCIIDigit(b byte) bool { return b >= '0' && b <= '9' }
 
 // compareVersions compares dotted versions numerically per segment, missing
 // segments counting as 0. Segments are compared as decimal strings, so a part
