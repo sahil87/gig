@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Agent CLI definitions covering YAML format, the seven shipped CLIs, placeholders, empty-argument dropping and executable lookup, headless prompt delivery, env references, model discovery, process, skills with call-time path expansion, screen patterns, verified versions, extends flattening, user overrides and fail-open validation."
+description: "Agent CLI definitions covering YAML format, the seven shipped CLIs, placeholders, empty-argument dropping and executable lookup, headless prompt delivery, env references, model discovery, process, skills with call-time path expansion, screen patterns, chat facts (id, locate, live, resume, fork, start_prompt), verified versions, extends flattening, user overrides and fail-open validation."
 ---
 # Agent CLI Definitions
 
@@ -8,12 +8,12 @@ description: "Agent CLI definitions covering YAML format, the seven shipped CLIs
 
 ## Overview
 
-What gig knows about an agent CLI — how to start it, how it takes a model and an effort level, the process it runs as, where it loads skills from, what its screen shows and the version those facts were checked against — is data (Constitution V). One YAML file describes one CLI. Seven definitions ship embedded in the binary (`src/internal/clis/shipped/*.yaml`, `go:embed`); users add or replace definitions in `~/.config/gig/clis/<name>.yaml`. Loading, validation and flattening live in `src/internal/clis`. The resolver that consumes definitions is in [roles-and-resolver](/resolution/roles-and-resolver.md); the commands that show them, including `gig skills dirs`, are in [commands](/cli/commands.md). How a definition's `discover` key is used to list models is in [model-discovery](/resolution/model-discovery.md).
+What gig knows about an agent CLI — how to start it, how it takes a model and an effort level, the process it runs as, where it loads skills from, what its screen shows, where its chats live and how to resume or fork one, and the version those facts were checked against — is data (Constitution V). One YAML file describes one CLI. Seven definitions ship embedded in the binary (`src/internal/clis/shipped/*.yaml`, `go:embed`); users add or replace definitions in `~/.config/gig/clis/<name>.yaml`. Loading, validation and flattening live in `src/internal/clis`. The resolver that consumes definitions is in [roles-and-resolver](/resolution/roles-and-resolver.md); the chat readers selected by `chat` are in [chats](/resolution/chats.md); the commands that show them, including `gig skills dirs`, are in [commands](/cli/commands.md). How a definition's `discover` key is used to list models is in [model-discovery](/resolution/model-discovery.md).
 
 ## Requirements
 
 ### Requirement: File format
-A definition SHALL be a YAML file whose keys are `description`, `start`, `run`, `prompt`, `roles`, `can`, `skill_prefix`, `extends`, `env`, `discover`, `process`, `skills`, `screen` and `verified`. Unknown top-level keys are a validation error (strict decode).
+A definition SHALL be a YAML file whose keys are `description`, `start`, `run`, `prompt`, `roles`, `can`, `skill_prefix`, `extends`, `env`, `discover`, `process`, `skills`, `screen`, `chat`, `start_prompt` and `verified`. Unknown top-level keys are a validation error (strict decode).
 
 | Key | Meaning |
 |-----|---------|
@@ -22,7 +22,7 @@ A definition SHALL be a YAML file whose keys are `description`, `start`, `run`, 
 | `run` | Argument list for a headless run. Optional |
 | `prompt` | How a prompt is delivered: `stdin` (default), `argument`, or `flag:<name>` such as `flag:-p` |
 | `roles` | Map of role name to `{model, effort}`, with both fields optional |
-| `can` | `{run, effort, resume, native}`: `run` bool, `effort` list of supported levels, `resume` bool, `native` bool |
+| `can` | `{run, effort, resume, fork, native}`: `run` bool, `effort` list of supported levels, `resume` and `fork` bool, `native` bool |
 | `skill_prefix` | Character the CLI uses to invoke a skill, `$` for codex and `/` for the rest |
 | `extends` | Name of one parent definition |
 | `env` | Map of environment variable name to a `$OTHER` reference |
@@ -30,6 +30,8 @@ A definition SHALL be a YAML file whose keys are `description`, `start`, `run`, 
 | `process` | The process the CLI runs as: `{binary, comm?, host?, version?}`. Optional |
 | `skills` | Where the CLI loads skills from: `{dirs?, project?}`. Optional |
 | `screen` | Screen patterns: `{composer?, walls?, paste_chips?, image_chips?, popups?}`. Optional |
+| `chat` | Chat facts: `{id, locate, live?, resume?, fork?}`. Optional |
+| `start_prompt` | How a start command takes an opening prompt: `argument` or `flag:<name>`. Optional |
 | `verified` | The CLI version these facts were last checked against. Optional |
 
 The CLI name is the file stem and SHALL match `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`; role names under `roles` and the `extends` target follow the same rule.
@@ -42,7 +44,7 @@ After flattening, a definition with no `orchestrator` entry supplies its `sessio
 - **THEN** `x` is skipped with a warning naming the file and the `prompt` problem
 
 ### Requirement: Placeholders
-`start` and `run` MAY contain only `{model}`, `{effort}`, `{dir}` and `{role}`. Any other `{…}` token is a validation error naming the token. `{dir}` is the basename of the directory gig was called from; `{role}` is the resolved role name; `{model}` and `{effort}` are the resolved values.
+`start` and `run` MAY contain only `{model}`, `{effort}`, `{dir}` and `{role}`. Any other `{…}` token is a validation error naming the token. `{dir}` is the basename of the directory gig was called from; `{role}` is the resolved role name; `{model}` and `{effort}` are the resolved values. `{id}` is a known placeholder only inside `chat.locate.export`, `chat.resume` and `chat.fork`, where it is required and the only one allowed; it is unknown in `start` and `run`, and `{model}`, `{effort}`, `{dir}` and `{role}` are unknown inside a chat argv.
 
 ### Requirement: Empty-placeholder drop
 After substitution, an argument containing a placeholder whose value is empty SHALL be dropped. When the argument immediately before it starts with `-` and contains no placeholder of its own, that flag is dropped too.
@@ -123,6 +125,33 @@ The chip patterns are matched against the capture with all whitespace removed. `
 - **WHEN** `gig clis` runs
 - **THEN** `x` is skipped with a warning naming `screen.paste_chips[0]`
 
+### Requirement: `chat` and `start_prompt`
+`chat` is an optional map naming a CLI's chat facts:
+
+| Key | Meaning |
+|-----|---------|
+| `id` | The CLI's chat-id grammar as an RE2 pattern. Required when any other `chat` key is set |
+| `locate` | `{reader: <name>}` or `{export: <argv>}` — exactly one. Readers: `agy`, `claude`, `codex`, `gemini`, `kimi` |
+| `live` | `{reader: <name>}`; only `claude` |
+| `resume` | argv appended to the start command to resume a chat; must contain `{id}` |
+| `fork` | argv appended to the start command to fork a chat; must contain `{id}` |
+
+`chat.id` is compiled as a full-string match: gig wraps the pattern in `^(?:…)$`, so an alternation anchored at one end cannot admit a partial id. `chat.locate` sets exactly one of a known reader or a non-empty `export` argv. `chat.resume`, `chat.fork` and `chat.locate.export` are commands (a non-empty list with a non-empty first element) that contain `{id}` and no other placeholder. An unknown reader name is a validation error naming the valid readers. An unknown key under `chat` is a validation error (strict decode). An empty `chat` (no keys at all) is dropped.
+
+`start_prompt` is `argument` or `flag:<name>` (the `prompt` grammar without `stdin`); unset means the start command takes no opening prompt.
+
+`can.resume` and `can.fork` are derived: true exactly when the flattened `chat.resume` / `chat.fork` is set. A file MAY still write `can.resume` or `can.fork`, but a value that disagrees with the derived one makes the definition invalid, skipped with a warning naming the key.
+
+#### Scenario: Resume without an id grammar
+- **GIVEN** a user file `clis/x.yaml` with `chat: { resume: ["--resume", "{id}"] }` and no `chat.id`
+- **WHEN** definitions are loaded
+- **THEN** `x` is skipped with a warning naming `chat.id`
+
+#### Scenario: Stale capability flag
+- **GIVEN** a definition with `chat.resume` set and `can: { resume: false }`
+- **WHEN** it is loaded
+- **THEN** it is skipped with a warning that `can.resume` disagrees with `chat`
+
 ### Requirement: `verified`
 `verified` is an optional string matching `^[0-9]+(\.[0-9]+)*$`; an invalid value is a validation error naming `verified`. It records the CLI version the definition's facts were last checked against. Through `extends` the child's non-empty value wins. `gig doctor` compares the installed version against it (see [commands](/cli/commands.md#requirement-gig-doctor)).
 
@@ -153,6 +182,7 @@ A definition MAY extend one parent, resolved by name against the merged shipped 
 - Lists (`start`, `run`, `can.effort`) share one rule: absent inherits the parent's list, present replaces it, and an explicitly empty list replaces it with nothing. `run: []` therefore removes the headless form.
 - `discover` is replaced whole: absent inherits the parent's, present replaces it entirely, and `discover: {}` replaces it with no discovery.
 - `process`, `skills` and `screen` follow the same replace-whole rule as `discover`.
+- `chat` merges per sub-key: `id`, `locate`, `live`, `resume` and `fork` each replace the parent's when set. `start_prompt` is a scalar: the child's non-empty value wins.
 - `verified` takes the child's value when non-empty.
 - `start` MUST be non-empty after flattening.
 
@@ -169,7 +199,7 @@ A chain longer than 5 definitions, a cycle, or an unknown parent is a validation
 - **THEN** `command.start` is claude's argument list with `kimi-k3`, `env` is `{"ANTHROPIC_API_KEY": "$MOONSHOT_API_KEY"}`, and `gig who session --cli claude-moonshot` still resolves claude's `opus`
 
 ### Requirement: Shipped definitions
-gig SHALL ship `agy`, `claude`, `codex`, `copilot`, `gemini`, `kimi` and `opencode`. Each carries `process`, `skills` and `verified`, and `screen` where values are known. Their `description` values are `agy (Gemini)`, `Claude Code`, `OpenAI Codex CLI`, `GitHub Copilot CLI; uses its default model unless a preset names one`, `Gemini CLI; uses its default model unless a preset names one`, `Kimi CLI; uses your default_model unless a preset names a model` and `OpenCode; uses its default model unless a preset names one`, respectively. The YAML comments in each shipped file carry provenance.
+gig SHALL ship `agy`, `claude`, `codex`, `copilot`, `gemini`, `kimi` and `opencode`. Each carries `process`, `skills` and `verified`, `chat` where chats can be located, resumed or forked, `start_prompt` where an opening prompt is accepted, and `screen` where values are known. Their `description` values are `agy (Gemini)`, `Claude Code`, `OpenAI Codex CLI`, `GitHub Copilot CLI; uses its default model unless a preset names one`, `Gemini CLI; uses its default model unless a preset names one`, `Kimi CLI; uses your default_model unless a preset names a model` and `OpenCode; uses its default model unless a preset names one`, respectively. The YAML comments in each shipped file carry provenance.
 
 | CLI | session | orchestrator | worker | review | fast | prompt | `can.effort` | `skill_prefix` |
 |-----|---------|--------------|--------|--------|-------|--------|--------------|----------------|
@@ -188,8 +218,22 @@ gig SHALL ship `agy`, `claude`, `codex`, `copilot`, `gemini`, `kimi` and `openco
 - gemini `start` and `run` are `gemini --yolo -m {model}`.
 - copilot `start` is `copilot --yolo --model {model} --reasoning-effort {effort}`; `run` adds `-s` after `--yolo`.
 - opencode `start` is `opencode --auto`. Only `opencode run` takes `-m provider/model#variant`, so `run` is `opencode run --auto -m {model}`, `start` carries no model, effort is the model's `#variant`, and the prompt is a positional argument.
-- `resume` is `false` and, except for claude, `native` is `false`, for all seven.
+- `can.resume` and `can.fork` follow each CLI's `chat.resume`/`chat.fork`: claude, codex, agy, kimi, opencode and copilot can resume; claude and codex can fork. Except for claude, `native` is `false` for all seven.
 - Discovery: claude, codex and kimi carry `discover: { reader: claude }`, `{ reader: codex }` and `{ reader: kimi }`; agy, copilot, gemini and opencode have none.
+
+**Chat facts**
+
+| CLI | `chat.id` | `chat.locate` | `chat.live` | `chat.resume` | `chat.fork` | `start_prompt` |
+|-----|-----------|---------------|-------------|---------------|-------------|----------------|
+| claude | lowercase UUID | `claude` | `claude` | `--resume <id>` | `--resume <id> --fork-session` | `argument` |
+| codex | UUID, any case | `codex` | — | `resume <id>` | `fork <id>` | `argument` |
+| agy | UUID, any case | `agy` | — | `--conversation <id>` | — | `flag:--prompt-interactive` |
+| gemini | lowercase UUID | `gemini` | — | — | — | — |
+| kimi | `session_<lowercase UUID>` | `kimi` | — | `--session <id>` | — | — |
+| opencode | `ses_<12 hex><14 alnum>` | `session export --sanitize` | — | `--session <id>` | — | `flag:--prompt` |
+| copilot | UUID, any case | — | — | `--resume=<id>` | — | `flag:--interactive` |
+
+The reader names in the table select a built-in reader ([chats](/resolution/chats.md)). opencode's locate is the export argv `opencode session export --sanitize -- {id}`. The chat facts were checked against the verified versions below; gemini is unverified (not installed) and keeps hexokit's reader.
 
 **Process facts**
 
@@ -239,7 +283,7 @@ The composer glyph is observed per CLI: claude `❯`, copilot `❯`, codex `›`
 |-----|-----------|
 | claude | `2.1.332` |
 | codex | `0.174.0` |
-| copilot | `1.0.115` |
+| copilot | `1.0.121` |
 | kimi | `2.9.0` |
 | opencode | `2.4.4` |
 | agy | `1.5.23` |
@@ -340,3 +384,15 @@ A CLI whose only definition is invalid is unknown: resolving it exits 1 with `un
 **Why**: An agent pointed at a second provider without its key boots unauthenticated or against the wrong endpoint; failing early with the variable's name is actionable, and Constitution VII forbids printing values.
 **Rejected**: Warning and skipping `NAME` — the cause hides in a warning while the agent misbehaves.
 *Introduced by*: 261201-az12-gig-start-run
+
+### Chat facts are data, with named readers for code
+**Decision**: Each CLI's chat id grammar, locate strategy, live check, resume and fork argv are definition keys. Where reading a CLI's own files needs code, the definition names a built-in reader (`claude`, `codex`, `gemini`, `kimi`, `agy`) and data selects it.
+**Why**: Constitution V — how a CLI keeps and reopens its chats varies per CLI and drifts with its releases, so it belongs in data a user can override. A named reader keeps the unavoidable file logic in one place.
+**Rejected**: Per-CLI reader code selected by name, and a generic glob in the definition, which cannot express an index file, a cwd header or a filename convention.
+*Introduced by*: 261205-xj3j-agent-cli-chats-resume-fork
+
+### Chat capabilities are derived, not declared
+**Decision**: `can.resume` and `can.fork` are true exactly when `chat.resume` / `chat.fork` is set; an explicit value that disagrees invalidates the definition.
+**Why**: One fact held once cannot drift between the capability flag a caller reads and the argv the launcher appends.
+**Rejected**: Trusting the written flag, so a stale `resume: false` would hide a working resume, and dropping the key entirely, which would break user files that still write it.
+*Introduced by*: 261205-xj3j-agent-cli-chats-resume-fork

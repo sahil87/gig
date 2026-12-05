@@ -50,6 +50,7 @@ true_impact:
     computed_at: "2026-12-05T21:48:27Z"
     computed_at_stage: apply
 change_type_source: explicit
+summary: 'Agent CLI chats: definitions gain chat/start_prompt, gig chat path|ls locate and list chats, --resume/--fork reopen or fork one'
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T21:52:07Z
+last_updated: 2026-12-05T22:49:22Z

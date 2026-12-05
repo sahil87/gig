@@ -1,0 +1,86 @@
+---
+type: memory
+description: "Locating and listing agent CLI chats: reader roots and env overrides, layered id guards, bounded header reads, Claude live detection, the Kimi index and tree merge, the Codex rollout filename convention, chat ls dedupe and limits, and the OpenCode sanitized-export lifecycle."
+---
+# Chats
+
+**Domain**: resolution
+
+## Overview
+
+A chat is a conversation an agent CLI keeps. `src/internal/chats` locates one chat's path and lists recent chats without printing, copying or caching conversation content (Constitution X). The one exception is a CLI whose store has no per-chat file: its own sanitizing export writes a private file under gig's state home. A definition's `chat` block selects a built-in reader or an export argv ([agent-cli-definitions](/resolution/agent-cli-definitions.md)); the commands are in [commands](/cli/commands.md) and their JSON in [json-envelope](/cli/json-envelope.md).
+
+## Requirements
+
+### Requirement: Chat reference and id guards
+A chat reference SHALL be `<cli>:<id>`, split at the first colon; a missing colon or an empty side is a usage error. Every id SHALL pass these guards before any path or argv is built:
+
+1. the hard code floor `^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$` — no leading dash, nothing path- or glob-bearing, at most 128 bytes;
+2. the definition's `chat.id` RE2 grammar;
+3. for a file reader, that reader's own ported guard (Claude and Gemini lowercase UUID, Codex and agy any-case UUID, Kimi a safe token).
+
+`chats.CheckToken` applies the floor alone, before definitions load; `CheckID` applies the floor and `chat.id`; `CheckLocatorID` adds the reader guard. Resolution calls `CheckLocatorID`, so a widened user definition can narrow but never widen what the reader admits. A definition with no `chat` has no grammar to reject.
+
+### Requirement: File readers
+A built-in reader locates one id's file and, where the CLI's store is enumerable, scans candidate files. Each keeps its id guard in front of every path it builds and refuses a non-regular file: `openRegularFile` opens with `O_RDONLY|O_NONBLOCK` and checks the open descriptor, so a FIFO or a directory never blocks. A root honors the CLI's own home variable; a relative override resolves against the process working directory, so returned paths are absolute.
+
+| Reader | Root | Locate | `ls` cwd |
+|---|---|---|---|
+| `claude` | `$CLAUDE_CONFIG_DIR` else `~/.claude` | `projects/*/<id>.jsonl`, first regular file | first record carrying `cwd` |
+| `codex` | `$CODEX_HOME` else `~/.codex` | `sessions/*/*/*/rollout-*-<id>.jsonl` | `payload.cwd` of the first-line `session_meta` record |
+| `gemini` | `~/.gemini` | `tmp/*/chats/session-*-<id[:8]>.jsonl`, confirmed by the full `sessionId` in the first record | null |
+| `kimi` | `$KIMI_CODE_HOME` else `~/.kimi-code` | an index record's `sessionDir`, then the `agents/main/wire.jsonl` tree | the index record's `workDir` |
+| `agy` | `~/.gemini/antigravity-cli/brain` | `<lower id>/.system_generated/logs/transcript.jsonl` | null |
+
+Claude's `--cwd` filter narrows the scan to `projects/<slug(cwd)>/`, where the slug replaces every byte outside `[A-Za-z0-9]` with `-`; the row's own `cwd` disambiguates a slug collision.
+
+A header read parses only `sessionId`/`id`/`session_id` and `cwd` from at most the first 1 MiB; an unreadable file yields no row. Nothing else read is printed, logged or written.
+
+#### Kimi index and tree
+Kimi's `session_index.jsonl` holds `{sessionId, sessionDir, workDir}` records, read bounded to 1 MiB. A record's `sessionDir` counts only when it is clean and strictly under `<root>/sessions/`; a relative directory resolves against the process working directory before the containment check, so the two are compared in one coordinate system. The index is read first — its `sessionId` is authoritative and it carries `workDir` — then the `sessions/*/<id>/agents/main/wire.jsonl` tree, keyed by directory name. Both guards run on a known id or directory name before a path under it is built, and repeated paths are dropped. Locate tries each matching index record in turn, so a stale record whose directory is gone does not hide a later readable one.
+
+#### Codex filename convention
+A Codex rollout is `rollout-<timestamp>-<uuid>.jsonl` under `sessions/YYYY/MM/DD/`. The `rollout-` prefix and `.jsonl` extension are literal lowercase; the UUID is matched case-insensitively against the reference, but the guards apply to the UUID as spelled in the filename. Scan and locate share this one convention, so a filename spelling the definition excludes is skipped before it is stat'ed or opened.
+
+### Requirement: Claude live detection
+For `chat.live: {reader: claude}`, each `<root>/sessions/*.json` SHALL be read boundedly for `pid` and `sessionId`. A chat is live when a file names it and the pid is alive: `kill(pid, 0)` succeeds or fails with `EPERM`. A file with a dead pid marks the chat not live; a chat with no session file is not live. Every row for a CLI without `chat.live` reports `live: null`.
+
+### Requirement: OpenCode sanitized export
+A CLI whose store has no per-chat file (`chat.locate: {export: argv}`) has its own export command write the chat into a private file, which gig returns as `kind: export`. gig substitutes `{id}` into the argv and runs it directly, with no shell, discarding stderr:
+
+- The binary is looked up on `PATH`; a miss is exit 1 naming it.
+- The exporter's whole budget is 15 s. An exporter that finishes inside it succeeds; at the deadline gig kills the exporter's process group and closes the read end at that same deadline, so no pipe drain outlives it.
+- stdout is captured to a 32 MiB bound; over the bound is an error and no file is written. A non-zero exit or empty stdout is not found.
+
+The destination is `<state home>/gig/chats/<cli>/`, where `<state home>` is an absolute `$XDG_STATE_HOME` else `~/.local/state`. Each component is created `0700`; an existing component must be a real directory owned by the current uid, otherwise the export is refused (a symlink or a foreign owner), and owner permissions are tightened to `0700`. Under an exclusive `flock` on `.lock` — opened `O_NOFOLLOW` and verified as an owned regular file before locking, because gig has no daemon to serialize from memory (Constitution I) — artifacts past the one-hour grace are pruned and the in-grace count is checked against a cap of 16. At the cap the export is refused rather than evicting a path already handed out. The data is written to a `CreateTemp` sibling (`.export-*`, `0600`) and atomically renamed onto `<id>.json`. A later export prunes artifacts past the hour.
+
+### Requirement: Listing chats
+`gig chat ls` SHALL scan every listable definition and return rows newest-first by file modification time. A chat reference (`cli:id`) yields one row however many sources name it — repeated Kimi index records, two paths to one wire file, two Codex rollouts with one session id — because candidates are deduplicated before the limit and the truncation notice count; the newest row wins. Both id guards apply to every emitted row. A missing root is zero rows; an unreadable file is skipped. Work is bounded: files are stat'ed and sorted, and header reads happen newest-first.
+
+#### Scenario: Duplicate sources
+- **GIVEN** a Kimi index naming one session twice and two Codex rollouts with one session id
+- **WHEN** `gig chat ls --limit 1 --json` runs
+- **THEN** each chat appears once and the repeats do not cause a truncation notice
+
+### Requirement: Principle X boundary
+gig SHALL locate chats and MUST NOT print, copy or cache their content. A reader may read as much of a chat file as it needs to confirm the id and the directory the chat belongs to. The one exception is the OpenCode sanitized export above, whose private file lives under gig's state home and is removed by a later export once it is past an hour. No transcript text from a file reader reaches stdout, stderr or the state home.
+
+## Design Decisions
+
+### A CLI's own sanitized export stands in for reading
+**Decision**: Where a CLI keeps chats in a store with no per-chat file, gig runs the CLI's own `session export --sanitize` into a private file under its state home and returns the path.
+**Why**: A path is all a caller needs, and the CLI's own sanitizer strips secrets the way its author intends (Constitution VII); Constitution X carries this narrow exception.
+**Rejected**: Reading the CLI's own store directly, which would make gig own the redaction; returning the export argv to the caller, which would have to run it itself.
+*Introduced by*: 261205-xj3j-agent-cli-chats-resume-fork
+
+### Id guards layer before any path
+**Decision**: The hard code floor, the definition's `chat.id` and the reader's own grammar all run before a path or argv is built; a user definition can narrow what the reader admits but never widen it.
+**Why**: Chat ids reach paths and argv, so a user override must not turn a data file into a traversal, and the reader keeps the guard hexokit established.
+**Rejected**: Trusting the definition alone, which lets a widened override reach the filesystem; trusting the reader alone, which leaves no grammar for CLIs without a reader.
+*Introduced by*: 261205-xj3j-agent-cli-chats-resume-fork
+
+### Export serialization is a file lock
+**Decision**: Concurrent exports serialize prune-check-write with an exclusive `flock` on `<dir>/.lock`.
+**Why**: gig keeps no state between invocations (Constitution I), so an in-process mutex does not span processes.
+**Rejected**: Relying on rename atomicity alone, because two exporters could both pass the cap check.
+*Introduced by*: 261205-xj3j-agent-cli-chats-resume-fork

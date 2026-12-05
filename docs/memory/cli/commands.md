@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "gig commands for role lookup, the terminal roster and menu, agent launches, CLI definitions and skill directories, doctor checks including version probes, model discovery and cached reads, presets, hooks and roles. Covers built-in preset selection, preset documents and previews, completion, suggestions, output, exit codes and help."
+description: "gig commands for role lookup, the terminal roster and menu, agent launches, CLI definitions and skill directories, chat location and listing, doctor checks including version probes, model discovery and cached reads, presets, hooks and roles. Covers built-in preset selection, preset documents and previews, completion, suggestions, output, exit codes and help."
 ---
 # CLI Commands
 
@@ -13,6 +13,8 @@ gig answers "which agent CLI, model and effort plays this role, here?" and keeps
 A bare `gig` opens the [role menu](/cli/menu.md) on an eligible terminal and prints the current directory's roster otherwise. `gig who --all` explicitly requests the roster. `who`, `clis`, `clis show`, `skills dirs`, `models`, `preset ls`/`show`, `hook ls` and `role ls` read configuration. `models` summarises the models each CLI offers, lists one CLI's models by name and maintains a droppable cache. See [model-discovery](/resolution/model-discovery.md).
 
 `gig doctor` checks the local setup and explains which preset applies to `session` in the current directory.
+
+`gig chat` locates an agent CLI's conversations: `chat path` names one chat's file and `chat ls` lists recent chats. `gig who` and `gig start` take `--resume`/`--fork <cli>:<id>` to reopen or branch a chat; the readers and export lifecycle behind them are in [chats](/resolution/chats.md).
 
 Preset writes manage user presets or the machine default. `preset put --check` previews a validated user preset without saving. `hook add`/`rm` write `hooks.d/` and `role add`/`rm` write `roles.d/`. `start` and `run` launch the agent a lookup names. The binary also carries the toolkit plumbing commands (`update`, `skill`, `help-dump`). Configuration details are in [presets](/resolution/presets.md), [context-hooks](/resolution/context-hooks.md) and [role-registration](/resolution/role-registration.md).
 
@@ -36,6 +38,8 @@ Hook, registry and hook-file warnings go to stderr and the success envelope's `w
 
 `--model` passes through verbatim. `--effort` passes through verbatim on a CLI that takes effort. When that CLI lists effort levels, an unlisted override produces a `warning:` line on stderr and appears in `gig who --json`'s `warnings` array. When the CLI takes effort and lists no levels, any override passes through silently. A CLI that takes no effort ignores `--effort` with a warning. `who`, `start` and `run` share role and flag parsing, the near-miss check and the resolver.
 
+`who` and `start` also accept `--resume <cli>:<id>` and `--fork <cli>:<id>` (no shorthand; `run` does not). The chat's CLI selects the CLI as `--cli` would, and its resume or fork arguments are appended to the start command. The check order and exit codes are in [roles-and-resolver](/resolution/roles-and-resolver.md#requirement-resume-and-fork); the chat id guards are in [chats](/resolution/chats.md#requirement-chat-reference-and-id-guards).
+
 Resolution rules are in [roles-and-resolver](/resolution/roles-and-resolver.md); the definitions it reads are in [agent-cli-definitions](/resolution/agent-cli-definitions.md).
 
 #### Scenario: Default role
@@ -51,7 +55,7 @@ Resolution rules are in [roles-and-resolver](/resolution/roles-and-resolver.md);
 ### Requirement: `gig who --all [--preset P] [--json]`
 `gig who --all` SHALL resolve every known role in registry order. The shipped roles appear first (`session`, `orchestrator`, `worker`, `review`, `fast`), followed by registered roles sorted by name. Each decision follows the same lookup as `gig who <role>` for the same inputs. The command loads the lookup context and hook set once and resolves roles in sequence. Each role gets its own hook lookup. A non-empty preset override skips hook execution. Both `--preset=` and `-p=` use normal preset selection, as in a single-role lookup. See [context-hooks](/resolution/context-hooks.md).
 
-`--all` has no shorthand and accepts `--preset` (`-p`) and `--json` as its only lookup options. A positional role or the presence of `--cli` (`-c`), `--model` (`-m`) or `--effort` (`-e`) with `--all` is a usage error (exit 2), including when one of those flags has an empty value. The message is `gig: --all cannot be combined with a role, --cli, --model or --effort`. With `--json`, this error also produces a schema-1 error envelope with code `usage` on stdout.
+`--all` has no shorthand and accepts `--preset` (`-p`) and `--json` as its only lookup options. A positional role or the presence of `--cli` (`-c`), `--model` (`-m`), `--effort` (`-e`), `--resume` or `--fork` with `--all` is a usage error (exit 2), including when one of those flags has an empty value. The message is `gig: --all cannot be combined with a role, --cli, --model, --effort, --resume or --fork`. With `--json`, this error also produces a schema-1 error envelope with code `usage` on stdout.
 
 The roster resolves all roles before writing a table or a success envelope. The first resolution error fails the whole command with the single-role lookup's error and exit code. Warnings gathered before the error go to stderr. Stdout is empty on failure unless `--json` requests the error envelope. For a successful roster, each distinct warning goes to stderr once, in order of first appearance. See [json-envelope](/cli/json-envelope.md).
 
@@ -92,7 +96,7 @@ For `__complete` and `__completeNoDesc`, the scan sees only the words between th
 Completion follows the same command precedence. Cobra searches for a subcommand before gig scans the arguments. For example, with a preset named `models`, `gig --json -p models review` dispatches `models` and fails on `-p`. Completion on that line also dispatches `models` and offers no role.
 
 ### Requirement: `gig start [role] [-- args...]` and `gig run [role] [prompt] [-- args...]`
-`gig start` and `gig run` SHALL launch the agent that a single-role `gig who` lookup would name. They accept the same optional `role` (default `session`), the overrides `--preset` (`-p`), `--cli` (`-c`), `--model` (`-m`) and `--effort` (`-e`) in all the same spellings, and `--json`. They share its preset and CLI selection, hook stage, model and effort precedence, and warnings.
+`gig start` and `gig run` SHALL launch the agent that a single-role `gig who` lookup would name. They accept the same optional `role` (default `session`), the overrides `--preset` (`-p`), `--cli` (`-c`), `--model` (`-m`) and `--effort` (`-e`) in all the same spellings, and `--json`. They share its preset and CLI selection, hook stage, model and effort precedence, and warnings. `start` also accepts `--resume` and `--fork`; `run` does not.
 
 `start` accepts at most one positional before `--`. `run` accepts at most two. One positional always names the role, so a prompt argument requires naming the role first. Excess positionals produce a usage error (exit 2) with `gig: accepts at most 1 arg(s) before --, received N` for `start` and the role shorthand, or `gig: accepts at most 2 arg(s) before --, received N` for `run`. A single positional that fails role validation, such as `gig run "do it"`, produces the invalid role name usage error.
 
@@ -142,7 +146,7 @@ With `--json` before `--`, a gig failure before the agent starts (usage error, u
 - **THEN** exit 1, stderr names `SOURCE_KEY` and `AGENT_KEY`, and the agent never starts
 
 ### Requirement: `gig who` single-role human output
-In single-role mode without `--json`, `gig who` SHALL print aligned columns of field, value and source for `role`, `preset`, `cli`, `model`, `effort` and `prompt`, then a `start` line and a `run` line carrying the shell-quoted argument list. Columns are separated by three spaces.
+In single-role mode without `--json`, `gig who` SHALL print aligned columns of field, value and source for `role`, `preset`, `cli`, `model`, `effort` and `prompt`, then a `chat` line when `--resume`/`--fork` named one, then a `start` line and a `run` line carrying the shell-quoted argument list. Columns are separated by three spaces.
 
 Source labels: `role` is `shipped`, `registered` (a role a tool registered) or `unregistered`; `preset` is `--preset`, `hook <name>` or `hook <name> (<source>)` when a hook's answer won, `config`, `repo <path-to-gig.yaml>`, or `built-in` (the `claude` fallback when no source named a preset); `cli` is `--cli`, `preset <name>` (the selected preset's real name), or `cli default` when the fallback CLI applies; `model` and `effort` are `--model`/`--effort`, `preset <name>` when the preset set them, `cli <name>`, or `cli default` when empty; `prompt` is `cli <name>`. An empty model or effort prints `-`. A CLI with no headless form prints the `run` line as `run      -        (CLI has no headless form)`. Warnings go to stderr as `warning: <text>` and never to stdout.
 
@@ -165,7 +169,28 @@ run      codex exec --dangerously-bypass-approvals-and-sandbox -m gpt-5.6-sol -c
 To determine `INSTALLED`, gig applies the launch's placeholder substitution and empty-argument drop rule to the flattened `start` and checks the first surviving argument. The values come from the definition's `session` model and effort, the literal role `session`, and the working directory's basename for `{dir}`. Gig loads only CLI definitions for this check. It reads the working directory only when `{dir}` affects the surviving executable. If that read fails, the affected definition reports `no` and the list still succeeds. `launch.Find` checks an explicit path when the argument contains `/` and otherwise searches the caller's `PATH`, rejecting a working-directory match reported as `exec.ErrDot`. An empty command also reports `no`. See [agent-cli-definitions](/resolution/agent-cli-definitions.md#requirement-empty-placeholder-drop).
 
 ### Requirement: `gig clis show <name>`
-`gig clis show <name> [--json]` SHALL show one definition flattened through `extends`, with placeholders left unsubstituted. Human form is a first line `# <name> (shipped)` or `# <name> (user: <path>)` followed by the definition as YAML. JSON `result` is `{name, source, path?, description, extends?, start, run?, prompt, roles, can, env, skill_prefix, discover?, process?, skills?, screen?, verified?, installed}`; each optional key is omitted when the flattened definition has none, `discover` is `{reader}` or `{argv}`, and `installed` uses the same lookup as `gig clis`. Human form prints the new keys as their YAML blocks. Exactly one argument is required. See [agent-cli-definitions](/resolution/agent-cli-definitions.md).
+`gig clis show <name> [--json]` SHALL show one definition flattened through `extends`, with placeholders left unsubstituted. Human form is a first line `# <name> (shipped)` or `# <name> (user: <path>)` followed by the definition as YAML. JSON `result` is `{name, source, path?, description, extends?, start, run?, prompt, roles, can, env, skill_prefix, discover?, process?, skills?, screen?, chat?, start_prompt?, verified?, installed}`; each optional key is omitted when the flattened definition has none, `discover` is `{reader}` or `{argv}`, `chat` is the chat facts, and `installed` uses the same lookup as `gig clis`. Human form prints the new keys as their YAML blocks. Exactly one argument is required. See [agent-cli-definitions](/resolution/agent-cli-definitions.md).
+
+### Requirement: `gig chat`
+`gig chat` is a group with two subcommands. Bare `gig chat` prints help (exit 0) stating that gig only locates chats and never prints their content (Principle X). Both subcommands take `--json` and layered help (summary, Long, exit codes, Examples).
+
+**`gig chat path <cli>:<id>`** prints one chat's path. Checks run in this order: (1) the reference's shape — colon, non-empty sides, CLI-name syntax, the hard id floor — a usage error (exit 2) before any filesystem access; (2) gig's configuration — exit 1 when `$HOME` is unusable; (3) after the definitions load, an unknown CLI or an id failing the definition's `chat.id` or the reader's guard — exit 2, before any chat store is touched; (4) a CLI without `chat.locate` — exit 1. Not found is exit 1. Without `--json` it prints the path; with `--json`, `result` is `{chat, cli, id, path, kind}` and `kind` is `file` or `export`. The argument completes `<cli>:` prefixes from CLIs with a chat locator.
+
+**`gig chat ls [--cli C] [--cwd DIR] [--limit N] [--json]`** lists chats newest first by file modification time across every listable CLI.
+
+- `--limit` defaults to 20; a value below 1 is a usage error. When rows were cut, the human output ends with a line saying so and the JSON carries a warning.
+- An explicitly supplied empty `--cwd=` or `--cli=` is a usage error, never a silent "no filter".
+- `--cwd DIR` is made absolute; only rows whose recorded `cwd` equals it are returned, and rows with `cwd: null` are excluded.
+- An export-only CLI (OpenCode) is skipped with a warning only when it is installed on `PATH` or named with `--cli`. A CLI with no chat locator is skipped silently unless named, and naming it is exit 1.
+- A missing root is zero rows, not an error; an unreadable file is skipped; the command exits 0 with zero rows.
+- Human output is a `CHAT MODIFIED LIVE CWD PATH` table, `-` for an unknown cwd or live state; `--cli` completes CLI names.
+
+Dedupe by chat reference and the per-CLI readers are in [chats](/resolution/chats.md).
+
+#### Scenario: Listing one directory
+- **GIVEN** synthetic Claude chats started in two directories
+- **WHEN** `gig chat ls --cwd . --json` runs
+- **THEN** only the chats recorded in the current directory are returned
 
 ### Requirement: `gig skills dirs [cli]`
 `gig skills dirs [cli] [--json]` SHALL list where agent CLIs load skills from, without probing or creating any directory. It is read-only; copying skills is the caller's job.
@@ -347,8 +372,8 @@ Exit codes follow the toolkit convention from `src/internal/toolkit/exit.go`:
 | Code | Meaning | Cases |
 |------|---------|-------|
 | 0 | success | `gig doctor` with no failed checks, including reports with warnings |
-| 1 | operational failure | any failed `gig doctor` check, unknown CLI (including `gig models <cli>` and `gig skills dirs [cli]`), unknown preset, unknown `clis show` name, a refused preset write (shipped name, unknown CLI, role or parent, effort not offered, cycle, chain too long, existing target, still extended), `hook rm` of a missing hook, `gig models` when no requested CLI answered, `role add` of a shipped role or gig command name, `role rm` of a role the tool did not register, a role file that cannot be safely rewritten, `$HOME` unset, empty or relative (for `gig skills dirs`), and before launch: no headless form (`run`), binary not on `PATH`, unset env reference, a failed `Exec` or child start |
-| 2 | usage error | bad or unknown flag, wrong argument count, invalid role or preset name, an unknown role that is a near miss of a known role in `who`, `start` or `run`, `who --all` with a role or any of `--cli`, `--model` or `--effort`, `gig models --cached --refresh`, `gig clis --full` without `--json`, `gig skills dirs` with more than one positional, bad preset field path, malformed `put` input, `use` with a name and `--clear` or neither, `hook add` without exactly one name and an argv after `--`, an invalid hook, role or tool name, `role add`/`rm` without `--by`, an over-long or multi-line `--about`, unknown command at the root or in a command group |
+| 1 | operational failure | any failed `gig doctor` check, unknown CLI (including `gig models <cli>` and `gig skills dirs [cli]`), unknown preset, unknown `clis show` name, a refused preset write (shipped name, unknown CLI, role or parent, effort not offered, cycle, chain too long, existing target, still extended), `hook rm` of a missing hook, `gig models` when no requested CLI answered, `role add` of a shipped role or gig command name, `role rm` of a role the tool did not register, a role file that cannot be safely rewritten, `$HOME` unset, empty or relative (for `gig skills dirs`), a chat that cannot be located, resumed, forked or found, a CLI without `chat.locate` named by `chat ls --cli`, an OpenCode export not on `PATH`, over its output bound or at its recent-export cap, and before launch: no headless form (`run`), binary not on `PATH`, unset env reference, a failed `Exec` or child start |
+| 2 | usage error | bad or unknown flag, wrong argument count, invalid role or preset name, an unknown role that is a near miss of a known role in `who`, `start` or `run`, `who --all` with a role or any of `--cli`, `--model`, `--effort`, `--resume` or `--fork`, `gig models --cached --refresh`, `gig clis --full` without `--json`, `gig skills dirs` with more than one positional, a malformed chat reference, an unknown CLI or invalid chat id in `chat path`, `who` or `start`, `--resume` with `--fork`, `--cli` naming a different CLI, `chat ls --limit` below 1, an empty `chat ls --cwd=` or `--cli=`, bad preset field path, malformed `put` input, `use` with a name and `--clear` or neither, `hook add` without exactly one name and an argv after `--`, an invalid hook, role or tool name, `role add`/`rm` without `--by`, an over-long or multi-line `--about`, unknown command at the root or in a command group |
 | `128 + N` | menu stopped by signal `N` | Ctrl-C and `SIGINT` exit 130. The menu also handles `SIGHUP`, `SIGQUIT`, `SIGTERM` and `SIGTSTP`. |
 | agent's | after launch through `start`, `run`, role shorthand or the menu | `start`, shorthand and the menu replace gig with the agent process. `run` returns the child's exit code, or `128 + N` when signal `N` killed it. |
 
@@ -386,6 +411,7 @@ The scripts from `gig completion <shell>` ask Cobra's hidden `gig __complete <wo
 | `--preset`, `-p`, or the first argument of `preset show`, `use` or `cp` | Effective user, repo and shipped presets for the working directory, sorted by name as in `gig preset ls`. `preset use --clear` offers no name. |
 | `--cli`, `-c`, `clis show <name>` or `models [cli]` | Shipped and user CLI names, sorted. |
 | First argument of `skills dirs` | Shipped and user CLI names, sorted. |
+| First argument of `chat path` | `<cli>:` prefixes for CLIs with a chat locator, offered without a space after the colon. |
 | `--model`, `-m` | Model IDs in [cache and definition merge order](/resolution/model-discovery.md#requirement-completion-reads-the-cache). |
 | `--effort`, `-e` | The CLI definition's `can.effort` values in listed order. A CLI without efforts contributes none. |
 | First argument of `preset set`, `unset`, `mv` or `rm` | Usable presets from the user's presets directory, sorted by name. |
@@ -411,7 +437,9 @@ Command help puts a short summary first and usage examples after the flags (the 
 
 `gig who` help lists `--all` under Flags, describes in `Long` that it lists every known role and accepts only `--preset` and `--json` as lookup options, and shows `gig who --all` in Examples. The command's `Use` string is `who [role]`. Help and `help-dump` display its usage as `gig who [role] [flags]`, with `help-dump` carrying the same root and `who` help text as `-h`.
 
-`gig who`, `start` and `run` help list `-p, --preset`, `-c, --cli`, `-m, --model` and `-e, --effort`, show at least one short-flag example each, and describe the lookup order, hook included. Their shared role paragraph describes the near-miss threshold, the exit 2 suggestion and the worker fallback with a warning for other unknown roles. The shared help explains effort passthrough and the warning when a CLI takes no effort. Both that help and the `--effort` flag description say that unlisted values warn only if the CLI lists effort levels. The flag description marks the override `(not saved)`. `gig start` and `gig run` help state the default role, that the lookup is `gig who`'s, the `--` passthrough, the exit codes, and that gig launches the CLI directly with no shell (a non-interactive caller runs gig under `$SHELL -i -c`).
+`gig who`, `start` and `run` help list `-p, --preset`, `-c, --cli`, `-m, --model` and `-e, --effort`, show at least one short-flag example each, and describe the lookup order, hook included. Their shared role paragraph describes the near-miss threshold, the exit 2 suggestion and the worker fallback with a warning for other unknown roles. The shared help explains effort passthrough and the warning when a CLI takes no effort. Both that help and the `--effort` flag description say that unlisted values warn only if the CLI lists effort levels. The flag description marks the override `(not saved)`. `gig who` and `gig start` help describe `--resume`/`--fork`, list their check order and exit codes, and state that gig never checks the chat exists. `gig start` and `gig run` help state the default role, that the lookup is `gig who`'s, the `--` passthrough, the exit codes, and that gig launches the CLI directly with no shell (a non-interactive caller runs gig under `$SHELL -i -c`).
+
+`gig chat` help states that gig only locates chats and never prints their content (Principle X). `gig chat path` and `gig chat ls` help carry summary, Long, exit codes and Examples: the path command describes the check order and the `kind` values, and the list command describes the default limit, truncation, the `--cwd` and `--cli` rules, the export-only skip and the row columns.
 
 `gig run` help summarizes a headless launch on a prompt. It gives both prompt sources, explains that an argument requires a role and is delivered as given while gig skips stdin, and describes delivery by mode, leading-`-` prompts on stdin, and the terminal hint. The first example is `gig run fast "summarise the diff"`, followed by a piped example. The `Use` string is `run [role] [prompt] [-- args...]`. Both `-h` and the `help-dump` run node give usage as `gig run [role] [prompt] [-- args...] [flags]`.
 
@@ -631,3 +659,9 @@ Preset write help describes the CLI's listed levels and the cached model list (`
 **Why**: The already-typed words need the same value semantics as an invocation. Cobra identifies the flag-value target from the request's final tokens before parsing the typed flags.
 **Rejected**: Separate flag lists or per-callback repairs allow the completion parser to drift from command parsing.
 *Introduced by*: 261203-o64m-completion-roles-presets-clis-models-efforts
+
+### Chat commands are thin over `internal/chats`
+**Decision**: `chat.go` parses the reference and flags and calls `internal/chats` for the readers, live detection and the export; `render.ChatList` and the envelope carry the output.
+**Why**: Constitution VIII — the file and process logic lives in `internal/`, and every command behavior is tested through the binary.
+**Rejected**: Reader or export logic in the command file, which would duplicate the guards and bypass the package-level tests.
+*Introduced by*: 261205-xj3j-agent-cli-chats-resume-fork

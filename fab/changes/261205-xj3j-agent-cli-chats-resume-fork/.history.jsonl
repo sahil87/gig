@@ -86,3 +86,6 @@
 {"action":"exit","driver":"fab-continue","duration_s":220,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-05T21:52:07Z"}
 {"action":"enter","driver":"fab-continue","event":"stage-transition","stage":"hydrate","ts":"2026-12-05T21:52:07Z"}
 {"event":"review","result":"passed","ts":"2026-12-05T21:52:07Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-05T22:43:36Z"}
+{"action":"start","cli":"claude","effort":"high","event":"dispatch","kind":"fresh","model":"auto[1m]","run":"a6ea7406","rung":"pane","stage":"hydrate","ts":"2026-12-05T22:43:59Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-05T22:46:16Z"}

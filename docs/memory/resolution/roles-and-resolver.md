@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Shipped and registered roles, near-miss refusal and worker fallback for explicit role lookups, preset selection and flattening, session and worker defaults, lookup overrides and effort warnings, command construction, and the fixed config root at $HOME/.config/gig."
+description: "Shipped and registered roles, near-miss refusal and worker fallback for explicit role lookups, preset selection and flattening, session and worker defaults, lookup overrides and effort warnings, resume and fork from a chat reference, command construction, and the fixed config root at $HOME/.config/gig."
 ---
 # Roles and Resolver
 
@@ -120,7 +120,26 @@ An effort supplied by a preset or the definition's role entry produces no effort
 - **THEN** exit 0, `result.effort` is `ultra`, both command lists contain `--effort ultra`, and stderr and `warnings` carry `CLI "claude" does not list effort "ultra" (lists: low, medium, high, xhigh, max); passing it through`
 
 ### Requirement: Commands
-`start` and, when the definition has `run`, `run` are substituted with `{model}`, `{effort}`, `{dir}` (basename of the working directory) and `{role}` (the role as given, registered or not), applying the empty-placeholder drop rule from [agent-cli-definitions](/resolution/agent-cli-definitions.md). The decision also carries `prompt`, `env`, `can` and `skill_prefix` from the definition. `gig who` shows the decision; `gig start` and `gig run` launch it ([commands](/cli/commands.md)).
+`start` and, when the definition has `run`, `run` are substituted with `{model}`, `{effort}`, `{dir}` (basename of the working directory) and `{role}` (the role as given, registered or not), applying the empty-placeholder drop rule from [agent-cli-definitions](/resolution/agent-cli-definitions.md). The decision also carries `prompt`, `env`, `can`, `skill_prefix`, `start_prompt` and, when a chat was named, `chat` from the definition. `gig who` shows the decision; `gig start` and `gig run` launch it ([commands](/cli/commands.md)).
+
+### Requirement: Resume and fork
+`gig who` and `gig start` SHALL accept `--resume <cli>:<id>` and `--fork <cli>:<id>`. The two are mutually exclusive, and `gig who --all` refuses either.
+
+The chat's CLI SHALL act exactly as `resolve.Flags.CLI`, so the [replaced-CLI rule](#requirement-model-and-effort) keeps a preset's model and effort only when the role already resolves to that CLI; otherwise the chat CLI's own role defaults apply, and explicit `--model`/`--effort` still win. `--cli X` together with `--resume`/`--fork` is accepted when `X` is the chat's CLI and is a usage error when it names another.
+
+Checks run in this order:
+
+1. flag presence, mutual exclusion, the reference shape (colon, non-empty sides, CLI-name syntax), the hard id floor, and the `--cli` conflict — usage errors (exit 2) before any filesystem access;
+2. gig's configuration — exit 1 when `$HOME` is unusable;
+3. after the definitions load, an unknown CLI, or an id failing the definition's `chat.id` or the reader's guard — exit 2, before any chat store is touched;
+4. a CLI without `chat.resume`/`chat.fork` — exit 1 naming the CLI and the capability.
+
+gig SHALL NOT check that the chat exists: resolution never touches chat stores (Constitution III). The substituted resume or fork arguments are appended to the substituted `start` argv, before any `-- extra` arguments. `result.chat` echoes the reference; `command.run` is unchanged.
+
+#### Scenario: A preset resolves elsewhere
+- **GIVEN** a preset whose worker is codex
+- **WHEN** `gig who worker --resume claude:<id> --json` runs
+- **THEN** the start command is claude's, ends in `--resume <id>`, and uses claude's worker model
 
 ### Requirement: Config root
 The config root SHALL be `$HOME/.config/gig`. `$XDG_CONFIG_HOME` is never read and `os.UserConfigDir` is never called (toolkit config-home standard). An unset or empty `$HOME` makes every command that needs the root exit 1 with `gig: $HOME is not set; cannot locate config (~/.config/gig)`. Under the root `clis/`, `presets/`, `roles.d/`, `hooks.d/` and `config.yaml` are read (`hooks.d/` only by lookups and the `gig hook` commands); a repo's `gig.yaml` is read from the working directory upward.
