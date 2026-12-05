@@ -36,3 +36,4 @@
 {"action":"end","cli":"claude","duration_s":201,"effort":"high","event":"dispatch","kind":"reuse","model":"auto[1m]","run":"f6bd5b8c","rung":"pane","stage":"hydrate","state":"done","ts":"2026-12-05T19:21:59Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-05T19:22:25Z"}
 {"action":"start","cli":"kimi","event":"dispatch","kind":"fresh","model":"openrouter/moonshotai/kimi-k3.1-pro","run":"4d103385","rung":"pane","stage":"ship","ts":"2026-12-05T19:23:28Z"}
+{"action":"end","cli":"kimi","duration_s":116,"event":"dispatch","kind":"fresh","model":"openrouter/moonshotai/kimi-k3.1-pro","run":"4d103385","rung":"pane","stage":"ship","state":"done","ts":"2026-12-05T19:25:24Z"}
