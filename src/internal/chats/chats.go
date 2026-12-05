@@ -135,7 +135,7 @@ func Locate(def *clis.Definition, id string) (Path, error) {
 		if !ok {
 			return Path{}, fmt.Errorf("gig cannot locate %s chats (unknown reader %q)", def.Name, def.Chat.Locate.Reader)
 		}
-		path, err = r.Locate(readerRoot(def.Chat.Locate.Reader), id)
+		path, err = r.Locate(readerRoot(def.Chat.Locate.Reader), id, def.ChatIDMatches)
 	}
 	if errors.Is(err, ErrNotFound) {
 		return Path{}, fmt.Errorf("chat %s:%s not found", def.Name, id)
@@ -295,12 +295,14 @@ type scanItem struct {
 
 // fileReader locates and lists one CLI's chat files, keeping its own id guard
 // in front of every path it builds.
-// A Scan enumerates candidates. accept is the definition's chat.id grammar:
-// when an id is already known from a filename, an index record or a directory
-// name, the reader applies it before building or opening any path from that
+// A Locate resolves may build a path from an id spelled in a filename rather
+// than the requested reference, so accept — the definition's chat.id grammar —
+// gates every candidate id exactly as Scan does. A Scan enumerates candidates.
+// When an id is already known from a filename, an index record or a directory
+// name, the reader applies accept before building or opening any path from that
 // id, so an excluded candidate is never touched.
 type fileReader interface {
-	Locate(root, id string) (string, error)
+	Locate(root, id string, accept func(string) bool) (string, error)
 	Scan(root string, accept func(string) bool) []scanItem
 	ValidID(id string) bool
 }
@@ -463,7 +465,7 @@ type claudeReader struct{}
 
 func (claudeReader) ValidID(id string) bool { return claudeIDRe.MatchString(id) }
 
-func (claudeReader) Locate(root, id string) (string, error) {
+func (claudeReader) Locate(root, id string, _ func(string) bool) (string, error) {
 	projects := filepath.Join(root, "projects")
 	for _, name := range listDir(projects) {
 		path := filepath.Join(projects, name, id+".jsonl")
@@ -556,14 +558,17 @@ func codexDayDirs(root string) []string {
 	return days
 }
 
-func (codexReader) Locate(root, id string) (string, error) {
+func (codexReader) Locate(root, id string, accept func(string) bool) (string, error) {
 	for _, day := range codexDayDirs(root) {
 		for _, name := range listDir(day) {
 			// One filename convention for scan and locate: codexRolloutID
 			// accepts the literal lowercase rollout- prefix and .jsonl
-			// extension, and the UUID is compared case-insensitively (the id
-			// is lower-cased, as the suffix comparison did before).
-			if fid, ok := codexRolloutID(name); ok && strings.EqualFold(fid, id) {
+			// extension. The UUID is compared case-insensitively against the
+			// reference, but the floor, the reader guard and the definition's
+			// chat.id apply to the UUID as spelled in the filename before any
+			// path is built — a spelling the definition excludes is skipped.
+			if fid, ok := codexRolloutID(name); ok && strings.EqualFold(fid, id) &&
+				hardIDFloor.MatchString(fid) && uuidAnyCaseRe.MatchString(fid) && accept(fid) {
 				path := filepath.Join(day, name)
 				if regularFile(path) {
 					return path, nil
@@ -651,7 +656,7 @@ func geminiChatDirs(root string) []string {
 	return dirs
 }
 
-func (geminiReader) Locate(root, id string) (string, error) {
+func (geminiReader) Locate(root, id string, _ func(string) bool) (string, error) {
 	prefix := id
 	if len(prefix) > 8 {
 		prefix = prefix[:8]
@@ -705,7 +710,7 @@ func kimiWire(sessionDir string) string {
 	return filepath.Join(sessionDir, "agents", "main", "wire.jsonl")
 }
 
-func (kimiReader) Locate(root, id string) (string, error) {
+func (kimiReader) Locate(root, id string, _ func(string) bool) (string, error) {
 	// Several index records may name one id; a stale record whose directory is
 	// gone must not hide a later, readable one.
 	for _, rec := range kimiIndex(root) {
@@ -842,7 +847,7 @@ type agyReader struct{}
 
 func (agyReader) ValidID(id string) bool { return uuidAnyCaseRe.MatchString(id) }
 
-func (agyReader) Locate(root, id string) (string, error) {
+func (agyReader) Locate(root, id string, _ func(string) bool) (string, error) {
 	path := filepath.Join(root, strings.ToLower(id), ".system_generated", "logs", "transcript.jsonl")
 	if regularFile(path) {
 		return path, nil
