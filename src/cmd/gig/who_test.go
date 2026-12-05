@@ -26,6 +26,7 @@ type whoResult struct {
 		Run    bool     `json:"run"`
 		Effort []string `json:"effort"`
 		Resume bool     `json:"resume"`
+		Fork   bool     `json:"fork"`
 		Native bool     `json:"native"`
 	} `json:"can"`
 	SkillPrefix string `json:"skill_prefix"`
@@ -307,7 +308,7 @@ func TestWho_EnvelopeShape(t *testing.T) {
 	if got.Env == nil || len(got.Env) != 0 {
 		t.Errorf("env = %v, want {}", got.Env)
 	}
-	if !got.Can.Run || got.Can.Resume || got.Can.Native || !reflect.DeepEqual(got.Can.Effort, []string{"low", "medium", "high", "xhigh"}) {
+	if !got.Can.Run || !got.Can.Resume || !got.Can.Fork || got.Can.Native || !reflect.DeepEqual(got.Can.Effort, []string{"low", "medium", "high", "xhigh"}) {
 		t.Errorf("can = %+v", got.Can)
 	}
 	if got.SkillPrefix != "$" {
