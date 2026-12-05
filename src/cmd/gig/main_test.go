@@ -54,6 +54,7 @@ type opts struct {
 	stdin     string
 	stdinFile *os.File // stdin from this file (e.g. a pipe) instead of the string
 	path      string   // directories searched first on PATH (the real PATH follows)
+	envPath   string   // when set, replaces PATH entirely (no real PATH follows)
 }
 
 // commandTimeout bounds every invocation, so a gig that wrongly waits on
@@ -90,6 +91,9 @@ func startBinaryEnv(t *testing.T, o opts, binary string, args ...string) *proc {
 	pathEnv := os.Getenv("PATH")
 	if o.path != "" {
 		pathEnv = o.path + string(os.PathListSeparator) + pathEnv
+	}
+	if o.envPath != "" {
+		pathEnv = o.envPath
 	}
 	cmd.Env = []string{"PATH=" + pathEnv, "NO_COLOR=1"}
 	if !o.noHome {

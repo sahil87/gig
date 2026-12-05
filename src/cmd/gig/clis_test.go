@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 // cliEntry is one element of `gig clis --json` result.
@@ -258,6 +260,152 @@ func TestClis_InvalidProcessIsSkippedWithTheFieldNamed(t *testing.T) {
 				t.Errorf("stderr = %q, want a warning naming %s and %q", r.stderr, path, c.wantInWarning)
 			}
 		})
+	}
+}
+
+// --- the one read: gig clis --json --full (GA Part 3) ---
+
+type fullEnvelope struct {
+	Schema   int                          `json:"schema"`
+	Result   []map[string]json.RawMessage `json:"result"`
+	Warnings []string                     `json:"warnings"`
+}
+
+func fullJSON(t *testing.T, o opts) fullEnvelope {
+	t.Helper()
+	r := runEnv(t, o, "clis", "--json", "--full")
+	if r.exit != 0 || r.stderr != "" {
+		t.Fatalf("gig clis --json --full: exit %d, stderr %q", r.exit, r.stderr)
+	}
+	var env fullEnvelope
+	if err := json.Unmarshal([]byte(r.stdout), &env); err != nil {
+		t.Fatalf("stdout is not JSON: %v\n%s", err, r.stdout)
+	}
+	if env.Schema != 1 {
+		t.Errorf("schema = %d, want 1", env.Schema)
+	}
+	return env
+}
+
+func rowName(t *testing.T, row map[string]json.RawMessage) string {
+	t.Helper()
+	var name string
+	if err := json.Unmarshal(row["name"], &name); err != nil {
+		t.Fatalf("row has no name: %v", row)
+	}
+	return name
+}
+
+func jsonEmpty(raw json.RawMessage) bool {
+	switch strings.Join(strings.Fields(string(raw)), "") {
+	case "", "null", `""`, "[]", "{}":
+		return true
+	}
+	return false
+}
+
+func TestClisFull_CarriesEveryShippedKey(t *testing.T) {
+	shipped := filepath.Join("..", "..", "internal", "clis", "shipped")
+	files, err := filepath.Glob(filepath.Join(shipped, "*.yaml"))
+	if err != nil || len(files) != 7 {
+		t.Fatalf("want seven shipped definitions, got %v (%v)", files, err)
+	}
+	env := fullJSON(t, opts{})
+	rows := map[string]map[string]json.RawMessage{}
+	var order []string
+	for _, row := range env.Result {
+		name := rowName(t, row)
+		rows[name] = row
+		order = append(order, name)
+	}
+	if want := []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode"}; !reflect.DeepEqual(order, want) {
+		t.Errorf("order = %v, want %v", order, want)
+	}
+	for _, file := range files {
+		name := strings.TrimSuffix(filepath.Base(file), ".yaml")
+		row, ok := rows[name]
+		if !ok {
+			t.Errorf("%s has no --full row", name)
+			continue
+		}
+		var keys map[string]any
+		if err := yaml.Unmarshal([]byte(readFile(t, file)), &keys); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		for key := range keys {
+			if jsonEmpty(row[key]) {
+				t.Errorf("%s: --full row lacks a non-empty %q: %s", name, key, row[key])
+			}
+		}
+	}
+}
+
+func TestClisFull_RowEqualsClisShowPlusInstalled(t *testing.T) {
+	env := fullJSON(t, opts{})
+	for _, row := range env.Result {
+		name := rowName(t, row)
+		show := clisShowJSON(t, opts{}, name)
+		if !reflect.DeepEqual(anyMap(t, row), anyMap(t, show)) {
+			t.Errorf("%s: --full row differs from clis show --json:\nfull %v\nshow %v", name, row, show)
+		}
+		if _, ok := show["installed"]; !ok {
+			t.Errorf("%s: clis show --json does not carry installed", name)
+		}
+	}
+}
+
+func anyMap(t *testing.T, raw map[string]json.RawMessage) map[string]any {
+	t.Helper()
+	out := map[string]any{}
+	for k, v := range raw {
+		var vv any
+		if err := json.Unmarshal(v, &vv); err != nil {
+			t.Fatalf("%s: %v", k, err)
+		}
+		out[k] = vv
+	}
+	return out
+}
+
+func TestClisFull_RequiresJSON(t *testing.T) {
+	r := runEnv(t, opts{}, "clis", "--full")
+	if r.exit != 2 || r.stdout != "" || !strings.Contains(r.stderr, "--full requires --json") {
+		t.Errorf("exit %d, stdout %q, stderr %q; want exit 2 and a --full requires --json message", r.exit, r.stdout, r.stderr)
+	}
+	r = runEnv(t, opts{}, "clis", "--full", "--json")
+	if r.exit != 0 {
+		t.Errorf("--full with --json: exit %d, stderr %q", r.exit, r.stderr)
+	}
+}
+
+// The four rows that existed before the change stay byte-identical to the
+// build captured in testdata/clis-before.json.
+func TestClis_ExistingRowsAreByteIdenticalToTheGolden(t *testing.T) {
+	r := runEnv(t, opts{envPath: t.TempDir()}, "clis", "--json")
+	if r.exit != 0 || r.stderr != "" {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	rows := func(doc string) map[string]string {
+		var env struct{ Result []json.RawMessage }
+		if err := json.Unmarshal([]byte(doc), &env); err != nil {
+			t.Fatalf("stdout is not JSON: %v\n%s", err, doc)
+		}
+		out := map[string]string{}
+		for _, raw := range env.Result {
+			var head struct{ Name string }
+			if err := json.Unmarshal(raw, &head); err != nil {
+				t.Fatal(err)
+			}
+			out[head.Name] = string(raw)
+		}
+		return out
+	}
+	before := rows(readFile(t, filepath.Join("testdata", "clis-before.json")))
+	after := rows(r.stdout)
+	for _, name := range []string{"agy", "claude", "codex", "kimi"} {
+		if after[name] != before[name] {
+			t.Errorf("%s row changed:\nafter  %s\nbefore %s", name, after[name], before[name])
+		}
 	}
 }
 
@@ -764,7 +912,7 @@ func TestClisShow_JSONShape(t *testing.T) {
 	if env.Schema != 1 || env.Sources != nil {
 		t.Errorf("schema %d sources %s", env.Schema, env.Sources)
 	}
-	for _, key := range []string{"name", "source", "description", "start", "run", "prompt", "roles", "can", "env", "skill_prefix"} {
+	for _, key := range []string{"name", "source", "description", "start", "run", "prompt", "roles", "can", "env", "skill_prefix", "process", "installed"} {
 		if _, ok := env.Result[key]; !ok {
 			t.Errorf("result lacks %q: %s", key, r.stdout)
 		}
@@ -783,9 +931,6 @@ func TestClisShow_JSONShape(t *testing.T) {
 	}
 	if _, ok := env.Result["path"]; ok {
 		t.Error("shipped definitions carry no path")
-	}
-	if _, ok := env.Result["installed"]; ok {
-		t.Error("clis show must omit installed")
 	}
 }
 
