@@ -111,6 +111,9 @@ func Who(d resolve.Decision) string {
 		{"effort", orDash(d.Effort), originLabel(d.Origin.Effort, d.Preset, cliName, "--effort")},
 		{"prompt", d.Command.Prompt, cliName},
 	}
+	if d.Chat != "" {
+		rows = append(rows, [3]string{"chat", d.Chat, ""})
+	}
 	fieldW, valueW := 0, 0
 	for _, r := range rows {
 		fieldW, valueW = max(fieldW, len(r[0])), max(valueW, len(r[1]))
