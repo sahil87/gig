@@ -34,13 +34,17 @@ the preset named in the nearest gig.yaml (up to the git top level); the
 built-in claude. A name that is not defined (in a hook's answer, config.yaml or
 gig.yaml) is skipped with a warning.
 
+--resume <cli>:<id> and --fork <cli>:<id> select the CLI that wrote the chat,
+as --cli would, and append its resume or fork arguments to the start command.
+
 Exit codes: 0 success, 1 unknown preset or CLI, or no $HOME, 2 usage error.`,
 		Example: `  gig who
   gig who --all
   gig who review
   gig who worker -c codex
   gig who worker --preset claude-codex
-  gig who fast --model sonnet --effort low --json`,
+  gig who fast --model sonnet --effort low --json
+  gig who worker --resume claude:6f1c2a9e-0000-4000-8000-000000000001`,
 		Args: usageArgs(cobra.MaximumNArgs(1)),
 		ValidArgsFunction: firstArgCompletion(func(cmd *cobra.Command, args []string, prefix string) ([]string, cobra.ShellCompDirective) {
 			if all {
@@ -51,8 +55,9 @@ Exit codes: 0 success, 1 unknown preset or CLI, or no $HOME, 2 usage error.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if all {
 				flags := cmd.Flags()
-				if len(args) > 0 || flags.Changed(cliFlag) || flags.Changed(modelFlag) || flags.Changed(effortFlag) {
-					return envelope.Usage("--all cannot be combined with a role, --cli, --model or --effort")
+				if len(args) > 0 || flags.Changed(cliFlag) || flags.Changed(modelFlag) || flags.Changed(effortFlag) ||
+					flags.Changed("resume") || flags.Changed("fork") {
+					return envelope.Usage("--all cannot be combined with a role, --cli, --model, --effort, --resume or --fork")
 				}
 				return runRoster(cmd, req)
 			}
@@ -72,6 +77,7 @@ Exit codes: 0 success, 1 unknown preset or CLI, or no $HOME, 2 usage error.`,
 		},
 	}
 	req.addFlags(cmd, "lookup", "print the decision or roster as a schema-1 JSON envelope")
+	req.addChatFlags(cmd)
 	cmd.Flags().BoolVar(&all, "all", false, "list every known role")
 	return cmd
 }
