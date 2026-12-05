@@ -8,3 +8,11 @@ prompt: "flag:-p"
 can: { run: true, resume: false, native: false }
 skill_prefix: "/"
 process: { binary: gemini, host: node }
+# Skills: Gemini CLI docs (unverified; gemini was not installed).
+skills:
+  dirs: ["~/.gemini/skills", "~/.agents/skills"]
+  project: [.gemini/skills, .agents/skills]
+# Screen: composer and paste chip from hexokit (gemini 0.65.0), unverified.
+screen:
+  composer: [">"]
+  paste_chips: ['\[PastedText:\d+(?:chars?|lines?)(?:#\d+)?\]']  # [Pasted Text: 1433 chars]

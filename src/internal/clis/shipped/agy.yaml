@@ -13,3 +13,11 @@ roles:
 can: { run: true, resume: false, native: false }
 skill_prefix: "/"
 process: { binary: agy, comm: [agy, antigravity] }
+# Skills: agy 1.5.23 strings (<workspace>/.agents/skills and
+# ~/.gemini/config/skills; user-global ~/.agents/skills is also read).
+skills:
+  dirs: ["~/.gemini/config/skills", "~/.agents/skills"]
+  project: [.agents/skills]
+# Screen: no composer glyph is known. hexokit had none, and agy 1.5.23 was
+# signed out on the authoring machine, so its input line could not be observed.
+# The composer is therefore left unset rather than guessed.

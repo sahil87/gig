@@ -12,4 +12,15 @@ roles:
 can: { run: true, effort: [low, medium, high, xhigh, max], resume: false, native: true }
 skill_prefix: "/"
 process: { binary: claude, comm: [claude, claude-code] }
+# Skills: Claude Code reads its own directory, not .agents/skills.
+skills:
+  dirs: ["${CLAUDE_CONFIG_DIR:-~/.claude}/skills"]
+  project: [.claude/skills]
+# Screen: composer glyph observed in tmux (claude 2.1.332); chips are hexokit's
+# patterns over a whitespace-stripped capture, which render as shown.
+screen:
+  composer: ["❯"]
+  walls: [{ kind: login, text: "Not logged in · Run /login" }]
+  paste_chips: ['\[Pastedtext#\d+(?:\+\d+lines?|\d+chars?)?\]']  # [Pasted text #1 +12 lines]
+  image_chips: ['\[Image#\d+\]']                                  # [Image #1]
 discover: { reader: claude }

@@ -30,6 +30,8 @@ type raw struct {
 	SkillPrefix string               `yaml:"skill_prefix"`
 	Discover    *Discover            `yaml:"discover"`
 	Process     *Process             `yaml:"process"`
+	Skills      *Skills              `yaml:"skills"`
+	Screen      *Screen              `yaml:"screen"`
 }
 
 // rawCan keeps "unset" apart from "false" so `can` merges per field.
@@ -102,6 +104,12 @@ func (r raw) validate() error {
 	if err := checkProcess(r.Process); err != nil {
 		return err
 	}
+	if err := checkSkills(r.Skills); err != nil {
+		return err
+	}
+	if err := checkScreen(r.Screen); err != nil {
+		return err
+	}
 	for role := range r.Roles {
 		if !roles.ValidName(role) {
 			return fmt.Errorf("roles: %q is not a valid role name", role)
@@ -161,6 +169,104 @@ func checkProcess(p *Process) error {
 // validProcessName accepts a single process name: no slash, no whitespace.
 func validProcessName(name string) bool {
 	return name != "" && !strings.Contains(name, "/") && strings.IndexFunc(name, unicode.IsSpace) < 0
+}
+
+// envDirRE matches a ${NAME:-default} prefix. It is the only environment form
+// a skills.dirs entry may use.
+var envDirRE = regexp.MustCompile(`^\$\{([A-Za-z_][A-Za-z0-9_]*):-(.*?)\}`)
+
+// checkSkills validates the two skills scopes: user directories in the
+// expansion grammar, and project directories relative to a repository root.
+func checkSkills(s *Skills) error {
+	if s == nil {
+		return nil
+	}
+	for _, entry := range s.Dirs {
+		if !validSkillDir(entry) {
+			return fmt.Errorf("skills.dirs %q must be ~, a ~/ or / path, or ${NAME:-default} with a ~/-, /- or ~-default", entry)
+		}
+	}
+	for _, entry := range s.Project {
+		if !validSkillProject(entry) {
+			return fmt.Errorf("skills.project %q must be relative: no leading / or ~, no .. segment and no $", entry)
+		}
+	}
+	return nil
+}
+
+func validSkillDir(entry string) bool {
+	switch {
+	case entry == "~", strings.HasPrefix(entry, "~/"):
+		return true
+	case strings.HasPrefix(entry, "/"):
+		return !strings.Contains(entry, "$")
+	}
+	m := envDirRE.FindStringSubmatch(entry)
+	if m == nil {
+		return false
+	}
+	def := m[2]
+	if def != "~" && !strings.HasPrefix(def, "~/") && !strings.HasPrefix(def, "/") {
+		return false
+	}
+	return !strings.Contains(entry[len(m[0]):], "$")
+}
+
+func validSkillProject(entry string) bool {
+	if entry == "" || strings.HasPrefix(entry, "/") || strings.HasPrefix(entry, "~") || strings.Contains(entry, "$") {
+		return false
+	}
+	for _, segment := range strings.Split(entry, "/") {
+		if segment == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// checkScreen validates the screen patterns. Chip patterns must compile as
+// RE2 regular expressions; an error names the field and its index.
+func checkScreen(s *Screen) error {
+	if s == nil {
+		return nil
+	}
+	if err := checkNonEmpty("screen.composer", s.Composer); err != nil {
+		return err
+	}
+	if err := checkNonEmpty("screen.popups", s.Popups); err != nil {
+		return err
+	}
+	for i, w := range s.Walls {
+		if w.Kind == "" || w.Text == "" {
+			return fmt.Errorf("screen.walls[%d]: kind and text must not be empty", i)
+		}
+		if !roles.ValidName(w.Kind) {
+			return fmt.Errorf("screen.walls[%d]: %q is not a valid wall kind", i, w.Kind)
+		}
+	}
+	for _, group := range []struct {
+		field string
+		chips []string
+	}{
+		{"screen.paste_chips", s.PasteChips},
+		{"screen.image_chips", s.ImageChips},
+	} {
+		for i, pattern := range group.chips {
+			if _, err := regexp.Compile(pattern); err != nil {
+				return fmt.Errorf("%s[%d]: %v", group.field, i, err)
+			}
+		}
+	}
+	return nil
+}
+
+func checkNonEmpty(field string, values []string) error {
+	for i, v := range values {
+		if v == "" {
+			return fmt.Errorf("%s[%d] must not be empty", field, i)
+		}
+	}
+	return nil
 }
 
 func checkPrompt(p string) error {

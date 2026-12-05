@@ -53,6 +53,30 @@ type Process struct {
 	Version []string `yaml:"version,omitempty" json:"version,omitempty"`
 }
 
+// Skills says where a CLI loads skills from. Dirs are user-scope entries in
+// the grammar ~, ~/…, /… or ${NAME:-<default>}…; Project entries are relative
+// to a repository root. Both are expanded at call time (see SkillDirsFor).
+type Skills struct {
+	Dirs    []string `yaml:"dirs,omitempty" json:"dirs,omitempty"`
+	Project []string `yaml:"project,omitempty" json:"project,omitempty"`
+}
+
+// Wall is a notice that blocks input although the composer still draws.
+type Wall struct {
+	Kind string `yaml:"kind" json:"kind"`
+	Text string `yaml:"text" json:"text"`
+}
+
+// Screen describes what a CLI's screen looks like. PasteChips and ImageChips
+// are RE2 patterns matched against a capture with all whitespace removed.
+type Screen struct {
+	Composer   []string `yaml:"composer,omitempty" json:"composer,omitempty"`
+	Walls      []Wall   `yaml:"walls,omitempty" json:"walls,omitempty"`
+	PasteChips []string `yaml:"paste_chips,omitempty" json:"paste_chips,omitempty"`
+	ImageChips []string `yaml:"image_chips,omitempty" json:"image_chips,omitempty"`
+	Popups     []string `yaml:"popups,omitempty" json:"popups,omitempty"`
+}
+
 // Definition is one agent CLI definition after `extends` has been flattened.
 type Definition struct {
 	Name        string
@@ -69,6 +93,8 @@ type Definition struct {
 	SkillPrefix string
 	Discover    *Discover // nil when the CLI has no model discovery
 	Process     *Process  // nil when the definition carries no process facts
+	Skills      *Skills   // nil when the definition says nothing about skills
+	Screen      *Screen   // nil when the definition has no screen patterns
 }
 
 // RoleEntry returns the role's entry, or its parent's when the role has no entry.
@@ -115,6 +141,8 @@ type Full struct {
 	SkillPrefix string               `json:"skill_prefix"`
 	Discover    *Discover            `json:"discover,omitempty"`
 	Process     *Process             `json:"process,omitempty"`
+	Skills      *Skills              `json:"skills,omitempty"`
+	Screen      *Screen              `json:"screen,omitempty"`
 	Installed   bool                 `json:"installed"`
 }
 
@@ -124,7 +152,7 @@ func (d *Definition) Full() Full {
 		Name: d.Name, Source: d.Source, Path: d.Path, Description: d.Description,
 		Extends: d.Extends, Start: d.Start, Run: d.Run, Prompt: d.Prompt,
 		Roles: d.Roles, Can: d.Can, Env: d.Env, SkillPrefix: d.SkillPrefix,
-		Discover: d.Discover, Process: d.Process,
+		Discover: d.Discover, Process: d.Process, Skills: d.Skills, Screen: d.Screen,
 	}
 }
 
@@ -142,6 +170,8 @@ type YAMLView struct {
 	SkillPrefix string               `yaml:"skill_prefix"`
 	Discover    *Discover            `yaml:"discover,omitempty"`
 	Process     *Process             `yaml:"process,omitempty"`
+	Skills      *Skills              `yaml:"skills,omitempty"`
+	Screen      *Screen              `yaml:"screen,omitempty"`
 }
 
 // YAMLView returns the printable form of d.
@@ -150,5 +180,6 @@ func (d *Definition) YAMLView() YAMLView {
 		Description: d.Description, Extends: d.Extends, Start: d.Start, Run: d.Run,
 		Prompt: d.Prompt, Roles: d.Roles, Can: d.Can, Env: d.Env,
 		SkillPrefix: d.SkillPrefix, Discover: d.Discover, Process: d.Process,
+		Skills: d.Skills, Screen: d.Screen,
 	}
 }

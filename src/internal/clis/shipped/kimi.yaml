@@ -7,4 +7,14 @@ prompt: "flag:-p"
 can: { run: true, resume: false, native: false }
 skill_prefix: "/"
 process: { binary: kimi, comm: [kimi, kimi-code] }
+# Skills: kimi 2.9.0 strings ($KIMI_CODE_HOME/skills, ~/.kimi-code/skills and
+# ~/.agents/skills); .claude/skills and .codex/skills are import sources only.
+skills:
+  dirs: ["${KIMI_CODE_HOME:-~/.kimi-code}/skills", "~/.agents/skills"]
+  project: [.kimi-code/skills, .agents/skills]
+# Screen: composer glyph observed in tmux (kimi 2.9.0); the paste chip is
+# hexokit's pattern (kimi 2.3.2), rendering [paste #1 1426 chars].
+screen:
+  composer: [">"]
+  paste_chips: ['\[paste#\d+chars?\]']
 discover: { reader: kimi }

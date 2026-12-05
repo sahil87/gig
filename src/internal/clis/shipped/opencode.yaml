@@ -9,3 +9,14 @@ prompt: argument
 can: { run: true, resume: false, native: false }
 skill_prefix: "/"
 process: { binary: opencode }
+# Skills: opencode 2.4.4 watcher logs confirm ${XDG_CONFIG_HOME:-~/.config}/
+# opencode/skills, ~/.claude/skills and ~/.agents/skills (and the matching
+# project directories).
+skills:
+  dirs: ["${XDG_CONFIG_HOME:-~/.config}/opencode/skills", "~/.claude/skills", "~/.agents/skills"]
+  project: [.opencode/skills, .claude/skills, .agents/skills]
+# Screen: no composer glyph was observed in tmux (opencode 2.4.4 draws a bare
+# bordered input with no prompt glyph), so composer is left unset. The paste
+# chip is hexokit's pattern, rendering [Pasted ~1 lines].
+screen:
+  paste_chips: ['\[Pasted~\d+lines?\]']

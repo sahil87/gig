@@ -8,3 +8,12 @@ prompt: "flag:-p"
 can: { run: true, effort: [none, minimal, low, medium, high, xhigh, max], resume: false, native: false }
 skill_prefix: "/"
 process: { binary: copilot }
+# Skills: `copilot skill --help` 1.0.115 and `copilot help environment`
+# (COPILOT_HOME defaults to $HOME/.copilot).
+skills:
+  dirs: ["${COPILOT_HOME:-~/.copilot}/skills", "~/.agents/skills"]
+  project: [.github/skills, .agents/skills, .claude/skills]
+# Screen: composer glyph observed in tmux (copilot 1.0.115). hexokit listed
+# copilot under the bare ">" of Gemini CLI; the installed CLI shows "❯".
+screen:
+  composer: ["❯"]
