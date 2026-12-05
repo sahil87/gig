@@ -417,6 +417,9 @@ func TestChatLS_LiveFlags(t *testing.T) {
 	if r.exit != 0 {
 		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
 	}
+	if len(rows) != 3 {
+		t.Fatalf("rows = %d (%+v), want the three planted chats", len(rows), rows)
+	}
 	for _, row := range rows {
 		switch row.ID {
 		case liveID:
@@ -452,17 +455,33 @@ func TestChat_HelpSaysItNeverPrintsContent(t *testing.T) {
 	}
 }
 
-// writeFakeOpencode installs a fake opencode that exports a known id and fails
-// every other one. An extra shell fragment may customize the success path.
+// The id whose export spawns a child that keeps stdout open past the parent's
+// exit, so the 15 s timeout and the process-group kill are both exercised.
+const opencodeSlowID = "ses_000000000000EEEEEEEEEEEEEE"
+
+// writeFakeOpencode installs a fake opencode that insists on the real export
+// shape (session export --sanitize -- <id>), exports a known id, parks a
+// pipe-holding child for the slow id, and fails every other one. An extra
+// shell fragment may customize the success path.
 func writeFakeOpencode(t *testing.T, bin, extra string) {
 	t.Helper()
 	script := `#!/bin/sh
+[ "$1" = session ] || { printf 'bad subcommand\n' >&2; exit 9; }
+[ "$2" = export ] || { printf 'bad subcommand\n' >&2; exit 9; }
+san=0; dash=0
+for a in "$@"; do
+  case "$a" in --sanitize) san=1;; --) dash=1;; esac
+done
+[ "$san" = 1 ] && [ "$dash" = 1 ] || { printf 'missing flags\n' >&2; exit 9; }
 id=""
 for a in "$@"; do id="$a"; done
 case "$id" in
   ` + opencodeID + `)
     ` + extra + `
     printf '{"session":"SANITIZED","content":"SANITIZED"}\n'; exit 0;;
+  ` + opencodeSlowID + `)
+    sh -c '/bin/sleep 60' &
+    exit 0;;
 esac
 printf 'Session not found\n' >&2; exit 1
 `
@@ -542,6 +561,9 @@ func TestChatPath_OpenCodeExportPrunesAndCaps(t *testing.T) {
 	_, r = chatPathJSON(t, o, "opencode:"+opencodeID)
 	if r.exit != 1 || !strings.Contains(r.stderr, "too many recent exports") {
 		t.Errorf("at cap: exit %d, stderr %q; want exit 1 refusing", r.exit, r.stderr)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Error("the expired export survived the prune")
 	}
 }
 

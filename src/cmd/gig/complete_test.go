@@ -45,8 +45,11 @@ var completionRootCommands = []string{"chat", "clis", "completion", "doctor", "h
 
 func TestComplete_ChatReferencesAndCLIs(t *testing.T) {
 	o := opts{env: isolatedPATH(t)}
-	// The positional chat argument offers <cli>: for CLIs with a locator.
-	checkCompletion(t, o, []string{"agy:", "claude:", "codex:", "gemini:", "kimi:", "opencode:"}, ":4", "chat", "path", "")
+	// The positional chat argument offers <cli>: for CLIs with a locator, with
+	// no space so the id follows the colon immediately.
+	checkCompletion(t, o, []string{"agy:", "claude:", "codex:", "gemini:", "kimi:", "opencode:"}, ":6", "chat", "path", "")
+	// Only the reference position completes; later words complete nothing.
+	checkCompletion(t, o, nil, ":4", "chat", "path", "claude:"+claudeID, "")
 	// --cli completes every CLI name, locator or not.
 	checkCompletion(t, o, []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode"}, ":4", "chat", "ls", "--cli", "")
 }

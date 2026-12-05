@@ -112,3 +112,17 @@ func TestChatUserOverrideReplacesShipped(t *testing.T) {
 		t.Errorf("override not in effect: source=%s chat=%+v", d.Source, d.Chat)
 	}
 }
+
+// An alternation anchored on opposite ends still gets the full-string wrap.
+func TestChatIDAlternationIsFullyAnchored(t *testing.T) {
+	_, d, warnings := loadUserOne(t, "start: [a]\nchat: {id: '^a|b$', locate: {reader: claude}}\n")
+	if d == nil {
+		t.Fatalf("definition skipped: %s", warnings)
+	}
+	if !d.ChatIDMatches("a") || !d.ChatIDMatches("b") {
+		t.Error("the full anchors must still match their own branches")
+	}
+	if d.ChatIDMatches("axx") || d.ChatIDMatches("xb") {
+		t.Error("a partially anchored alternation admitted a partial id")
+	}
+}
