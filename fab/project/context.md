@@ -2,13 +2,13 @@
 
 ## Overview
 
-`gig` is the agent CLI roster for the HexoKit toolkit: the one place that answers "which agent CLI, model and effort plays this role, here?" and knows how to start that agent. It exists so that `fab` (fab-kit) and `hexokit` stop each holding part of that answer.
+`gig` is the agent CLI facts for the HexoKit toolkit: the one place that answers "which agent CLI, model and effort plays this role, here?", knows how to start that agent, and holds every other fact the toolkit needs about each CLI. It exists so that `fab` (fab-kit) and `hexokit` stop each holding part of that answer.
 
 The first cut is built and released (`v0.2.0`, in the Homebrew tap and the `shll` roster). It ships:
 
 - **Lookup**: `gig who [role]` resolves a role to a CLI, model, effort and the start and run commands, with where each value came from.
 - **Launching**: `gig start [role]` replaces gig with the agent's interactive command; `gig run [role]` runs it headless on a prompt from stdin.
-- **Agent CLI definitions**: `gig clis`, `gig clis show`. Four ship in the binary (`claude`, `codex`, `agy`, `kimi`); user files add or replace them.
+- **Agent CLI definitions**: `gig clis`, `gig clis show`. Seven ship in the binary (`agy`, `claude`, `codex`, `copilot`, `gemini`, `kimi`, `opencode`); user files add or replace them.
 - **Presets**: every `gig preset` subcommand (`ls`, `show`, `use`, `cp`, `mv`, `rm`, `set`, `unset`, `put`). Four ship (`claude`, `codex`, `claude-codex`, `claude-kimi`).
 - **Roles**: five shipped (`session`, `orchestrator`, `worker`, `review`, `fast`), plus `gig role ls|add|rm` for the roles tools register.
 - **Context hooks**: `gig hook ls|add|rm`. A hook names the preset for where you are.

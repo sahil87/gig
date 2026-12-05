@@ -4,9 +4,12 @@
 
 [![CI](https://github.com/sahil87/gig/actions/workflows/ci.yml/badge.svg)](https://github.com/sahil87/gig/actions/workflows/ci.yml)
 
-The agent CLI roster. `gig` is the one place that answers "which agent CLI,
-model and effort plays this role, here?" and knows how to start that agent, so
-that tools and people ask the same question the same way.
+The agent CLI facts. `gig` is the one place that answers "which agent CLI,
+model and effort plays this role, here?", knows how to start that agent, and
+holds every other fact the toolkit needs about each CLI — the process it runs
+as, where it loads skills, what its screen looks like and the version those
+facts were checked against — so that tools and people ask the same question
+the same way.
 
 **Status: lookup, presets, launching, hooks, roles and models.** `gig who`
 answers the question, `gig clis` lists the agent CLIs it knows, `gig models`

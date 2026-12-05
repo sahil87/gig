@@ -5,7 +5,7 @@
 
 project:
     name: gig
-    description: Agent CLI roster — which agent plays which role, and how to start it
+    description: Agent CLI facts — which agent plays which role, how to start it, and what else the toolkit needs to know about each CLI
 
 source_paths:
     - src/
