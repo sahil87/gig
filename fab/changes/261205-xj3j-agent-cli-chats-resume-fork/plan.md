@@ -214,8 +214,8 @@ CLI's own sanitized export, and the version SHALL become 1.5.0 (MINOR).
 - [x] A-003 R3: Every file reader locates a chat in a synthetic tree and refuses a FIFO or directory <!-- Review: All five synthetic layouts resolved. The FIFO regressions passed, and the shared nonblocking open checks the file descriptor for a regular file. -->
 - [x] A-004 R4: The OpenCode export writes a private file, prunes past an hour, and caps at 16 <!-- Review: The stale-file test passed. Twenty simultaneous fresh exports produced sixteen files with mode 0600 in a directory with mode 0700. Four calls returned exit 1. -->
 - [x] A-005 R5: Claude live detection reports true for a live pid and false for a dead one <!-- Review: Live, dead, and indented Claude PID records passed. The reader treats EPERM as live and leaves unsupported rows null. -->
-- [ ] A-006 R6: `gig chat path` implements the result contract and exit codes <!-- Review: Kimi returns the absolute wire path for the clean relative index fixture. Codex lookup returns exit 0 for an uppercase filename UUID excluded by a lowercase-only chat.id. The previous snapshot returned exit 1 for the same lowercase reference. See chats.go:566. -->
-- [x] A-007 R7: `gig chat ls` implements rows, limit, cwd filter, truncation and skip warnings <!-- Review: Kimi lists the indexed wire file once with its absolute path and recorded /w cwd. Codex listing excludes rollout files with uppercase prefixes or extensions. The full binary tests passed. -->
+- [x] A-006 R6: `gig chat path` implements the result contract and exit codes <!-- Review: With a lowercase-only Codex chat.id and only an uppercase filename UUID, the valid lowercase reference exits 1. After adding the lowercase filename, the same reference exits 0 and returns its exact path. -->
+- [x] A-007 R7: `gig chat ls` implements rows, limit, cwd filter, truncation and skip warnings <!-- Review: Listing under the lowercase-only Codex definition omits the uppercase filename and returns one row at the lowercase path when both files exist. Kimi lists the clean indexed path with cwd /w and returns zero rows for the literal /./ fixture. -->
 - [x] A-008 R8: `gig chat` prints help and completes `<cli>:` prefixes <!-- Review: The binary help and completion tests passed, including no-space completion after the CLI prefix. -->
 - [x] A-009 R9: `--resume`/`--fork` resolve the CLI from the reference, append argv, and refuse unsupported CLIs <!-- Review: The binary tests passed for capability errors, conflicting flags, direct start and the appended resume and fork arguments. -->
 - [x] A-010 R10: `start_prompt` appears in `who --json`; `chat`/`start_prompt` appear in `clis show` <!-- Review: Checked the full and single-definition views and the presence or omission of start_prompt for each shipped CLI. -->
@@ -233,14 +233,14 @@ CLI's own sanitized export, and the version SHALL become 1.5.0 (MINOR).
 
 ### Scenario Coverage
 
-- [x] A-016 R3: `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `KIMI_CODE_HOME` move each search <!-- Review: With KIMI_CODE_HOME=store and a clean relative sessionDir under store/sessions, path and list both return the expected absolute wire path. The directory basename differs from the ID, so only the index explains the result. -->
+- [x] A-016 R3: `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `KIMI_CODE_HOME` move each search <!-- Review: With KIMI_CODE_HOME=store, both commands find the wire file through the clean relative index entry. The /./ fixture points to the same in-tree layout with an existing wire file. Lookup exits 1 and listing returns zero rows. -->
 - [x] A-017 R7: Slug-collision cwd filtering returns only the matching directory <!-- Review: The collision and multibyte slug tests passed. The final cwd comparison uses the recorded directory. -->
 
 ### Edge Cases & Error Handling
 
 - [x] A-018 R6: A malformed reference exits 2 before any filesystem access; with no usable `$HOME` gig exits 1; an unknown CLI or a bad id exits 2 after loading definitions and before any chat store is touched <!-- revised: manual rework after fresh review --> <!-- Review: The binary precedence tests passed for malformed references, missing HOME, unknown CLIs and disallowed IDs. chatPathCmd and chatFlag validate the reference shape before config loading. CheckLocatorID guards the lookup before reader or exporter access. -->
 - [x] A-019 R4: Unknown, oversized, or not-installed OpenCode export paths fail without writing a file <!-- Review: The unknown ID, missing executable and oversized output tests passed. The shipped export argv requests sanitization and separates the ID from options. -->
-- [ ] A-024 R3: Every reader validates a candidate id (from a reference, an index or a directory name) before building any path from it <!-- Review: Codex Scan checks the filename UUID against the definition at chats.go:600. Locate at chats.go:566 case-folds it against the requested ID and builds the path even when the actual filename UUID fails the definition's case-sensitive grammar. -->
+- [x] A-024 R3: Every reader validates a candidate id (from a reference, an index or a directory name) before building any path from it <!-- Review: Codex Locate checks the hard floor, reader grammar and definition against the UUID as spelled in the filename at chats.go:570–571, before joining or inspecting the path. Scan applies the same checks at :604–605. The binary regression passed for both commands. -->
 - [x] A-025 R4: An exporter finishing inside 15 s succeeds, and one running past 15 s is killed and reported as a timeout at that deadline <!-- Review: The 14.4-second success, over-budget timeout and pipe-draining child regressions passed. Both deadline branches signal the process group and close the read end. -->
 - [x] A-026 R7: Repeated sources for one chat yield one `chat ls` row and do not affect `--limit` or the truncation notice <!-- Review: The repeated-index, two-path Kimi and two-rollout Codex regressions passed. The list deduplicates each cli:id before counting toward the limit or reporting truncation. -->
 
@@ -272,5 +272,4 @@ CLI's own sanitized export, and the version SHALL become 1.5.0 (MINOR).
 
 ## Deferred Findings
 
-- should-fix — `src/cmd/gig/chat_cycle6_test.go:52` — The “unclean relative” fixture uses filepath.Join, which removes the .. segment and duplicates the clean outside-directory case. Use a literal unclean path whose normalized target is an existing wire file inside sessions so the test exercises the clean-path check.
 - should-fix — `docs/memory/cli/json-envelope.md:23` — Hydrate the command, definition, resolver and schema pages and the planned resolution/chats topic. The schema omits can.fork and the definition page still describes can.resume as false for all seven CLIs.
