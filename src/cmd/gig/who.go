@@ -36,6 +36,11 @@ gig.yaml) is skipped with a warning.
 
 --resume <cli>:<id> and --fork <cli>:<id> select the CLI that wrote the chat,
 as --cli would, and append its resume or fork arguments to the start command.
+Checks run in this order: the reference's shape (exit 2) before anything is
+read; gig's configuration (exit 1 when $HOME is unusable); the CLI and id
+guards once the definitions load (exit 2), before any chat store is touched;
+whether the CLI can resume or fork (exit 1). gig never checks that the chat
+exists.
 
 Exit codes: 0 success, 1 unknown preset or CLI, or no $HOME, 2 usage error.`,
 		Example: `  gig who

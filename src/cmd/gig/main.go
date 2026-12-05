@@ -217,7 +217,9 @@ var valueFlags = map[string]bool{
 
 // jsonRequested reports whether --json is on in the raw arguments: bare
 // `--json`, or `--json=<bool>` with a true value, before any "--" terminator.
-// The scan skips separate values of lookup overrides and cp's description.
+// The scan skips separate values of the selected command's value-taking flags
+// (so `chat ls --cwd --json` does not turn --json on), plus lookup overrides
+// and cp's description.
 func jsonRequested(cmd *cobra.Command, args []string) bool {
 	hasDescription := cmd != nil && cmd.Flags().Lookup(presetDescriptionFlag) != nil
 	for i := 0; i < len(args); i++ {
@@ -225,7 +227,7 @@ func jsonRequested(cmd *cobra.Command, args []string) bool {
 		switch {
 		case a == "--":
 			return false
-		case valueFlags[a], hasDescription && a == "--"+presetDescriptionFlag:
+		case takesValue(cmd, a), valueFlags[a], hasDescription && a == "--"+presetDescriptionFlag:
 			i++ // the next token is this flag's value
 		case a == "--json":
 			return true
@@ -233,6 +235,32 @@ func jsonRequested(cmd *cobra.Command, args []string) bool {
 			if on, err := strconv.ParseBool(strings.TrimPrefix(a, "--json=")); err == nil {
 				return on
 			}
+		}
+	}
+	return false
+}
+
+// takesValue reports whether cmd defines arg as a value-taking flag spelled
+// separately from its value, so the token after it is that flag's value. A
+// boolean flag (NoOptDefVal set) or an attached value (`--cwd=dir`, `-cdir`)
+// consumes nothing.
+func takesValue(cmd *cobra.Command, arg string) bool {
+	if cmd == nil || len(arg) < 2 || arg[0] != '-' || arg == "--" {
+		return false
+	}
+	if strings.HasPrefix(arg, "--") {
+		name := arg[2:]
+		if strings.Contains(name, "=") {
+			return false
+		}
+		if flag := cmd.Flags().Lookup(name); flag != nil {
+			return flag.NoOptDefVal == ""
+		}
+		return false
+	}
+	if len(arg) == 2 {
+		if flag := cmd.Flags().ShorthandLookup(arg[1:]); flag != nil {
+			return flag.NoOptDefVal == ""
 		}
 	}
 	return false

@@ -23,6 +23,14 @@ after -- is appended to the agent's arguments unchanged.
 
 For a known role, gig <role> is shorthand for gig start <role>.
 
+--resume <cli>:<id> and --fork <cli>:<id> select the CLI that wrote the chat,
+as --cli would, and append its resume or fork arguments to the start command.
+Checks run in this order: the reference's shape (exit 2) before anything is
+read; gig's configuration (exit 1 when $HOME is unusable); the CLI and id
+guards once the definitions load (exit 2), before any chat store is touched;
+whether the CLI can resume or fork (exit 1). gig never checks that the chat
+exists.
+
 ` + lookupRoleHelp + `
 
 gig runs the CLI directly, not through a shell, and from your PATH. From a

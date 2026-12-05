@@ -59,14 +59,21 @@ func chatPathCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "path <cli>:<id>",
 		Short: "Print where an agent CLI keeps one chat",
-		Long: `Print the path of one chat. The reference is <cli>:<id>. The id is checked
-against the CLI's id grammar before any file is touched. An OpenCode chat has
-no per-chat file, so gig runs OpenCode's own sanitizing export into a private
-file under its state home and prints that path (kind export; valid for an
-hour).
+		Long: `Print the path of one chat. The reference is <cli>:<id>.
 
-Exit codes: 0 success, 1 the chat was not found or the CLI cannot locate
-chats, 2 a malformed reference, unknown CLI or invalid id.`,
+Checks run in this order: the reference's shape (colon, non-empty sides,
+CLI-name syntax, the hard id floor) is a usage error (2) before any
+filesystem access; then gig's
+own configuration is read, and an unusable $HOME is exit 1; then the CLI
+definitions are loaded, and an unknown CLI or an id failing the CLI's chat.id
+grammar is a usage error (2) before any chat store is touched; then a CLI
+without a chat locator is exit 1. An OpenCode chat has no per-chat file, so
+gig runs OpenCode's own sanitizing export into a private file under its state
+home and prints that path (kind export; valid for an hour).
+
+Exit codes: 0 success, 1 the chat was not found, the CLI cannot locate chats or
+gig's configuration cannot be read, 2 a malformed reference, unknown CLI or
+invalid id.`,
 		Example: `  gig chat path claude:6f1c2a9e-0000-4000-8000-000000000001
   gig chat path opencode:ses_000000000000AAAAAAAAAAAAAA --json`,
 		Args:              usageArgs(cobra.ExactArgs(1)),
