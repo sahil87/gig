@@ -823,6 +823,29 @@ func TestDoctor_VersionProbeTimesOut(t *testing.T) {
 	}
 }
 
+// A helper the version command leaves behind must not hold the probe past the
+// budget: the pipe wait is bounded once the command itself has exited.
+func TestDoctor_VersionProbeBoundsPipeWait(t *testing.T) {
+	f := doctorAgents(t)
+	fakeVersion(t, f.bin, "bg", `/bin/sh -c '/bin/sleep 5 &'; printf '1.0.0\n'`)
+	verifiedCLI(t, f.home, "bg", "1.0.0")
+	start := time.Now()
+	report := doctorJSON(t, f.opts(), 0)
+	elapsed := time.Since(start)
+	requireDoctorCheck(t, report, "version:bg", "ok", "1.0.0 (verified 1.0.0)")
+	if elapsed > 1500*time.Millisecond {
+		t.Errorf("doctor took %v; the probe must not wait on a helper's output pipe", elapsed)
+	}
+}
+
+func TestDoctor_VersionComparisonDoesNotSaturate(t *testing.T) {
+	f := doctorAgents(t)
+	fakeVersion(t, f.bin, "huge", `printf '100000000000000000000.1\n'`)
+	verifiedCLI(t, f.home, "huge", "99999999999999999999.1")
+	report := doctorJSON(t, f.opts(), 0)
+	requireDoctorCheck(t, report, "version:huge", "warn", "newer than the verified 99999999999999999999.1")
+}
+
 func TestDoctor_VersionRowNeedsInstalledAndVerified(t *testing.T) {
 	f := doctorAgents(t)
 	verifiedCLI(t, f.home, "ghost", "1.0.0") // no ghost binary on PATH
@@ -850,9 +873,12 @@ func TestDoctor_VersionRowComesAfterEnvAndBeforeFiles(t *testing.T) {
 }
 
 func TestDoctor_InvalidVerifiedIsSkippedWithTheFieldNamed(t *testing.T) {
-	home := t.TempDir()
-	path := writeCLI(t, home, "badver", "description: b\nstart: [badver]\nverified: v1\n")
-	report := doctorJSON(t, opts{home: home}, 0)
+	// A fake claude and an isolated PATH keep this test independent of the
+	// host's agent CLIs: the built-in session preset needs claude to resolve.
+	f := newFake(t)
+	f.agent("claude")
+	path := writeCLI(t, f.home, "badver", "description: b\nstart: [badver]\nverified: v1\n")
+	report := doctorJSON(t, f.opts("PATH="+f.bin), 0)
 	requireDoctorCheck(t, report, "files:clis", "warn", path)
 	requireDoctorCheck(t, report, "files:clis", "warn", "verified")
 }
@@ -887,11 +913,11 @@ func TestDocs_CLIMatrixMatchesShippedDefinitions(t *testing.T) {
 		for i := range cells {
 			cells[i] = strings.TrimSpace(cells[i])
 		}
-		if !strings.Contains(row, "`"+def.Process.Binary+"`") {
-			t.Errorf("%s row does not name the binary %q: %s", name, def.Process.Binary, row)
+		if binary := cells[1]; binary != "`"+def.Process.Binary+"`" {
+			t.Errorf("%s row binary cell = %q, want %q", name, binary, "`"+def.Process.Binary+"`")
 		}
-		if last := cells[len(cells)-1]; !strings.Contains(last, def.Verified) {
-			t.Errorf("%s row verified cell = %q, want %q", name, last, def.Verified)
+		if verified := cells[len(cells)-1]; verified != def.Verified {
+			t.Errorf("%s row verified cell = %q, want %q", name, verified, def.Verified)
 		}
 	}
 }

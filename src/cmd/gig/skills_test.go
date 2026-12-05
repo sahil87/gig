@@ -27,13 +27,14 @@ type envelopeErr struct {
 }
 
 // skillsRig puts fake `claude` and `codex` on a PATH that holds nothing else,
-// so only those two definitions are installed.
+// so only those two definitions are installed. A later PATH entry replaces the
+// inherited one (os/exec keeps the last value for a repeated variable).
 func skillsRig(t *testing.T) (*fakeEnv, opts) {
 	t.Helper()
 	f := newFake(t)
 	f.agent("claude")
 	f.agent("codex")
-	return f, opts{home: f.home, envPath: f.bin, env: []string{"GIG_FAKE_REC=" + f.rec}}
+	return f, opts{home: f.home, env: []string{"PATH=" + f.bin, "GIG_FAKE_REC=" + f.rec}}
 }
 
 func skillsJSON(t *testing.T, o opts, args ...string) (skillsEnvelope, result) {
@@ -93,7 +94,7 @@ func TestSkillsDirs_ListsInstalledCLIsOnly(t *testing.T) {
 
 func TestSkillsDirs_ExpandsTheCLIsHomeVariableAtCallTime(t *testing.T) {
 	_, o := skillsRig(t)
-	o = opts{home: o.home, envPath: o.envPath, env: append(o.env, "CODEX_HOME=/x")}
+	o.env = append(o.env, "CODEX_HOME=/x")
 	env, r := skillsJSON(t, o, "codex")
 	if r.exit != 0 || r.stderr != "" {
 		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
@@ -106,6 +107,19 @@ func TestSkillsDirs_ExpandsTheCLIsHomeVariableAtCallTime(t *testing.T) {
 	env, _ = skillsJSON(t, o, "codex")
 	if row := skillsRowOf(t, env, "codex"); row == nil || row.Dirs[0] != filepath.Join(o.home, ".codex", "skills") {
 		t.Errorf("CODEX_HOME empty: dirs = %v, want ~/.codex/skills", row)
+	}
+	// A relative override is not a usable absolute home: fall back to the
+	// default, so every user row stays absolute.
+	o.env = append(o.env, "CODEX_HOME=relative/path")
+	env, _ = skillsJSON(t, o, "codex")
+	row := skillsRowOf(t, env, "codex")
+	if row == nil || row.Dirs[0] != filepath.Join(o.home, ".codex", "skills") {
+		t.Errorf("CODEX_HOME relative: dirs = %v, want the ~/.codex default", row)
+	}
+	for _, dir := range row.Dirs {
+		if !filepath.IsAbs(dir) {
+			t.Errorf("user dir %q is not absolute", dir)
+		}
 	}
 }
 
@@ -123,6 +137,11 @@ func TestSkillsDirs_NamedCLIAndErrors(t *testing.T) {
 	env, r = skillsJSON(t, o, "nosuch")
 	if r.exit != 1 || env.Error == nil || !strings.Contains(env.Error.Message, `unknown CLI "nosuch"`) {
 		t.Errorf("unknown CLI: exit %d, error %+v", r.exit, env.Error)
+	}
+	// A near miss gets the same suggestion other commands give.
+	r = runEnv(t, o, "skills", "dirs", "codxe")
+	if r.exit != 1 || !strings.Contains(r.stderr, `unknown CLI "codxe"`) || !strings.Contains(r.stderr, `did you mean "codex"?`) {
+		t.Errorf("near-miss CLI: exit %d, stderr %q; want an unknown-CLI error suggesting codex", r.exit, r.stderr)
 	}
 	if r := runEnv(t, o, "skills", "dirs", "a", "b"); r.exit != 2 || r.stderr == "" {
 		t.Errorf("two positionals: exit %d, stderr %q; want exit 2", r.exit, r.stderr)
@@ -156,6 +175,26 @@ func TestSkillsDirs_HumanTable(t *testing.T) {
 	}
 }
 
+func TestSkillsDirs_HumanTableEscapesControls(t *testing.T) {
+	home := t.TempDir()
+	writeCLI(t, home, "odd", "description: odd\nstart: [odd]\nskills: { dirs: [\"/tmp/a\\nb\"] }\n")
+	human := runEnv(t, opts{home: home}, "skills", "dirs", "odd")
+	if human.exit != 0 || human.stderr != "" {
+		t.Fatalf("exit %d, stderr %q", human.exit, human.stderr)
+	}
+	lines := strings.Split(strings.TrimRight(human.stdout, "\n"), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("a control character must not add a line: %d lines:\n%s", len(lines), human.stdout)
+	}
+	if !strings.Contains(lines[1], `/tmp/a\nb`) {
+		t.Errorf("DIR cell = %q, want the control escaped as \\n", lines[1])
+	}
+	env, _ := skillsJSON(t, opts{home: home}, "odd")
+	if row := skillsRowOf(t, env, "odd"); row == nil || row.Dirs[0] != "/tmp/a\nb" {
+		t.Errorf("JSON dirs = %v, want the raw bytes", row)
+	}
+}
+
 func TestSkillsDirs_UserOverridesShow(t *testing.T) {
 	home := t.TempDir()
 	writeCLI(t, home, "mine", `description: mine
@@ -183,6 +222,8 @@ func TestSkills_ScreenInvalidFilesAreSkippedWithTheFieldNamed(t *testing.T) {
 	cases := []struct{ name, body, wantInWarning string }{
 		{"relative-dir", "skills: { dirs: [relative/skills] }", "skills.dirs"},
 		{"bare-env", "skills: { dirs: ['$NAME/skills'] }", "skills.dirs"},
+		{"dollar-after-home", "skills: { dirs: ['~/$SECOND/skills'] }", "skills.dirs"},
+		{"dollar-in-default", "skills: { dirs: ['${FIRST:-~/$SECOND}/skills'] }", "skills.dirs"},
 		{"absent-default", "skills: { dirs: ['${HOME}/skills'] }", "skills.dirs"},
 		{"bad-default", "skills: { dirs: ['${X:-relative}'] }", "skills.dirs"},
 		{"dotdot-project", "skills: { project: [../up] }", "skills.project"},

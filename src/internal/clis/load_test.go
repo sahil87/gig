@@ -336,6 +336,8 @@ func TestValidate_Skills(t *testing.T) {
 		{"env-absolute-default", "start: [a]\nskills: { dirs: ['${XDG_CONFIG_HOME:-/etc/xdg}/opencode/skills'] }\n", ""},
 		{"relative", "start: [a]\nskills: { dirs: [relative/skills] }\n", "skills.dirs"},
 		{"bare-env", "start: [a]\nskills: { dirs: ['$HOME/skills'] }\n", "skills.dirs"},
+		{"dollar-after-home", "start: [a]\nskills: { dirs: ['~/$SECOND/skills'] }\n", "skills.dirs"},
+		{"dollar-in-default", "start: [a]\nskills: { dirs: ['${FIRST:-~/$SECOND}/skills'] }\n", "skills.dirs"},
 		{"env-no-default", "start: [a]\nskills: { dirs: ['${HOME}/skills'] }\n", "skills.dirs"},
 		{"env-bad-name", "start: [a]\nskills: { dirs: ['${1X:-/x}/skills'] }\n", "skills.dirs"},
 		{"env-bad-default", "start: [a]\nskills: { dirs: ['${X:-relative}'] }\n", "skills.dirs"},

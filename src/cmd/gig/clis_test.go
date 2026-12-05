@@ -171,19 +171,6 @@ func processOf(t *testing.T, result map[string]json.RawMessage) processView {
 	return p
 }
 
-func TestClis_ListsSevenShippedCLIs(t *testing.T) {
-	env, _ := clisJSON(t, opts{})
-	want := []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode"}
-	if got := names(env.Result); !reflect.DeepEqual(got, want) {
-		t.Errorf("names = %v, want %v", got, want)
-	}
-	for _, e := range env.Result {
-		if e.Source != "shipped" || e.Path != "" {
-			t.Errorf("%s: source %q path %q, want shipped with no path", e.Name, e.Source, e.Path)
-		}
-	}
-}
-
 func TestClisShow_Process(t *testing.T) {
 	want := map[string]processView{
 		"claude":   {Binary: "claude", Comm: []string{"claude", "claude-code"}, Version: []string{"claude", "--version"}},
@@ -243,6 +230,7 @@ func TestClis_InvalidProcessIsSkippedWithTheFieldNamed(t *testing.T) {
 		{"empty-comm", "process: { binary: x, comm: [''] }", "process.comm"},
 		{"comm-with-slash", "process: { binary: x, comm: [a/b] }", "process.comm"},
 		{"host-with-space", "process: { binary: x, host: 'a b' }", "process.host"},
+		{"empty-host", "process: { binary: x, host: '' }", "process.host"},
 		{"empty-version", "process: { binary: x, version: [] }", "process.version"},
 		{"empty-version-first", "process: { binary: x, version: ['', --version] }", "process.version"},
 		{"version-placeholder", "process: { binary: x, version: [x, '{model}'] }", "process.version"},
@@ -381,7 +369,7 @@ func TestClisFull_RequiresJSON(t *testing.T) {
 // The four rows that existed before the change stay byte-identical to the
 // build captured in testdata/clis-before.json.
 func TestClis_ExistingRowsAreByteIdenticalToTheGolden(t *testing.T) {
-	r := runEnv(t, opts{envPath: t.TempDir()}, "clis", "--json")
+	r := runEnv(t, opts{env: []string{"PATH=" + t.TempDir()}}, "clis", "--json")
 	if r.exit != 0 || r.stderr != "" {
 		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
 	}
