@@ -89,3 +89,6 @@
 {"cmd":"fab-continue","event":"command","ts":"2026-12-05T22:43:36Z"}
 {"action":"start","cli":"claude","effort":"high","event":"dispatch","kind":"fresh","model":"auto[1m]","run":"a6ea7406","rung":"pane","stage":"hydrate","ts":"2026-12-05T22:43:59Z"}
 {"cmd":"fab-continue","event":"command","ts":"2026-12-05T22:46:16Z"}
+{"action":"end","cli":"claude","duration_s":373,"effort":"high","event":"dispatch","kind":"fresh","model":"auto[1m]","run":"a6ea7406","rung":"pane","stage":"hydrate","state":"done","ts":"2026-12-05T22:50:12Z"}
+{"action":"exit","driver":"fab-continue","duration_s":3499,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-05T22:50:26Z"}
+{"action":"enter","driver":"fab-continue","event":"stage-transition","stage":"ship","ts":"2026-12-05T22:50:26Z"}
