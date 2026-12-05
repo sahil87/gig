@@ -225,10 +225,31 @@ func ensureDirComponent(dir string) error {
 }
 
 // lockExportDir takes the cross-process flock that serializes prune-check-write.
+// The lock is opened without following links: a pre-existing .lock symlink in
+// a directory the person may have loosened would otherwise create or truncate
+// a file outside the state home. The descriptor must then be a regular file
+// owned by us before it is locked.
 func lockExportDir(dir string) (*os.File, error) {
-	f, err := os.OpenFile(filepath.Join(dir, ".lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	path := filepath.Join(dir, ".lock")
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
+		if errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.EMLINK) {
+			return nil, fmt.Errorf("export lock %s is a symlink — refusing to use it", path)
+		}
 		return nil, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		f.Close()
+		return nil, fmt.Errorf("export lock %s is not a regular file — refusing to use it", path)
+	}
+	if st, ok := info.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
+		f.Close()
+		return nil, fmt.Errorf("export lock %s is owned by uid %d — refusing to use it", path, st.Uid)
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
 		f.Close()

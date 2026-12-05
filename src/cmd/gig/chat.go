@@ -131,7 +131,8 @@ CLI gives no way to tell).
 
 The default limit is 20. When rows were cut, the human output says so and the
 JSON carries a warning. --cwd keeps only chats whose recorded directory equals
-that directory (made absolute; null directories are excluded). A CLI that
+that directory (made absolute; null directories are excluded). An explicitly
+empty --cwd= or --cli= is a usage error, not "no filter". A CLI that
 exports rather than lists its chats (OpenCode) is skipped with a warning only
 when it is installed or named; a CLI with no chat locator is not listed.
 
@@ -144,6 +145,17 @@ Exit codes: 0 success, 1 a named CLI cannot locate chats, 2 usage error.`,
 			if limit < 1 {
 				return envelope.Usage("--limit must be at least 1")
 			}
+			// Filtering is decided by whether the flag was supplied, not by
+			// whether its value is empty: an explicit --cwd= or --cli= is a
+			// usage error, never a silent "no filter".
+			flags := cmd.Flags()
+			cliSet, cwdSet := flags.Changed("cli"), flags.Changed("cwd")
+			if cwdSet && cwd == "" {
+				return envelope.Usage("--cwd requires a directory")
+			}
+			if cliSet && cli == "" {
+				return envelope.Usage("--cli requires an agent CLI name")
+			}
 			defs, err := loadDefinitions()
 			if err != nil {
 				return err
@@ -151,7 +163,7 @@ Exit codes: 0 success, 1 a named CLI cannot locate chats, 2 usage error.`,
 			warnings := append([]string{}, defs.Warnings...)
 
 			var cwdAbs string
-			if cwd != "" {
+			if cwdSet {
 				cwdAbs, err = filepath.Abs(cwd)
 				if err != nil {
 					return fmt.Errorf("cannot resolve --cwd: %w", err)
@@ -159,7 +171,7 @@ Exit codes: 0 success, 1 a named CLI cannot locate chats, 2 usage error.`,
 			}
 
 			var chosen []*clis.Definition
-			if cli != "" {
+			if cliSet {
 				def, err := lookupCLI(defs, cli)
 				if err != nil {
 					return err

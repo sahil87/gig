@@ -320,32 +320,38 @@ var fileReaders = map[string]fileReader{
 	clis.ChatReaderKimi:   kimiReader{},
 }
 
-// readerRoot resolves a reader's root directory. The CLI's own home variable
-// is a fact about that CLI (Constitution VI does not apply); there is no
-// override for gemini or agy, so those derive from $HOME.
+// readerRoot resolves a reader's root directory to an absolute path. The CLI's
+// own home variable is a fact about that CLI (Constitution VI does not apply);
+// there is no override for gemini or agy, so those derive from $HOME. A
+// relative override resolves against the process's working directory, so the
+// paths gig returns are usable from another directory.
 func readerRoot(name string) string {
+	var dir string
 	switch name {
 	case clis.ChatReaderClaude:
-		if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
-			return dir
+		dir = os.Getenv("CLAUDE_CONFIG_DIR")
+		if dir == "" {
+			dir = filepath.Join(homeDir(), ".claude")
 		}
-		return filepath.Join(homeDir(), ".claude")
 	case clis.ChatReaderCodex:
-		if dir := os.Getenv("CODEX_HOME"); dir != "" {
-			return dir
+		dir = os.Getenv("CODEX_HOME")
+		if dir == "" {
+			dir = filepath.Join(homeDir(), ".codex")
 		}
-		return filepath.Join(homeDir(), ".codex")
 	case clis.ChatReaderKimi:
-		if dir := os.Getenv("KIMI_CODE_HOME"); dir != "" {
-			return dir
+		dir = os.Getenv("KIMI_CODE_HOME")
+		if dir == "" {
+			dir = filepath.Join(homeDir(), ".kimi-code")
 		}
-		return filepath.Join(homeDir(), ".kimi-code")
 	case clis.ChatReaderGemini:
-		return filepath.Join(homeDir(), ".gemini")
+		dir = filepath.Join(homeDir(), ".gemini")
 	case clis.ChatReaderAgy:
-		return filepath.Join(homeDir(), ".gemini", "antigravity-cli", "brain")
+		dir = filepath.Join(homeDir(), ".gemini", "antigravity-cli", "brain")
 	}
-	return ""
+	if abs, err := filepath.Abs(dir); err == nil {
+		return abs
+	}
+	return dir
 }
 
 func homeDir() string {
@@ -565,13 +571,31 @@ func (codexReader) Locate(root, id string) (string, error) {
 	return "", ErrNotFound
 }
 
-func (codexReader) Scan(root string, _ func(string) bool) []scanItem {
+// codexRolloutRe splits a rollout filename, which already carries the full
+// UUID: rollout-<timestamp>-<uuid>.jsonl.
+var codexRolloutRe = regexp.MustCompile(`(?i)^rollout-.+-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$`)
+
+// codexRolloutID extracts the id a rollout filename ends with.
+func codexRolloutID(name string) (string, bool) {
+	m := codexRolloutRe.FindStringSubmatch(name)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
+}
+
+// Scan applies the hard floor, the reader's grammar and the definition's
+// chat.id to the UUID in the filename before any path is stat'ed or opened, so
+// an excluded rollout is never touched.
+func (codexReader) Scan(root string, accept func(string) bool) []scanItem {
 	var items []scanItem
 	for _, day := range codexDayDirs(root) {
 		for _, name := range listDir(day) {
-			if strings.HasPrefix(name, "rollout-") && strings.HasSuffix(name, ".jsonl") {
-				items = append(items, scanItem{Path: filepath.Join(day, name), Header: true})
+			id, ok := codexRolloutID(name)
+			if !ok || !hardIDFloor.MatchString(id) || !uuidAnyCaseRe.MatchString(id) || !accept(id) {
+				continue
 			}
+			items = append(items, scanItem{Path: filepath.Join(day, name), Header: true, ID: id})
 		}
 	}
 	return items
@@ -677,8 +701,13 @@ func kimiWire(sessionDir string) string {
 }
 
 func (kimiReader) Locate(root, id string) (string, error) {
-	if dir := kimiSessionDir(root, id); dir != "" {
-		if path := kimiWire(dir); regularFile(path) {
+	// Several index records may name one id; a stale record whose directory is
+	// gone must not hide a later, readable one.
+	for _, rec := range kimiIndex(root) {
+		if rec.SessionID != id || !underRoot(root, rec.SessionDir) {
+			continue
+		}
+		if path := kimiWire(rec.SessionDir); regularFile(path) {
 			return path, nil
 		}
 	}
@@ -765,15 +794,6 @@ func kimiIndex(root string) []kimiIndexRecord {
 		records = append(records, rec)
 	}
 	return records
-}
-
-func kimiSessionDir(root, id string) string {
-	for _, rec := range kimiIndex(root) {
-		if rec.SessionID == id && underRoot(root, rec.SessionDir) {
-			return rec.SessionDir
-		}
-	}
-	return ""
 }
 
 // underRoot reports whether dir is a clean path exactly under root/sessions.

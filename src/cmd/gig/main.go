@@ -215,6 +215,14 @@ var valueFlags = map[string]bool{
 	"--" + forkFlag:   true,
 }
 
+// chatValueFlags consume a value only on the commands that define them (who,
+// start). A command that rejects them must not have the following token — an
+// explicit --json included — treated as their value.
+var chatValueFlags = map[string]bool{
+	"--" + resumeFlag: true,
+	"--" + forkFlag:   true,
+}
+
 // jsonRequested reports whether --json is on in the raw arguments: bare
 // `--json`, or `--json=<bool>` with a true value, before any "--" terminator.
 // The scan skips separate values of the selected command's value-taking flags
@@ -227,7 +235,7 @@ func jsonRequested(cmd *cobra.Command, args []string) bool {
 		switch {
 		case a == "--":
 			return false
-		case takesValue(cmd, a), valueFlags[a], hasDescription && a == "--"+presetDescriptionFlag:
+		case takesValue(cmd, a), valueFlags[a] && !chatValueFlags[a], hasDescription && a == "--"+presetDescriptionFlag:
 			i++ // the next token is this flag's value
 		case a == "--json":
 			return true

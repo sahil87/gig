@@ -196,8 +196,8 @@ CLI's own sanitized export, and the version SHALL become 1.5.0 (MINOR).
 ### Phase 5: Review cycle 3 (revised plan)
 
 - [x] T012 Write failing tests in `src/cmd/gig/chat_test.go` (or `chat_rework_test.go`): a 14.4 s fake exporter succeeds and a hung one times out at ~15 s; two identical Kimi index records list one row with no truncation warning at `--limit 1`; an invalid unindexed Kimi session directory name is refused before any path under it is built; commit alone as `test:` <!-- R3 R4 R7 -->
-- [x] T013 <!-- rework: fresh review: kill the exporter's process group on the drain deadline too; apply the definition id guard before building/opening candidate paths (Claude scan, Kimi index and tree) --> <!-- rework: manual: dedupe chat ls rows by chat reference (cli:id) before --limit; Kimi same-file via two paths, Codex two rollouts with one id --> Fix `src/internal/chats/export.go` (full 15 s exporter budget, pipe reads bounded at the same deadline, read `overflow` only after the waiter finishes) and `src/internal/chats/chats.go` (dedupe Kimi index entries by path before appending or counting; validate the session id before `filepath.Join` in the unindexed tree walk) <!-- R3 R4 R7 -->
-- [x] T014 Reconcile `gig chat path` and the `--resume`/`--fork` checks with the revised R6 order in `src/cmd/gig/chat.go`, `src/cmd/gig/lookup.go` and their help text; make the `--json` error detector in `src/cmd/gig/main.go` honor the `chat ls` value flags; port hexokit's sanitized `internal/transcript/testdata/claude_session.jsonl` into `src/cmd/gig/testdata/` and exercise the metadata/content boundary with it; tests first as `test:` <!-- R3 R6 R9 -->
+- [x] T013 <!-- rework: fresh review 2: open the export .lock without following links and verify an owned regular file; Codex scan guards filename UUIDs before stat/header; Kimi locate tries the next matching index record when a candidate is unavailable; absolute roots for relative CLI homes --> <!-- rework: fresh review: kill the exporter's process group on the drain deadline too; apply the definition id guard before building/opening candidate paths (Claude scan, Kimi index and tree) --> <!-- rework: manual: dedupe chat ls rows by chat reference (cli:id) before --limit; Kimi same-file via two paths, Codex two rollouts with one id --> Fix `src/internal/chats/export.go` (full 15 s exporter budget, pipe reads bounded at the same deadline, read `overflow` only after the waiter finishes) and `src/internal/chats/chats.go` (dedupe Kimi index entries by path before appending or counting; validate the session id before `filepath.Join` in the unindexed tree walk) <!-- R3 R4 R7 -->
+- [x] T014 <!-- rework: fresh review 2: chat ls honors explicitly supplied --cwd and --cli (empty value is a usage error, exit 2) --> Reconcile `gig chat path` and the `--resume`/`--fork` checks with the revised R6 order in `src/cmd/gig/chat.go`, `src/cmd/gig/lookup.go` and their help text; make the `--json` error detector in `src/cmd/gig/main.go` honor the `chat ls` value flags; port hexokit's sanitized `internal/transcript/testdata/claude_session.jsonl` into `src/cmd/gig/testdata/` and exercise the metadata/content boundary with it; tests first as `test:` <!-- R3 R6 R9 -->
 
 ## Execution Order
 
@@ -214,8 +214,8 @@ CLI's own sanitized export, and the version SHALL become 1.5.0 (MINOR).
 - [x] A-003 R3: Every file reader locates a chat in a synthetic tree and refuses a FIFO or directory <!-- Review: All five synthetic layouts resolved. The FIFO regressions passed, and the shared nonblocking open checks the file descriptor for a regular file. -->
 - [x] A-004 R4: The OpenCode export writes a private file, prunes past an hour, and caps at 16 <!-- Review: The stale-file test passed. Twenty simultaneous fresh exports produced sixteen files with mode 0600 in a directory with mode 0700. Four calls returned exit 1. -->
 - [x] A-005 R5: Claude live detection reports true for a live pid and false for a dead one <!-- Review: Live, dead, and indented Claude PID records passed. The reader treats EPERM as live and leaves unsupported rows null. -->
-- [ ] A-006 R6: `gig chat path` implements the result contract and exit codes <!-- Review: Path and result fields passed with a configured home. With HOME unset, an unknown CLI and claude:not-a-uuid both returned exit 1. See A-018. -->
-- [x] A-007 R7: `gig chat ls` implements rows, limit, cwd filter, truncation and skip warnings <!-- Review: The binary tests passed for row shape, ordering, cwd equality, default and explicit limits, skip warnings and truncation. The Codex and Kimi duplicate regressions passed. -->
+- [ ] A-006 R6: `gig chat path` implements the result contract and exit codes <!-- Review: Reference validation, result fields and missing-chat exits passed. A Kimi index with a stale first record and a usable second record for the same ID yielded a list row, but chat path returned exit 1. See chats.go:770. -->
+- [ ] A-007 R7: `gig chat ls` implements rows, limit, cwd filter, truncation and skip warnings <!-- Review: Ordering, truncation, deduplication, skip warnings and nonempty filters passed. An explicit empty --cwd returned an agy row with cwd null. An explicit empty --cli also listed that row. See chat.go:154 and :162. -->
 - [x] A-008 R8: `gig chat` prints help and completes `<cli>:` prefixes <!-- Review: The binary help and completion tests passed, including no-space completion after the CLI prefix. -->
 - [x] A-009 R9: `--resume`/`--fork` resolve the CLI from the reference, append argv, and refuse unsupported CLIs <!-- Review: The binary tests passed for capability errors, conflicting flags, direct start and the appended resume and fork arguments. -->
 - [x] A-010 R10: `start_prompt` appears in `who --json`; `chat`/`start_prompt` appear in `clis show` <!-- Review: Checked the full and single-definition views and the presence or omission of start_prompt for each shipped CLI. -->
@@ -225,7 +225,7 @@ CLI's own sanitized export, and the version SHALL become 1.5.0 (MINOR).
 ### Behavioral Correctness
 
 - [x] A-013 R9: The replaced-CLI rule keeps a preset's model only when the role resolves to the chat's CLI <!-- Review: The same-CLI and replaced-CLI resolution tests passed. Model and effort selection still uses the existing resolver. -->
-- [x] A-014 R2: `gig who --json` and `gig clis --json` show corrected `can.resume` and new `can.fork` <!-- Review: Compared the GA and worktree binaries for all 35 shipped CLI and role combinations under the same temporary HOME. The only differences were can.fork, the specified can.resume corrections, and start_prompt where set. -->
+- [x] A-014 R2: `gig who --json` and `gig clis --json` show corrected `can.resume` and new `can.fork` <!-- Review: Compared the merge-base and worktree JSON envelopes under a temporary HOME for 35 shipped CLI/role pairs. Only can.fork, the specified can.resume corrections and start_prompt where set differed. The clis capability tests passed. -->
 
 ### Removal Verification
 
@@ -238,10 +238,10 @@ CLI's own sanitized export, and the version SHALL become 1.5.0 (MINOR).
 
 ### Edge Cases & Error Handling
 
-- [ ] A-018 R6: A malformed reference exits 2 before any filesystem access; with no usable `$HOME` gig exits 1; an unknown CLI or a bad id exits 2 after loading definitions and before any chat store is touched <!-- revised: manual rework after fresh review -->
+- [x] A-018 R6: A malformed reference exits 2 before any filesystem access; with no usable `$HOME` gig exits 1; an unknown CLI or a bad id exits 2 after loading definitions and before any chat store is touched <!-- revised: manual rework after fresh review --> <!-- Review: The binary precedence tests passed for malformed references, missing HOME, unknown CLIs and disallowed IDs. chatPathCmd and chatFlag validate the reference shape before config loading. CheckLocatorID guards the lookup before reader or exporter access. -->
 - [x] A-019 R4: Unknown, oversized, or not-installed OpenCode export paths fail without writing a file <!-- Review: The unknown ID, missing executable and oversized output tests passed. The shipped export argv requests sanitization and separates the ID from options. -->
-- [ ] A-024 R3: Every reader validates a candidate id (from a reference, an index or a directory name) before building any path from it <!-- Review: A Claude-derived definition admitted one UUID. Listing returned zero rows for a different UUID, but the excluded file’s access time advanced. Its filename already supplies its ID before the path is constructed at chats.go:474. The definition check runs after the header read at chats.go:227. -->
-- [ ] A-025 R4: An exporter finishing inside 15 s succeeds, and one running past 15 s is killed and reported as a timeout at that deadline <!-- Review: The in-budget exporter test passed. A fake exporter exited after starting a same-group child that held stdout open. Gig returned a timeout in 15.02 s while the child was still sleeping. The deadline branch at export.go:112 closes the pipe without signaling the group. -->
+- [ ] A-024 R3: Every reader validates a candidate id (from a reference, an index or a directory name) before building any path from it <!-- Review: Claude and Kimi guard their known IDs before opening candidates. Codex scan ignores the definition predicate at chats.go:568 despite the full UUID in the filename. With a narrowed Codex definition, an excluded rollout’s access time advanced during listing. -->
+- [x] A-025 R4: An exporter finishing inside 15 s succeeds, and one running past 15 s is killed and reported as a timeout at that deadline <!-- Review: The 14.4-second success, over-budget timeout and pipe-draining child regressions passed. Both deadline branches signal the process group and close the read end. -->
 - [x] A-026 R7: Repeated sources for one chat yield one `chat ls` row and do not affect `--limit` or the truncation notice <!-- Review: The repeated-index, two-path Kimi and two-rollout Codex regressions passed. The list deduplicates each cli:id before counting toward the limit or reporting truncation. -->
 
 ### Code Quality
@@ -252,7 +252,7 @@ CLI's own sanitized export, and the version SHALL become 1.5.0 (MINOR).
 ### Security
 
 - [x] A-022 R3: Chat content never appears in stdout, stderr or the state home for the file readers <!-- Review: A marker in each of five synthetic file stores stayed out of stdout and stderr in all 20 human and JSON path and list calls. No state directory was created. -->
-- [x] A-023 R4: Export files are 0600 in a 0700 directory and a symlinked/foreign-owned dir is refused <!-- Review: Verified mode 0600 and 0700 under concurrent exports and the symlink-refusal regression. The ownership check at export.go:213 rejects a foreign uid. -->
+- [x] A-023 R4: Export files are 0600 in a 0700 directory and a symlinked/foreign-owned dir is refused <!-- Review: Verified export modes 0600 and 0700. ensureDirComponent rejects a symlink or foreign owner at export.go:213–217. The separate .lock handling issue is recorded in the result. -->
 
 ## Assumptions
 
@@ -268,10 +268,10 @@ CLI's own sanitized export, and the version SHALL become 1.5.0 (MINOR).
 
 ## Deletion Candidates
 
-None — this change adds new functionality without making existing code redundant.
+- `src/cmd/gig/main.go:224` — The selected command’s flag lookup at line 230 already recognizes the value-taking preset description flag. The separate description check is redundant.
 
 ## Deferred Findings
 
-- should-fix — `src/cmd/gig/main.go:228` — The JSON error detector skips lookup flag values but misses the new chat ls flags. In gig chat ls --cwd --json --limit 0, the parser consumes --json as the directory value, yet the error handler writes a JSON envelope to stdout. Use the selected command’s value-taking flags when scanning for an explicit --json.
-- should-fix — `src/cmd/gig/chat_test.go:96` — Operator Rule 3 calls for carrying over HexoKit’s sanitized transcript fixture. The tests create short JSON records inline and the changed tree contains no copy of internal/transcript/testdata/claude_session.jsonl. Include the pinned fixture and exercise the metadata and content boundary with it.
-- should-fix — `docs/memory/cli/json-envelope.md:23` — Hydrate the command, definition, resolver and schema pages and the planned resolution/chats topic. The schema page still omits can.fork and the definition page still describes can.resume as false for all seven CLIs.
+- should-fix — `src/cmd/gig/main.go:230` — The global flag list treats --fork and --resume as value-taking on commands that reject them. The merge-base binary returned a JSON usage envelope for gig run --fork --json. The reviewed binary exits 2 with empty stdout.
+- should-fix — `src/internal/chats/chats.go:326` — A relative CLI home override produces relative paths in both path and ls. With CODEX_HOME=store, the returned rollout path began with store/sessions and depended on the caller’s working directory. Resolve the root to an absolute path so another process can use the result.
+- should-fix — `docs/memory/cli/json-envelope.md:23` — Hydrate the command, definition, resolver and schema pages and the planned resolution/chats topic. The schema omits can.fork and the definition page still describes can.resume as false for all seven CLIs.
