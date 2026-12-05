@@ -10,20 +10,20 @@ People and tools such as `fab` and `hexokit` use the same commands. Generate she
 - Use `gig who --all [--preset P] [--json]` for the roster, with shipped roles first
   and registered roles by name. Bare `gig` opens an interactive menu on a terminal.
 - `gig start [role]` starts the agent. `gig run [role] [prompt]` takes a prompt argument or stdin.
-  Both take lookup flags and `[-- args…]`. For a known role, `gig <role>` is `gig start <role>`. Commands win.
+  Both take lookup flags, `--resume`/`--fork <cli>:<id>` and `[-- args…]`. For a known role, `gig <role>` is `gig start <role>`. Commands win.
 - `gig clis` lists CLI definitions; `--json --full` returns every fact about each CLI. `INSTALLED` checks the
   session executable; `gig clis show <name>` prints the flattened definition. `gig skills dirs [cli] [--json]` says where skills load.
 - `gig doctor [--json]` checks the local setup, runs each installed CLI's version command (never an agent session)
   against its `verified`, and shows how gig picked the session preset. Exit 1 if any check fails, 0 otherwise.
-- `gig preset ls` lists presets. `gig preset show <name>` shows one as written.
-  `use <name>` and `use --clear` set or clear the default. `put <name> [--check]`
-  replaces a preset from one UTF-8 JSON object on stdin. `--check` previews without saving.
-  `set <name> <field> <value>` and `unset <name> <field>` edit one field. `mv` renames, `rm` removes.
-  `cp <from> <to> [--description <text>]` defaults to `Copy of <from>`. All take `--json`.
+- `gig preset ls|show|use|put|set|unset|mv|rm|cp` manages presets. `use <name>` and `use --clear` set the
+  default; `put <name> [--check]` replaces one from JSON on stdin; `set`/`unset` edit a field; all take `--json`.
 - `gig role ls|add <name> --by <tool> [--about T]|rm <name> --by <tool>` — list
   roles; register or remove a tool's role. `gig hook ls|add <name> -- <argv…>|rm
   <name>` — list, register or remove context hooks. All take `--json`.
 - `gig models [cli] [--cached | --refresh] [--json]` gives one summary row per CLI. `gig models <cli>` or `--json` lists models and efforts.
+- `gig chat path <cli>:<id> [--json]` names a chat's file (or an exported copy); `gig chat ls [--cli C] [--cwd DIR]
+  [--limit N] [--json]` lists recent chats newest first, with cwd and live. gig locates chats and never prints
+  their content (Principle X). `--resume`/`--fork <cli>:<id>` on `who` and `start` reopen or branch one.
 
 ## Presets
 
@@ -93,7 +93,7 @@ Exit 0 if any CLI answered (always with `--cached` for known CLIs), else 1. `who
 `gig who --json` prints `{"schema": 1, "result", "sources", "warnings"}`.
 `result`: `role`, `registered`, `preset`, `cli`, `model`, `effort`, `command`
 (`start` and `run` argv arrays, `run` absent without a headless form; `prompt`),
-`env` (`$NAME` references, never values), `can`, `skill_prefix`.
+`env` (`$NAME` references, never values), `can` (`resume`/`fork`), `skill_prefix`, and `chat`/`start_prompt` when set.
 
 - `gig who --all --json` puts the `who` results in a `result` array with `sources`
   inside each entry. It omits top-level `sources` and lists each warning once.
@@ -128,8 +128,8 @@ Failed checks in `gig doctor --json` cause exit 1 with the normal result envelop
 
 ## Starting an agent
 
-Both resolve the role as `gig who` does, hooks included. Everything after `--`
-goes to the agent. `start` replaces gig with the CLI's `start` command (same PID,
+Both resolve the role as `gig who` does, hooks included. `--resume`/`--fork <cli>:<id>` select the
+chat's CLI and append its resume or fork arguments. Everything after `--` goes to the agent. `start` replaces gig with the CLI's `start` command (same PID,
 stdio, directory). `run` takes the prompt as a second argument after the role or
 from stdin. It passes through stdout, stderr and the exit code (128+N if signal N
 killed it) and forwards SIGINT, SIGTERM, SIGHUP and SIGQUIT. `stdin` sends the
@@ -144,7 +144,7 @@ An `env` reference error names the variable.
 
 - `~/.config/gig/clis/<name>.yaml` adds a CLI or replaces a shipped one (`agy`,
   `claude`, `codex`, `copilot`, `gemini`, `kimi`, `opencode`); `start`/`run` take `{model}`, `{effort}`, `{dir}`,
-  `{role}` (an empty one drops its argument and the bare flag before it).
+  `{role}` (an empty one drops its argument and the bare flag before it); a definition also carries `chat` and `start_prompt`.
 - The config root is always `$HOME/.config/gig/` (`$XDG_CONFIG_HOME` ignored; no
   preference read from env; only the model cache honors `$XDG_STATE_HOME`). Don't
   read its files: use `gig preset`, `gig who`.
