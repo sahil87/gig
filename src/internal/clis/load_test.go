@@ -254,6 +254,76 @@ func TestLoad_ShippedDiscover(t *testing.T) {
 	}
 }
 
+// --- process facts (GA Part 2) ---
+
+func TestValidate_Process(t *testing.T) {
+	cases := []struct {
+		name, body, wantErr string
+	}{
+		{"binary only", "start: [a]\nprocess: { binary: a }\n", ""},
+		{"full", "start: [a]\nprocess: { binary: a, comm: [a, a-code], host: node, version: [a, --version] }\n", ""},
+		{"missing binary", "start: [a]\nprocess: { comm: [a] }\n", "process.binary"},
+		{"empty binary", "start: [a]\nprocess: { binary: '' }\n", "process.binary"},
+		{"binary with slash", "start: [a]\nprocess: { binary: bin/a }\n", "process.binary"},
+		{"empty comm", "start: [a]\nprocess: { binary: a, comm: [] }\n", "process.comm"},
+		{"blank comm", "start: [a]\nprocess: { binary: a, comm: [''] }\n", "process.comm"},
+		{"comm with slash", "start: [a]\nprocess: { binary: a, comm: [x/y] }\n", "process.comm"},
+		{"comm with whitespace", "start: [a]\nprocess: { binary: a, comm: ['a b'] }\n", "process.comm"},
+		{"host with slash", "start: [a]\nprocess: { binary: a, host: x/y }\n", "process.host"},
+		{"empty version", "start: [a]\nprocess: { binary: a, version: [] }\n", "process.version"},
+		{"empty version first", "start: [a]\nprocess: { binary: a, version: ['', --version] }\n", "process.version"},
+		{"version placeholder", "start: [a]\nprocess: { binary: a, version: [a, '{x}'] }\n", "process.version"},
+	}
+	for _, c := range cases {
+		r, err := decode([]byte(c.body))
+		if err == nil {
+			err = r.validate()
+		}
+		switch {
+		case c.wantErr == "" && err != nil:
+			t.Errorf("%s: unexpected error %v", c.name, err)
+		case c.wantErr != "" && (err == nil || !strings.Contains(err.Error(), c.wantErr)):
+			t.Errorf("%s: err = %v, want it to contain %q", c.name, err, c.wantErr)
+		}
+	}
+}
+
+func TestDecode_UnknownKeyUnderProcess(t *testing.T) {
+	if _, err := decode([]byte("start: [a]\nprocess: { binary: a, argv: [x] }\n")); err == nil || !strings.Contains(err.Error(), "argv") {
+		t.Errorf("err = %v, want the unknown key named", err)
+	}
+}
+
+func TestFlatten_ProcessInheritanceAndReplacement(t *testing.T) {
+	root := t.TempDir()
+	writeUser(t, root, "inherits", "extends: claude\n")
+	writeUser(t, root, "replaced", "extends: claude\nprocess: { binary: other }\n")
+	writeUser(t, root, "grandchild", "extends: replaced\n")
+	s, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Warnings) != 0 {
+		t.Fatalf("warnings = %v", s.Warnings)
+	}
+	get := func(name string) *Process {
+		d, err := s.Lookup(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d.Process
+	}
+	if p := get("inherits"); p == nil || p.Binary != "claude" || strings.Join(p.Comm, ",") != "claude,claude-code" {
+		t.Errorf("inherits: process = %+v, want claude's", p)
+	}
+	if p := get("replaced"); p == nil || p.Binary != "other" || len(p.Comm) != 1 || p.Comm[0] != "other" {
+		t.Errorf("replaced: process = %+v, want only the child's whole value", p)
+	}
+	if p := get("grandchild"); p == nil || p.Binary != "other" || p.Version[0] != "other" {
+		t.Errorf("grandchild: process = %+v, want the parent's value inherited", p)
+	}
+}
+
 func TestFlatten_DiscoverInheritanceAndReplacement(t *testing.T) {
 	root := t.TempDir()
 	writeUser(t, root, "inherits", "extends: codex\n")

@@ -131,6 +131,133 @@ func TestClis_ListsShippedDefinitions(t *testing.T) {
 	}
 }
 
+// --- process facts on the shipped roster (GA Part 2) ---
+
+type processView struct {
+	Binary  string   `json:"binary"`
+	Comm    []string `json:"comm"`
+	Host    string   `json:"host"`
+	Version []string `json:"version"`
+}
+
+func clisShowJSON(t *testing.T, o opts, name string) map[string]json.RawMessage {
+	t.Helper()
+	r := runEnv(t, o, "clis", "show", name, "--json")
+	if r.exit != 0 || r.stderr != "" {
+		t.Fatalf("clis show %s --json: exit %d, stderr %q", name, r.exit, r.stderr)
+	}
+	var env struct{ Result map[string]json.RawMessage }
+	if err := json.Unmarshal([]byte(r.stdout), &env); err != nil {
+		t.Fatalf("stdout is not JSON: %v\n%s", err, r.stdout)
+	}
+	return env.Result
+}
+
+func processOf(t *testing.T, result map[string]json.RawMessage) processView {
+	t.Helper()
+	raw, ok := result["process"]
+	if !ok {
+		t.Fatalf("result carries no process: %v", result)
+	}
+	var p processView
+	if err := json.Unmarshal(raw, &p); err != nil {
+		t.Fatalf("process is not JSON: %v", err)
+	}
+	return p
+}
+
+func TestClis_ListsSevenShippedCLIs(t *testing.T) {
+	env, _ := clisJSON(t, opts{})
+	want := []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode"}
+	if got := names(env.Result); !reflect.DeepEqual(got, want) {
+		t.Errorf("names = %v, want %v", got, want)
+	}
+	for _, e := range env.Result {
+		if e.Source != "shipped" || e.Path != "" {
+			t.Errorf("%s: source %q path %q, want shipped with no path", e.Name, e.Source, e.Path)
+		}
+	}
+}
+
+func TestClisShow_Process(t *testing.T) {
+	want := map[string]processView{
+		"claude":   {Binary: "claude", Comm: []string{"claude", "claude-code"}, Version: []string{"claude", "--version"}},
+		"codex":    {Binary: "codex", Comm: []string{"codex"}, Version: []string{"codex", "--version"}},
+		"gemini":   {Binary: "gemini", Comm: []string{"gemini"}, Host: "node", Version: []string{"gemini", "--version"}},
+		"copilot":  {Binary: "copilot", Comm: []string{"copilot"}, Version: []string{"copilot", "--version"}},
+		"kimi":     {Binary: "kimi", Comm: []string{"kimi", "kimi-code"}, Version: []string{"kimi", "--version"}},
+		"opencode": {Binary: "opencode", Comm: []string{"opencode"}, Version: []string{"opencode", "--version"}},
+		"agy":      {Binary: "agy", Comm: []string{"agy", "antigravity"}, Version: []string{"agy", "--version"}},
+	}
+	for name, w := range want {
+		t.Run(name, func(t *testing.T) {
+			if got := processOf(t, clisShowJSON(t, opts{}, name)); !reflect.DeepEqual(got, w) {
+				t.Errorf("process = %+v, want %+v", got, w)
+			}
+		})
+	}
+	human := runEnv(t, opts{}, "clis", "show", "claude")
+	if human.exit != 0 || !strings.Contains(human.stdout, "process:") || !strings.Contains(human.stdout, "claude-code") {
+		t.Errorf("human show lacks the process facts: %+v\n%s", human, human.stdout)
+	}
+}
+
+func TestClis_ProcessUserOverrideAndInheritance(t *testing.T) {
+	home := t.TempDir()
+	// A same-named user file replaces the shipped definition wholesale.
+	writeCLI(t, home, "claude", `description: my claude
+start: [myclaude]
+process: { binary: myclaude, comm: [myclaude, mc] }
+`)
+	// A child that sets process replaces it whole; one that does not inherits.
+	writeCLI(t, home, "kid", "description: k\nextends: codex\nprocess: { binary: kidbin }\n")
+	writeCLI(t, home, "grandkid", "description: g\nextends: kid\n")
+
+	got := processOf(t, clisShowJSON(t, opts{home: home}, "claude"))
+	if want := (processView{Binary: "myclaude", Comm: []string{"myclaude", "mc"}, Version: []string{"myclaude", "--version"}}); !reflect.DeepEqual(got, want) {
+		t.Errorf("same-named override = %+v, want %+v", got, want)
+	}
+	got = processOf(t, clisShowJSON(t, opts{home: home}, "kid"))
+	if want := (processView{Binary: "kidbin", Comm: []string{"kidbin"}, Version: []string{"kidbin", "--version"}}); !reflect.DeepEqual(got, want) {
+		t.Errorf("extends override = %+v, want %+v (comm and version default from binary)", got, want)
+	}
+	if got := processOf(t, clisShowJSON(t, opts{home: home}, "grandkid")); !reflect.DeepEqual(got, processView{Binary: "kidbin", Comm: []string{"kidbin"}, Version: []string{"kidbin", "--version"}}) {
+		t.Errorf("extends inheritance = %+v, want the parent's process", got)
+	}
+	// A child with no process inherits the shipped definition's.
+	writeCLI(t, home, "plain-kid", "description: p\nextends: kimi\n")
+	if got := processOf(t, clisShowJSON(t, opts{home: home}, "plain-kid")); !reflect.DeepEqual(got.Binary, "kimi") {
+		t.Errorf("plain-kid process = %+v, want kimi's", got)
+	}
+}
+
+func TestClis_InvalidProcessIsSkippedWithTheFieldNamed(t *testing.T) {
+	cases := []struct{ name, process, wantInWarning string }{
+		{"missing-binary", "process: { comm: [x] }", "process.binary"},
+		{"binary-with-slash", "process: { binary: a/b }", "process.binary"},
+		{"empty-comm", "process: { binary: x, comm: [''] }", "process.comm"},
+		{"comm-with-slash", "process: { binary: x, comm: [a/b] }", "process.comm"},
+		{"host-with-space", "process: { binary: x, host: 'a b' }", "process.host"},
+		{"empty-version", "process: { binary: x, version: [] }", "process.version"},
+		{"empty-version-first", "process: { binary: x, version: ['', --version] }", "process.version"},
+		{"version-placeholder", "process: { binary: x, version: [x, '{model}'] }", "process.version"},
+		{"unknown-key", "process: { binary: x, path: /x }", "process"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			home := t.TempDir()
+			path := writeCLI(t, home, c.name, "description: x\nstart: [x]\n"+c.process+"\n")
+			env, r := clisJSON(t, opts{home: home})
+			if find(env.Result, c.name) != nil {
+				t.Errorf("%s was listed although its process is invalid", c.name)
+			}
+			if !strings.Contains(r.stderr, "warning:") || !strings.Contains(r.stderr, path) || !strings.Contains(r.stderr, c.wantInWarning) {
+				t.Errorf("stderr = %q, want a warning naming %s and %q", r.stderr, path, c.wantInWarning)
+			}
+		})
+	}
+}
+
 func TestClis_ShippedYAMLKeepsProvenance(t *testing.T) {
 	for name, facts := range map[string][]string{
 		"agy":    {"not checked", "not installed on the authoring machine"},
