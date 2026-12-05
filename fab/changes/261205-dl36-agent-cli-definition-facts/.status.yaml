@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-05T19:12:50Z", driver: fab-fff, iterations: 4, completed_at: "2026-12-05T19:16:20Z"}
     review: {started_at: "2026-12-05T19:16:20Z", driver: fab-fff, iterations: 4, completed_at: "2026-12-05T19:18:08Z"}
     hydrate: {started_at: "2026-12-05T19:18:08Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T19:22:25Z"}
-    ship: {started_at: "2026-12-05T19:22:25Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-05T19:22:25Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T19:25:07Z"}
+prs:
+    - https://github.com/sahil87/gig/pull/36
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 3033
-    deleted: 101
-    net: 2932
+    added: 3248
+    deleted: 128
+    net: 3120
     excluding:
         added: 2181
         deleted: 90
@@ -49,9 +50,9 @@ true_impact:
         added: 1206
         deleted: 60
         net: 1146
-    computed_at: "2026-12-05T19:22:25Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-05T19:25:07Z"
+    computed_at_stage: ship
 summary: 'every agent CLI fact is data: seven shipped definitions carry process, skills, screen and verified; gig clis --json --full, gig skills dirs and doctor version checks read it'
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T19:22:25Z
+last_updated: 2026-12-05T19:25:07Z
