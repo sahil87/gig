@@ -107,6 +107,15 @@ A new read-only command group `skills` with subcommand `dirs` SHALL behave as fo
 Doctor SHALL add one `version:<cli>` check (human `version <cli>`) for each definition that is installed and has `verified`. The rows come after the `env:` rows and before the `files:` rows, in `gig clis` order.
 
 - **Probe:** `process.version`, default `[process.binary, --version]`, falling back to the install-check start's first argument when there is no `process`. It runs directly with no shell, stdin `/dev/null`, in its own process group, with a 2 s budget, all probes concurrent. The parser takes the first `[0-9]+(\.[0-9]+)+` token from the first non-empty stdout line, falling back to stderr.
+- **Reading at the output cap** (each stream keeps at most 64 KiB; *truncated* means the stream had more bytes than were kept):
+  1. The *first non-empty line* of a stream is the first line in the kept bytes that contains a non-whitespace character. It is *complete* when it ends in a newline within the kept bytes, or when the stream was not truncated.
+  2. A token found in an incomplete first line is accepted only if the kept bytes show where it ends. The character after it must be present and must be neither a digit nor a `.` followed by a digit. A `.` that is the last kept byte does not count as an end. Otherwise the reading is unreliable.
+  3. stdout decides first. If stdout's first non-empty line yields an accepted token, use it. If stdout was truncated and its first non-empty line is unknown (only whitespace was kept) or unreliable, the result is `warn` naming the 64 KiB cap, and stderr is NOT consulted. If that line is complete but has no token, the result is `warn` (no version), and stderr is not consulted.
+  4. stderr is consulted only when stdout has no non-empty line and was not truncated. The same rules 1–3 apply to stderr.
+  - **GIVEN** stdout is 65,536 spaces then `1.20`, and stderr is `diagnostic 1.2`
+  - **THEN** the result is `warn` naming the cap, not `ok`
+  - **GIVEN** stdout is one line longer than 64 KiB that begins `CLI 1.20. Build `
+  - **THEN** the token `1.20` is accepted (the kept `. ` ends it)
 - **Status:**
   - installed ≤ verified → `ok`, with detail `<inst> (verified <ver>)`
   - newer → `warn`, with detail `<inst>, newer than the verified <ver>`
@@ -193,8 +202,8 @@ Commit discipline (plan Rule 7, Constitution IX): each part's failing tests are 
   - `clis show claude --json` `process`
   - a same-named user override and an `extends` override of `process`, plus `extends` inheritance
   - each invalid `process` case <!-- R2 R6 -->
-- [x] T004 Add `process` to `src/internal/clis/raw.go` (strict decode and validation), `definition.go` (`Definition`, `Full`, `YAMLView`) and `flatten.go` (replace-whole overlay). <!-- R2 -->
-- [x] T005 Add `src/internal/clis/shipped/{gemini,copilot,opencode}.yaml` per intake § Part 2 and add `process` to `claude/codex/kimi/agy.yaml` per the intake process table. Update any test or code that enumerates the shipped set (completion, roster, menu, names tests) for seven CLIs. Make the T003 tests pass and commit `feat: gemini, copilot and opencode definitions; process facts on all seven`. <!-- R6 R7 -->
+- [x] T004 Add `process` to `src/internal/clis/raw.go` (strict decode and validation), `definition.go` (`Definition`, `Full`, `YAMLView`) and `flatten.go` (replace-whole overlay). <!-- R2 --> <!-- rework: process.host empty-string must be rejected; share the argv validator with discover.argv -->
+- [x] T005 Add `src/internal/clis/shipped/{gemini,copilot,opencode}.yaml` per intake § Part 2 and add `process` to `claude/codex/kimi/agy.yaml` per the intake process table. Update any test or code that enumerates the shipped set (completion, roster, menu, names tests) for seven CLIs. Make the T003 tests pass and commit `feat: gemini, copilot and opencode definitions; process facts on all seven`. <!-- R6 R7 --> <!-- rework: drop the duplicate TestClis_ListsSevenShippedCLIs (covered by TestClis_ListsShippedDefinitions) -->
 
 ### Phase 3: Part 3 — the one read
 
@@ -219,14 +228,14 @@ Commit discipline (plan Rule 7, Constitution IX): each part's failing tests are 
   - the human table header and rows
   - user overrides of `skills` and `screen` show in `skills dirs` and `clis show --json`
   - each invalid `skills` and `screen` case (bad regex, relative `dirs` entry, `..` in `project`, empty composer string, bad wall kind) <!-- R3 R4 R10 -->
-- [x] T010 Add `skills` and `screen` to `src/internal/clis` (`raw.go` validation, including the dirs grammar and `regexp.Compile`; `definition.go` views; `flatten.go` replace-whole). Put the call-time path expansion in `src/internal/clis` (e.g. `skills.go`, with a comment on Constitution VI). <!-- R3 R4 -->
+- [x] T010 Add `skills` and `screen` to `src/internal/clis` (`raw.go` validation, including the dirs grammar and `regexp.Compile`; `definition.go` views; `flatten.go` replace-whole). Put the call-time path expansion in `src/internal/clis` (e.g. `skills.go`, with a comment on Constitution VI). <!-- R3 R4 --> <!-- rework: skills.dirs grammar must reject stray $ forms after ~/ and inside the default -->
 - [x] T011 Add the `skills dirs` command:
   - a new `src/cmd/gig/skills.go` (`skillsCmd`/`skillsDirsCmd` cobra constructors, registered in `main.go`)
   - a human table renderer in `src/internal/render/`
   - CLI-name completion via `firstArgCompletion(completeCLIs)`
   - help text per R10
-  - a check that the reserved-name logic covers `skills` <!-- R10 -->
-- [x] T012 Add `skills` (all seven) and `screen` (per the intake table and T008 observations) to the shipped YAML files. Make the T009 tests pass and commit `feat: skills and screen facts; gig skills dirs`. <!-- R3 R4 R7 R10 -->
+  - a check that the reserved-name logic covers `skills` <!-- R10 --> <!-- rework: listing logic into internal/; unknown-CLI near-miss suggestion; absolute user paths for relative env overrides; escape DIR cells --> <!-- rework: cycle 2: explicit empty CLI arg must be a lookup (exit 1); every user path absolute even with relative HOME; document the override fallback in help -->
+- [x] T012 Add `skills` (all seven) and `screen` (per the intake table and T008 observations) to the shipped YAML files. Make the T009 tests pass and commit `feat: skills and screen facts; gig skills dirs`. <!-- R3 R4 R7 R10 --> <!-- rework: agy screen: ship hexokit's agy 1.4.7 paste chip (inject.go:632) -->
 
 ### Phase 5: Part 5 — verified, matrix page, doctor
 
@@ -240,14 +249,14 @@ Commit discipline (plan Rule 7, Constitution IX): each part's failing tests are 
   - a user definition without `verified` gets no row
   - an invalid `verified` is skipped with a warning
   - a drift test for `docs/site/clis.md` (in `src/cmd/gig` or a docs test alongside the skill drift test)
-  - Fake CLIs in existing doctor tests that are now installed will produce version rows, so they need predictable `--version` output. Adjust the expectations in the same test commit. <!-- R5 R11 R12 -->
+  - Fake CLIs in existing doctor tests that are now installed will produce version rows, so they need predictable `--version` output. Adjust the expectations in the same test commit. <!-- R5 R11 R12 --> <!-- rework: cycle 3: add tests for each R11 § Reading at the output cap rule, including both scenarios --> <!-- rework: doctor test must not depend on host claude; drift test must compare named cells exactly -->
 - [x] T015 Add `verified` to `src/internal/clis` (raw validation, views, child-wins flatten) and to all seven shipped files, with updated provenance comments. <!-- R5 R7 -->
 - [x] T016 Implement the version probe and the `version:<cli>` check in `src/internal/doctor/`:
   - captured in `CapturePathChecks`
   - concurrent, 2 s budget, process group via `src/internal/proc`, stdin `/dev/null`
   - token parse and numeric compare
   - placed in `Report` after the env rows, with human name `version <cli>` in the renderer
-  - Update `doctor` help in `src/cmd/gig/doctor.go`. <!-- R11 -->
+  - Update `doctor` help in `src/cmd/gig/doctor.go`. <!-- R11 --> <!-- rework: cycle 3 (revise requirements): implement R11 § Reading at the output cap exactly --> <!-- rework: bound pipe wait (WaitDelay); numeric compare without int saturation --> <!-- rework: cycle 2: a token truncated by the 64 KiB cap must not be compared; warn when the cap prevents a reliable read -->
 - [x] T017 Write `docs/site/clis.md` (the support matrix per R12) and link it from `README.md`. Make the T014 tests pass and commit `feat: verified versions, support matrix page and doctor version check`. <!-- R11 R12 -->
 
 ### Phase 6: Polish — docs and evidence
@@ -259,7 +268,7 @@ Commit discipline (plan Rule 7, Constitution IX): each part's failing tests are 
   - every "four CLIs" mention in help and docs
   - `go test ./...` and `go vet ./...` green from `src/`
   - Commit `docs: skill page, README and help for the agent CLI facts`. <!-- R13 -->
-- [x] T019 Add `docs/demos/agent-cli-facts.demo`, which runs `gig clis`, `gig clis --json --full`, `gig clis show copilot`, `gig skills dirs`, `gig skills dirs codex --json`, `gig doctor` and `gig who --cli opencode --json`. Run `just demo agent-cli-facts --before` once to check it works. The output stays in the gitignored `.demo/`. Commit the `.demo` file. <!-- R13 -->
+- [x] T019 Add `docs/demos/agent-cli-facts.demo`, which runs `gig clis`, `gig clis --json --full`, `gig clis show copilot`, `gig skills dirs`, `gig skills dirs codex --json`, `gig doctor` and `gig who --cli opencode --json`. Run `just demo agent-cli-facts --before` once to check it works. The output stays in the gitignored `.demo/`. Commit the `.demo` file. <!-- R13 --> <!-- rework: demo line must keep gig's diagnostic and exit status on Before -->
 
 ## Execution Order
 
@@ -271,56 +280,66 @@ Commit discipline (plan Rule 7, Constitution IX): each part's failing tests are 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: The constitution is at 1.4.0 with V widened, X and XI added and IV unchanged; config description, README tagline and context.md are updated
-- [ ] A-002 R2: `process` decodes strictly, validates per the intake table, flattens replace-whole and shows in `clis show`
-- [ ] A-003 R3: `skills` validates both grammars and expands `~` and `${NAME:-default}` at call time
-- [ ] A-004 R4: `screen` validates, including RE2 compilation with field and index in the error
-- [ ] A-005 R5: `verified` validates against `^[0-9]+(\.[0-9]+)*$` and is child-wins through `extends`
-- [ ] A-006 R6: The gemini, copilot and opencode definitions match intake § Part 2 exactly
-- [ ] A-007 R7: All seven shipped definitions carry `process`, `skills` and `verified`, with `screen` where data exists; provenance comments state what was checked and at which version
-- [ ] A-008 R8: `gig clis --json --full` returns show-objects plus `installed` in `gig clis` order
-- [ ] A-009 R10: `gig skills dirs` lists installed CLIs (or the named one) with expanded user dirs and verbatim project dirs, in both human and JSON forms
-- [ ] A-010 R11: Doctor emits `version:<cli>` rows per installed CLI with `verified`, in the specified position
-- [ ] A-011 R12: `docs/site/clis.md` exists, README links it, and the drift test pins binary and verified per shipped CLI
-- [ ] A-012 R13: The skill page (≤150 lines, synced), README, help and the demo file are updated; no "four CLIs" claim remains
+- [x] A-001 R1: The constitution is at 1.4.0 with V widened, X and XI added and IV unchanged; config description, README tagline and context.md are updated
+- [x] A-002 R2: `process` decodes strictly, validates per the intake table, flattens replace-whole and shows in `clis show`
+- [x] A-003 R3: `skills` validates both grammars and expands `~` and `${NAME:-default}` at call time
+- [x] A-004 R4: `screen` validates, including RE2 compilation with field and index in the error
+- [x] A-005 R5: `verified` validates against `^[0-9]+(\.[0-9]+)*$` and is child-wins through `extends`
+- [x] A-006 R6: The gemini, copilot and opencode definitions match intake § Part 2 exactly
+- [x] A-007 R7: All seven shipped definitions carry `process`, `skills` and `verified`, with `screen` where data exists; provenance comments state what was checked and at which version
+- [x] A-008 R8: `gig clis --json --full` returns show-objects plus `installed` in `gig clis` order
+- [x] A-009 R10: `gig skills dirs` lists installed CLIs (or the named one) with expanded user dirs and verbatim project dirs, in both human and JSON forms
+- [x] A-010 R11: Doctor emits `version:<cli>` rows per installed CLI with `verified`, in the specified position
+- [x] A-011 R12: `docs/site/clis.md` exists, README links it, and the drift test pins binary and verified per shipped CLI
+- [ ] A-012 R13: The skill page (≤150 lines, synced), README, help and the demo file are updated; no "four CLIs" claim remains — The corrected Before and After transcripts show exit 2 and exit 0 for `--full`. Only the four-definition count in memory is pending hydrate.
 
 ### Behavioral Correctness
 
-- [ ] A-013 R9: The four pre-existing rows of `gig clis --json` are byte-identical to the pre-change golden
-- [ ] A-014 R11: Doctor's wording and memory no longer claim it only probes paths; it runs version commands and never starts an agent session
+- [x] A-013 R9: The four pre-existing rows of `gig clis --json` are byte-identical to the pre-change golden
+- [ ] A-014 R11: Doctor's wording and memory no longer claim it only probes paths; it runs version commands and never starts an agent session — Doctor help is updated. The old description still appears in `docs/memory/cli/commands.md:170`, which the apply dispatch reserved for hydrate.
 
 ### Scenario Coverage
 
-- [ ] A-015 R6: Tests assert the `who --cli` argv for each of the three new CLIs, with empty-placeholder drops
-- [ ] A-016 R2: Tests cover a same-named user override, an `extends` override and `extends` inheritance of `process`; R3/R4 overrides are covered for `skills` and `screen`
-- [ ] A-017 R10: Tests cover the env override, the empty env fallback, a named uninstalled CLI, an unknown CLI (exit 1) and extra args (exit 2)
-- [ ] A-018 R11: Tests cover newer→warn with exit 0, equal and older→ok, timeout→warn with bounded time, no token→warn, and no row for uninstalled CLIs or CLIs without `verified`
+- [x] A-015 R6: Tests assert the `who --cli` argv for each of the three new CLIs, with empty-placeholder drops
+- [x] A-016 R2: Tests cover a same-named user override, an `extends` override and `extends` inheritance of `process`; R3/R4 overrides are covered for `skills` and `screen`
+- [x] A-017 R10: Tests cover the env override, the empty env fallback, a named uninstalled CLI, an unknown CLI (exit 1) and extra args (exit 2)
+- [x] A-018 R11: Tests cover newer→warn with exit 0, equal and older→ok, timeout→warn with bounded time, no token→warn, and no row for uninstalled CLIs or CLIs without `verified`
 
 ### Edge Cases & Error Handling
 
-- [ ] A-019 R8: `--full` without `--json` exits 2 with a message naming `--json`
-- [ ] A-020 R3: Relative `dirs`, `$NAME` without a default, `..` in `project`, and `~` or `/` in `project` are each rejected with a warning naming the field
-- [ ] A-021 R11: A version probe that hangs, exits non-zero or prints no token never fails doctor and never blocks beyond the budget
+- [x] A-019 R8: `--full` without `--json` exits 2 with a message naming `--json`
+- [x] A-020 R3: Relative `dirs`, `$NAME` without a default, `..` in `project`, and `~` or `/` in `project` are each rejected with a warning naming the field
+- [x] A-021 R11: A version probe that hangs, exits non-zero or prints no token never fails doctor and never blocks beyond the budget
+- [x] A-030 R11: At the 64 KiB cap, a truncated stdout whose first non-empty line is unknown or unreliable gives `warn` naming the cap and never falls back to stderr; a token whose end is visible in the kept bytes (e.g. `CLI 1.20. Build …` on an over-long line) is accepted; exact-EOF and split-token cases keep their behavior
 
 ### Code Quality
 
-- [ ] A-022 Pattern consistency: New code follows the existing cobra-constructor, `internal/` logic and render patterns (Constitution VIII), with tests through the binary
-- [ ] A-023 No unnecessary duplication: Validation reuses the existing placeholder and name helpers, and execution reuses `internal/proc` and `launch.Find`/`launch.Installed`
-- [ ] A-024 Readability over cleverness: Validation and expansion are small named functions
-- [ ] A-025 No god functions: No new function exceeds ~50 lines without clear reason
-- [ ] A-026 No magic strings or numbers: The 2 s budget, check prefixes and grammar regexes are named constants
-- [ ] A-027 Test-first history: The git log shows a `test:` commit for each of Parts 2–5 before that part's code commit
+- [x] A-022 Pattern consistency: New code follows the existing cobra-constructor, `internal/` logic and render patterns (Constitution VIII), with tests through the binary
+- [x] A-023 No unnecessary duplication: Validation reuses the existing placeholder and name helpers, and execution reuses `internal/proc` and `launch.Find`/`launch.Installed`
+- [x] A-024 Readability over cleverness: Validation and expansion are small named functions
+- [x] A-025 No god functions: No new function exceeds ~50 lines without clear reason
+- [x] A-026 No magic strings or numbers: The 2 s budget, check prefixes and grammar regexes are named constants
+- [x] A-027 Test-first history: The git log shows a `test:` commit for each of Parts 2–5 before that part's code commit
 
 ### Security
 
-- [ ] A-028 R11: The version probe runs argv directly with no shell, stdin `/dev/null`, in its own process group, and never prints environment values (Constitution VII)
-- [ ] A-029 R7: No fixture or committed file contains a real chat, settings file, hook config or screen capture (plan Rule 5)
+- [x] A-028 R11: The version probe runs argv directly with no shell, stdin `/dev/null`, in its own process group, and never prints environment values (Constitution VII)
+- [x] A-029 R7: No fixture or committed file contains a real chat, settings file, hook config or screen capture (plan Rule 5)
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `src/cmd/gig/doctor_test.go:917` — The stderr-only fixture and expected version check are already covered by `TestDoctor_VersionCheckFallsBackToStderr` at line 806.
+
+## Deferred Findings
+
+- should-fix — `src/cmd/gig/doctor_test.go:883` — The trailing-dot fixture pads with 65,534 spaces, so only `1.` fits and the version regex finds no token. Use 65,532 spaces to retain `1.2.` and exercise the check for a dot immediately after a matched token. The binary gave the required cap warning with that input.
+- should-fix — `docs/memory/cli/commands.md:170`, `docs/memory/resolution/agent-cli-definitions.md:11`, and `docs/memory/cli/json-envelope.md:65` — Hydrate owns the pending doctor wording, seven-CLI roster, and JSON contract updates. Recheck A-012 and A-014 after hydration.
 
 ## Assumptions
 
