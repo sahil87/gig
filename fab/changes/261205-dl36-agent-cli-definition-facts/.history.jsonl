@@ -1,0 +1,9 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-05T18:19:12Z"}
+{"args":"Execute step GA (Definition facts) of fab/plans/sahil/26-12-05-agent-cli-facts-from-hexokit.md","cmd":"fab-new","event":"command","ts":"2026-12-05T18:19:12Z"}
+{"delta":"+3.2","event":"confidence","score":3.2,"trigger":"calc-score","ts":"2026-12-05T18:23:03Z"}
+{"delta":"+0.0","event":"confidence","score":3.2,"trigger":"calc-score","ts":"2026-12-05T18:23:10Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-05T18:24:19Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-05T18:24:38Z"}
+{"action":"start","cli":"claude","effort":"high","event":"dispatch","kind":"fresh","model":"auto[1m]","run":"9f9477ec","rung":"pane","stage":"apply","ts":"2026-12-05T18:26:53Z"}
+{"action":"end","cli":"claude","duration_s":1441,"effort":"high","event":"dispatch","kind":"fresh","model":"auto[1m]","run":"9f9477ec","rung":"pane","stage":"apply","state":"done","ts":"2026-12-05T18:50:54Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-05T18:51:11Z"}
