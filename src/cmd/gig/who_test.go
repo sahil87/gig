@@ -30,6 +30,8 @@ type whoResult struct {
 		Native bool     `json:"native"`
 	} `json:"can"`
 	SkillPrefix string `json:"skill_prefix"`
+	Chat        string `json:"chat"`
+	StartPrompt string `json:"start_prompt"`
 }
 
 type whoSource struct {
