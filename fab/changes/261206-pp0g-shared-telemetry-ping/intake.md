@@ -104,13 +104,13 @@ No command's stdout, stderr or exit code changes, and no help text changes. Two 
 
 Written and committed before the wiring (Constitution IX): commit `cad2be0` holds the tests, and the four launch tests fail there; `d09b5cc` makes them pass.
 
-The sender's endpoint is compiled in, and `telemetrytest.Isolate` is the only way to move it, from Go test code in the same process. So the tests that need a collector run gig's root command (`newRootCmd`) inside the test process against a local `httptest` server:
+The sender's endpoint is compiled in. Tests that need a collector use `telemetrytest.Isolate` in a child copy of the test binary, then run gig against a local `httptest` server. The local endpoint and temporary `HOME` last for the child's whole life.
 
 - `TestTelemetry_RunPingsOncePerDay`: a release build (`v1.2.3`, the form `release.yml` stamps) pings once on `gig run`; a second run the same day sends nothing; the next day's first run sends again. Each ping carries tool `gig` and version `1.2.3`.
 - `TestTelemetry_DoNotTrackSendsNothing`: `DO_NOT_TRACK=1` sends nothing.
 - `TestTelemetry_DevelopmentBuildSendsNothing`: `dev`, a `git describe` version and an empty version send nothing.
 - `TestTelemetry_QuestionsNeverPing`: on a release build with a ping due, 24 invocations that answer a question (`who` in four forms, bare `gig`, `clis`, `models --cached`, `skills dirs`, `preset`, `role ls` and `role add`, `alias ls`, `hook ls` and `hook add`, `chat ls`, `events ls`, `doctor`, `skill`, `help-dump`, `--version`, `start --help`, `run --help`) and two launches that fail before the agent starts open no connection to the collector and leave no telemetry file. A `run` at the end then pings, which shows the rig would have sent.
-- `TestTelemetry_StartPingsOnceThenHandsOver`: `start fast`, `fast`, `quick` and bare `start` each ping once and then exec the agent, which keeps gig's PID; a second start the same day sends nothing. The exec would replace the test process, so each start runs in a child copy of the test binary (`TestTelemetryStartHelper`), which calls `telemetrytest.Isolate` and then runs the root command. `TestMain` skips building the gig binary when it is that child.
+- `TestTelemetry_StartPingsOnceThenHandsOver`: `start fast`, `fast`, `quick` and bare `start` each ping once and then exec the agent, which keeps gig's PID; a second start the same day sends nothing. The exec replaces the child process. `TestMain` skips building the gig binary when running the child helper (`TestTelemetryHelper`).
 - `TestTelemetry_StartIsNotHeldByASilentCollector`: against a collector that accepts the connection and never answers, the agent still starts, with gig's PID, in under 3 s (it takes about 0.3 s).
 
 Two tests run the built binary (Constitution VIII) for the cases where nothing may be sent. Each runs `run`, `start`, the shorthand and `who` in a temporary `HOME` where the notice was shown long ago, and checks that the output and exit code are the agent's own, that no telemetry file appears, and that nothing tried to connect:

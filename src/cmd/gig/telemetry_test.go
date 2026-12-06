@@ -1,11 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
-	"errors"
 	"flag"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -13,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,10 +24,10 @@ import (
 
 // The toolkit's usage ping, through gig's own wiring. gig pings only where it
 // launches an agent (start, run, the gig <role> shorthand) and never where it
-// answers a question (Constitution III). The sender's endpoint is compiled in
-// and telemetrytest.Isolate is the one way to move it, so the tests that need
-// a collector run gig's commands inside a Go test process; the tests on the
-// built binary cover the cases where nothing may be sent.
+// answers a question (Constitution III). Every case that can send runs gig in
+// a child copy of the test binary. Its local endpoint and temporary HOME stay
+// in place for the child's whole life, including if a sender outlives gig's
+// wait. The built-binary tests check that nothing tries to send.
 
 const (
 	// releaseBuild is stamped the way release.yml stamps a tag; the sender
@@ -43,13 +39,6 @@ const (
 	// read. It leaves room for process startup and scheduling around the
 	// 300 ms wait and is shorter than the sender's 5 s request timeout.
 	silentCollectorLimit = 3 * time.Second
-
-	// senderSettleLimit is how long a test waits for a sender it started to
-	// finish. In this process nothing stalls, so one finishes in milliseconds.
-	senderSettleLimit = 10 * time.Second
-
-	// senderPackage prefixes every function of the sender in a stack trace.
-	senderPackage = "github.com/sahil87/shll/src/telemetry."
 )
 
 // collector is a local stand-in for the telemetry endpoint. It counts and
@@ -137,105 +126,14 @@ func wantNoTelemetryFiles(t *testing.T, home, when string) {
 	}
 }
 
-// pingRig is everything a ping needs to be due, in this process: a release
-// version, a home where the notice was shown long ago, a local collector, and
-// a fake claude first on PATH for the shipped roles to start.
-type pingRig struct {
-	*fakeEnv
-	collector *collector
-	now       time.Time // the sender's clock
-}
-
-func newPingRig(t *testing.T, build string) *pingRig {
+// runTelemetryAgent checks the agent's output and exit code from `gig run`.
+func runTelemetryAgent(t *testing.T, f *fakeEnv, c *collector, o telemetryHelperOptions) {
 	t.Helper()
-	rig := &pingRig{fakeEnv: newFake(t), collector: newCollector(t, false), now: time.Now()}
-	telemetrytest.SetNow(t, func() time.Time { return rig.now })
-	rig.home = telemetrytest.Isolate(t, rig.collector.server.URL)
-	// Registered after Isolate, so it runs before Isolate hands back the real
-	// HOME and endpoint.
-	t.Cleanup(waitForSender)
-	rig.agent("claude")
-	t.Setenv("PATH", rig.bin+string(os.PathListSeparator)+"/usr/bin:/bin")
-	t.Setenv("GIG_FAKE_REC", rig.rec)
-	t.Setenv("NO_COLOR", "1")
-	t.Chdir(rig.dir)
-	stampVersion(t, build)
-	return rig
-}
-
-// waitForSender returns once no goroutine is inside gig's startPing or the
-// sender. gig stops waiting for a ping after 300 ms, but the sender it started
-// may still be running, and it reads HOME and the endpoint when it starts. A
-// test must not restore the real ones while a sender is alive: if one outlives
-// the limit, the process stops instead, so it can never reach the real
-// collector.
-func waitForSender() {
-	deadline := time.Now().Add(senderSettleLimit)
-	for senderRunning() {
-		if time.Now().After(deadline) {
-			fmt.Fprintln(os.Stderr, "a telemetry sender outlived its test; stopping before the real HOME and endpoint are restored")
-			os.Exit(1)
-		}
-		time.Sleep(time.Millisecond)
-	}
-}
-
-// senderRunning reports whether any goroutine's stack is in startPing or in
-// the sender.
-func senderRunning() bool {
-	stacks := make([]byte, 1<<16)
-	for {
-		n := runtime.Stack(stacks, true)
-		if n < len(stacks) {
-			stacks = stacks[:n]
-			break
-		}
-		stacks = make([]byte, 2*len(stacks))
-	}
-	return bytes.Contains(stacks, []byte("main.startPing")) || bytes.Contains(stacks, []byte(senderPackage))
-}
-
-// stampVersion sets the version the linker would have stamped.
-func stampVersion(t *testing.T, build string) {
-	t.Helper()
-	previous := version
-	version = build
-	t.Cleanup(func() { version = previous })
-}
-
-// gig runs the root command in this process, as main does, and returns what
-// it printed and the status main would exit with.
-func (rig *pingRig) gig(t *testing.T, args ...string) result {
-	t.Helper()
-	var stdout, stderr bytes.Buffer
-	root := newRootCmd(args)
-	root.SetIn(strings.NewReader(""))
-	root.SetOut(&stdout)
-	root.SetErr(&stderr)
-	exit := 0
-	_, err := root.ExecuteC()
-	waitForSender() // the ping's outcome is final before the test reads it or moves the clock
-	if err != nil {
-		var status *exitCodeError
-		if !errors.As(err, &status) {
-			t.Fatalf("gig %v: %v", args, err)
-		}
-		exit = status.code
-	}
-	return result{stdout.String(), stderr.String(), exit}
-}
-
-// runAgent runs `gig run fast <prompt>` and checks the agent's output and exit
-// code came through unchanged.
-func (rig *pingRig) runAgent(t *testing.T) {
-	t.Helper()
-	if err := os.RemoveAll(filepath.Join(rig.rec, "argv")); err != nil {
-		t.Fatal(err)
-	}
-	if r := rig.gig(t, "run", "fast", "summarise"); r.exit != 0 || r.stdout != "out" || r.stderr != "err" {
+	r := startTelemetryHelper(t, f, c, o, "run", "fast", "summarise").wait()
+	if r.exit != 0 || r.stdout != "out" || r.stderr != "err" {
 		t.Fatalf("gig run fast = %+v, want the agent's own output and exit 0", r)
 	}
-	if !rig.ran() {
+	if !f.ran() {
 		t.Fatal("gig run fast did not run the agent")
 	}
 }
@@ -243,24 +141,29 @@ func (rig *pingRig) runAgent(t *testing.T) {
 // A release build pings once on the first run of a UTC day: the second run
 // that day sends nothing, and the next day's first run sends again.
 func TestTelemetry_RunPingsOncePerDay(t *testing.T) {
-	rig := newPingRig(t, releaseBuild)
-	rig.runAgent(t)
-	rig.collector.wantPings(t, 1, "first run of the day")
-	rig.runAgent(t)
-	rig.collector.wantPings(t, 1, "second run the same day")
-	rig.now = rig.now.Add(24 * time.Hour)
-	rig.runAgent(t)
-	rig.collector.wantPings(t, 2, "first run of the next day")
-	rig.runAgent(t)
-	rig.collector.wantPings(t, 2, "second run of the next day")
+	f := newFake(t)
+	f.agent("claude")
+	c := newCollector(t, false)
+	o := telemetryHelperOptions{now: time.Now().UTC(), build: releaseBuild}
+	runTelemetryAgent(t, f, c, o)
+	c.wantPings(t, 1, "first run of the day")
+	runTelemetryAgent(t, f, c, o)
+	c.wantPings(t, 1, "second run the same day")
+	o.now = o.now.Add(24 * time.Hour)
+	runTelemetryAgent(t, f, c, o)
+	c.wantPings(t, 2, "first run of the next day")
+	runTelemetryAgent(t, f, c, o)
+	c.wantPings(t, 2, "second run of the next day")
 }
 
 // DO_NOT_TRACK=1 turns the ping off for a build that would otherwise send.
 func TestTelemetry_DoNotTrackSendsNothing(t *testing.T) {
-	rig := newPingRig(t, releaseBuild)
-	t.Setenv("DO_NOT_TRACK", "1")
-	rig.runAgent(t)
-	rig.collector.wantUntouched(t, rig.home, "run with DO_NOT_TRACK=1")
+	f := newFake(t)
+	f.agent("claude")
+	c := newCollector(t, false)
+	o := telemetryHelperOptions{now: time.Now().UTC(), build: releaseBuild, doNotTrack: true}
+	runTelemetryAgent(t, f, c, o)
+	c.wantUntouched(t, f.home, "run with DO_NOT_TRACK=1")
 }
 
 // A build whose version is not x.y.z never sends: an unstamped build, and
@@ -268,9 +171,12 @@ func TestTelemetry_DoNotTrackSendsNothing(t *testing.T) {
 func TestTelemetry_DevelopmentBuildSendsNothing(t *testing.T) {
 	for _, build := range []string{"dev", "v0.2.0-7-g367c086", ""} {
 		t.Run(build, func(t *testing.T) {
-			rig := newPingRig(t, build)
-			rig.runAgent(t)
-			rig.collector.wantUntouched(t, rig.home, "run on build "+strconv.Quote(build))
+			f := newFake(t)
+			f.agent("claude")
+			c := newCollector(t, false)
+			o := telemetryHelperOptions{now: time.Now().UTC(), build: build}
+			runTelemetryAgent(t, f, c, o)
+			c.wantUntouched(t, f.home, "run on build "+strconv.Quote(build))
 		})
 	}
 }
@@ -279,7 +185,10 @@ func TestTelemetry_DevelopmentBuildSendsNothing(t *testing.T) {
 // open a connection, on a release build with a ping due. The run at the end
 // shows the rig would have sent.
 func TestTelemetry_QuestionsNeverPing(t *testing.T) {
-	rig := newPingRig(t, releaseBuild)
+	f := newFake(t)
+	f.agent("claude")
+	c := newCollector(t, false)
+	o := telemetryHelperOptions{now: time.Now().UTC(), build: releaseBuild}
 	for _, args := range [][]string{
 		{"who"},
 		{"who", "fast"},
@@ -307,10 +216,10 @@ func TestTelemetry_QuestionsNeverPing(t *testing.T) {
 		{"run", "--help"},
 	} {
 		name := "gig " + strings.Join(args, " ")
-		if r := rig.gig(t, args...); r.exit == 2 {
+		if r := startTelemetryHelper(t, f, c, o, args...).wait(); r.exit == 2 {
 			t.Errorf("%s: usage error %q, want the command to run", name, r.stderr)
 		}
-		rig.collector.wantUntouched(t, rig.home, name)
+		c.wantUntouched(t, f.home, name)
 	}
 	// A launch that fails before the agent starts is not a use either.
 	for _, args := range [][]string{
@@ -318,35 +227,30 @@ func TestTelemetry_QuestionsNeverPing(t *testing.T) {
 		{"start", "fast", "--cli", "codex"}, // codex is not on PATH
 	} {
 		name := "gig " + strings.Join(args, " ")
-		root := newRootCmd(args)
-		root.SetIn(strings.NewReader(""))
-		root.SetOut(io.Discard)
-		root.SetErr(io.Discard)
-		_, err := root.ExecuteC()
-		waitForSender()
-		if err == nil {
-			t.Errorf("%s succeeded, want it to fail before the agent starts", name)
+		if r := startTelemetryHelper(t, f, c, o, args...).wait(); r.exit != 1 {
+			t.Errorf("%s: exit %d, stderr %q, want a launch failure (exit 1)", name, r.exit, r.stderr)
 		}
-		rig.collector.wantUntouched(t, rig.home, name)
+		f.wantNotRun()
+		c.wantUntouched(t, f.home, name)
 	}
-	rig.runAgent(t)
-	rig.collector.wantPings(t, 1, "the first launch after the questions")
+	runTelemetryAgent(t, f, c, o)
+	c.wantPings(t, 1, "the first launch after the questions")
 }
 
-// Run launch tests in a child copy of this test binary when an exec could
-// replace the test process or a stalled read could block it.
 const (
-	helperEndpointEnv = "GIG_TELEMETRY_HELPER_ENDPOINT"
-	helperHomeEnv     = "GIG_TELEMETRY_HELPER_HOME"
-	helperNowEnv      = "GIG_TELEMETRY_HELPER_NOW"
+	helperEndpointEnv   = "GIG_TELEMETRY_HELPER_ENDPOINT"
+	helperHomeEnv       = "GIG_TELEMETRY_HELPER_HOME"
+	helperNowEnv        = "GIG_TELEMETRY_HELPER_NOW"
+	helperBuildEnv      = "GIG_TELEMETRY_HELPER_BUILD"
+	helperDoNotTrackEnv = "GIG_TELEMETRY_HELPER_DO_NOT_TRACK"
 )
 
-// TestTelemetryStartHelper is the child process. It runs gig with the
-// arguments after "--" and the sender's clock set by the parent.
-func TestTelemetryStartHelper(t *testing.T) {
+// TestTelemetryHelper runs gig in the child with the arguments after "--"
+// and the sender settings supplied by the parent.
+func TestTelemetryHelper(t *testing.T) {
 	endpoint := os.Getenv(helperEndpointEnv)
 	if endpoint == "" {
-		t.Skip("runs only as the child process of the telemetry launch tests")
+		t.Skip("runs only as the child process of the telemetry tests")
 	}
 	now, err := time.Parse(time.RFC3339Nano, os.Getenv(helperNowEnv))
 	if err != nil {
@@ -356,38 +260,54 @@ func TestTelemetryStartHelper(t *testing.T) {
 	telemetrytest.Isolate(t, endpoint)
 	// One home for every run of a test, so the day's marker carries over.
 	t.Setenv("HOME", os.Getenv(helperHomeEnv))
+	if os.Getenv(helperDoNotTrackEnv) == "true" {
+		t.Setenv("DO_NOT_TRACK", "1")
+	}
 	if err := telemetry.MarkNoticeShown(now.Add(-2 * telemetry.NoticeGrace)); err != nil {
 		t.Fatal(err)
 	}
-	version = releaseBuild
-	args := flag.Args()
-	os.Args = append([]string{os.Args[0]}, args...)
-	main()
-	if len(args) > 0 && args[0] == "run" {
+	version = os.Getenv(helperBuildEnv)
+	os.Args = append([]string{os.Args[0]}, flag.Args()...)
+	// Keep isolation in force until exit, even if gig panics. A sender can
+	// still be running when gig stops waiting, so skip the testing cleanups.
+	go func() {
+		main()
 		os.Exit(0)
-	}
-	t.Fatalf("gig %v returned instead of handing over to the agent", args)
+	}()
+	select {}
 }
 
-// startHelper starts gig in the helper process against c.
-func startHelper(t *testing.T, f *fakeEnv, c *collector, now time.Time, agentExit int, args ...string) *proc {
+type telemetryHelperOptions struct {
+	now        time.Time
+	build      string
+	doNotTrack bool
+	agentExit  int
+}
+
+// startTelemetryHelper starts gig in the helper process against c.
+func startTelemetryHelper(t *testing.T, f *fakeEnv, c *collector, o telemetryHelperOptions, args ...string) *proc {
 	t.Helper()
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.RemoveAll(filepath.Join(f.rec, "argv")); err != nil {
-		t.Fatal(err)
+	for _, file := range []string{"argv", "pid"} {
+		if err := os.RemoveAll(filepath.Join(f.rec, file)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	o := f.opts(
+	child := f.opts(
 		helperEndpointEnv+"="+c.server.URL,
 		helperHomeEnv+"="+f.home,
-		helperNowEnv+"="+now.Format(time.RFC3339Nano),
-		"GIG_FAKE_EXIT="+strconv.Itoa(agentExit),
+		helperNowEnv+"="+o.now.Format(time.RFC3339Nano),
+		helperBuildEnv+"="+o.build,
+		helperDoNotTrackEnv+"="+strconv.FormatBool(o.doNotTrack),
+		"GIG_FAKE_EXIT="+strconv.Itoa(o.agentExit),
+		"GODEBUG="+os.Getenv("GODEBUG"),
+		"PATH="+f.bin+string(os.PathListSeparator)+"/usr/bin:/bin",
 		"TMPDIR="+t.TempDir(), // the helper's own temporary home, removed with this test
 	)
-	o.path = f.bin
-	return startBinaryEnv(t, o, self, append([]string{"-test.run=^TestTelemetryStartHelper$", "--"}, args...)...)
+	return startBinaryEnv(t, child, self, append([]string{"-test.run=^TestTelemetryHelper$", "--"}, args...)...)
 }
 
 // start, the gig <role> shorthand and an alias all ping once before the agent
@@ -398,9 +318,9 @@ func TestTelemetry_StartPingsOnceThenHandsOver(t *testing.T) {
 			f := newFake(t)
 			f.agent("claude")
 			c := newCollector(t, false)
-			now := time.Now().UTC()
+			o := telemetryHelperOptions{now: time.Now().UTC(), build: releaseBuild}
 			for _, when := range []string{"first start of the day", "second start the same day"} {
-				p := startHelper(t, f, c, now, 0, args...)
+				p := startTelemetryHelper(t, f, c, o, args...)
 				pid := p.pid()
 				if r := p.wait(); r.exit != 0 {
 					t.Fatalf("%s: exit %d, stderr %q", when, r.exit, r.stderr)
@@ -421,7 +341,8 @@ func TestTelemetry_StartIsNotHeldByASilentCollector(t *testing.T) {
 	f.agent("claude")
 	c := newCollector(t, true)
 	began := time.Now()
-	p := startHelper(t, f, c, began.UTC(), 0, "start", "fast")
+	o := telemetryHelperOptions{now: began.UTC(), build: releaseBuild}
+	p := startTelemetryHelper(t, f, c, o, "start", "fast")
 	pid := p.pid()
 	r := p.wait()
 	elapsed := time.Since(began)
@@ -456,7 +377,8 @@ func TestTelemetry_LaunchIsNotHeldByAStalledRead(t *testing.T) {
 
 			const agentExit = 37
 			began := time.Now()
-			p := startHelper(t, f, c, began.UTC(), agentExit, args...)
+			o := telemetryHelperOptions{now: began.UTC(), build: releaseBuild, agentExit: agentExit}
+			p := startTelemetryHelper(t, f, c, o, args...)
 			timer := time.AfterFunc(time.Until(began.Add(silentCollectorLimit)), func() {
 				_ = p.cmd.Process.Kill()
 			})

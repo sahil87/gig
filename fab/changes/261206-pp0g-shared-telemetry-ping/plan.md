@@ -65,7 +65,7 @@ The constitution moves to 1.6.0. It gains Additional Constraints § Usage Teleme
 
 ## Tasks
 
-- [x] Adopted: implementation authored outside the pipeline (see branch `261206-pp0g-shared-telemetry-ping`, formerly `telemetry-ping`). <!-- rework: review cycle 1 — the sender's Start reads its files before returning, so a stalled read can hold a launch; bound the whole ping on the launch path -->
+- [x] Adopted: implementation authored outside the pipeline (see branch `261206-pp0g-shared-telemetry-ping`, formerly `telemetry-ping`). <!-- rework: review cycle 1 — the sender's Start reads its files before returning, so a stalled read can hold a launch; bound the whole ping on the launch path --> <!-- rework: review cycle 2 — the tests' stack-scan guard for a live sender fails under GODEBUG=tracebackancestors and misses gig's own goroutine; run every case that can send in a child process whose local endpoint is never restored -->
 
 ## Acceptance
 
