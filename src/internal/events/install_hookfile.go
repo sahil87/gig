@@ -191,3 +191,5 @@ func (hookFile) Current(def *clis.Definition, tool string, argv []string) (bool,
 	}
 	return body == hookFileBody(BuildEntries(def, tool, argv)), nil
 }
+
+func init() { registerInstaller(clis.InstallerHookFile, func() installer { return hookFile{} }) }

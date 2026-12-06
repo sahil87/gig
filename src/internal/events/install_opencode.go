@@ -269,3 +269,5 @@ func (openCodePlugin) Current(def *clis.Definition, tool string, argv []string) 
 	}
 	return body == openCodePluginBody(def, tool, argv), nil
 }
+
+func init() { registerInstaller(clis.InstallerOpenCodePlugin, func() installer { return openCodePlugin{} }) }

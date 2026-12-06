@@ -313,3 +313,5 @@ func sameEntries(a, b []Entry) bool {
 	sort.Strings(bs)
 	return strings.Join(as, "\x01") == strings.Join(bs, "\x01")
 }
+
+func init() { registerInstaller(clis.InstallerNestedJSON, func() installer { return nestedJSON{} }) }

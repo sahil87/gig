@@ -155,3 +155,5 @@ func presentNamedEntries(val *jnode) []Entry {
 	}
 	return out
 }
+
+func init() { registerInstaller(clis.InstallerNamedJSON, func() installer { return namedJSON{} }) }

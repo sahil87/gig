@@ -220,3 +220,5 @@ func upsertMarkerBlock(content, begin, end, block string) (string, error) {
 	}
 	return strings.Join(append(lines, blockLines...), "\n"), nil
 }
+
+func init() { registerInstaller(clis.InstallerTOMLBlock, func() installer { return tomlBlock{} }) }
