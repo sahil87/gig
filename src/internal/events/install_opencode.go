@@ -25,6 +25,17 @@ func openCodePath(def *clis.Definition, tool string) (string, error) {
 	return filepath.Join(dir, "gig-"+tool+".js"), nil
 }
 
+// openCodeConfiguredPath is the plugin path under the CONFIGURED directory
+// (before symlink resolution). Only this directory may be pruned after a
+// removal, so a symlink pointing at it is never left dangling.
+func openCodeConfiguredPath(def *clis.Definition, tool string) (string, error) {
+	dir, err := EventPath(def)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "gig-"+tool+".js"), nil
+}
+
 // jsStrings renders argv as a JavaScript array literal.
 func jsStrings(argv []string) string {
 	parts := make([]string, len(argv))
@@ -207,8 +218,12 @@ func (openCodePlugin) Remove(def *clis.Definition, tool string, dryRun bool) (Re
 	if err != nil {
 		return RemoveResult{Path: path}, err
 	}
+	pruneAt, err := openCodeConfiguredPath(def, tool)
+	if err != nil {
+		return RemoveResult{Path: path}, err
+	}
 	removed := 0
-	changed, err := withConfig(path, dryRun, 0o644, func(cur []byte, exists bool) ([]byte, error) {
+	changed, err := withConfigAt(path, pruneAt, dryRun, 0o644, func(cur []byte, exists bool) ([]byte, error) {
 		if !exists {
 			return nil, nil
 		}
@@ -227,7 +242,9 @@ func (openCodePlugin) Remove(def *clis.Definition, tool string, dryRun bool) (Re
 func (openCodePlugin) Present(def *clis.Definition) (Snapshot, error) {
 	dir, err := resolvedEventDir(def)
 	if err != nil {
-		return Snapshot{}, err
+		// A directory that cannot be resolved is a file-level problem for this
+		// CLI only, so status and doctor keep reporting every other CLI.
+		return problemSnapshot(def, err), nil
 	}
 	snap := Snapshot{Path: dir, Found: false, Bodies: map[string]string{}, Problems: map[string]string{}}
 	entries, found, problem := hookDirEntries(dir)

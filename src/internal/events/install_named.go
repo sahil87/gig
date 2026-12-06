@@ -140,6 +140,8 @@ func (namedJSON) Present(def *clis.Definition) (Snapshot, error) {
 	root, body, exists, err := readSettings(path)
 	snap := Snapshot{Path: path, Found: exists, Entries: map[string][]Entry{}, Problems: map[string]string{}}
 	if err != nil {
+		// Found reports existence independent of reading.
+		snap.Found = configExists(path)
 		snap.Problems[problemAll] = err.Error()
 		return snap, nil
 	}

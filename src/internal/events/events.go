@@ -113,6 +113,15 @@ type Snapshot struct {
 	Problems map[string]string  // "" (the whole config) or tool -> problem
 }
 
+// problemSnapshot reports a config that could not even be located (a directory
+// that does not resolve, say) as a file-level problem for that CLI. Status and
+// doctor then report the problem as this CLI's row and keep reporting every
+// other CLI, instead of aborting the whole snapshot.
+func problemSnapshot(def *clis.Definition, err error) Snapshot {
+	path, _ := EventPath(def)
+	return Snapshot{Path: path, Problems: map[string]string{problemAll: err.Error()}}
+}
+
 // installer writes one CLI's hook configuration in its native format.
 type installer interface {
 	// Install writes the desired entries for tool, or returns the planned

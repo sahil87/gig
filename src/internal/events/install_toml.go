@@ -214,17 +214,23 @@ func scanTOMLStrings(line string, state int) (int, error) {
 				i++
 			}
 		case tomlMultilineBasic:
-			close := findTOMLQuote(line, i, `"""`, true)
-			if close < 0 {
+			end, closed, err := findTOMLMultilineClose(line, i, '"', true)
+			if err != nil {
+				return tomlNoString, err
+			}
+			if !closed {
 				return tomlMultilineBasic, nil
 			}
-			state, i = tomlNoString, close+3
+			state, i = tomlNoString, end
 		case tomlMultilineLiteral:
-			close := findTOMLQuote(line, i, "'''", false)
-			if close < 0 {
+			end, closed, err := findTOMLMultilineClose(line, i, '\'', false)
+			if err != nil {
+				return tomlNoString, err
+			}
+			if !closed {
 				return tomlMultilineLiteral, nil
 			}
-			state, i = tomlNoString, close+3
+			state, i = tomlNoString, end
 		}
 	}
 	return state, nil
@@ -243,6 +249,40 @@ func findTOMLQuote(line string, start int, delim string, escapes bool) int {
 		}
 	}
 	return -1
+}
+
+// findTOMLMultilineClose scans one line for the close of a multiline string,
+// from start. Per the TOML 1.0 spec the string's content may end with one or two
+// delimiter characters, so the closing run is three, four or five quotes: the
+// last three are the delimiter and the first one or two are content. A run of
+// six or more cannot close a valid string, so the file is refused rather than
+// guessed at. end is the index just past the closing run; closed reports whether
+// the string closed on this line. A backslash escapes the next byte in a basic
+// string.
+func findTOMLMultilineClose(line string, start int, quote byte, escapes bool) (end int, closed bool, err error) {
+	for i := start; i < len(line); {
+		if escapes && line[i] == '\\' {
+			i += 2
+			continue
+		}
+		if line[i] != quote {
+			i++
+			continue
+		}
+		j := i
+		for j < len(line) && line[j] == quote {
+			j++
+		}
+		switch run := j - i; {
+		case run >= 6:
+			return 0, false, fmt.Errorf("a TOML multiline string closes with %d quotes; at most five may close it — refusing the file", run)
+		case run >= 3:
+			return j, true, nil
+		default:
+			i = j // one or two quotes are string content
+		}
+	}
+	return 0, false, nil
 }
 
 // markerTool splits one marker line into its tool name, accepting it only when
@@ -336,6 +376,8 @@ func (tomlBlock) Present(def *clis.Definition) (Snapshot, error) {
 	content, exists, err := readConfig(path)
 	snap := Snapshot{Path: path, Found: exists, Problems: map[string]string{}}
 	if err != nil {
+		// Found reports existence independent of reading.
+		snap.Found = configExists(path)
 		snap.Problems[problemAll] = err.Error()
 		return snap, nil
 	}

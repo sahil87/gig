@@ -50,6 +50,22 @@ func readConfig(path string) (body string, exists bool, err error) {
 	return string(data), true, nil
 }
 
+// configExists reports whether the config a path names exists, independent of
+// whether gig can read it: a file past the read cap, or one it may not open, is
+// still found. The path is resolved first so a dotfiles symlink is judged by its
+// target (a dangling link names a config that does not exist yet).
+func configExists(path string) bool {
+	target, err := resolveWritePath(path)
+	if err != nil {
+		// A chain that cannot be resolved still names something at the path
+		// itself; fall back to the path as given rather than reporting a file
+		// that is there as missing.
+		target = path
+	}
+	_, statErr := os.Lstat(target)
+	return statErr == nil
+}
+
 // maxSymlinkHops bounds symlink resolution; a chain this long is refused rather
 // than guessed at.
 const maxSymlinkHops = 16
@@ -103,6 +119,15 @@ func resolvePath(path string) (string, error) {
 			return resolved, nil
 		}
 		if info.Mode()&os.ModeSymlink == 0 {
+			// Every intermediate component must be a directory. The kernel
+			// refuses `file/..`, `file/sub` and `file/.` with ENOTDIR, while a
+			// lexical collapse would name another, possibly existing file; the
+			// read and the write must never address two different targets. A
+			// regular file (or other non-directory) followed by more components
+			// is therefore a refusal. The final component is the config itself.
+			if i+1 < len(comps) && !info.IsDir() {
+				return "", fmt.Errorf("%s: %q is not a directory but is followed by more path components; refusing the path", path, c)
+			}
 			resolved = next
 			continue
 		}
@@ -222,14 +247,16 @@ func atomicWrite(path string, data []byte, mode os.FileMode) error {
 	return nil
 }
 
-// pruneParent removes dir when it is a real, empty directory. A symlinked
+// pruneParent removes the parent directory of the CONFIGURED path (not the
+// resolved one) when that directory is a real, empty directory. A symlinked
 // directory (or anything that is not a plain directory) is never unlinked:
+// pruning a symlink's target would leave the person's link dangling, and
 // os.Remove on a symlink-to-directory succeeds even when the target holds the
 // person's files, which would make them unreachable.
 func pruneParent(path string) {
 	dir := filepath.Dir(path)
 	info, err := os.Lstat(dir)
-	if err != nil || !info.IsDir() {
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return
 	}
 	_ = os.Remove(dir)
@@ -260,7 +287,9 @@ func hookDirEntries(dir string) (entries []os.DirEntry, found bool, problem stri
 // removeRegularFile removes the regular file at path. A symlink at path is
 // never unlinked: when path is a symlink the resolved target is removed instead,
 // and only when the caller has already established that the file's content is
-// gig's (ownership is checked on the content read through the link).
+// gig's (ownership is checked on the content read through the link). Pruning a
+// now-empty parent is the caller's decision (see withConfigAt), because the
+// directory to prune is the configured one, not the resolved target's.
 func removeRegularFile(path string) error {
 	target, err := resolveWritePath(path)
 	if err != nil {
@@ -273,15 +302,7 @@ func removeRegularFile(path string) error {
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("%s is not a regular file; refusing to remove it", target)
 	}
-	if err := os.Remove(target); err != nil {
-		return err
-	}
-	// A symlink the person placed at gig's own file name is theirs: leave it.
-	if target != path {
-		return nil
-	}
-	pruneParent(path)
-	return nil
+	return os.Remove(target)
 }
 
 // configIdentity is the filesystem identity of a config path: the real path of
@@ -357,6 +378,16 @@ func withConfigLock(path string, fn func() error) error {
 // whether the resulting file differs from what was there (a dry-run reports the
 // change it would make).
 func withConfig(path string, dryRun bool, defaultMode os.FileMode, edit func(cur []byte, exists bool) (next []byte, err error)) (changed bool, err error) {
+	return withConfigAt(path, "", dryRun, defaultMode, edit)
+}
+
+// withConfigAt is withConfig with pruneAt naming the CONFIGURED file path whose
+// parent may be pruned when the edit removes the file. Whole-file installers
+// build their file path from the physically resolved directory; pruning that
+// resolved directory would remove a symlink's target and leave the person's
+// configured link dangling, so they pass the configured path instead and the
+// prune only ever touches a real, empty, configured directory.
+func withConfigAt(path, pruneAt string, dryRun bool, defaultMode os.FileMode, edit func(cur []byte, exists bool) (next []byte, err error)) (changed bool, err error) {
 	run := func() error {
 		// Resolve the path once, then read and write that same physical target:
 		// the kernel's read through a symlink (or a `..`) and gig's write must
@@ -387,7 +418,17 @@ func withConfig(path string, dryRun bool, defaultMode os.FileMode, edit func(cur
 			if dryRun {
 				return nil
 			}
-			return removeRegularFile(path)
+			if err := removeRegularFile(path); err != nil {
+				return err
+			}
+			// A symlink the person placed at gig's own file name is theirs:
+			// leave it and its directory alone. Otherwise prune the CONFIGURED
+			// directory, never the resolved target, so a symlinked directory is
+			// never unlinked and the person's link never dangles.
+			if target == path && pruneAt != "" {
+				pruneParent(pruneAt)
+			}
+			return nil
 		}
 		// An unchanged result is a no-op: bytes equal to the original, and a
 		// missing file that stays missing (an empty body) is never created.

@@ -23,6 +23,17 @@ func hookFilePath(def *clis.Definition, tool string) (string, error) {
 	return filepath.Join(dir, "gig-"+tool+".json"), nil
 }
 
+// hookFileConfiguredPath is the file path under the CONFIGURED directory (before
+// symlink resolution). Only this directory may be pruned after a removal, so a
+// symlink pointing at it is never left dangling.
+func hookFileConfiguredPath(def *clis.Definition, tool string) (string, error) {
+	dir, err := EventPath(def)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "gig-"+tool+".json"), nil
+}
+
 // hookFileCommandFields are the command-bearing fields a Copilot hook entry may
 // carry: gig writes only `command`, but the CLI lets the person override it per
 // platform. Every one that is present must carry gig's mark, or the entry is not
@@ -130,8 +141,12 @@ func (hookFile) Remove(def *clis.Definition, tool string, dryRun bool) (RemoveRe
 	if err != nil {
 		return RemoveResult{Path: path}, err
 	}
+	pruneAt, err := hookFileConfiguredPath(def, tool)
+	if err != nil {
+		return RemoveResult{Path: path}, err
+	}
 	removed := 0
-	changed, err := withConfig(path, dryRun, 0o600, func(cur []byte, exists bool) ([]byte, error) {
+	changed, err := withConfigAt(path, pruneAt, dryRun, 0o600, func(cur []byte, exists bool) ([]byte, error) {
 		if !exists {
 			return nil, nil
 		}
@@ -150,7 +165,10 @@ func (hookFile) Remove(def *clis.Definition, tool string, dryRun bool) (RemoveRe
 func (hookFile) Present(def *clis.Definition) (Snapshot, error) {
 	dir, err := resolvedEventDir(def)
 	if err != nil {
-		return Snapshot{}, err
+		// A directory that cannot be resolved (a loop, a permission, a
+		// non-directory) is a file-level problem for this CLI only, so the
+		// status snapshot and doctor keep reporting every other CLI.
+		return problemSnapshot(def, err), nil
 	}
 	snap := Snapshot{Path: dir, Found: false, Bodies: map[string]string{}, Problems: map[string]string{}}
 	entries, found, problem := hookDirEntries(dir)
