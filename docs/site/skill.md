@@ -110,7 +110,7 @@ Exit 0 if any CLI answered (always with `--cached` for known CLIs), else 1. `who
 - `gig models --json` puts an array of `{cli, discovery, from: discovered|cache|
   stale-cache|definition, fetched_at?, models: [{id, label, efforts, default,
   source: tool|alias|definition}]}` in `result`. Preset, role, hook and models envelopes omit `sources`.
-- `warnings` is an array and typically also goes to stderr as `warning: …`. Doctor reports warnings in its checks. `events ls` rows are `{cli, installed, installer, path, found, moments, tools, note}`; `status` rows `{cli, tool, path, present, current, runnable, detail}`; `install`/`rm` give `{by, dry_run, record, clis: [{cli, action, entries?, error?}]}`.
+- `warnings` is an array and typically also goes to stderr as `warning: …`. Doctor reports warnings in its checks. `events ls` rows are `{cli, installed, installer, path, found, moments, tools, note, detail?}`; `status` rows `{cli, tool, path, present, current, runnable, detail}`; `install`/`rm` give `{by, argv?, dry_run, record, record_error?, clis: [{cli, action, entries?, error?}]}`.
 - Without `--json`, commands print aligned text. A write prints one line.
 
 ## Errors and exit codes

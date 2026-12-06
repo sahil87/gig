@@ -84,7 +84,7 @@ Exit codes: 0 success, 1 unknown CLI or no $HOME, 2 usage error.`,
 					}
 				}
 			}
-			rows, err := events.ListRows(list, launch.Installed)
+			rows, err := events.ListRows(defs.List(), list, launch.Installed)
 			if err != nil {
 				return err
 			}
@@ -218,7 +218,7 @@ no events, 2 usage error.`,
 			}
 			printWarnings(cmd, defs.Warnings)
 			targets, skipped := resolveTargets(defs, clisIn, true)
-			outcome := events.Install(events.InstallOptions{Root: root, By: by, Argv: argv, CLIs: targets, DryRun: dryRun})
+			outcome := events.Install(events.InstallOptions{Root: root, By: by, Argv: argv, All: defs.List(), CLIs: targets, DryRun: dryRun, Explicit: len(clisIn) > 0})
 			actions := append(outcome.CLIs, skipped...)
 			if asJSON {
 				result := installEnvelope{By: by, Argv: argv, DryRun: dryRun, Record: outcome.Record, RecordErr: outcome.RecordErr, CLIs: actions}
@@ -280,20 +280,21 @@ Exit codes: 0 success, 1 a target was refused, 2 usage error.`,
 				return err
 			}
 			printWarnings(cmd, defs.Warnings)
-			targets, _ := resolveTargets(defs, clisIn, false)
-			outcome := events.Remove(events.RemoveOptions{Root: root, By: by, CLIs: targets, DryRun: dryRun, Explicit: len(clisIn) > 0})
+			targets, skipped := resolveTargets(defs, clisIn, false)
+			outcome := events.Remove(events.RemoveOptions{Root: root, By: by, All: defs.List(), CLIs: targets, DryRun: dryRun, Explicit: len(clisIn) > 0})
+			actions := append(outcome.CLIs, skipped...)
 			if asJSON {
-				result := removeEnvelope{By: by, DryRun: dryRun, Record: outcome.Record, RecordRemoved: outcome.RecordRemoved, RecordError: outcome.RecordErr, CLIs: outcome.CLIs}
+				result := removeEnvelope{By: by, DryRun: dryRun, Record: outcome.Record, RecordRemoved: outcome.RecordRemoved, RecordError: outcome.RecordErr, CLIs: actions}
 				if err := writeEnvelope(cmd, result, nil, defs.Warnings); err != nil {
 					return err
 				}
 			} else {
-				printRemoveText(cmd, outcome.CLIs)
+				printRemoveText(cmd, actions)
 				if outcome.RecordErr != "" {
 					fmt.Fprintf(cmd.ErrOrStderr(), "events: cannot remove the registration %s: %s\n", outcome.Record, outcome.RecordErr)
 				}
 			}
-			if outcome.Failed || anyFailedAction(outcome.CLIs) {
+			if outcome.Failed || anyFailedAction(actions) {
 				return &exitCodeError{toolkit.ExitGeneralError}
 			}
 			return nil

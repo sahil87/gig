@@ -1,17 +1,21 @@
 package events
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"github.com/sahil87/gig/internal/config"
 )
 
-// readConfig reads a tool's config file safely: a missing file is empty, and a
-// non-regular file (FIFO, directory, device) is refused without blocking. The
-// read is capped at MaxConfigSize.
+// readConfig reads a tool's config file safely: a missing file is empty (a
+// symlink whose target does not exist yet is missing too), and a non-regular
+// file (FIFO, directory, device) is refused without blocking. The read is
+// capped at MaxConfigSize.
 func readConfig(path string) (body string, exists bool, err error) {
 	if _, statErr := os.Lstat(path); statErr != nil {
 		if errors.Is(statErr, os.ErrNotExist) {
@@ -21,6 +25,9 @@ func readConfig(path string) (body string, exists bool, err error) {
 	}
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", false, nil
+		}
 		return "", false, err
 	}
 	defer f.Close()
@@ -69,13 +76,22 @@ func resolveWritePath(path string) (string, error) {
 	return "", fmt.Errorf("%s resolves through more than %d symlinks; refusing to write through the chain", path, maxSymlinkHops)
 }
 
-// writeConfigFile replaces path atomically, writing through a symlink and
-// preserving an existing file's mode; a new file gets defaultMode. The result
-// is refused when it would exceed the read cap: a config gig cannot read back
-// is one gig cannot inspect or uninstall.
-func writeConfigFile(path string, data []byte, defaultMode os.FileMode) error {
+// refuseOversize rejects an edit whose result gig could not read back: a config
+// past the read cap is one gig cannot inspect or uninstall its own hooks from.
+// It applies to dry-runs as well, so a preview never promises a write the real
+// install would refuse.
+func refuseOversize(path string, data []byte) error {
 	if len(data) > MaxConfigSize {
 		return fmt.Errorf("writing %s would make it larger than %d bytes; refusing", path, MaxConfigSize)
+	}
+	return nil
+}
+
+// writeConfigFile replaces path atomically, writing through a symlink and
+// preserving an existing file's mode; a new file gets defaultMode.
+func writeConfigFile(path string, data []byte, defaultMode os.FileMode) error {
+	if err := refuseOversize(path, data); err != nil {
+		return err
 	}
 	target, err := resolveWritePath(path)
 	if err != nil {
@@ -165,31 +181,48 @@ func removeRegularFile(path string) error {
 	return nil
 }
 
-// lockName is the advisory lock file gig keeps beside a config it edits. It is
-// hidden and carries no extension the CLIs' loaders pick up.
-const lockName = ".gig-events.lock"
-
-// withConfigLock serializes gig's own read–modify–write cycles on the config
-// file at path (or in the directory holding it) with an exclusive flock, so two
-// concurrent gig processes cannot read the same snapshot and let the later
-// rename discard the other's entries. The CLI itself is outside the lock: a
-// CLI rewriting its own settings while gig holds the lock can still race, which
-// is why every write is atomic and ownership-checked on content.
-func withConfigLock(path string, fn func() error) error {
-	dir := filepath.Dir(path)
-	// A directory that does not exist yet has nothing to lock; the writer
-	// creates it. This also keeps --dry-run from creating anything.
-	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-		return fn()
-	}
-	f, err := os.OpenFile(filepath.Join(dir, lockName), os.O_CREATE|os.O_RDWR, 0o644)
+// lockDir is where gig keeps the advisory locks that serialize its own edits of
+// another tool's config: under gig's state home, keyed by the RESOLVED target
+// path, so nothing is ever left in the CLI's own directory (a leftover file
+// there would block pruning an emptied hooks directory) and two symlinks to one
+// target still share one lock.
+func lockDir() (string, error) {
+	state, err := config.StateDir()
 	if err != nil {
-		// Without a lock file gig still writes atomically; carry on.
-		return fn()
+		return "", err
+	}
+	return filepath.Join(state, "events-locks"), nil
+}
+
+// withConfigLock runs fn holding an exclusive flock keyed on the final target
+// of path — even when the file or its directory does not exist yet, so two
+// first-time installers cannot read the same empty config and let the later
+// rename discard the other's entries. The CLI itself is outside the lock: a
+// CLI rewriting its own settings while gig holds the lock can still race,
+// which is why every write is atomic and ownership is decided on content. A
+// lock that cannot be taken is a refusal — gig never edits unlocked. Callers
+// skip the lock entirely for --dry-run, which writes nothing.
+func withConfigLock(path string, fn func() error) error {
+	target, err := resolveWritePath(path)
+	if err != nil {
+		return err
+	}
+	dir, err := lockDir()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("cannot create the events lock directory %s: %w", dir, err)
+	}
+	sum := sha256.Sum256([]byte(target))
+	lockPath := filepath.Join(dir, fmt.Sprintf("%x.lock", sum))
+	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return fmt.Errorf("cannot open the events lock %s: %w", lockPath, err)
 	}
 	defer f.Close()
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
-		return fn()
+		return fmt.Errorf("cannot lock %s: %w", target, err)
 	}
 	defer syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 	return fn()

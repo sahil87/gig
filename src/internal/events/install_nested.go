@@ -51,15 +51,21 @@ func scalarString(n *jnode) string {
 	return s
 }
 
-// handlerType normalizes a handler's type the way hexokit's ownership check
-// did: an absent type is a command handler.
+// handlerType reports a handler's type for comparison. An absent type is a
+// command handler (hexokit's rule); a type that is not a string can never equal
+// what gig writes, so it keeps a marker that no desired entry carries.
 func handlerType(n *jnode) string {
-	t := scalarString(n)
-	if t == "" {
+	if n == nil {
 		return "command"
 	}
-	return t
+	if n.kind == jScalar && strings.HasPrefix(n.raw, `"`) {
+		return scalarString(n)
+	}
+	return invalidHandlerType
 }
+
+// invalidHandlerType never equals a desired entry's type.
+const invalidHandlerType = "\x00not-a-command-handler"
 
 func (nestedJSON) Install(def *clis.Definition, tool string, argv []string, dryRun bool) (InstallResult, error) {
 	path, err := EventPath(def)
@@ -68,7 +74,7 @@ func (nestedJSON) Install(def *clis.Definition, tool string, argv []string, dryR
 	}
 	desired := BuildEntries(def, tool, argv)
 	var res InstallResult
-	err = withConfigLock(path, func() error {
+	edit := func() error {
 		root, body, exists, err := readJSONSettings(path)
 		if err != nil {
 			return err
@@ -101,6 +107,9 @@ func (nestedJSON) Install(def *clis.Definition, tool string, argv []string, dryR
 			res = InstallResult{Path: path, Action: ActionUnchanged, Entries: desired}
 			return nil
 		}
+		if err := refuseOversize(path, []byte(newBody)); err != nil {
+			return err
+		}
 		if dryRun {
 			res = InstallResult{Path: path, Action: ActionWouldWrite, Entries: desired}
 			return nil
@@ -110,7 +119,13 @@ func (nestedJSON) Install(def *clis.Definition, tool string, argv []string, dryR
 		}
 		res = InstallResult{Path: path, Action: ActionWritten, Entries: desired}
 		return nil
-	})
+	}
+	// A dry-run writes nothing, so it takes no lock at all.
+	if dryRun {
+		err = edit()
+	} else {
+		err = withConfigLock(path, edit)
+	}
 	if err != nil {
 		return InstallResult{Path: path}, err
 	}
@@ -175,12 +190,11 @@ func stripNestedTool(hooks *jnode, tool string) int {
 	return removed
 }
 
-// handlerOwnedBy reports whether a handler is a command gig installed for tool.
+// handlerOwnedBy reports whether a handler is one gig installed for tool. The
+// mark decides ownership — a hand-edited handler type does not un-own it, so
+// install still replaces it and rm still removes it.
 func handlerOwnedBy(h *jnode, tool string) bool {
 	if h == nil || h.kind != jObject {
-		return false
-	}
-	if typ := h.get("type"); typ != nil && scalarString(typ) != "command" {
 		return false
 	}
 	return MarkedTool(scalarString(h.get("command"))) == tool
@@ -214,7 +228,7 @@ func (nestedJSON) Remove(def *clis.Definition, tool string, dryRun bool) (Remove
 		return RemoveResult{Path: path}, err
 	}
 	var res RemoveResult
-	err = withConfigLock(path, func() error {
+	edit := func() error {
 		root, body, exists, err := readJSONSettings(path)
 		if err != nil {
 			return err
@@ -239,6 +253,9 @@ func (nestedJSON) Remove(def *clis.Definition, tool string, dryRun bool) (Remove
 			root.set("hooks", hooks)
 		}
 		newBody := encodeSettings(root, body, exists)
+		if err := refuseOversize(path, []byte(newBody)); err != nil {
+			return err
+		}
 		if dryRun {
 			res = RemoveResult{Path: path, Action: ActionWouldRm, Removed: removed}
 			return nil
@@ -248,7 +265,12 @@ func (nestedJSON) Remove(def *clis.Definition, tool string, dryRun bool) (Remove
 		}
 		res = RemoveResult{Path: path, Action: ActionRemoved, Removed: removed}
 		return nil
-	})
+	}
+	if dryRun {
+		err = edit()
+	} else {
+		err = withConfigLock(path, edit)
+	}
 	if err != nil {
 		return RemoveResult{Path: path}, err
 	}
@@ -261,9 +283,9 @@ func (nestedJSON) Present(def *clis.Definition) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	root, body, exists, err := readJSONSettings(path)
-	snap := Snapshot{Path: path, Found: exists, Entries: map[string][]Entry{}}
+	snap := Snapshot{Path: path, Found: exists, Entries: map[string][]Entry{}, Problems: map[string]string{}}
 	if err != nil {
-		snap.Problem = err.Error()
+		snap.Problems[problemAll] = err.Error()
 		return snap, nil
 	}
 	if exists {
@@ -362,7 +384,7 @@ func withType(entries []Entry, typ string) []Entry {
 // entry).
 func sameEntries(a, b []Entry) bool {
 	key := func(e Entry) string {
-		return e.Event + "\x00" + e.Matcher + "\x00" + e.Command + "\x00" + e.Type + "\x00" + e.Timeout
+		return e.Event + "\x00" + e.Matcher + "\x00" + e.Command + "\x00" + e.Type + "\x00" + e.Timeout + "\x00" + e.TimeoutKind
 	}
 	as := make([]string, len(a))
 	bs := make([]string, len(b))

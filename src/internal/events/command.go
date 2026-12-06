@@ -16,15 +16,18 @@ import (
 )
 
 // Entry is one installed hook: the moment it reports, the CLI's native event
-// and matcher, and the exact command gig writes. Type and Timeout are carried
-// only on the entries status compares (they never appear in command output).
+// and matcher, and the exact command gig writes. Type, Timeout and TimeoutKind
+// are carried only on the entries status compares (they never appear in
+// command output); TimeoutKind keeps the JSON type so the number 30 and the
+// string "30" never compare equal.
 type Entry struct {
-	Moment  string `json:"moment,omitempty"`
-	Event   string `json:"event"`
-	Matcher string `json:"matcher,omitempty"`
-	Command string `json:"command"`
-	Type    string `json:"-"`
-	Timeout string `json:"-"`
+	Moment      string `json:"moment,omitempty"`
+	Event       string `json:"event"`
+	Matcher     string `json:"matcher,omitempty"`
+	Command     string `json:"command"`
+	Type        string `json:"-"`
+	Timeout     string `json:"-"`
+	TimeoutKind string `json:"-"`
 }
 
 // shPrefix is the interpreter line every installed entry starts with.
@@ -58,8 +61,8 @@ func MarkedTool(command string) string {
 			continue
 		}
 		mark, ok := strings.CutPrefix(rest[close+1:], " gig-events:")
-		if !ok || mark == "" {
-			return ""
+		if !ok || !ValidTool(mark) {
+			return "" // the mark must be exactly one valid tool name and nothing more
 		}
 		return mark
 	}

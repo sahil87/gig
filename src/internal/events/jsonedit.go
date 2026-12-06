@@ -119,7 +119,7 @@ func parseJSON(data []byte) (*jnode, error) {
 	}
 	p.skipWS()
 	if p.i != len(p.data) {
-		return nil, errors.New("unexpected data after the top-level JSON value")
+		return nil, fmt.Errorf("unexpected data after the top-level JSON value at byte %d", p.i)
 	}
 	return n, nil
 }
@@ -137,7 +137,7 @@ func (p *parser) skipWS() {
 
 func (p *parser) value() (*jnode, error) {
 	if p.i >= len(p.data) {
-		return nil, errors.New("unexpected end of input")
+		return nil, fmt.Errorf("unexpected end of input at byte %d", p.i)
 	}
 	switch p.data[p.i] {
 	case '{':
@@ -155,26 +155,30 @@ func (p *parser) str() (*jnode, error) {
 	start := p.i
 	p.i++ // opening quote
 	for p.i < len(p.data) {
-		switch p.data[p.i] {
-		case '\\':
+		switch b := p.data[p.i]; {
+		case b == '\\':
 			if err := p.escape(); err != nil {
 				return nil, err
 			}
-		case '"':
+		case b == '"':
 			p.i++
 			return &jnode{kind: jScalar, raw: string(p.data[start:p.i])}, nil
+		case b < 0x20:
+			// RFC 8259: a raw control character inside a string is invalid.
+			return nil, fmt.Errorf("unescaped control character at byte %d", p.i)
 		default:
 			p.i++
 		}
 	}
-	return nil, errors.New("unterminated string")
+	return nil, fmt.Errorf("unterminated string starting at byte %d", start)
 }
 
 // escape validates one backslash escape inside a string: ", \\, /, b, f, n, r,
-// t or u followed by four hex digits. Anything else is invalid JSON.
+// t or u followed by four hex digits. Anything else is invalid JSON. Errors
+// name the byte offset, never the file's own text.
 func (p *parser) escape() error {
 	if p.i+1 >= len(p.data) {
-		return errors.New("unterminated escape in string")
+		return fmt.Errorf("unterminated escape at byte %d", p.i)
 	}
 	switch p.data[p.i+1] {
 	case '"', '\\', '/', 'b', 'f', 'n', 'r', 't':
@@ -182,17 +186,17 @@ func (p *parser) escape() error {
 		return nil
 	case 'u':
 		if p.i+5 >= len(p.data) {
-			return errors.New("truncated unicode escape in string")
+			return fmt.Errorf("truncated unicode escape at byte %d", p.i)
 		}
 		for k := 2; k <= 5; k++ {
 			if !isHex(p.data[p.i+k]) {
-				return errors.New("invalid unicode escape in string")
+				return fmt.Errorf("invalid unicode escape at byte %d", p.i)
 			}
 		}
 		p.i += 6
 		return nil
 	}
-	return fmt.Errorf("invalid escape \\%q in string", p.data[p.i+1])
+	return fmt.Errorf("invalid escape at byte %d", p.i)
 }
 
 func isHex(c byte) bool {
@@ -215,21 +219,14 @@ done:
 	raw := string(p.data[start:p.i])
 	switch raw {
 	case "":
-		return nil, errors.New("unexpected character")
+		return nil, fmt.Errorf("unexpected character at byte %d", start)
 	case "true", "false", "null":
 		return &jnode{kind: jScalar, raw: raw}, nil
 	}
 	if !numberRE.MatchString(raw) {
-		return nil, fmt.Errorf("invalid JSON literal %q", firstWord(raw))
+		return nil, fmt.Errorf("invalid JSON literal at byte %d", start)
 	}
 	return &jnode{kind: jScalar, raw: raw}, nil
-}
-
-func firstWord(s string) string {
-	if len(s) > 24 {
-		return s[:24]
-	}
-	return s
 }
 
 func (p *parser) object() (*jnode, error) {
@@ -243,7 +240,7 @@ func (p *parser) object() (*jnode, error) {
 	for {
 		p.skipWS()
 		if p.i >= len(p.data) || p.data[p.i] != '"' {
-			return nil, errors.New("expected an object key")
+			return nil, fmt.Errorf("expected an object key at byte %d", p.i)
 		}
 		key, err := p.str()
 		if err != nil {
@@ -251,11 +248,11 @@ func (p *parser) object() (*jnode, error) {
 		}
 		var decoded string
 		if err := json.Unmarshal([]byte(key.raw), &decoded); err != nil {
-			return nil, fmt.Errorf("invalid object key: %w", err)
+			return nil, fmt.Errorf("invalid object key at byte %d: %w", p.i-len(key.raw), err)
 		}
 		p.skipWS()
 		if p.i >= len(p.data) || p.data[p.i] != ':' {
-			return nil, errors.New("expected ':' after an object key")
+			return nil, fmt.Errorf("expected ':' after an object key at byte %d", p.i)
 		}
 		p.i++
 		p.skipWS()
@@ -266,7 +263,7 @@ func (p *parser) object() (*jnode, error) {
 		n.members = append(n.members, jmember{keyRaw: key.raw, key: decoded, val: val})
 		p.skipWS()
 		if p.i >= len(p.data) {
-			return nil, errors.New("unterminated object")
+			return nil, fmt.Errorf("unterminated object at byte %d", p.i)
 		}
 		switch p.data[p.i] {
 		case ',':
@@ -275,7 +272,7 @@ func (p *parser) object() (*jnode, error) {
 			p.i++
 			return n, nil
 		default:
-			return nil, errors.New("expected ',' or '}' in an object")
+			return nil, fmt.Errorf("expected ',' or '}' in an object at byte %d", p.i)
 		}
 	}
 }
@@ -297,7 +294,7 @@ func (p *parser) array() (*jnode, error) {
 		n.elems = append(n.elems, v)
 		p.skipWS()
 		if p.i >= len(p.data) {
-			return nil, errors.New("unterminated array")
+			return nil, fmt.Errorf("unterminated array at byte %d", p.i)
 		}
 		switch p.data[p.i] {
 		case ',':
@@ -306,7 +303,7 @@ func (p *parser) array() (*jnode, error) {
 			p.i++
 			return n, nil
 		default:
-			return nil, errors.New("expected ',' or ']' in an array")
+			return nil, fmt.Errorf("expected ',' or ']' in an array at byte %d", p.i)
 		}
 	}
 }

@@ -63,6 +63,12 @@ func captureEventsChecks(root string, defs []*clis.Definition) []Check {
 				// present false handled above
 			default:
 				warn = true
+				// A row that already explains itself (a read problem or a
+				// shared config path) keeps its own detail.
+				if row.Detail != "" && row.Detail != "entries differ from what install would write from the record" {
+					details = append(details, row.Detail)
+					continue
+				}
 				details = append(details, row.Tool+" "+row.State())
 			}
 		}

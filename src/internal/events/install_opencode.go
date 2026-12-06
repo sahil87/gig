@@ -190,8 +190,12 @@ func (openCodePlugin) Install(def *clis.Definition, tool string, argv []string, 
 		return InstallResult{Path: path}, err
 	}
 	desired := BuildEntries(def, tool, argv)
+	newBody := openCodePluginBody(def, tool, argv)
+	if err := refuseOversize(path, []byte(newBody)); err != nil {
+		return InstallResult{Path: path}, err
+	}
 	var res InstallResult
-	err = withConfigLock(path, func() error {
+	edit := func() error {
 		body, exists, err := readConfig(path)
 		if err != nil {
 			return err
@@ -199,7 +203,6 @@ func (openCodePlugin) Install(def *clis.Definition, tool string, argv []string, 
 		if exists && !openCodeOwned(body, tool) {
 			return fmt.Errorf("%s exists and is not owned by gig events --by %s; refusing to overwrite it", path, tool)
 		}
-		newBody := openCodePluginBody(def, tool, argv)
 		if exists && newBody == body {
 			res = InstallResult{Path: path, Action: ActionUnchanged, Entries: desired}
 			return nil
@@ -213,7 +216,12 @@ func (openCodePlugin) Install(def *clis.Definition, tool string, argv []string, 
 		}
 		res = InstallResult{Path: path, Action: ActionWritten, Entries: desired}
 		return nil
-	})
+	}
+	if dryRun {
+		err = edit()
+	} else {
+		err = withConfigLock(path, edit)
+	}
 	if err != nil {
 		return InstallResult{Path: path}, err
 	}
@@ -226,7 +234,7 @@ func (openCodePlugin) Remove(def *clis.Definition, tool string, dryRun bool) (Re
 		return RemoveResult{Path: path}, err
 	}
 	var res RemoveResult
-	err = withConfigLock(path, func() error {
+	edit := func() error {
 		body, exists, err := readConfig(path)
 		if err != nil {
 			return err
@@ -248,7 +256,12 @@ func (openCodePlugin) Remove(def *clis.Definition, tool string, dryRun bool) (Re
 		}
 		res = RemoveResult{Path: path, Action: ActionRemoved, Removed: removed}
 		return nil
-	})
+	}
+	if dryRun {
+		err = edit()
+	} else {
+		err = withConfigLock(path, edit)
+	}
 	if err != nil {
 		return RemoveResult{Path: path}, err
 	}
@@ -260,7 +273,7 @@ func (openCodePlugin) Present(def *clis.Definition) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	snap := Snapshot{Path: dir, Found: false, Entries: map[string][]Entry{}, Bodies: map[string]string{}}
+	snap := Snapshot{Path: dir, Found: false, Entries: map[string][]Entry{}, Bodies: map[string]string{}, Problems: map[string]string{}}
 	info, err := os.Stat(dir)
 	if err != nil || !info.IsDir() {
 		return snap, nil
@@ -269,7 +282,7 @@ func (openCodePlugin) Present(def *clis.Definition) (Snapshot, error) {
 	tools := map[string]bool{}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		snap.Problem = err.Error()
+		snap.Problems[problemAll] = err.Error()
 		return snap, nil
 	}
 	for _, f := range entries {
@@ -278,9 +291,10 @@ func (openCodePlugin) Present(def *clis.Definition) (Snapshot, error) {
 			continue
 		}
 		tool := strings.TrimSuffix(strings.TrimPrefix(name, "gig-"), ".js")
-		body, exists, err := readConfig(filepath.Join(dir, name))
+		file := filepath.Join(dir, name)
+		body, exists, err := readConfig(file)
 		if err != nil {
-			snap.Problem = fmt.Sprintf("%s: %v", filepath.Join(dir, name), err)
+			snap.Problems[tool] = fmt.Sprintf("%s: %v", file, err)
 			continue
 		}
 		if !exists || !openCodeOwned(body, tool) {

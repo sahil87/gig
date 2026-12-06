@@ -47,31 +47,14 @@ func hookFileBody(entries []Entry) string {
 	return string(encodeJSON(root, "  ", true))
 }
 
-// hookFileOwned reports whether body is a file gig authored for tool: it parses,
-// has a hooks object, holds at least one command entry, and every command
-// carries this tool's mark.
+// hookFileOwned reports whether body is a file gig authored for tool: it
+// parses and every command entry carries this tool's mark.
 func hookFileOwned(body, tool string) bool {
 	root, err := parseEmptyObject(body)
 	if err != nil {
 		return false
 	}
-	hooks := root.get("hooks")
-	if hooks == nil || hooks.kind != jObject {
-		return false
-	}
-	n := 0
-	for _, ev := range hooks.members {
-		if ev.val.kind != jArray {
-			return false
-		}
-		for _, h := range ev.val.elems {
-			if MarkedTool(scalarString(h.get("command"))) != tool {
-				return false
-			}
-			n++
-		}
-	}
-	return n > 0
+	return hookFileOwnedRoot(root, tool)
 }
 
 func hookFileCount(body string) int {
@@ -96,8 +79,12 @@ func (hookFile) Install(def *clis.Definition, tool string, argv []string, dryRun
 		return InstallResult{Path: path}, err
 	}
 	desired := BuildEntries(def, tool, argv)
+	newBody := hookFileBody(desired)
+	if err := refuseOversize(path, []byte(newBody)); err != nil {
+		return InstallResult{Path: path}, err
+	}
 	var res InstallResult
-	err = withConfigLock(path, func() error {
+	edit := func() error {
 		body, exists, err := readConfig(path)
 		if err != nil {
 			return err
@@ -105,7 +92,6 @@ func (hookFile) Install(def *clis.Definition, tool string, argv []string, dryRun
 		if exists && !hookFileOwned(body, tool) {
 			return fmt.Errorf("%s exists and is not owned by gig events --by %s; refusing to overwrite it", path, tool)
 		}
-		newBody := hookFileBody(desired)
 		if exists && newBody == body {
 			res = InstallResult{Path: path, Action: ActionUnchanged, Entries: desired}
 			return nil
@@ -119,7 +105,12 @@ func (hookFile) Install(def *clis.Definition, tool string, argv []string, dryRun
 		}
 		res = InstallResult{Path: path, Action: ActionWritten, Entries: desired}
 		return nil
-	})
+	}
+	if dryRun {
+		err = edit()
+	} else {
+		err = withConfigLock(path, edit)
+	}
 	if err != nil {
 		return InstallResult{Path: path}, err
 	}
@@ -132,7 +123,7 @@ func (hookFile) Remove(def *clis.Definition, tool string, dryRun bool) (RemoveRe
 		return RemoveResult{Path: path}, err
 	}
 	var res RemoveResult
-	err = withConfigLock(path, func() error {
+	edit := func() error {
 		body, exists, err := readConfig(path)
 		if err != nil {
 			return err
@@ -154,7 +145,12 @@ func (hookFile) Remove(def *clis.Definition, tool string, dryRun bool) (RemoveRe
 		}
 		res = RemoveResult{Path: path, Action: ActionRemoved, Removed: removed}
 		return nil
-	})
+	}
+	if dryRun {
+		err = edit()
+	} else {
+		err = withConfigLock(path, edit)
+	}
 	if err != nil {
 		return RemoveResult{Path: path}, err
 	}
@@ -166,7 +162,7 @@ func (hookFile) Present(def *clis.Definition) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	snap := Snapshot{Path: dir, Found: false, Entries: map[string][]Entry{}, Bodies: map[string]string{}}
+	snap := Snapshot{Path: dir, Found: false, Entries: map[string][]Entry{}, Bodies: map[string]string{}, Problems: map[string]string{}}
 	info, err := os.Stat(dir)
 	if err != nil || !info.IsDir() {
 		return snap, nil
@@ -175,7 +171,7 @@ func (hookFile) Present(def *clis.Definition) (Snapshot, error) {
 	tools := map[string]bool{}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		snap.Problem = err.Error()
+		snap.Problems[problemAll] = err.Error()
 		return snap, nil
 	}
 	for _, f := range entries {
@@ -184,47 +180,51 @@ func (hookFile) Present(def *clis.Definition) (Snapshot, error) {
 			continue
 		}
 		tool := strings.TrimSuffix(strings.TrimPrefix(name, "gig-"), ".json")
-		body, exists, err := readConfig(filepath.Join(dir, name))
+		// A problem with one tool's own file is that tool's problem: a healthy
+		// sibling in the same directory is never blamed for it.
+		file := filepath.Join(dir, name)
+		body, exists, err := readConfig(file)
 		if err != nil {
-			snap.Problem = fmt.Sprintf("%s: %v", filepath.Join(dir, name), err)
+			snap.Problems[tool] = fmt.Sprintf("%s: %v", file, err)
 			continue
 		}
-		if !exists || !hookFileOwned(body, tool) {
+		if !exists {
 			continue
+		}
+		root, err := parseEmptyObject(body)
+		if err != nil {
+			snap.Problems[tool] = fmt.Sprintf("%s is not valid JSON", file)
+			continue
+		}
+		if !hookFileOwnedRoot(root, tool) {
+			continue // the person's file at gig's name: not gig's, not a problem
 		}
 		tools[tool] = true
-		snap.Entries[tool] = hookFileEntries(body, tool)
 		snap.Bodies[tool] = body
 	}
 	snap.Tools = sortedKeys(tools)
 	return snap, nil
 }
 
-// hookFileEntries lists the flat entries a tool's whole file holds, for status.
-func hookFileEntries(body, tool string) []Entry {
-	var out []Entry
-	root, err := parseEmptyObject(body)
-	if err != nil {
-		return out
-	}
+// hookFileOwnedRoot is hookFileOwned over an already-parsed document.
+func hookFileOwnedRoot(root *jnode, tool string) bool {
 	hooks := root.get("hooks")
 	if hooks == nil || hooks.kind != jObject {
-		return out
+		return false
 	}
+	n := 0
 	for _, ev := range hooks.members {
 		if ev.val.kind != jArray {
-			continue
+			return false
 		}
 		for _, h := range ev.val.elems {
-			out = append(out, Entry{
-				Event:   ev.key,
-				Matcher: scalarString(h.get("matcher")),
-				Command: scalarString(h.get("command")),
-				Type:    handlerType(h.get("type")),
-			})
+			if MarkedTool(scalarString(h.get("command"))) != tool {
+				return false
+			}
+			n++
 		}
 	}
-	return out
+	return n > 0
 }
 
 func (hookFile) CurrentFrom(snap Snapshot, def *clis.Definition, tool string, argv []string) bool {

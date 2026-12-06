@@ -34,6 +34,7 @@ type ListRow struct {
 	Moments   []string `json:"moments"`
 	Tools     []string `json:"tools"`
 	Note      string   `json:"note"`
+	Detail    string   `json:"detail,omitempty"`
 }
 
 // CLIAction is one CLI's result in install or rm.
@@ -93,18 +94,23 @@ type RemoveResult struct {
 	Removed int
 }
 
+// problemAll is the Problems key for a problem with the config as a whole; any
+// other key names the tool whose own file has the problem, so a healthy
+// sibling is never blamed for it.
+const problemAll = ""
+
 // Snapshot is one read of a CLI's config: whether it exists, its exact body
 // (per tool for whole-file installers), the entries each marked tool holds
-// there, and any problem that stopped the read. One snapshot per CLI keeps a
+// there, and the problems that stopped a read. One snapshot per CLI keeps a
 // report internally consistent.
 type Snapshot struct {
-	Path    string
-	Found   bool
-	Body    string            // the config file's body (single-file installers)
-	Bodies  map[string]string // tool -> whole owned file's body (whole-file installers)
-	Entries map[string][]Entry // tool -> present entries (Type/Timeout included)
-	Tools   []string           // sorted
-	Problem string             // a read or parse problem, for status detail
+	Path     string
+	Found    bool
+	Body     string             // the config file's body (single-file installers)
+	Bodies   map[string]string  // tool -> whole owned file's body (whole-file installers)
+	Entries  map[string][]Entry // tool -> present entries (Type/Timeout included)
+	Tools    []string           // sorted
+	Problems map[string]string  // "" (the whole config) or tool -> problem
 }
 
 // installer writes one CLI's hook configuration in its native format.
@@ -146,57 +152,75 @@ func EventPath(def *clis.Definition) (string, error) {
 	return clis.ExpandSkillDir(def.Events.Path)
 }
 
-// ownedConfigs maps each expanded config path to the first definition that
-// uses it, in name order so the owner does not depend on --cli order. A
-// definition that inherits another's events path writes the same file: only
-// the first definition owns it, so install, rm and status never let two CLIs'
-// entries clobber each other in one config.
-func ownedConfigs(defs []*clis.Definition) (map[string]*clis.Definition, []*clis.Definition, error) {
-	sorted := make([]*clis.Definition, len(defs))
-	copy(sorted, defs)
-	slices.SortFunc(sorted, func(a, b *clis.Definition) int { return strings.Compare(a.Name, b.Name) })
-	owners := map[string]*clis.Definition{}
-	var ordered []*clis.Definition
-	for _, def := range sorted {
+// configConflict names one side of a shared config path.
+type configConflict struct {
+	Path  string
+	Other string
+}
+
+// configConflicts maps every definition whose expanded events path is shared
+// with another definition to that conflict. Two definitions writing one file
+// cannot be told apart by their mark, so the rule is the same everywhere:
+// install and rm refuse such a target, ls and status report it. The rule is
+// computed over ALL definitions, so a conflict with a definition that is not a
+// target is still caught.
+func configConflicts(all []*clis.Definition) (map[string]configConflict, error) {
+	byPath := map[string][]*clis.Definition{}
+	for _, def := range all {
 		if !def.HasEvents() {
 			continue
 		}
 		path, err := EventPath(def)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		if _, dup := owners[path]; dup {
+		byPath[path] = append(byPath[path], def)
+	}
+	out := map[string]configConflict{}
+	for path, defs := range byPath {
+		if len(defs) < 2 {
 			continue
 		}
-		owners[path] = def
-		ordered = append(ordered, def)
+		for _, def := range defs {
+			others := make([]string, 0, len(defs)-1)
+			for _, other := range defs {
+				if other.Name != def.Name {
+					others = append(others, other.Name)
+				}
+			}
+			out[def.Name] = configConflict{Path: path, Other: strings.Join(others, ", ")}
+		}
 	}
-	return owners, ordered, nil
+	return out, nil
 }
 
-// sharedConfigAction reports a definition skipped because another definition
-// already owns its config file.
-func sharedConfigAction(def *clis.Definition, owners map[string]*clis.Definition) (CLIAction, bool) {
-	path, err := EventPath(def)
-	if err != nil {
-		return CLIAction{}, false
+// conflictMessage explains a shared config path the way every surface prints
+// it: name the other CLI and the way out.
+func conflictMessage(c configConflict) string {
+	return fmt.Sprintf("shares the events config %s with %s; give the user definition its own events.path or remove events", c.Path, c.Other)
+}
+
+// withEvents returns the definitions that carry an events block, in name order.
+func withEvents(all []*clis.Definition) []*clis.Definition {
+	var out []*clis.Definition
+	for _, def := range all {
+		if def.HasEvents() {
+			out = append(out, def)
+		}
 	}
-	owner, dup := owners[path]
-	if !dup || owner.Name == def.Name {
-		return CLIAction{}, false
-	}
-	return CLIAction{
-		CLI:    def.Name,
-		Path:   path,
-		Action: ActionFailed,
-		Error:  fmt.Sprintf("shares the events config %s with %s; only one definition may own a config file", path, owner.Name),
-	}, true
+	slices.SortFunc(out, func(a, b *clis.Definition) int { return strings.Compare(a.Name, b.Name) })
+	return out
 }
 
 // ListRows builds the rows `gig events ls` prints. When named, it is the lookup
-// of cli (installed or not); otherwise it is every installed definition with
-// events, in List order.
-func ListRows(list []*clis.Definition, installed func(*clis.Definition) bool) ([]ListRow, error) {
+// of one CLI (installed or not); otherwise it is every installed definition
+// with events. all is every definition with events, so a shared config path is
+// reported even when the other side is not listed.
+func ListRows(all []*clis.Definition, list []*clis.Definition, installed func(*clis.Definition) bool) ([]ListRow, error) {
+	conflicts, err := configConflicts(all)
+	if err != nil {
+		return nil, err
+	}
 	rows := make([]ListRow, 0, len(list))
 	for _, def := range list {
 		row := ListRow{CLI: def.Name, Installed: installed(def)}
@@ -212,16 +236,22 @@ func ListRows(list []*clis.Definition, installed func(*clis.Definition) bool) ([
 				reader := def.Events.Installer.Reader
 				row.Installer = &reader
 			}
-			inst, err := For(def)
-			if err != nil {
-				return nil, err
+			if c, dup := conflicts[def.Name]; dup {
+				// The config is shared: say so instead of reporting another
+				// definition's entries as this CLI's.
+				row.Detail = conflictMessage(c)
+			} else {
+				inst, err := For(def)
+				if err != nil {
+					return nil, err
+				}
+				snap, err := inst.Present(def)
+				if err != nil {
+					return nil, err
+				}
+				row.Found = snap.Found
+				row.Tools = snap.Tools
 			}
-			snap, err := inst.Present(def)
-			if err != nil {
-				return nil, err
-			}
-			row.Found = snap.Found
-			row.Tools = snap.Tools
 		} else {
 			row.Moments = []string{}
 			row.Tools = []string{}
@@ -237,17 +267,22 @@ func ListRows(list []*clis.Definition, installed func(*clis.Definition) bool) ([
 	return rows, nil
 }
 
-// InstallOptions is one `gig events install` run.
+// InstallOptions is one `gig events install` run. All is every definition with
+// events (for shared-path detection); CLIs are the resolved targets; Explicit
+// records that the targets came from --cli, in which case a wholly refused
+// request must not touch the registration.
 type InstallOptions struct {
-	Root   string
-	By     string
-	Argv   []string
-	CLIs   []*clis.Definition // resolved targets
-	DryRun bool
+	Root     string
+	By       string
+	Argv     []string
+	All      []*clis.Definition
+	CLIs     []*clis.Definition
+	DryRun   bool
+	Explicit bool
 }
 
 // InstallOutcome is what an install run reports. RecordErr names a failure to
-// write or remove the events.d record; it fails the run.
+// write the events.d record; it fails the run.
 type InstallOutcome struct {
 	Record    string
 	RecordErr string
@@ -256,21 +291,24 @@ type InstallOutcome struct {
 }
 
 // Install writes tool's entries into every target CLI and records argv. The
-// record is written even when no CLI was a usable target: it registers the
-// tool's argv, and status reports the CLIs it is missing from.
+// record is written even when no CLI was a usable target (it registers the
+// tool's argv, and status reports the CLIs it is missing from) — unless every
+// explicit target was refused, when the working registration must survive.
 func Install(o InstallOptions) InstallOutcome {
 	out := InstallOutcome{Record: RecordPath(o.Root, o.By)}
-	owners, _, err := ownedConfigs(o.CLIs)
+	conflicts, err := configConflicts(o.All)
 	if err != nil {
 		out.Failed = true
 		out.CLIs = append(out.CLIs, CLIAction{Action: ActionFailed, Error: err.Error()})
 		return out
 	}
+	processed := 0
 	for _, def := range o.CLIs {
-		if action, skip := sharedConfigAction(def, owners); skip {
-			out.CLIs = append(out.CLIs, action)
+		if c, dup := conflicts[def.Name]; dup {
+			out.CLIs = append(out.CLIs, CLIAction{CLI: def.Name, Path: c.Path, Action: ActionFailed, Error: conflictMessage(c)})
 			continue
 		}
+		processed++
 		inst, err := For(def)
 		if err != nil {
 			out.CLIs = append(out.CLIs, CLIAction{CLI: def.Name, Action: ActionFailed, Error: err.Error()})
@@ -284,7 +322,7 @@ func Install(o InstallOptions) InstallOutcome {
 		}
 		out.CLIs = append(out.CLIs, action)
 	}
-	if !o.DryRun {
+	if !o.DryRun && (!o.Explicit || processed > 0) {
 		if err := WriteRecord(o.Root, o.By, o.Argv); err != nil {
 			out.RecordErr = err.Error()
 		}
@@ -304,6 +342,7 @@ func Install(o InstallOptions) InstallOutcome {
 type RemoveOptions struct {
 	Root     string
 	By       string
+	All      []*clis.Definition
 	CLIs     []*clis.Definition
 	DryRun   bool
 	Explicit bool // --cli was given: keep the record
@@ -321,16 +360,15 @@ type RemoveOutcome struct {
 // Remove deletes tool's entries from every CLI.
 func Remove(o RemoveOptions) RemoveOutcome {
 	out := RemoveOutcome{Record: RecordPath(o.Root, o.By)}
-	owners, _, err := ownedConfigs(o.CLIs)
+	conflicts, err := configConflicts(o.All)
 	if err != nil {
 		out.Failed = true
 		out.CLIs = append(out.CLIs, CLIAction{Action: ActionFailed, Error: err.Error()})
 		return out
 	}
 	for _, def := range o.CLIs {
-		if _, skip := sharedConfigAction(def, owners); skip {
-			// Removing from a shared config would remove the owner's entries
-			// too; the owner's row handles it.
+		if c, dup := conflicts[def.Name]; dup {
+			out.CLIs = append(out.CLIs, CLIAction{CLI: def.Name, Path: c.Path, Action: ActionFailed, Error: conflictMessage(c)})
 			continue
 		}
 		inst, err := For(def)
@@ -374,8 +412,10 @@ type StatusOptions struct {
 
 // Status builds the status rows from one snapshot per CLI: the marked entries
 // present in each config, plus every recorded tool on each installed CLI. A
-// config that cannot be read or parsed is a row naming the problem and counts
-// as stale for the exit code.
+// config that cannot be read or parsed yields an error row naming the problem
+// and counts as stale; the problem is attributed to the affected tool (or the
+// whole file) and never to healthy siblings. A definition whose config path is
+// shared with another is reported as a conflict row instead of being inspected.
 func Status(o StatusOptions) ([]StatusRow, error) {
 	rows := []StatusRow{}
 	records := o.Records
@@ -385,11 +425,15 @@ func Status(o StatusOptions) ([]StatusRow, error) {
 	}
 	sort.Strings(tools)
 
-	_, ordered, err := ownedConfigs(o.All)
+	conflicts, err := configConflicts(o.All)
 	if err != nil {
 		return nil, err
 	}
-	for _, def := range ordered {
+	for _, def := range withEvents(o.All) {
+		if c, dup := conflicts[def.Name]; dup {
+			rows = append(rows, StatusRow{CLI: def.Name, Path: c.Path, Present: true, Detail: conflictMessage(c)})
+			continue
+		}
 		inst, err := For(def)
 		if err != nil {
 			return nil, err
@@ -411,6 +455,11 @@ func Status(o StatusOptions) ([]StatusRow, error) {
 				rowTools[t] = true
 			}
 		}
+		if len(rowTools) == 0 && snap.Problems[problemAll] != "" {
+			// Nothing else would surface the problem: report it for the CLI.
+			rows = append(rows, StatusRow{CLI: def.Name, Path: snap.Path, Present: true, Detail: snap.Problems[problemAll]})
+			continue
+		}
 		names := make([]string, 0, len(rowTools))
 		for t := range rowTools {
 			names = append(names, t)
@@ -424,11 +473,12 @@ func Status(o StatusOptions) ([]StatusRow, error) {
 				row.Runnable = &runnable
 			}
 			switch {
-			case snap.Problem != "":
-				// Unreadable or malformed: report the problem and count it as
-				// stale for the exit code.
+			case snap.Problems[tool] != "":
 				row.Present = true
-				row.Detail = snap.Problem
+				row.Detail = snap.Problems[tool]
+			case snap.Problems[problemAll] != "":
+				row.Present = true
+				row.Detail = snap.Problems[problemAll]
 			case !row.Present:
 				row.Detail = "no entries present"
 			case !hasRecord:
