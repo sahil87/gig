@@ -30,3 +30,17 @@ chat:
   resume: ["--conversation", "{id}"]
 start_prompt: "flag:--prompt-interactive"
 verified: "1.5.23"
+# Events: agy 1.5.23 hooks.json — a named-hooks document; gig owns the key
+# gig-<tool>. Flat handlers run through sh -c and must print a JSON object, so
+# the installed entry prints {} (a no-decision result). SessionStart is new in
+# 1.5.x (startup only); Stop carries fullyIdle. No permission/waiting event.
+events:
+  installer: { reader: named-json }
+  path: "~/.gemini/config/hooks.json"
+  moments:
+    session_start: [{ event: SessionStart }]
+    turn_start:    [{ event: PreInvocation }]
+    idle:          [{ event: Stop }]
+  payload: { chat_field: conversationId, idle_field: fullyIdle }
+  reply: "{}"
+  note: "agy reads hooks at session start. No permission event is hooked, so agy never reports waiting."
