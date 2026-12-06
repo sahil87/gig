@@ -31,3 +31,19 @@ chat:
   fork: ["fork", "{id}"]
 start_prompt: argument
 verified: "0.174.0"
+# Events: Codex CLI 0.174.0 hooks.json (same nested shape as Claude; hooks.json
+# only, never config.toml). Subagent events are deliberately not mapped. New
+# hooks stay inactive until reviewed under /hooks.
+events:
+  installer: { reader: nested-json }
+  path: "${CODEX_HOME:-~/.codex}/hooks.json"
+  moments:
+    session_start: [{ event: SessionStart }]
+    turn_start:    [{ event: UserPromptSubmit }]
+    tool_start:    [{ event: PreToolUse }]
+    tool_end:      [{ event: PostToolUse }]
+    waiting:       [{ event: PermissionRequest }]
+    idle:          [{ event: Interrupt }, { event: Stop }]
+    session_end:   [{ event: SessionEnd }]
+  payload: { chat_field: session_id, mid_turn_sources: [compact] }
+  note: "Codex skips new hooks until they are trusted: run codex, open /hooks and trust them."

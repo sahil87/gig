@@ -1,0 +1,10 @@
+# Lifecycle events: install marked hooks into every fake CLI's temp-HOME config,
+# then list, inspect and remove them. The fixture configs and agent homes are
+# synthetic; the throwaway rig's HOME and PATH hold nothing real.
+gig events ls
+gig events install --by hexokit -- claude agent hook --agent {cli} {moment}
+gig events install --by hexokit --dry-run --cli claude -- claude agent hook --agent {cli} {moment}
+gig events ls claude
+gig events status
+gig events rm --by hexokit
+gig events status

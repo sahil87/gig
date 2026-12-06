@@ -100,6 +100,7 @@ func (c PathChecks) Report(ps *presets.Set, hookSet *hooks.Set, roster []resolve
 		}
 	}
 	report.Checks = append(report.Checks, c.versions...)
+	report.Checks = append(report.Checks, c.events...)
 	report.Checks = append(report.Checks, c.files...)
 	report.Checks = append(report.Checks, failedRoles...)
 	return report

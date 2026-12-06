@@ -1,0 +1,144 @@
+---
+type: memory
+description: "Agent CLI lifecycle events: the moment vocabulary, the events: definition key, the five built-in installers and their native shapes and marks, the installed command and observer contract, placeholders, safe writes, the events.d record, path and ownership rules, and gig events ls/install/rm/status plus doctor rows."
+---
+# Lifecycle Events
+
+**Domain**: resolution
+
+## Overview
+
+A **moment** is a point in an agent's turn a CLI can run a command at. Each CLI definition maps its own native events onto gig's fixed moment vocabulary under `events:` ([agent-cli-definitions](/resolution/agent-cli-definitions.md)). `gig events install` writes the caller's command for every moment into that CLI's own configuration, marked with the installing tool's name; `gig events ls`, `gig events status` and the doctor `events:<cli>` rows inspect what is installed ([commands](/cli/commands.md), [json-envelope](/cli/json-envelope.md)). gig is never in the hot path: the per-CLI payload facts are substituted into the caller's command once, at install time, and the installed command always exits 0 while discarding its own output.
+
+The installers, command builder, record and status comparison live in `src/internal/events/`; the `events:` definition type and its validation live in `src/internal/clis/`; the command layer is `src/cmd/gig/events.go`.
+
+## Requirements
+
+### Requirement: Moment vocabulary
+The moment vocabulary SHALL be the closed, ordered list `session_start`, `turn_start`, `tool_start`, `tool_end`, `waiting`, `idle`, `session_end`. A moment knows nothing beyond resolution: a definition says where its CLI reports that moment, and the caller decides what the moment means to it.
+
+| Moment | Meaning |
+|---|---|
+| `session_start` | a chat started, resumed or was cleared (before any prompt) |
+| `turn_start` | the person submitted a prompt / the agent began working on a turn |
+| `tool_start` | the agent is about to run a tool |
+| `tool_end` | a tool call finished; the agent is working again |
+| `waiting` | the agent needs a person (permission prompt, question) |
+| `idle` | the turn ended; the agent is at rest |
+| `session_end` | the chat ended |
+
+`tool_end` exists because a pane must leave `waiting` when a person approves a tool, and the agent is then working again. A definition maps `tool_end` wherever its CLI reports a post-tool event; the mapping describes the CLI, not a caller's policy. An unknown moment key is a validation error for that definition.
+
+### Requirement: The installed command and observer contract
+For each `(moment, {event, matcher})` gig SHALL build the tool's command from the caller's argv:
+
+```
+/bin/sh -c '( <quoted argv> ) >/dev/null 2>&1; exit 0' gig-events:<tool>
+```
+
+and, when the definition has a `reply`, `printf "%s\n" <quoted reply>` replaces `; exit 0`. Each argv element is POSIX single-quoted; the whole body is single-quoted again as one `sh -c` argument, so any argv survives. The argv runs in a subshell so no argument — not even the shell's `exit` builtin — can bypass the success tail. `/bin/sh` is absolute because hooks fire with the agent's environment, whose `PATH` may lack `/bin`.
+
+The `$0` argument `gig-events:<tool>` is the mark. Ownership is decided by the whole command matching `/bin/sh -c '…' gig-events:<tool>` exactly; a handler whose command merely contains the mark elsewhere is not gig's.
+
+The installed entry keeps the **observer contract**: the CLI's hook payload reaches the command on stdin unchanged; the command's stdout and stderr are discarded; the entry always exits 0, except that agy's `reply` (`{}`, a no-decision) is the only thing printed. An installed entry can therefore never inject context, answer a permission or block a tool.
+
+#### Scenario: Round-trip quoting
+- **GIVEN** an argv containing spaces, quotes, `$`, backticks and backslashes
+- **WHEN** the built command runs under `/bin/sh`
+- **THEN** the command receives each argument verbatim and exits 0
+
+### Requirement: Placeholders
+The argv placeholders `{cli}`, `{moment}`, `{chat_field}`, `{mid_turn_sources}` (comma-joined) and `{idle_field}` SHALL be substituted textually inside each argv element, per CLI and moment, at install time. A placeholder with no value becomes the empty string; an element that was exactly the placeholder becomes `""`, not dropped. Any other `{…}` token, a non-empty first-element rule, or a control character (< 0x20, `0x7f`) in any element is refused (exit 2) before anything is read or written — control characters break the TOML basic string and the JS literal.
+
+### Requirement: The `events.d` record
+`gig events install` SHALL record the caller's argv in `~/.config/gig/events.d/<tool>.yaml` as `{argv: [...]}` (atomic write, as `hooks.d`), so `status` can tell current from stale. The record is written only when at least one target ended `written` or `unchanged`; refusals and skips never count. `gig events rm` without `--cli` deletes it; with `--cli` it stays. Reading is fail-open: a missing directory is empty, and an unreadable or malformed record is skipped with a warning.
+
+### Requirement: Installers
+Five built-in installers SHALL be selected by `events.installer.reader`:
+
+| Installer | CLIs | Native shape | gig owns |
+|---|---|---|---|
+| `nested-json` | claude, codex, gemini | `{"hooks": {<Event>: [{"matcher"?, "hooks": [{"type": "command", "command"}]}]}}` | one group per `{event, matcher}`; the handler command ends in the mark |
+| `named-json` | agy | top-level map of named hooks, each `{<Event>: [{type, command, timeout}]}` (flat) | the top-level key `gig-<tool>`; handlers carry `timeout: 30` |
+| `hook-file` | copilot | one file per source in `<path>/`: `{"version": 1, "hooks": {<event>: [{type, command, matcher?}]}}` (flat) | the whole file `<path>/gig-<tool>.json`, mode 0600; owned only if it parses and every command carries this tool's mark |
+| `toml-block` | kimi | `[[hooks]]` tables with only `event`, `matcher`, `command` | a marker block `# >>> gig events: <tool> >>>` … `# <<< gig events: <tool> <<<`, upserted and removed byte-exactly with no TOML parser |
+| `opencode-plugin` | opencode | an OpenCode 2.4.4 JS plugin | the whole file `<path>/gig-<tool>.js`, mode 0644, first line `// managed-by: gig events --by <tool> — do not edit` |
+
+For `nested-json` a matcher group that mixes gig's handler with the person's keeps the person's handler on install and rm. For `named-json` a top-level key is gig's only when it is `gig-` plus a valid tool name. For `toml-block` the whole file's markers must form a well-formed, non-overlapping, non-nested sequence over all tools; anything else refuses the file untouched, for install, rm and status alike. A `toml-block` file with more than one block for the same tool is ambiguous and refused.
+
+The **opencode plugin** is generated from the definition's moments and the caller's argv (embedded as a JSON array per moment). It subscribes with `ctx.event.subscribe({types})` — an async iterable iterated with `for await` — applies the root-session rule (a `session.created` event records `parentID`; a session first seen on another event is resolved once via `ctx.session.get({sessionID})` when that exists, else ignored), and spawns `argv[0]` with `argv[1:]` via `node:child_process`, stdin `{"<chat_field>": "<event.data.sessionID>"}`, output ignored, every error swallowed.
+
+### Requirement: Writing another tool's config safely
+Every installer SHALL write safely:
+
+- Read with a 4 MiB cap; refuse a non-regular file (FIFO, directory, device) without blocking (open `O_NONBLOCK`, check `Lstat`/`Stat`).
+- A missing file is empty (a dangling symlink is missing too); an empty or all-whitespace JSON file is `{}`; a missing parent directory is created 0755.
+- A malformed JSON document, a non-object top level, or a malformed marker block refuses that CLI (exit 1, file untouched, message names the file and a byte offset or line number). Never clobber what gig failed to understand.
+- Symlinks are written through: resolve the final target and replace it atomically in the target's directory (temp file + rename), preserving the existing file's mode; new files are 0600 for JSON/TOML and 0644 for the plugin. A dotfiles symlink survives install and rm; a missing target is written as the resolved target.
+- JSON is edited order-preservingly, not through `map[string]any`: key order is kept, scalars keep their exact source text (`json.Number` semantics), HTML is not escaped (`&&` stays `&&`), the indent unit is detected from the file (default two spaces) and the trailing-newline state is kept. A file formatted as `json.Indent` would format it round-trips byte-for-byte, so `rm` restores it exactly; any other file stays semantically identical.
+- An object emptied by rm (`hooks` with no events, an event with no groups) is deleted; a file left as `{}` stays. A whole owned file is deleted and its now-empty real parent pruned best-effort; the regular file at the resolved target is removed, never a symlink at gig's name and never a symlinked directory.
+- **Never print a config file.** `--dry-run` and every message show only gig's own entries (event, matcher, command) or block, never the surrounding file — settings files and kimi's `config.toml` routinely hold credentials.
+
+### Requirement: Events paths, `..` and shared paths
+An events path SHALL use the definition `path` grammar (`~`, `~/…`, `/…`, `${NAME:-default}…`), expanded at call time.
+
+A path whose expanded form — after `~` and `${NAME:-default}` expansion, so an environment value cannot smuggle one in — contains a `..` component, **or** whose resolution meets a symlink target containing a `..` component, SHALL be refused before any file is read, resolved or written. `install` and `rm` refuse that target (exit 1, the message names the expanded path and says `..` is not allowed, including in a symlink target); `ls`, `status` and `gig doctor` report it as a detail/error row for that CLI, counted as stale on an installed CLI. The rule exists because after a symlinked component the kernel's reading of `..` and a lexical collapse can name different files, so gig does not guess which was meant. Existence (`found`) follows the configured path through real symlinks only (a loop or over-limit chain is `found: false` with the resolution error in `detail`); pruning removes only the actual parent directory of the removed file when it is a real, empty directory equal to the configured directory.
+
+When two definitions with `events` resolve to the same config file — by filesystem identity, so a real and a symlinked route are the same — the path is **conflicted** on every surface: `gig events install` and `gig events rm` refuse each side (exit 1, naming the other CLI and telling the person to give the user definition a distinct `events.path`), and `ls` and `status` report a conflict detail row counted as stale on an installed CLI. The conflict is computed over ALL definitions, so it does not depend on which targets a run selected.
+
+### Requirement: Commands
+`gig events` SHALL be a group with four subcommands, each taking `--json`; a bare `gig events` prints help. Logic lives in `src/internal/events/`; the command layer parses flags only.
+
+| Command | Does | Exit codes |
+|---|---|---|
+| `gig events ls [cli]` | Without a name: installed CLIs with `events`, in `gig clis` order. With a name: that CLI whether installed or not (a CLI without `events` is a row with `installer: null`; an unknown name is exit 1 with a near-miss suggestion). Each row carries `cli`, `installed`, `installer`, `path`, `found`, `moments` (vocabulary order), `tools` (sorted) and `note`, plus `detail` for a conflict or read problem. Read-only. | 0; 1 unknown CLI or no `$HOME`; 2 |
+| `gig events install --by <tool> [--cli C]… [--dry-run] [--json] -- <argv…>` | Validate `--by`, argv and placeholders before reading any file (exit 2). Install into every installed CLI with `events`, or the named CLIs (installed or not; an unknown name or one without `events` is exit 1 naming it). Remove that tool's entries, add the desired ones, record `events.d/<tool>.yaml`. `--dry-run` writes neither configs nor the record. Each CLI is independent; exit 1 when any target was refused. | 0; 1; 2 |
+| `gig events rm --by <tool> [--cli C]… [--dry-run] [--json]` | Remove only that tool's entries, not gated on `PATH`. Without `--cli` visits every CLI with `events` and deletes the record; with `--cli` the record stays. A whole owned file is deleted and pruned; a file at gig's name that is not owned is left untouched. | 0; 1; 2 |
+| `gig events status [--json]` | Rows per `(cli, tool)` for every CLI with `events` whose config holds marked entries, plus every recorded tool × installed CLI with `events`. Read-only. | 0 all current; 1 a stale or dangling row on an installed CLI; 2 |
+
+`install` and `rm` report one action per visited CLI: `written`, `unchanged`, `would-write`, `skipped` or `failed` for install; `removed`, `absent`, `would-remove` or `failed` for rm. Text output names only gig's own entries and the path, with notes on stderr. The record is written only when at least one target ended `written` or `unchanged`.
+
+### Requirement: Status semantics
+For each `(cli, tool)` status SHALL report `present`, `current`, `runnable` and `detail`:
+
+- `present` — the tool has entries in that CLI's config.
+- `current` — the entries are exactly what `install` would write now from the record's argv and the current definition. The comparison is field-by-field over `(event, matcher presence and value, command, type, timeout with its JSON type, and the whole handler and owned group)`, so a changed definition, a changed argv, a missing or extra moment, a hand-edited entry, or `30` versus `"30"` all read as stale. Entries with no record are `current: false` with the detail `no events.d record — re-run install or rm`.
+- `runnable` — the record's `argv[0]` resolves (an absolute path must be an existing executable regular file; a bare name is looked up on gig's `PATH`); `null` when there is no record.
+- **Stale** = present and not current; **dangling** = present and not runnable. Exit 1 when any installed CLI has a stale or dangling row; a recorded tool missing from an installed CLI (`present: false`) is reported but not a failure.
+
+Reading is fail-open: every unreadable or malformed config yields an error row counted as stale, attributed to the affected tool or file and never to a healthy sibling, and reported even when no tool is recorded. When a config-wide parse error makes ownership unknowable, status emits one file-level error row for that CLI (tool empty or `*`), not a row per registered tool. Status reads one snapshot per CLI, so a report is internally consistent and each config is read once.
+
+### Requirement: Doctor rows
+`gig doctor` SHALL add one `events:<cli>` row (constant `CheckEventsPrefix`) per installed CLI that holds marked entries, computed from the same code as `gig events status` (file reads only, no exec). It is `OK` when all of that CLI's entries are current (detail lists `<tool> current`) and `Warn` when stale or dangling (detail names the tool and appends `; run gig events status`), and it never `Fail`s: the entries belong to another tool, and `gig events status` is the command that exits 1. An installed CLI with no entries produces no row, and doctor still exits 0 on stale entries.
+
+## Design Decisions
+
+### No `--adopt` flag; hexokit removes its own old entries
+**Decision**: `gig events install` recognizes only its own marks. It has no flag to adopt entries another scheme wrote; a tool that wants gig's entries simply calls `gig events install --by <tool> -- …`.
+**Why**: Recognizing run-kit-specific marks would put one caller's patterns into gig, which Constitution IV forbids — gig must stay neutral about its callers. The companion tool removes its old entries with its own code, then installs.
+**Rejected**: An `--adopt run-kit` flag that teaches gig another tool's private mark format; that is a per-caller code path in a tool that exists to be caller-neutral.
+*Introduced by*: 261206-t8nb-agent-cli-lifecycle-events
+
+### `tool_end` is part of the vocabulary
+**Decision**: The moment list includes `tool_end`, and a definition maps it wherever its CLI reports a post-tool event (Claude/Codex/Gemini `PostToolUse`/`AfterTool`, Copilot `postToolUse`, Kimi `PostToolUse`).
+**Why**: A caller distinguishing "waiting for a person" from "working" needs the transition out of `waiting` after a tool is approved; without `tool_end` that state change has nowhere to land.
+**Rejected**: Leaving the six-moment list unchanged and inferring a return to work from `turn_start` or `idle`; neither fires at the right point.
+*Introduced by*: 261206-t8nb-agent-cli-lifecycle-events
+
+### A `..` in an events path is refused, never resolved
+**Decision**: A `..` component in the expanded path, or in any symlink target met while resolving it, is a refusal (exit 1 on install/rm; a detail row on ls/status/doctor counted as stale).
+**Why**: After a symlinked component the kernel resolves `..` against the physical directory, while a lexical collapse resolves it against the written path; the two can name different files. Writing to a path whose meaning is ambiguous risks editing the wrong file, so gig refuses rather than guesses.
+**Rejected**: Resolving `..` lexically or with the kernel and writing wherever it lands — either choice silently picks a file the person may not have meant.
+*Introduced by*: 261206-t8nb-agent-cli-lifecycle-events
+
+### Known limitation: status compares numbers by spelling
+**Decision**: `current` compares a JSON scalar by its exact source text, so `30` and `30.0` (agy's timeout) or `1` and `1.0` (Copilot's version) read as different and stale. This is a known limitation, deferred by the user.
+**Why**: The order-preserving editor keeps exact source text to make `rm` byte-exact; numeric-value comparison was deferred to bound the review, and the shipped definitions write these values canonically, so a fresh install is current.
+**Rejected**: Comparing decoded values — the right long-term fix, but it requires preserving precision and keeping numbers distinct from strings, so it is out of scope for this change.
+*Introduced by*: 261206-t8nb-agent-cli-lifecycle-events
+
+### Known limitation: whitespace-only reinstall reports written
+**Decision**: After a whitespace-only reformat of the agy hooks file or a gig-owned Copilot file, a reinstall with the same argv reports `written` instead of `unchanged` (it re-encodes before checking equivalence). This is a known limitation, deferred by the user.
+**Why**: The equivalence check runs after re-encoding for these installers; the content is correct and no entries are duplicated, only the reported action differs. The fix was deferred to bound review.
+**Rejected**: Making the check compare before re-encoding — correct, but out of scope for this change.
+*Introduced by*: 261206-t8nb-agent-cli-lifecycle-events

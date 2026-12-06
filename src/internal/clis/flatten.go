@@ -47,6 +47,9 @@ func flatten(name string, entries map[string]*entry) (*Definition, error) {
 	if err := finalizeChat(d); err != nil {
 		return nil, err
 	}
+	if err := checkEvents(d.Events); err != nil {
+		return nil, err
+	}
 	resume, fork := chatCapabilities(d.Chat)
 	if can.Resume != nil && *can.Resume != resume {
 		return nil, errors.New("can.resume disagrees with chat (chat.resume decides it)")
@@ -204,6 +207,7 @@ func overlay(d *Definition, can *rawCan, r raw) {
 			d.Chat.Fork = r.Chat.Fork
 		}
 	}
+	overlayEvents(d, r.Events)
 	for role, e := range r.Roles {
 		cur := d.Roles[role]
 		if e.Model != "" {

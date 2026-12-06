@@ -89,6 +89,53 @@ type Skills struct {
 	Project []string `yaml:"project,omitempty" json:"project,omitempty"`
 }
 
+// The moment vocabulary: the points in an agent's turn a CLI can run a command
+// at. This is the closed list; an unknown moment key is a validation error.
+const (
+	MomentSessionStart = "session_start"
+	MomentTurnStart    = "turn_start"
+	MomentToolStart    = "tool_start"
+	MomentToolEnd      = "tool_end"
+	MomentWaiting      = "waiting"
+	MomentIdle         = "idle"
+	MomentSessionEnd   = "session_end"
+)
+
+// Moments lists the vocabulary in display order (the order `gig events` prints).
+var Moments = []string{
+	MomentSessionStart, MomentTurnStart, MomentToolStart, MomentToolEnd,
+	MomentWaiting, MomentIdle, MomentSessionEnd,
+}
+
+// EventHook maps one native CLI event (with an optional matcher) to a moment.
+type EventHook struct {
+	Event   string `yaml:"event" json:"event"`
+	Matcher string `yaml:"matcher,omitempty" json:"matcher,omitempty"`
+}
+
+// EventPayload describes the CLI's hook stdin. Every field is optional.
+type EventPayload struct {
+	ChatField      string   `yaml:"chat_field,omitempty" json:"chat_field,omitempty"`
+	MidTurnSources []string `yaml:"mid_turn_sources,omitempty" json:"mid_turn_sources,omitempty"`
+	IdleField      string   `yaml:"idle_field,omitempty" json:"idle_field,omitempty"`
+}
+
+// EventInstaller names the built-in installer that writes a CLI's config.
+type EventInstaller struct {
+	Reader string `yaml:"reader" json:"reader"`
+}
+
+// Events is a CLI's lifecycle-event facts: how to write its hook config, where,
+// which native events mean which moments, and what its hook payload carries.
+type Events struct {
+	Installer *EventInstaller        `yaml:"installer" json:"installer"`
+	Path      string                 `yaml:"path" json:"path"`
+	Moments   map[string][]EventHook `yaml:"moments" json:"moments"`
+	Payload   *EventPayload          `yaml:"payload,omitempty" json:"payload,omitempty"`
+	Reply     string                 `yaml:"reply,omitempty" json:"reply,omitempty"`
+	Note      string                 `yaml:"note,omitempty" json:"note,omitempty"`
+}
+
 // Wall is a notice that blocks input although the composer still draws.
 type Wall struct {
 	Kind string `yaml:"kind" json:"kind"`
@@ -124,6 +171,7 @@ type Definition struct {
 	Skills      *Skills   // nil when the definition says nothing about skills
 	Screen      *Screen   // nil when the definition has no screen patterns
 	Chat        *Chat     // nil when the definition carries no chat facts
+	Events      *Events   // nil when the definition carries no lifecycle events
 	StartPrompt string    // "", "argument" or "flag:<name>"
 	Verified    string    // the CLI version these facts were last checked against
 
@@ -183,6 +231,7 @@ type Full struct {
 	Skills      *Skills              `json:"skills,omitempty"`
 	Screen      *Screen              `json:"screen,omitempty"`
 	Chat        *Chat                `json:"chat,omitempty"`
+	Events      *Events              `json:"events,omitempty"`
 	StartPrompt string               `json:"start_prompt,omitempty"`
 	Verified    string               `json:"verified,omitempty"`
 	Installed   bool                 `json:"installed"`
@@ -195,7 +244,7 @@ func (d *Definition) Full() Full {
 		Extends: d.Extends, Start: d.Start, Run: d.Run, Prompt: d.Prompt,
 		Roles: d.Roles, Can: d.Can, Env: d.Env, SkillPrefix: d.SkillPrefix,
 		Discover: d.Discover, Process: d.Process, Skills: d.Skills, Screen: d.Screen,
-		Chat: d.Chat, StartPrompt: d.StartPrompt, Verified: d.Verified,
+		Chat: d.Chat, Events: d.Events, StartPrompt: d.StartPrompt, Verified: d.Verified,
 	}
 }
 
@@ -216,6 +265,7 @@ type YAMLView struct {
 	Skills      *Skills              `yaml:"skills,omitempty"`
 	Screen      *Screen              `yaml:"screen,omitempty"`
 	Chat        *Chat                `yaml:"chat,omitempty"`
+	Events      *Events              `yaml:"events,omitempty"`
 	StartPrompt string               `yaml:"start_prompt,omitempty"`
 	Verified    string               `yaml:"verified,omitempty"`
 }
@@ -226,7 +276,7 @@ func (d *Definition) YAMLView() YAMLView {
 		Description: d.Description, Extends: d.Extends, Start: d.Start, Run: d.Run,
 		Prompt: d.Prompt, Roles: d.Roles, Can: d.Can, Env: d.Env,
 		SkillPrefix: d.SkillPrefix, Discover: d.Discover, Process: d.Process,
-		Skills: d.Skills, Screen: d.Screen, Chat: d.Chat, StartPrompt: d.StartPrompt,
-		Verified: d.Verified,
+		Skills: d.Skills, Screen: d.Screen, Chat: d.Chat, Events: d.Events,
+		StartPrompt: d.StartPrompt, Verified: d.Verified,
 	}
 }

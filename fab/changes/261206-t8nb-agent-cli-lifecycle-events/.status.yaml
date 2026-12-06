@@ -1,0 +1,58 @@
+id: t8nb
+name: 261206-t8nb-agent-cli-lifecycle-events
+created: 2026-12-06T08:43:58Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 19
+    acceptance_count: 25
+    acceptance_completed: 25
+confidence:
+    certain: 9
+    confident: 13
+    tentative: 0
+    unresolved: 0
+    score: 3.3
+    fuzzy: true
+    dimensions:
+        signal: 70.9
+        reversibility: 81.8
+        competence: 79.8
+        disambiguation: 73.2
+stage_metrics:
+    intake: {started_at: "2026-12-06T08:43:58Z", driver: fab-new, iterations: 1, completed_at: "2026-12-06T09:06:46Z", first_started_at: "2026-12-06T08:43:58Z", active_s: 1271}
+    apply: {started_at: "2026-12-06T13:50:17Z", driver: fab-continue, iterations: 11, completed_at: "2026-12-06T14:00:12Z", first_started_at: "2026-12-06T09:06:46Z", active_s: 11353}
+    review: {started_at: "2026-12-06T14:00:12Z", driver: fab-continue, iterations: 11, completed_at: "2026-12-06T14:03:00Z", first_started_at: "2026-12-06T09:38:12Z", active_s: 3063}
+    hydrate: {started_at: "2026-12-06T14:03:00Z", driver: fab-continue, iterations: 1, completed_at: "2026-12-06T14:08:33Z", first_started_at: "2026-12-06T14:03:00Z", active_s: 333}
+    ship: {started_at: "2026-12-06T14:08:33Z", driver: fab-continue, iterations: 1, completed_at: "2026-12-06T14:10:34Z", first_started_at: "2026-12-06T14:08:33Z", active_s: 121}
+prs:
+    - https://github.com/sahil87/gig/pull/43
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 11100
+    deleted: 62
+    net: 11038
+    excluding:
+        added: 9795
+        deleted: 39
+        net: 9756
+    tests:
+        added: 4988
+        deleted: 23
+        net: 4965
+    computed_at: "2026-12-06T14:10:34Z"
+    computed_at_stage: ship
+summary: 'Added agent CLI lifecycle events: the events: definition key, five installers and gig events ls/install/rm/status, with doctor events rows'
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-06T14:10:34Z

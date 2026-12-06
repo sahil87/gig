@@ -23,3 +23,20 @@ chat:
   resume: ["--resume={id}"]
 start_prompt: "flag:--interactive"
 verified: "1.0.121"
+# Events: Copilot CLI 1.0.121 loads any *.json under $COPILOT_HOME/hooks/; gig
+# owns the file gig-<tool>.json (flat entries). camelCase event names select the
+# camelCase payload (sessionId). A failing preToolUse hook denies the call, so
+# the installed entry always exits 0.
+events:
+  installer: { reader: hook-file }
+  path: "${COPILOT_HOME:-~/.copilot}/hooks"
+  moments:
+    session_start: [{ event: sessionStart }]
+    turn_start:    [{ event: userPromptSubmitted }]
+    tool_start:    [{ event: preToolUse }]
+    tool_end:      [{ event: postToolUse }]
+    waiting:       [{ event: permissionRequest }, { event: notification, matcher: "permission_prompt|elicitation_dialog" }]
+    idle:          [{ event: notification, matcher: agent_idle }, { event: agentStop }]
+    session_end:   [{ event: sessionEnd }]
+  payload: { chat_field: sessionId }
+  note: "Copilot CLI loads hooks at start: restart running sessions to pick them up."

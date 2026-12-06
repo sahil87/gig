@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Agent CLI definitions covering YAML format, the seven shipped CLIs, placeholders, empty-argument dropping and executable lookup, headless prompt delivery, env references, model discovery, process, skills with call-time path expansion, screen patterns, chat facts (id, locate, live, resume, fork, start_prompt), verified versions, extends flattening, user overrides and fail-open validation."
+description: "Agent CLI definitions covering YAML format, the seven shipped CLIs, placeholders, empty-argument dropping and executable lookup, headless prompt delivery, env references, model discovery, process, skills with call-time path expansion, screen patterns, chat facts (id, locate, live, resume, fork, start_prompt), lifecycle events (installer, path, moments, payload, reply, note), verified versions, extends flattening, user overrides and fail-open validation."
 ---
 # Agent CLI Definitions
 
@@ -8,12 +8,12 @@ description: "Agent CLI definitions covering YAML format, the seven shipped CLIs
 
 ## Overview
 
-What gig knows about an agent CLI — how to start it, how it takes a model and an effort level, the process it runs as, where it loads skills from, what its screen shows, where its chats live and how to resume or fork one, and the version those facts were checked against — is data (Constitution V). One YAML file describes one CLI. Seven definitions ship embedded in the binary (`src/internal/clis/shipped/*.yaml`, `go:embed`); users add or replace definitions in `~/.config/gig/clis/<name>.yaml`. Loading, validation and flattening live in `src/internal/clis`. The resolver that consumes definitions is in [roles-and-resolver](/resolution/roles-and-resolver.md); the chat readers selected by `chat` are in [chats](/resolution/chats.md); the commands that show them, including `gig skills dirs`, are in [commands](/cli/commands.md). How a definition's `discover` key is used to list models is in [model-discovery](/resolution/model-discovery.md).
+What gig knows about an agent CLI — how to start it, how it takes a model and an effort level, the process it runs as, where it loads skills from, what its screen shows, where its chats live and how to resume or fork one, how it reports lifecycle events, and the version those facts were checked against — is data (Constitution V). One YAML file describes one CLI. Seven definitions ship embedded in the binary (`src/internal/clis/shipped/*.yaml`, `go:embed`); users add or replace definitions in `~/.config/gig/clis/<name>.yaml`. Loading, validation and flattening live in `src/internal/clis`. The resolver that consumes definitions is in [roles-and-resolver](/resolution/roles-and-resolver.md); the chat readers selected by `chat` are in [chats](/resolution/chats.md); the commands that show them, including `gig skills dirs`, are in [commands](/cli/commands.md). How a definition's `discover` key is used to list models is in [model-discovery](/resolution/model-discovery.md); how `events` is installed and inspected is in [lifecycle-events](/resolution/lifecycle-events.md).
 
 ## Requirements
 
 ### Requirement: File format
-A definition SHALL be a YAML file whose keys are `description`, `start`, `run`, `prompt`, `roles`, `can`, `skill_prefix`, `extends`, `env`, `discover`, `process`, `skills`, `screen`, `chat`, `start_prompt` and `verified`. Unknown top-level keys are a validation error (strict decode).
+A definition SHALL be a YAML file whose keys are `description`, `start`, `run`, `prompt`, `roles`, `can`, `skill_prefix`, `extends`, `env`, `discover`, `process`, `skills`, `screen`, `chat`, `start_prompt`, `events` and `verified`. Unknown top-level keys are a validation error (strict decode).
 
 | Key | Meaning |
 |-----|---------|
@@ -32,6 +32,7 @@ A definition SHALL be a YAML file whose keys are `description`, `start`, `run`, 
 | `screen` | Screen patterns: `{composer?, walls?, paste_chips?, image_chips?, popups?}`. Optional |
 | `chat` | Chat facts: `{id, locate, live?, resume?, fork?}`. Optional |
 | `start_prompt` | How a start command takes an opening prompt: `argument` or `flag:<name>`. Optional |
+| `events` | Lifecycle-event facts: `{installer, path, moments, payload?, reply?, note?}`. Optional |
 | `verified` | The CLI version these facts were last checked against. Optional |
 
 The CLI name is the file stem and SHALL match `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`; role names under `roles` and the `extends` target follow the same rule.
@@ -152,6 +153,32 @@ The chip patterns are matched against the capture with all whitespace removed. `
 - **WHEN** it is loaded
 - **THEN** it is skipped with a warning that `can.resume` disagrees with `chat`
 
+### Requirement: `events`
+`events` is an optional block of lifecycle-event facts. `installer` (`{reader: <name>}`) and `path` are required once any `events` key is set, and `moments` must name at least one moment:
+
+| Key | Meaning |
+|-----|---------|
+| `installer` | `{reader: <name>}`, one of the built-in installers `nested-json`, `named-json`, `hook-file`, `toml-block`, `opencode-plugin` |
+| `path` | The config file, or (for `hook-file` and `opencode-plugin`) the directory gig writes its own file into. Uses the call-time `~`, `~/…`, `/…`, `${NAME:-default}…` grammar |
+| `moments` | Map from a moment to a non-empty list of `{event, matcher?}`; `matcher` is the native matcher written verbatim, or for the plugin a filter on `event.status.type` |
+| `payload` | Optional hook-stdin facts: `chat_field`, `mid_turn_sources`, `idle_field` |
+| `reply` | Optional literal the installed entry prints instead of exiting silently (agy `{}`) |
+| `note` | Optional one-line activation step the person owns (Codex `/hooks` trust, restart notes) |
+
+The moment names are the closed vocabulary in [lifecycle-events](/resolution/lifecycle-events.md#requirement-moment-vocabulary). Validation refuses, naming the problem: an unknown installer reader, an unknown moment, an empty moment list, a missing `event`, an unknown payload key, a malformed `path`, a control character in `payload`, or an `events` block with no keys. An invalid `events` block skips only that definition with a warning (fail-open), like every other definition error. A user definition can override or add `events` and thereby change what `gig events` writes.
+
+`gig clis show <name>` (human YAML and JSON) and `gig clis --json --full` print `events` when the flattened definition has it, with `moments` and `payload`; `gig clis --json` without `--full` does not carry it.
+
+#### Scenario: Unknown moment
+- **GIVEN** a user file `clis/x.yaml` whose `events.moments` names `thinking`
+- **WHEN** definitions are loaded
+- **THEN** `x` is skipped with a warning naming `thinking` and the known moments
+
+#### Scenario: Inherited events path
+- **GIVEN** a user file `clis/x.yaml` with `extends: claude` and no `events`
+- **WHEN** `gig clis show x --json` runs
+- **THEN** `result.events` is claude's block, and `gig events status` reports x and claude as sharing one config path
+
 ### Requirement: `verified`
 `verified` is an optional string matching `^[0-9]+(\.[0-9]+)*$`; an invalid value is a validation error naming `verified`. It records the CLI version the definition's facts were last checked against. Through `extends` the child's non-empty value wins. `gig doctor` compares the installed version against it (see [commands](/cli/commands.md#requirement-gig-doctor)).
 
@@ -183,6 +210,7 @@ A definition MAY extend one parent, resolved by name against the merged shipped 
 - `discover` is replaced whole: absent inherits the parent's, present replaces it entirely, and `discover: {}` replaces it with no discovery.
 - `process`, `skills` and `screen` follow the same replace-whole rule as `discover`.
 - `chat` merges per sub-key: `id`, `locate`, `live`, `resume` and `fork` each replace the parent's when set. `start_prompt` is a scalar: the child's non-empty value wins.
+- `events` merges per sub-key: `installer`, `path`, `reply` and `note` are child-wins when present (including an explicitly empty `reply` or `note`); `moments` merge per moment (a child's list replaces the parent's for that moment); `payload` merges per field.
 - `verified` takes the child's value when non-empty.
 - `start` MUST be non-empty after flattening.
 
@@ -199,7 +227,7 @@ A chain longer than 5 definitions, a cycle, or an unknown parent is a validation
 - **THEN** `command.start` is claude's argument list with `kimi-k3`, `env` is `{"ANTHROPIC_API_KEY": "$MOONSHOT_API_KEY"}`, and `gig who session --cli claude-moonshot` still resolves claude's `opus`
 
 ### Requirement: Shipped definitions
-gig SHALL ship `agy`, `claude`, `codex`, `copilot`, `gemini`, `kimi` and `opencode`. Each carries `process`, `skills` and `verified`, `chat` where chats can be located, resumed or forked, `start_prompt` where an opening prompt is accepted, and `screen` where values are known. Their `description` values are `agy (Gemini)`, `Claude Code`, `OpenAI Codex CLI`, `GitHub Copilot CLI; uses its default model unless a preset names one`, `Gemini CLI; uses its default model unless a preset names one`, `Kimi CLI; uses your default_model unless a preset names a model` and `OpenCode; uses its default model unless a preset names one`, respectively. The YAML comments in each shipped file carry provenance.
+gig SHALL ship `agy`, `claude`, `codex`, `copilot`, `gemini`, `kimi` and `opencode`. Each carries `process`, `skills`, `events` and `verified`, `chat` where chats can be located, resumed or forked, `start_prompt` where an opening prompt is accepted, and `screen` where values are known. Their `description` values are `agy (Gemini)`, `Claude Code`, `OpenAI Codex CLI`, `GitHub Copilot CLI; uses its default model unless a preset names one`, `Gemini CLI; uses its default model unless a preset names one`, `Kimi CLI; uses your default_model unless a preset names a model` and `OpenCode; uses its default model unless a preset names one`, respectively. The YAML comments in each shipped file carry provenance.
 
 | CLI | session | orchestrator | worker | review | fast | prompt | `can.effort` | `skill_prefix` |
 |-----|---------|--------------|--------|--------|-------|--------|--------------|----------------|
@@ -234,6 +262,22 @@ gig SHALL ship `agy`, `claude`, `codex`, `copilot`, `gemini`, `kimi` and `openco
 | copilot | UUID, any case | — | — | `--resume=<id>` | — | `flag:--interactive` |
 
 The reader names in the table select a built-in reader ([chats](/resolution/chats.md)). opencode's locate is the export argv `opencode session export --sanitize -- {id}`. The chat facts were checked against the verified versions below; gemini is unverified (not installed) and keeps hexokit's reader.
+
+**Events facts**
+
+Every shipped definition carries `events`. Each maps its native events onto the moments it reports; gemini is unverified.
+
+| CLI | Installer | Path | Moments (native events) | Payload |
+|-----|-----------|------|-------------------------|---------|
+| claude | `nested-json` | `${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json` | `session_start` SessionStart; `turn_start` UserPromptSubmit; `tool_start` PreToolUse; `tool_end` PostToolUse; `waiting` Notification(permission_prompt\|elicitation_dialog\|agent_needs_input); `idle` Notification(idle_prompt), Stop, StopFailure; `session_end` SessionEnd | `chat_field: session_id`, `mid_turn_sources: [compact]` |
+| codex | `nested-json` | `${CODEX_HOME:-~/.codex}/hooks.json` | `session_start` SessionStart; `turn_start` UserPromptSubmit; `tool_start` PreToolUse; `tool_end` PostToolUse; `waiting` PermissionRequest; `idle` Interrupt, Stop; `session_end` SessionEnd | `chat_field: session_id`, `mid_turn_sources: [compact]` |
+| gemini | `nested-json` | `~/.gemini/settings.json` | `session_start` SessionStart; `turn_start` BeforeAgent; `tool_start` BeforeTool; `tool_end` AfterTool; `waiting` Notification(ToolPermission); `idle` AfterAgent; `session_end` SessionEnd | `chat_field: session_id` |
+| agy | `named-json` | `~/.gemini/config/hooks.json` | `session_start` SessionStart; `turn_start` PreInvocation; `idle` Stop | `chat_field: conversationId`, `idle_field: fullyIdle`; `reply: "{}"` |
+| copilot | `hook-file` | `${COPILOT_HOME:-~/.copilot}/hooks` | `session_start` sessionStart; `turn_start` userPromptSubmitted; `tool_start` preToolUse; `tool_end` postToolUse; `waiting` permissionRequest, notification(permission_prompt\|elicitation_dialog); `idle` notification(agent_idle), agentStop; `session_end` sessionEnd | `chat_field: sessionId` |
+| kimi | `toml-block` | `${KIMI_CODE_HOME:-~/.kimi-code}/config.toml` | `session_start` SessionStart; `turn_start` TurnStarted; `tool_start` PreToolUse; `tool_end` PostToolUse; `waiting` PermissionRequest; `idle` Interrupt, Stop, StopFailure; `session_end` SessionEnd | `chat_field: session_id` |
+| opencode | `opencode-plugin` | `${XDG_CONFIG_HOME:-~/.config}/opencode/plugins` | `session_start` session.created; `turn_start` session.status(busy); `waiting` permission.asked; `idle` session.idle | `chat_field: session_id` |
+
+Each definition carries a one-line `note` naming the activation step the person still owns (restart the session, or trust Codex's hooks with `/hooks`). The installers, marks and write rules are in [lifecycle-events](/resolution/lifecycle-events.md).
 
 **Process facts**
 

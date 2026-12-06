@@ -22,3 +22,18 @@ chat:
   id: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
   locate: { reader: gemini }
 verified: "0.65.0"
+# Events: unverified (gemini not installed). hexokit's 0.54.4 values plus the
+# Gemini CLI docs; settings.json shares the nested hooks shape.
+events:
+  installer: { reader: nested-json }
+  path: "~/.gemini/settings.json"
+  moments:
+    session_start: [{ event: SessionStart }]
+    turn_start:    [{ event: BeforeAgent }]
+    tool_start:    [{ event: BeforeTool }]
+    tool_end:      [{ event: AfterTool }]
+    waiting:       [{ event: Notification, matcher: ToolPermission }]
+    idle:          [{ event: AfterAgent }]
+    session_end:   [{ event: SessionEnd }]
+  payload: { chat_field: session_id }
+  note: "Gemini CLI reads hooks at session start: restart running sessions to pick them up."

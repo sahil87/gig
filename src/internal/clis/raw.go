@@ -33,8 +33,30 @@ type raw struct {
 	Skills      *Skills              `yaml:"skills"`
 	Screen      *Screen              `yaml:"screen"`
 	Chat        *rawChat             `yaml:"chat"`
+	Events      *rawEvents           `yaml:"events"`
 	StartPrompt string               `yaml:"start_prompt"`
 	Verified    string               `yaml:"verified"`
+}
+
+// rawEvents keeps every events sub-key apart so `extends` can merge per key.
+// Reply, note, path and the string payload fields are pointers so a child can
+// set (or clear) a parent's value — an explicitly empty path wins, and is then
+// a validation error rather than a silent inherit.
+type rawEvents struct {
+	Installer *EventInstaller        `yaml:"installer"`
+	Path      *string                `yaml:"path"`
+	Moments   map[string][]EventHook `yaml:"moments"`
+	Payload   *rawEventPayload       `yaml:"payload"`
+	Reply     *string                `yaml:"reply"`
+	Note      *string                `yaml:"note"`
+}
+
+// rawEventPayload keeps every payload field apart so `extends` can merge per
+// field.
+type rawEventPayload struct {
+	ChatField      *string  `yaml:"chat_field"`
+	MidTurnSources []string `yaml:"mid_turn_sources"`
+	IdleField      *string  `yaml:"idle_field"`
 }
 
 // rawChat keeps every chat sub-key apart so `extends` can merge per key.
@@ -145,6 +167,9 @@ func (r raw) validate() error {
 	// chat.id's presence is checked after flatten (a child may inherit it);
 	// every other structural rule holds for one file on its own.
 	if err := checkChatShape(r.Chat.chat()); err != nil {
+		return err
+	}
+	if err := checkRawEvents(r.Events); err != nil {
 		return err
 	}
 	if err := checkStartPrompt(r.StartPrompt); err != nil {
