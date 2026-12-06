@@ -33,7 +33,7 @@ context, answer a permission or block a tool.
 gig events install is the only gig command that writes into another tool's
 configuration. Every entry it writes is marked with the installing tool's name,
 leaves other tools' and the person's entries untouched, and is removed by
-gig events rm.
+gig events rm. An events path may not contain a ".." component.
 
 Exit codes: 0 success, 1 operational failure, 2 usage error.`,
 		Example: `  gig events ls

@@ -135,13 +135,17 @@ func countNamedHandlers(val *jnode) int {
 func (namedJSON) Present(def *clis.Definition) (Snapshot, error) {
 	path, err := EventPath(def)
 	if err != nil {
-		return Snapshot{}, err
+		return problemSnapshot(def, err), nil
 	}
 	root, body, exists, err := readSettings(path)
-	snap := Snapshot{Path: path, Found: exists, Entries: map[string][]Entry{}, Problems: map[string]string{}}
+	found, exErr := configExists(path)
+	snap := Snapshot{Path: path, Found: found, Entries: map[string][]Entry{}, Problems: map[string]string{}}
+	if exErr != nil {
+		snap.Problems[problemAll] = exErr.Error()
+		return snap, nil
+	}
 	if err != nil {
 		// Found reports existence independent of reading.
-		snap.Found = configExists(path)
 		snap.Problems[problemAll] = err.Error()
 		return snap, nil
 	}

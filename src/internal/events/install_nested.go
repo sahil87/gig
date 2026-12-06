@@ -335,14 +335,22 @@ func (nestedJSON) Remove(def *clis.Definition, tool string, dryRun bool) (Remove
 func (nestedJSON) Present(def *clis.Definition) (Snapshot, error) {
 	path, err := EventPath(def)
 	if err != nil {
-		return Snapshot{}, err
+		// A path that cannot be expanded or contains `..` is a file-level
+		// problem for this CLI only, so status and doctor keep reporting the rest.
+		return problemSnapshot(def, err), nil
 	}
 	root, body, exists, err := readSettings(path)
-	snap := Snapshot{Path: path, Found: exists, Entries: map[string][]Entry{}, Problems: map[string]string{}}
+	found, exErr := configExists(path)
+	snap := Snapshot{Path: path, Found: found, Entries: map[string][]Entry{}, Problems: map[string]string{}}
+	if exErr != nil {
+		// The configured path cannot be followed (a loop or an over-limit chain):
+		// existence is false, with the resolution error in detail.
+		snap.Problems[problemAll] = exErr.Error()
+		return snap, nil
+	}
 	if err != nil {
 		// Found reports existence independent of reading: an over-cap or
 		// unreadable config is still found, with its problem in detail.
-		snap.Found = configExists(path)
 		snap.Problems[problemAll] = err.Error()
 		return snap, nil
 	}

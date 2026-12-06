@@ -371,13 +371,17 @@ func (tomlBlock) Remove(def *clis.Definition, tool string, dryRun bool) (RemoveR
 func (tomlBlock) Present(def *clis.Definition) (Snapshot, error) {
 	path, err := EventPath(def)
 	if err != nil {
-		return Snapshot{}, err
+		return problemSnapshot(def, err), nil
 	}
 	content, exists, err := readConfig(path)
-	snap := Snapshot{Path: path, Found: exists, Problems: map[string]string{}}
+	found, exErr := configExists(path)
+	snap := Snapshot{Path: path, Found: found, Problems: map[string]string{}}
+	if exErr != nil {
+		snap.Problems[problemAll] = exErr.Error()
+		return snap, nil
+	}
 	if err != nil {
 		// Found reports existence independent of reading.
-		snap.Found = configExists(path)
 		snap.Problems[problemAll] = err.Error()
 		return snap, nil
 	}

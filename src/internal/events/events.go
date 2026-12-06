@@ -1,6 +1,7 @@
 package events
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -153,12 +154,31 @@ func For(def *clis.Definition) (installer, error) {
 	return make(), nil
 }
 
-// EventPath expands the definition's events path at call time.
+// DotDotPathError reports an events path whose expanded form contains a `..`
+// component. Such a path is refused before any file is read, resolved or
+// written: after a symlinked component the kernel's reading of `..` differs from
+// a lexical collapse, and gig will not guess which file was meant.
+type DotDotPathError struct{ Path string }
+
+func (e *DotDotPathError) Error() string {
+	return fmt.Sprintf("%s: \"..\" is not allowed in an events path", e.Path)
+}
+
+// EventPath expands the definition's events path at call time and refuses one
+// whose expanded form — after ~ and ${NAME:-default} expansion, so an
+// environment value cannot smuggle one in — contains a `..` component.
 func EventPath(def *clis.Definition) (string, error) {
 	if def.Events == nil {
 		return "", fmt.Errorf("CLI %q has no lifecycle events", def.Name)
 	}
-	return clis.ExpandSkillDir(def.Events.Path)
+	path, err := clis.ExpandSkillDir(def.Events.Path)
+	if err != nil {
+		return "", err
+	}
+	if slices.Contains(pathComponents(path), "..") {
+		return path, &DotDotPathError{Path: path}
+	}
+	return path, nil
 }
 
 // configConflict names one side of a shared config path.
@@ -183,6 +203,12 @@ func configConflicts(all []*clis.Definition) (map[string]configConflict, error) 
 		}
 		path, err := EventPath(def)
 		if err != nil {
+			// A `..` path is refused on every surface, so it is never a
+			// shared-path conflict; another error (a missing $HOME) is real.
+			var dd *DotDotPathError
+			if errors.As(err, &dd) {
+				continue
+			}
 			return nil, err
 		}
 		id, err := configIdentity(path)
@@ -244,17 +270,26 @@ func ListRows(all []*clis.Definition, list []*clis.Definition, installed func(*c
 	for _, def := range list {
 		row := ListRow{CLI: def.Name, Installed: installed(def)}
 		if def.Events != nil {
-			path, err := EventPath(def)
-			if err != nil {
-				return nil, err
-			}
-			row.Path = path
 			row.Moments = def.SortedMoments()
 			row.Note = def.Events.Note
 			if def.Events.Installer != nil {
 				reader := def.Events.Installer.Reader
 				row.Installer = &reader
 			}
+			path, err := EventPath(def)
+			if err != nil {
+				// A `..` path is a detail row for this CLI, not an error for the
+				// whole listing: no file is read or resolved.
+				var dd *DotDotPathError
+				if !errors.As(err, &dd) {
+					return nil, err
+				}
+				row.Path = path
+				row.Detail = dd.Error()
+				rows = append(rows, normalizeListRow(row))
+				continue
+			}
+			row.Path = path
 			inst, err := For(def)
 			if err != nil {
 				return nil, err
@@ -272,20 +307,31 @@ func ListRows(all []*clis.Definition, list []*clis.Definition, installed func(*c
 				row.Detail = conflictMessage(c)
 			} else {
 				row.Tools = snap.Tools
+				// A config that could not be resolved or read keeps its problem
+				// in detail, so a not-found row is never silent.
+				if problem := snap.Problems[problemAll]; problem != "" {
+					row.Detail = problem
+				}
 			}
 		} else {
 			row.Moments = []string{}
 			row.Tools = []string{}
 		}
-		if row.Moments == nil {
-			row.Moments = []string{}
-		}
-		if row.Tools == nil {
-			row.Tools = []string{}
-		}
-		rows = append(rows, row)
+		rows = append(rows, normalizeListRow(row))
 	}
 	return rows, nil
+}
+
+// normalizeListRow fills the list fields every row carries, so the JSON shapes
+// stay stable whether or not a definition has events.
+func normalizeListRow(row ListRow) ListRow {
+	if row.Moments == nil {
+		row.Moments = []string{}
+	}
+	if row.Tools == nil {
+		row.Tools = []string{}
+	}
+	return row
 }
 
 // InstallOptions is one `gig events install` run. All is every definition with

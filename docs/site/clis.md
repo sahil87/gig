@@ -39,7 +39,7 @@ unchanged, discards its own output and always exits 0, so a hook can never
 inject context, answer a permission or block a tool. `gig events rm --by <tool>`
 removes only that tool's entries, `gig events status` reports current, stale and
 dangling entries, and `gig doctor` adds an `events:<cli>` row per installed CLI
-that holds marked entries.
+that holds marked entries. An events path may not contain a `..` component.
 
 | CLI | Installer | Config | Moments (native events) | Chat field | Activation |
 |---|---|---|---|---|---|
