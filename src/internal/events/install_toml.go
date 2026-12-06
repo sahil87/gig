@@ -77,13 +77,20 @@ func tomlBlockText(tool string, entries []Entry) string {
 
 // validateMarkerSequence requires every gig events marker line in the file to
 // form a well-formed, non-overlapping, non-nested sequence of begin/end pairs
-// over all tools, with at most one block per tool. Anything else — a begin
+// over all tools, with at most one block per tool. Marks are recognised only as
+// whole comment lines outside a TOML multiline string ("""…""" or ”'…”'): a
+// marker-shaped line inside one is the person's text, which makes the extent of
+// some region unknowable, so the whole file is refused. Anything else — a begin
 // inside another block, an end without a begin, an end closing the wrong block,
 // a begin without an end, a second block for one tool, or a marker whose tool
-// name is missing or not a valid name — leaves the extent of some region
-// unknowable, so the whole file is refused. Errors identify a malformed marker
-// by line only: neither the tool name nor any other marker text is ever quoted.
+// name is missing or not a valid name — refuses the file too. Errors identify a
+// malformed marker by line only: neither the tool name nor any other marker
+// text is ever quoted.
 func validateMarkerSequence(lines []string) error {
+	outside, err := tomlOutsideMultiline(lines)
+	if err != nil {
+		return err
+	}
 	type openBlock struct {
 		tool string
 		line int
@@ -91,6 +98,9 @@ func validateMarkerSequence(lines []string) error {
 	var open *openBlock
 	began := map[string]int{}
 	for i, line := range lines {
+		if !outside[i] {
+			continue // inside a TOML multiline string: not a comment, never a marker
+		}
 		t := strings.TrimSpace(line)
 		switch {
 		case strings.HasPrefix(t, tomlBeginPrefix):
@@ -125,6 +135,114 @@ func validateMarkerSequence(lines []string) error {
 		return fmt.Errorf("line %d: a gig events block has no end marker — the blocks are malformed", open.line)
 	}
 	return nil
+}
+
+// TOML string states while scanning for marker safety.
+const (
+	tomlNoString = iota
+	tomlMultilineBasic
+	tomlMultilineLiteral
+)
+
+// tomlOutsideMultiline reports, per line, whether it lies outside any TOML
+// multiline string, so only real comment positions are read as markers. A
+// marker-shaped line inside a multiline string is refused: it is the person's
+// text, so gig cannot tell where a block ends. A string the scan cannot close —
+// an unterminated single-line string, or a multiline string with no end — also
+// refuses the file rather than guessing.
+func tomlOutsideMultiline(lines []string) ([]bool, error) {
+	outside := make([]bool, len(lines))
+	state := tomlNoString
+	for i, line := range lines {
+		outside[i] = state == tomlNoString
+		trimmed := strings.TrimSpace(line)
+		markerShaped := strings.HasPrefix(trimmed, tomlBeginPrefix) || strings.HasPrefix(trimmed, tomlEndPrefix)
+		if state == tomlNoString {
+			if markerShaped {
+				continue // a whole comment line: no string content to track
+			}
+		} else if markerShaped {
+			return nil, fmt.Errorf("line %d: a gig events marker appears inside a TOML multiline string — refusing the file", i+1)
+		}
+		next, err := scanTOMLStrings(line, state)
+		if err != nil {
+			return nil, fmt.Errorf("line %d: %w", i+1, err)
+		}
+		state = next
+	}
+	switch state {
+	case tomlMultilineBasic, tomlMultilineLiteral:
+		return nil, fmt.Errorf("line %d: a TOML multiline string has no end marker — refusing the file", len(lines))
+	}
+	return outside, nil
+}
+
+// scanTOMLStrings advances the TOML string state across one line, so a line
+// that only looks like a comment can be told apart from one inside a multiline
+// string. Comments end a line; single-line strings must close on their line;
+// multiline strings carry over.
+func scanTOMLStrings(line string, state int) (int, error) {
+	for i := 0; i < len(line); {
+		switch state {
+		case tomlNoString:
+			switch line[i] {
+			case '#':
+				return tomlNoString, nil // the rest of the line is a comment
+			case '"':
+				if strings.HasPrefix(line[i:], `"""`) {
+					state = tomlMultilineBasic
+					i += 3
+					continue
+				}
+				close := findTOMLQuote(line, i+1, `"`, true)
+				if close < 0 {
+					return tomlNoString, fmt.Errorf("a TOML string has no end on its line — refusing the file")
+				}
+				i = close + 1
+			case '\'':
+				if strings.HasPrefix(line[i:], "'''") {
+					state = tomlMultilineLiteral
+					i += 3
+					continue
+				}
+				close := findTOMLQuote(line, i+1, `'`, false)
+				if close < 0 {
+					return tomlNoString, fmt.Errorf("a TOML string has no end on its line — refusing the file")
+				}
+				i = close + 1
+			default:
+				i++
+			}
+		case tomlMultilineBasic:
+			close := findTOMLQuote(line, i, `"""`, true)
+			if close < 0 {
+				return tomlMultilineBasic, nil
+			}
+			state, i = tomlNoString, close+3
+		case tomlMultilineLiteral:
+			close := findTOMLQuote(line, i, "'''", false)
+			if close < 0 {
+				return tomlMultilineLiteral, nil
+			}
+			state, i = tomlNoString, close+3
+		}
+	}
+	return state, nil
+}
+
+// findTOMLQuote returns the index of the first unescaped delimiter at or after
+// start, or -1. A backslash escapes the next byte in a basic string.
+func findTOMLQuote(line string, start int, delim string, escapes bool) int {
+	for i := start; i+len(delim) <= len(line); i++ {
+		if escapes && line[i] == '\\' {
+			i++
+			continue
+		}
+		if strings.HasPrefix(line[i:], delim) {
+			return i
+		}
+	}
+	return -1
 }
 
 // markerTool splits one marker line into its tool name, accepting it only when

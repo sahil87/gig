@@ -60,7 +60,9 @@ func encodeSettings(root *jnode, body string, exists bool) (string, error) {
 // install refuses to edit, or "" when the document is editable. One check
 // serves install, rm and status, so a preview, a write and a report agree about
 // a structure gig cannot safely change (for example `hooks` that is not an
-// object, or an event that is not an array).
+// object, an event that is not an array, or a matcher group whose `hooks` is not
+// an array). Errors name gig's own structure by position only — never a key or
+// value from the person's config, which the event names would otherwise quote.
 func nestedShapeProblem(root *jnode) string {
 	hooks := root.get("hooks")
 	if hooks == nil {
@@ -69,9 +71,18 @@ func nestedShapeProblem(root *jnode) string {
 	if hooks.kind != jObject {
 		return `"hooks" is not an object`
 	}
-	for _, ev := range hooks.members {
+	for i, ev := range hooks.members {
 		if ev.val.kind != jArray {
-			return fmt.Sprintf("%q is not an array", "hooks."+ev.key)
+			return fmt.Sprintf(`the hooks entry at position %d is not an array`, i+1)
+		}
+		for j, g := range ev.val.elems {
+			if g.kind != jObject {
+				continue
+			}
+			hs := g.get("hooks")
+			if hs != nil && hs.kind != jArray {
+				return fmt.Sprintf(`the group at hooks entry %d position %d has a "hooks" field that is not an array`, i+1, j+1)
+			}
 		}
 	}
 	return ""

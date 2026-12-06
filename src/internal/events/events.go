@@ -246,20 +246,22 @@ func ListRows(all []*clis.Definition, list []*clis.Definition, installed func(*c
 				reader := def.Events.Installer.Reader
 				row.Installer = &reader
 			}
+			inst, err := For(def)
+			if err != nil {
+				return nil, err
+			}
+			// found reports whether the config exists for every row, including a
+			// conflicted shared path: existence is independent of the conflict.
+			snap, err := inst.Present(def)
+			if err != nil {
+				return nil, err
+			}
+			row.Found = snap.Found
 			if c, dup := conflicts[def.Name]; dup {
 				// The config is shared: say so instead of reporting another
 				// definition's entries as this CLI's.
 				row.Detail = conflictMessage(c)
 			} else {
-				inst, err := For(def)
-				if err != nil {
-					return nil, err
-				}
-				snap, err := inst.Present(def)
-				if err != nil {
-					return nil, err
-				}
-				row.Found = snap.Found
 				row.Tools = snap.Tools
 			}
 		} else {

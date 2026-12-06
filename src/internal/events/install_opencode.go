@@ -18,7 +18,7 @@ func managedByLine(tool string) string {
 }
 
 func openCodePath(def *clis.Definition, tool string) (string, error) {
-	dir, err := EventPath(def)
+	dir, err := resolvedEventDir(def)
 	if err != nil {
 		return "", err
 	}
@@ -225,7 +225,7 @@ func (openCodePlugin) Remove(def *clis.Definition, tool string, dryRun bool) (Re
 }
 
 func (openCodePlugin) Present(def *clis.Definition) (Snapshot, error) {
-	dir, err := EventPath(def)
+	dir, err := resolvedEventDir(def)
 	if err != nil {
 		return Snapshot{}, err
 	}

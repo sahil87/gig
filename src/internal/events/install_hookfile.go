@@ -16,12 +16,18 @@ type hookFile struct{}
 const HookFileVersion = "1"
 
 func hookFilePath(def *clis.Definition, tool string) (string, error) {
-	dir, err := EventPath(def)
+	dir, err := resolvedEventDir(def)
 	if err != nil {
 		return "", err
 	}
 	return filepath.Join(dir, "gig-"+tool+".json"), nil
 }
+
+// hookFileCommandFields are the command-bearing fields a Copilot hook entry may
+// carry: gig writes only `command`, but the CLI lets the person override it per
+// platform. Every one that is present must carry gig's mark, or the entry is not
+// gig's to rewrite or remove.
+var hookFileCommandFields = []string{"command", "bash", "powershell", "linux", "osx", "windows"}
 
 // hookFileBody renders the whole hook file for the desired entries.
 func hookFileBody(entries []Entry) (string, error) {
@@ -50,8 +56,29 @@ func hookFileBody(entries []Entry) (string, error) {
 	return string(body), nil
 }
 
+// hookFileShapeProblem returns the malformed shape in a parsed hook file that
+// leaves its entries uninspectable, or "" when the shape is usable. A gig-named
+// file with such a shape is a problem, not a person's file: status reports it as
+// an error row counted as stale, and install and rm refuse it.
+func hookFileShapeProblem(root *jnode) string {
+	hooks := root.get("hooks")
+	if hooks == nil {
+		return ""
+	}
+	if hooks.kind != jObject {
+		return `"hooks" is not an object`
+	}
+	for i, ev := range hooks.members {
+		if ev.val.kind != jArray {
+			return fmt.Sprintf(`"hooks" entry %d is not an array`, i+1)
+		}
+	}
+	return ""
+}
+
 // hookFileOwned reports whether body is a file gig authored for tool: it
-// parses and every command entry carries this tool's mark.
+// parses and every command-bearing field of every entry carries this tool's
+// mark, or is absent.
 func hookFileOwned(body, tool string) bool {
 	root, err := parseEmptyObject(body)
 	if err != nil {
@@ -121,7 +148,7 @@ func (hookFile) Remove(def *clis.Definition, tool string, dryRun bool) (RemoveRe
 }
 
 func (hookFile) Present(def *clis.Definition) (Snapshot, error) {
-	dir, err := EventPath(def)
+	dir, err := resolvedEventDir(def)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -165,6 +192,12 @@ func (hookFile) Present(def *clis.Definition) (Snapshot, error) {
 			snap.Problems[tool] = fmt.Sprintf("%s is not valid JSON", file)
 			continue
 		}
+		// A malformed shape leaves the entries uninspectable: it is a problem
+		// with this tool's own file, never a healthy sibling's.
+		if problem := hookFileShapeProblem(root); problem != "" {
+			snap.Problems[tool] = fmt.Sprintf("%s: %s", file, problem)
+			continue
+		}
 		if !hookFileOwnedRoot(root, tool) {
 			continue // the person's file at gig's name: not gig's, not a problem
 		}
@@ -187,8 +220,22 @@ func hookFileOwnedRoot(root *jnode, tool string) bool {
 			return false
 		}
 		for _, h := range ev.val.elems {
-			if MarkedTool(scalarString(h.get("command"))) != tool {
+			if h.kind != jObject {
 				return false
+			}
+			marked := false
+			for _, field := range hookFileCommandFields {
+				cmd := h.get(field)
+				if cmd == nil {
+					continue
+				}
+				if MarkedTool(scalarString(cmd)) != tool {
+					return false
+				}
+				marked = true
+			}
+			if !marked {
+				return false // an entry with no command at all is not gig's
 			}
 			n++
 		}

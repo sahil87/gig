@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/sahil87/gig/internal/clis"
 	"github.com/sahil87/gig/internal/config"
 )
 
@@ -85,13 +86,16 @@ func resolvePath(path string) (string, error) {
 		info, err := os.Lstat(next)
 		if err != nil {
 			// Nothing below a missing component can exist, so the remainder is
-			// appended without further link resolution; `..` still pops the
-			// physical parent.
+			// appended without further link resolution. A `..` after a missing
+			// component is the one thing this cannot answer: the kernel read sees
+			// a missing path while a lexical collapse names a different,
+			// possibly existing file. Refuse rather than let the read and the
+			// write address different targets.
 			for _, rest := range comps[i:] {
 				switch rest {
 				case "", ".":
 				case "..":
-					resolved = filepath.Dir(resolved)
+					return "", fmt.Errorf("%s: %q does not exist and is followed by \"..\"; refusing the ambiguous path", path, c)
 				default:
 					resolved = filepath.Join(resolved, rest)
 				}
@@ -138,6 +142,19 @@ func pathComponents(p string) []string {
 // bound it cannot resolve.
 func resolveWritePath(path string) (string, error) {
 	return resolvePath(path)
+}
+
+// resolvedEventDir is a definition's events directory (the directory a
+// whole-file installer writes its own file into) resolved physically. Every
+// surface builds its file path from it, so install, rm, conflict detection and
+// status share one filesystem identity even when the route climbs `..` after a
+// symlinked component.
+func resolvedEventDir(def *clis.Definition) (string, error) {
+	dir, err := EventPath(def)
+	if err != nil {
+		return "", err
+	}
+	return resolveWritePath(dir)
 }
 
 // refuseOversize rejects an edit whose result gig could not read back: a config
@@ -341,7 +358,14 @@ func withConfigLock(path string, fn func() error) error {
 // change it would make).
 func withConfig(path string, dryRun bool, defaultMode os.FileMode, edit func(cur []byte, exists bool) (next []byte, err error)) (changed bool, err error) {
 	run := func() error {
-		cur, exists, err := readConfig(path)
+		// Resolve the path once, then read and write that same physical target:
+		// the kernel's read through a symlink (or a `..`) and gig's write must
+		// never address two different files.
+		target, err := resolveWritePath(path)
+		if err != nil {
+			return err
+		}
+		cur, exists, err := readConfig(target)
 		if err != nil {
 			return err
 		}
@@ -357,10 +381,6 @@ func withConfig(path string, dryRun bool, defaultMode os.FileMode, edit func(cur
 			// The same deterministic path checks a real removal runs — the hop
 			// bound and a regular-file target — so a preview refuses what the live
 			// command would refuse instead of promising the removal.
-			target, err := resolveWritePath(path)
-			if err != nil {
-				return err
-			}
 			if info, lerr := os.Lstat(target); lerr == nil && !info.Mode().IsRegular() {
 				return fmt.Errorf("%s is not a regular file; refusing to remove it", target)
 			}
@@ -379,15 +399,10 @@ func withConfig(path string, dryRun bool, defaultMode os.FileMode, edit func(cur
 		if err := refuseOversize(path, next); err != nil {
 			return err
 		}
-		// The hop bound is a deterministic path check, so a preview refuses the
-		// same unresolvable chain a real write would.
-		if _, err := resolveWritePath(path); err != nil {
-			return err
-		}
 		if dryRun {
 			return nil
 		}
-		return writeConfigFile(path, next, defaultMode)
+		return writeConfigFile(target, next, defaultMode)
 	}
 	if dryRun {
 		err = run()
