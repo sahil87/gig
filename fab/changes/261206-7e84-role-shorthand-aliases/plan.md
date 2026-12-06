@@ -193,7 +193,7 @@ Root help (`main.go` Long) SHALL say that `gig <alias>` starts the aliased role 
 ### Phase 2: Core Implementation
 
 - [x] T006 Implement `src/internal/aliases/aliases.go`: shipped defaults, `Load(root string, known func(string) bool, reserved map[string]struct{}) *Set` with `Effective`/`Lookup(name) (role, ok)`/`ByRole(role) []string`/`List()` and `Warnings`, file reading per R2–R3, `Path(root)` <!-- R1 -->
-- [x] T007 Implement `Add` and `Remove` in `src/internal/aliases/aliases.go` with `config.AtomicWrite`, sorted keys, empty-file deletion and refuse-to-rewrite <!-- R8 -->
+- [x] T007 Implement `Add` and `Remove` in `src/internal/aliases/aliases.go` with `config.AtomicWrite`, sorted keys, empty-file deletion and refuse-to-rewrite; validation and no-op detection run before the lock, and the re-check under the lock applies the same outcome rules (for `Remove`: an already-disabled shipped alias succeeds; a name that is neither a shipped alias nor a user entry, including one another writer removed meanwhile, exits 1 `"<alias>" is not an alias`) <!-- R8 -->
 - [x] T008 Add the alias step to `rewriteRoleArgs` in `src/cmd/gig/shorthand.go` (replace the token with the role, then prepend `start`; same for completion requests) <!-- R5 -->
 - [x] T009 Add the alias refusal to the shared lookup in `src/cmd/gig/lookup.go` before the near-miss check, loading aliases only when the role is unknown; update `lookupRoleHelp` <!-- R6 -->
 - [x] T010 Add `src/cmd/gig/alias.go` (`aliasCmd`, `aliasLsCmd`, `aliasAddCmd`, `aliasRmCmd`) following `role.go`, plus a `render.AliasList` in `src/internal/render/render.go`; register it in `src/cmd/gig/main.go` <!-- R7 -->
@@ -219,52 +219,62 @@ Root help (`main.go` Long) SHALL say that `gig <alias>` starts the aliased role 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: With no file, the effective set is exactly `quick → fast`, `research → session`, `think → session`; the user file adds, repoints, and disables with `null`
-- [ ] A-002 R2: A malformed or wrongly shaped `aliases.yaml` is skipped whole with `skipping <path>: …`, and bad entries are skipped alone, never failing a command
-- [ ] A-003 R3: Precedence is command > known role > alias; alias-to-alias and unknown-target entries are ineffective
-- [ ] A-004 R4: Alias warnings appear only from `gig alias` subcommands
-- [ ] A-005 R5: `gig <alias> [flags] [-- args]` runs exactly as `gig start <role> [flags] [-- args]`, including in completion requests
-- [ ] A-006 R6: `who`/`start`/`run` with an alias exit 2 with `unknown role "<a>"; did you mean "<r>"? ("<a>" is a gig shorthand)` before presets, hooks or stdin
-- [ ] A-007 R7: `gig alias ls` lists shipped, user, disabled and shadowed rows sorted, in human and `--json` forms
-- [ ] A-008 R8: `gig alias add` validates every refusal case with the specified exit codes and messages and writes atomically
-- [ ] A-009 R9: `gig alias rm` removes user entries, disables shipped ones with `null`, and refuses non-aliases
-- [ ] A-010 R10: `add`/`rm` refuse to rewrite a file the reader skipped parts of, leaving its bytes unchanged
-- [ ] A-011 R11: `gig alias` follows the `gig role` command conventions, and `alias` is a reserved command name
-- [ ] A-012 R12: Root completion offers aliases; `who`/`start`/`run` role completion does not
-- [ ] A-013 R13: The human roster shows `fast (quick)` and `session (research, think)`; JSON roster and menu unchanged
-- [ ] A-014 R14: Root help, `docs/site/skill.md` (synced to `src/cmd/gig/skill.md`) and README document aliases
+- [x] A-001 R1: With no file, the effective set is exactly `quick → fast`, `research → session`, `think → session`; the user file adds, repoints, and disables with `null`
+- [x] A-002 R2: A malformed or wrongly shaped `aliases.yaml` is skipped whole with `skipping <path>: …`, and bad entries are skipped alone, never failing a command — The binary skipped the alias-node header, tagged key, YAML set, tagged document and anchored mapping. It retained all three shipped defaults in each case.
+- [x] A-003 R3: Precedence is command > known role > alias; alias-to-alias and unknown-target entries are ineffective — With presets named `help` and `completion`, both regression cases exited 2 before launching the fake agent.
+- [x] A-004 R4: Alias warnings appear only from `gig alias` subcommands
+- [x] A-005 R5: `gig <alias> [flags] [-- args]` runs exactly as `gig start <role> [flags] [-- args]`, including in completion requests
+- [x] A-006 R6: `who`/`start`/`run` with an alias exit 2 with `unknown role "<a>"; did you mean "<r>"? ("<a>" is a gig shorthand)` before presets, hooks or stdin
+- [x] A-007 R7: `gig alias ls` lists shipped, user, disabled and shadowed rows sorted, in human and `--json` forms
+- [x] A-008 R8: `gig alias add` validates every refusal case with the specified exit codes and messages and writes atomically — Concurrent additions preserved all 16 names in four more runs. Re-adding the shipped `quick` mapping to a fresh home created no files or directories.
+- [x] A-009 R9: `gig alias rm` removes user entries, disables shipped ones with `null`, and refuses non-aliases — The same decision is applied before and after taking the lock. Two queued removals disabled a shipped alias successfully, and a second removal of a user-only alias returned the non-alias error.
+- [x] A-010 R10: `add`/`rm` refuse to rewrite a file the reader skipped parts of, leaving its bytes unchanged — For all five malformed enclosing YAML shapes, both add and rm returned the listing warning, preserved the original file bytes, and created no lock file.
+- [x] A-011 R11: `gig alias` follows the `gig role` command conventions, and `alias` is a reserved command name
+- [x] A-012 R12: Root completion offers aliases; `who`/`start`/`run` role completion does not
+- [x] A-013 R13: The human roster shows `fast (quick)` and `session (research, think)`; JSON roster and menu unchanged
+- [x] A-014 R14: Root help, `docs/site/skill.md` (synced to `src/cmd/gig/skill.md`) and README document aliases
 
 ### Behavioral Correctness
 
-- [ ] A-015 R5: `gig quick`, previously an unknown command (exit 2), now starts `fast`
-- [ ] A-016 R6: `gig who quick`, previously a worker fallback with a warning, is now a usage error with the shorthand suggestion
+- [x] A-015 R5: `gig quick`, previously an unknown command (exit 2), now starts `fast`
+- [x] A-016 R6: `gig who quick`, previously a worker fallback with a warning, is now a usage error with the shorthand suggestion
 
 ### Scenario Coverage
 
-- [ ] A-017 R3: A binary test shows a registered role `research` beats the shipped alias `research`
-- [ ] A-018 R8: A binary test shows `gig alias add quick fast` after `rm quick` deletes the file and re-enables `gig quick`
-- [ ] A-019 R6: A binary test shows `gig run think` refuses without reading stdin
+- [x] A-017 R3: A binary test shows a registered role `research` beats the shipped alias `research` — The binary test matched the recorded argv to `start research` and distinguished it from `start session`.
+- [x] A-018 R8: A binary test shows `gig alias add quick fast` after `rm quick` deletes the file and re-enables `gig quick` — The binary test ran `rm quick`, verified the null entry, ran `add quick fast`, and verified deletion and the restored launch.
+- [x] A-019 R6: A binary test shows `gig run think` refuses without reading stdin — The binary test returned exit 2 with stdin held open and verified that the agent never ran.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-020 R2: `$HOME` unset: `gig quick` still expands using shipped defaults (then `start` reports its own config error), and `gig alias ls` exits 1
-- [ ] A-021 R8: Adding an alias whose name is a reserved command, a known role, or whose target is unknown exits 1 and writes nothing
-- [ ] A-022 R9: `gig alias rm` of an already-disabled shipped alias exits 0 and leaves the file unchanged
+- [x] A-020 R2: `$HOME` unset: `gig quick` still expands using shipped defaults (then `start` reports its own config error), and `gig alias ls` exits 1
+- [x] A-021 R8: Adding an alias whose name is a reserved command, a known role, or whose target is unknown exits 1 and writes nothing
+- [x] A-022 R9: `gig alias rm` of an already-disabled shipped alias exits 0 and leaves the file unchanged — Removing an already-disabled shipped alias succeeded in a read-only configuration directory, preserved the file and created no lock.
+- [x] A-029 R9: Two concurrent `gig alias rm <user-only alias>` calls serialize on the lock: exactly one exits 0 and the other exits 1 with `"<alias>" is not an alias`; a binary test asserts this — The binary regression passed 12 consecutive runs. An independent check waited until both processes had opened the held lock, then observed one exit 0 and one exit 1 with `gig: "study" is not an alias`. The alias file was removed.
 
 ### Code Quality
 
-- [ ] A-023 Pattern consistency: `alias.go` and `internal/aliases` mirror `role.go` and `internal/roles/registry.go` (constructors, `emit`, `usageArgs`, atomic writes, refuse-to-rewrite)
-- [ ] A-024 No unnecessary duplication: Existing utilities reused (`roles.ValidName`, `reservedCommandNames`, `config.AtomicWrite`, `render.columns`, `envelope.Usage`)
-- [ ] A-025 Readability over cleverness: alias loading and expansion read straightforwardly, with no god functions over 50 lines
-- [ ] A-026 No magic strings: the shipped alias table and the source labels (`shipped`, `user`, `disabled`, `shadowed`) are named constants or a single table
-- [ ] A-027 Tests first: the git history shows the failing-test commit before the implementation commit (Constitution IX)
-- [ ] A-028 Thin commands: `src/cmd/gig/alias.go` parses flags and calls into `src/internal/aliases`; logic lives in `internal/` (Constitution VIII)
+- [x] A-023 Pattern consistency: `alias.go` and `internal/aliases` mirror `role.go` and `internal/roles/registry.go` (constructors, `emit`, `usageArgs`, atomic writes, refuse-to-rewrite)
+- [x] A-024 No unnecessary duplication: Existing utilities reused (`roles.ValidName`, `reservedCommandNames`, `config.AtomicWrite`, `render.columns`, `envelope.Usage`)
+- [x] A-025 Readability over cleverness: alias loading and expansion read straightforwardly, with no god functions over 50 lines — `rewriteRoleArgs` is 41 lines. It initializes the reserved commands before positional discovery and delegates target lookup.
+- [x] A-026 No magic strings: the shipped alias table and the source labels (`shipped`, `user`, `disabled`, `shadowed`) are named constants or a single table
+- [x] A-027 Tests first: the git history shows the failing-test commit before the implementation commit (Constitution IX) — `4e0503c` changed only tests and is the direct parent of `f59ed6b`. `TestAliasLs_ShippedDefaults` failed at the former commit and passed at the latter. — Rework commit `a3f7132` contains only tests. Four new YAML and warning tests failed at that commit and passed with the uncommitted fixes. — Rework commit `3a8b977` contains only tests. The new precedence, no-op and enclosing-YAML tests failed against the previous source snapshot and passed against the uncommitted fixes. — Rework commit `3669703` contains only the new binary test. It reproduced the two-success bug on snapshot `36c1b63` and passed with the uncommitted fix.
+- [x] A-028 Thin commands: `src/cmd/gig/alias.go` parses flags and calls into `src/internal/aliases`; logic lives in `internal/` (Constitution VIII)
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant.
+
+## Deferred Findings
+
+- should-fix — `src/cmd/gig/alias_test.go:450–456` — The regression test waits a fixed 300 ms before unlocking. If a slow child reaches its first read after its peer finishes, even the previous implementation can produce the expected pair of exit codes. Wait for both children to reach the lock, with a bounded timeout, so the test exercises the locked recheck on every run.
+- should-fix — `docs/demos/aliases-completion.tape:3` — The Linux setup completes `gig qu` correctly. On a Homebrew-only installation, the fallback looks up `brew` after scripts/demo.sh:154 has restricted PATH to the rig’s bin directory, `/usr/bin` and `/bin`. A fresh shell cannot find a standard Homebrew installation there. Resolve the completion library before narrowing PATH, or source a readable library from its installation path.
 
 ## Assumptions
 
@@ -282,5 +292,12 @@ Root help (`main.go` Long) SHALL say that `gig <alias>` starts the aliased role 
 | 10 | Confident | `gig alias ls` reports role-registry loading warnings alongside alias warnings | The alias target check reads the registry, so an unreadable `roles.d` explains an ignored entry; one warnings channel keeps the envelope shape the same as other groups | S:40 R:85 A:75 D:65 |
 | 11 | Tentative | An empty `aliases.yaml`, and `aliases:` with a null value, mean no user entries with no warning | An empty file is what a manual edit or `rm` can leave; warning on it would block `add` with nothing to fix | S:45 R:80 A:65 D:60 |
 | 12 | Confident | Root completion lists roles in registry order first, then effective aliases sorted by name | Keeps the existing role order stable and appends the new words deterministically | S:50 R:85 A:80 D:65 |
+| 13 | Confident | Writers take an exclusive `syscall.Flock` on the sibling `aliases.yaml.lock` for the whole read-modify-write; readers never lock | The existing export lock in `internal/chats` shows the pattern; atomic rename alone still loses a concurrent writer's update, while readers only need an intact file | S:70 R:90 A:85 D:80 |
+| 14 | Confident | A second YAML document skips the whole file; a duplicate key is a reader warning that keeps the first value | A later rewrite would silently erase a second document, so the file is unsafe to rewrite; a duplicate key still yields a usable first value for `alias ls` while blocking writes | S:60 R:90 A:80 D:75 |
+| 15 | Confident | Keys must be plain `!!str` scalars and values plain `!!str` or `!!null`; aliases, anchors and other typed nodes are skipped with a warning | YAML syntax must not be able to create or repoint an alias by accident (R1 says "a string value"); valid siblings still apply (fail-open) | S:65 R:90 A:85 D:80 |
+| 16 | Tentative | The lock file stays in the config root after `aliases.yaml` is deleted | A lock file per writer is harmless and recreated on demand; deleting it races with another writer that already opened it | S:40 R:85 A:70 D:60 |
+| 17 | Confident | No-op `add`/`rm` do all validation and no-op detection before taking the lock, then re-read and re-check under it | A no-op must create no directory, lock file or alias file (A-022, R8); the re-read stops a concurrent writer's change from being clobbered | S:65 R:90 A:85 D:80 |
+| 18 | Confident | The document, its top-level keys and the `aliases` value must be plain `!!map`/`!!str` nodes without anchors or custom tags; otherwise the whole file is skipped | YAML syntax such as alias nodes, anchors and `!!set` must not be able to supply or rename aliases, and a plain mapping is the only shape the writer can safely rewrite | S:70 R:90 A:85 D:80 |
+| 19 | Confident | `rewriteRoleArgs` installs Cobra's default help and completion commands before its subcommand search | Cobra installs them at Execute, after the rewrite in ordinary runs; installing them first keeps command precedence identical, so a preset named `help` or `completion` cannot turn a word into an alias | S:75 R:90 A:85 D:85 |
 
-12 assumptions (0 certain, 9 confident, 3 tentative).
+19 assumptions (0 certain, 15 confident, 4 tentative).

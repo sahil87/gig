@@ -150,7 +150,7 @@ func report(cmd *cobra.Command, err error, args []string, stdout, stderr *os.Fil
 	return exit
 }
 
-const rosterHint = "gig <role> starts one; gig preset use <name> changes the default; gig -h lists commands"
+const rosterHint = "gig <role> or an alias starts one; gig preset use <name> changes the default; gig -h lists commands"
 
 // runRoot handles a bare gig and reports stray arguments as usage errors.
 func runRoot(cmd *cobra.Command, args []string, registry *roles.Registry, bare bool) error {

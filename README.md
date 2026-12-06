@@ -54,8 +54,10 @@ Built so far:
   `~/.config/gig/roles.d/<tool>.yaml`). Shipped role names and gig command names
   cannot be registered. Presets can assign registered roles and lookups resolve
   them without a warning. In `who`, `start` and `run`, a near miss of a known
-  role is a usage error with a suggestion. Other unknown roles warn and resolve
-  as a `worker`.
+  role is a usage error with a suggestion, and so is a shorthand alias such as
+  `quick`, naming the role it means. `gig quick` is that shorthand (it starts
+  `fast`); `gig alias` lists and edits the aliases. Other unknown roles warn
+  and resolve as a `worker`.
 - **Presets, the only saved choice:** a preset assigns a CLI, model and effort
   to roles and may `extends` another. Four ship (`claude`, `codex`,
   `claude-codex`, `claude-kimi`); yours live in `~/.config/gig/presets/`. A scope

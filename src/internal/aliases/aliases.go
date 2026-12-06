@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
+	"syscall"
 
 	"gopkg.in/yaml.v3"
 
@@ -85,7 +87,7 @@ func Load(root string, known Roles, reserved map[string]struct{}) *Set {
 		set.effective[e.Name] = e.Role
 	}
 
-	for _, name := range sortedKeys(entries) {
+	for _, name := range slices.Sorted(maps.Keys(entries)) {
 		role := entries[name]
 		if role == nil {
 			if e, ok := shippedAlias(name); ok {
@@ -102,7 +104,7 @@ func Load(root string, known Roles, reserved map[string]struct{}) *Set {
 		set.effective[name] = *role
 	}
 
-	for _, name := range sortedKeys(rows) {
+	for _, name := range slices.Sorted(maps.Keys(rows)) {
 		set.listed = append(set.listed, rows[name])
 	}
 	return set
@@ -118,17 +120,8 @@ func (s *Set) Lookup(name string) (string, bool) {
 	return role, ok
 }
 
-// Effective returns a copy of the alias -> role map.
-func (s *Set) Effective() map[string]string {
-	out := make(map[string]string, len(s.effective))
-	for name, role := range s.effective {
-		out[name] = role
-	}
-	return out
-}
-
 // EffectiveNames returns the effective alias names, sorted.
-func (s *Set) EffectiveNames() []string { return sortedKeys(s.effective) }
+func (s *Set) EffectiveNames() []string { return slices.Sorted(maps.Keys(s.effective)) }
 
 // ByRole returns the effective aliases that target role, sorted.
 func (s *Set) ByRole(role string) []string {
@@ -138,7 +131,7 @@ func (s *Set) ByRole(role string) []string {
 			names = append(names, name)
 		}
 	}
-	sort.Strings(names)
+	slices.Sort(names)
 	return names
 }
 
@@ -155,6 +148,41 @@ func Path(root string) string {
 		return ""
 	}
 	return filepath.Join(root, fileName)
+}
+
+// lockSuffix names the sibling file whose flock serializes writers.
+const lockSuffix = ".lock"
+
+// lock holds an exclusive cross-process flock for the whole read-modify-write
+// of aliases.yaml, so simultaneous adds and removes cannot overwrite each
+// other. The lock file is opened without following links, so a planted symlink
+// cannot make gig lock a file outside the config root.
+func lock(root string) (func(), error) {
+	path := Path(root) + lockSuffix
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return nil, fmt.Errorf("cannot create %s: %w", root, err)
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("cannot lock %s: %w", path, err)
+	}
+	info, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, fmt.Errorf("cannot lock %s: %w", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		f.Close()
+		return nil, fmt.Errorf("alias lock %s is not a regular file — refusing to use it", path)
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		f.Close()
+		return nil, fmt.Errorf("cannot lock %s: %w", path, err)
+	}
+	return func() {
+		syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		f.Close()
+	}, nil
 }
 
 // Add makes name expand to role in <root>/aliases.yaml, writing atomically
@@ -180,23 +208,46 @@ func Add(root, name, role string, known Roles, reserved map[string]struct{}) err
 	if !known.Known(role) {
 		return fmt.Errorf("%q is not a known role (known: %s)", role, strings.Join(known.Names, ", "))
 	}
+	// The read-only checks come first, so a no-op never needs the lock and
+	// creates no directory, lock file or aliases file.
 	entries, err := readForUpdate(root, known, reserved)
 	if err != nil {
 		return err
 	}
+	if !addChange(entries, name, role) {
+		return nil
+	}
+	unlock, err := lock(root)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	// Another writer may have changed the file while we waited.
+	entries, err = readForUpdate(root, known, reserved)
+	if err != nil {
+		return err
+	}
+	if !addChange(entries, name, role) {
+		return nil
+	}
 	if shipped, ok := shippedAlias(name); ok && shipped.Role == role {
-		if _, present := entries[name]; !present {
-			return nil
-		}
 		delete(entries, name)
 	} else {
-		if current, ok := entries[name]; ok && current != nil && *current == role {
-			return nil
-		}
 		value := role
 		entries[name] = &value
 	}
 	return write(Path(root), entries)
+}
+
+// addChange reports whether adding name=role changes the file. Adding a
+// shipped alias with its shipped role removes the user entry instead.
+func addChange(entries map[string]*string, name, role string) bool {
+	if shipped, ok := shippedAlias(name); ok && shipped.Role == role {
+		_, present := entries[name]
+		return present
+	}
+	current, ok := entries[name]
+	return !(ok && current != nil && *current == role)
 }
 
 // Remove makes name stop expanding. A user-only alias loses its entry; a
@@ -206,21 +257,53 @@ func Remove(root, name string, known Roles, reserved map[string]struct{}) error 
 	if Path(root) == "" {
 		return fmt.Errorf("$HOME is not set; cannot locate config (~/.config/gig)")
 	}
+	// The read-only checks come first: an already-disabled alias or an
+	// unknown name needs no lock and no write.
 	entries, err := readForUpdate(root, known, reserved)
 	if err != nil {
 		return err
 	}
-	if _, ok := shippedAlias(name); ok {
-		if current, present := entries[name]; present && current == nil {
-			return nil
-		}
+	change, err := removeOutcome(entries, name)
+	if err != nil || !change {
+		return err
+	}
+	unlock, err := lock(root)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	// Another writer may have changed the file while we waited, so apply the
+	// same outcome rules again: a user-only alias it removed meanwhile is now
+	// "not an alias", while an already-disabled shipped alias is still a no-op.
+	entries, err = readForUpdate(root, known, reserved)
+	if err != nil {
+		return err
+	}
+	change, err = removeOutcome(entries, name)
+	if err != nil || !change {
+		return err
+	}
+	if _, shipped := shippedAlias(name); shipped {
 		entries[name] = nil
-	} else if _, ok := entries[name]; ok {
-		delete(entries, name)
 	} else {
-		return fmt.Errorf("%q is not an alias", name)
+		delete(entries, name)
 	}
 	return write(Path(root), entries)
+}
+
+// removeOutcome says what removing name does to entries: change the file, or
+// not (an already-disabled shipped alias), or refuse because the name is
+// neither a shipped alias nor a user entry. Both the pre-lock and under-lock
+// checks use it, so they cannot drift.
+func removeOutcome(entries map[string]*string, name string) (change bool, err error) {
+	if _, ok := shippedAlias(name); ok {
+		current, present := entries[name]
+		return !(present && current == nil), nil
+	}
+	if _, present := entries[name]; !present {
+		return false, fmt.Errorf("%q is not an alias", name)
+	}
+	return true, nil
 }
 
 // ineffective says why an alias does not expand, or "" when it does.
@@ -254,8 +337,9 @@ type fileYAML struct {
 }
 
 // read parses the alias file. A missing file or empty root is empty with no
-// error. A file that does not parse, or that is not a mapping with a mapping
-// under `aliases`, is an error the caller reports as a whole-file skip.
+// error. A file that does not parse, has more than one YAML document, or is
+// not a mapping with a mapping under `aliases`, is an error the caller reports
+// as a whole-file skip.
 func read(path string) (map[string]*string, []string, error) {
 	entries := map[string]*string{}
 	if path == "" {
@@ -268,34 +352,43 @@ func read(path string) (map[string]*string, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	var doc yaml.Node
-	if err := yaml.NewDecoder(bytes.NewReader(data)).Decode(&doc); err != nil {
-		if errors.Is(err, io.EOF) { // an empty file aliases nothing
-			return entries, nil, nil
-		}
-		return nil, nil, fmt.Errorf("invalid YAML: %s", firstLine(err.Error()))
+	doc, err := singleDocument(data)
+	if err != nil {
+		return nil, nil, err
 	}
-	if len(doc.Content) == 0 {
+	if doc == nil || len(doc.Content) == 0 {
 		return entries, nil, nil
 	}
 	root := doc.Content[0]
-	if root.Kind != yaml.MappingNode {
-		return nil, nil, fmt.Errorf("expected a mapping with the key %q", keyAliases)
+	if !plainMapping(root) {
+		return nil, nil, fmt.Errorf("expected a plain mapping with the key %q", keyAliases)
 	}
 	var warnings []string
+	seen := map[string]bool{}
 	found := false
 	pairs := root.Content
 	for i := 0; i+1 < len(pairs); i += 2 {
-		key, value := pairs[i].Value, pairs[i+1]
-		if key != keyAliases {
-			warnings = append(warnings, fmt.Sprintf("%s: key %q ignored", fileName, key))
+		key, value := pairs[i], pairs[i+1]
+		if !plainString(key) {
+			return nil, nil, fmt.Errorf("key %q is not a plain string", key.Value)
+		}
+		name := key.Value
+		if seen[name] {
+			warnings = append(warnings, fmt.Sprintf("%s: key %q repeated; ignored", fileName, name))
+			continue
+		}
+		seen[name] = true
+		if name != keyAliases {
+			warnings = append(warnings, fmt.Sprintf("%s: key %q ignored", fileName, name))
 			continue
 		}
 		found = true
-		if !isMapping(value) {
-			return nil, nil, fmt.Errorf("the key %q must hold a mapping of alias names", keyAliases)
+		switch {
+		case plainMapping(value):
+			warnings = append(warnings, readAliases(value, entries)...)
+		case !isNull(value):
+			return nil, nil, fmt.Errorf("the key %q must hold a plain mapping of alias names", keyAliases)
 		}
-		warnings = append(warnings, readAliases(value, entries)...)
 	}
 	if !found {
 		return nil, nil, fmt.Errorf("expected a mapping with the key %q", keyAliases)
@@ -303,35 +396,81 @@ func read(path string) (map[string]*string, []string, error) {
 	return entries, warnings, nil
 }
 
-func isMapping(node *yaml.Node) bool {
-	if node.Kind == yaml.ScalarNode && node.Tag == "!!null" {
-		return true // `aliases:` with nothing under it
+// plainMapping reports a plain, unanchored, untagged YAML mapping.
+func plainMapping(node *yaml.Node) bool {
+	return node.Kind == yaml.MappingNode && node.Tag == "!!map" && node.Anchor == ""
+}
+
+// singleDocument decodes the file's one YAML document. A second document is an
+// error rather than a silent drop a later rewrite would erase.
+func singleDocument(data []byte) (*yaml.Node, error) {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	var doc yaml.Node
+	if err := dec.Decode(&doc); err != nil {
+		if errors.Is(err, io.EOF) { // an empty file aliases nothing
+			return nil, nil
+		}
+		line, _, _ := strings.Cut(err.Error(), "\n")
+		return nil, fmt.Errorf("invalid YAML: %s", line)
 	}
-	return node.Kind == yaml.MappingNode
+	var extra yaml.Node
+	switch err := dec.Decode(&extra); {
+	case errors.Is(err, io.EOF):
+		return &doc, nil
+	case err != nil:
+		line, _, _ := strings.Cut(err.Error(), "\n")
+		return nil, fmt.Errorf("invalid YAML: %s", line)
+	}
+	return nil, fmt.Errorf("multiple YAML documents")
 }
 
 // readAliases reads the `aliases` mapping into entries and returns warnings
-// for the entries it ignored.
+// for the entries it ignored. Keys must be plain strings, and values plain
+// strings or null: an alias, anchor, bool or other typed node is skipped, so
+// YAML syntax can never create or repoint an alias by accident.
 func readAliases(node *yaml.Node, entries map[string]*string) []string {
 	var warnings []string
+	seen := map[string]bool{}
 	pairs := node.Content
 	for i := 0; i+1 < len(pairs); i += 2 {
-		name, value := pairs[i].Value, pairs[i+1]
-		switch {
-		case !roles.ValidName(name):
+		key, value := pairs[i], pairs[i+1]
+		if !plainString(key) {
+			warnings = append(warnings, fmt.Sprintf("%s: a key must be a plain string; ignored", fileName))
+			continue
+		}
+		name := key.Value
+		if !roles.ValidName(name) {
 			warnings = append(warnings, fmt.Sprintf("%s: %q is not a valid alias name; ignored", fileName, name))
-		case value.Kind == yaml.ScalarNode && value.Tag == "!!null":
+			continue
+		}
+		if seen[name] {
+			warnings = append(warnings, fmt.Sprintf("%s: duplicate alias %q; ignored", fileName, name))
+			continue
+		}
+		seen[name] = true
+		switch {
+		case isNull(value):
 			entries[name] = nil
-		case value.Kind == yaml.ScalarNode && roles.ValidName(value.Value):
+		case plainString(value) && roles.ValidName(value.Value):
 			role := value.Value
 			entries[name] = &role
-		case value.Kind == yaml.ScalarNode:
+		case plainString(value):
 			warnings = append(warnings, fmt.Sprintf("%s: %q must name a role; %q is not a valid role name; ignored", fileName, name, value.Value))
 		default:
 			warnings = append(warnings, fmt.Sprintf("%s: %q must be a role name or null; ignored", fileName, name))
 		}
 	}
 	return warnings
+}
+
+// plainString reports a plain, unanchored string scalar.
+func plainString(node *yaml.Node) bool {
+	return node.Kind == yaml.ScalarNode && node.Tag == "!!str" && node.Anchor == ""
+}
+
+// isNull reports a plain null scalar.
+func isNull(node *yaml.Node) bool {
+	return node.Kind == yaml.ScalarNode && node.Tag == "!!null" && node.Anchor == ""
 }
 
 // readForUpdate reads the file as the base of a rewrite and refuses when it
@@ -342,13 +481,14 @@ func readForUpdate(root string, known Roles, reserved map[string]struct{}) (map[
 	entries, warnings, err := read(path)
 	switch {
 	case err != nil:
-		return nil, refuseUpdate(path, err.Error())
+		// The refusal names the same text `gig alias ls` warns with.
+		return nil, refuseUpdate(path, fmt.Sprintf("skipping %s: %v", path, err))
 	case len(warnings) > 0:
 		return nil, refuseUpdate(path, warnings[0])
 	}
 	// Effectiveness is a read-time judgement too: an ignored entry blocks a
 	// rewrite just as a bad name does.
-	for _, name := range sortedKeys(entries) {
+	for _, name := range slices.Sorted(maps.Keys(entries)) {
 		if role := entries[name]; role != nil {
 			if why := ineffective(name, *role, known, reserved); why != "" {
 				return nil, refuseUpdate(path, fmt.Sprintf("%s: %s; ignored", fileName, why))
@@ -387,18 +527,4 @@ func write(path string, entries map[string]*string) error {
 		return fmt.Errorf("cannot write %s: %w", path, err)
 	}
 	return nil
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
-func firstLine(s string) string {
-	line, _, _ := strings.Cut(s, "\n")
-	return line
 }

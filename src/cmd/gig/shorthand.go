@@ -33,38 +33,21 @@ func reservedCommandNames(root *cobra.Command) map[string]struct{} {
 // roles, and the shipped aliases apply even without a config root.
 func rewriteRoleArgs(root *cobra.Command, args []string, startName string) ([]string, *roles.Registry) {
 	registry := &roles.Registry{}
-	reserved := reservedCommandNames(root)
-
-	searchArgs := args
-	offset := 0
+	searchArgs, offset := args, 0
 	completing := len(args) > 0 && isCompletionRequest(args[0])
 	if completing {
 		if len(args) < 3 {
 			return args, registry
 		}
 		// The last word is still being typed.
-		searchArgs = args[1 : len(args)-1]
-		offset = 1
+		searchArgs, offset = args[1:len(args)-1], 1
 	}
+	// Install Cobra's default help and completion commands before the search,
+	// so their names keep command precedence exactly as they will at Execute.
+	reserved := reservedCommandNames(root)
 
-	// Match Cobra's completion-command search before Execute installs the real command.
-	completionRequest := &cobra.Command{
-		Use:     cobra.ShellCompRequestCmd,
-		Aliases: []string{cobra.ShellCompNoDescRequestCmd},
-		Hidden:  true,
-		Args:    cobra.ArbitraryArgs,
-	}
-	root.AddCommand(completionRequest)
-	index, name := -1, ""
-	if found, _, _ := root.Find(searchArgs); found == root {
-		index, name = firstPositional(searchArgs)
-	}
-	root.RemoveCommand(completionRequest)
-
+	index, name := shorthandWord(root, searchArgs)
 	if index < 0 {
-		return args, registry
-	}
-	if _, isReserved := reserved[name]; isReserved {
 		return args, registry
 	}
 	configRoot := ""
@@ -72,14 +55,7 @@ func rewriteRoleArgs(root *cobra.Command, args []string, startName string) ([]st
 		configRoot = root
 		registry = roles.Load(configRoot)
 	}
-	// Precedence is command > known role > alias. An alias expands only when
-	// the word is neither a command nor a known role.
-	target := ""
-	if registry.Known(name) {
-		target = name
-	} else if role, ok := aliasSet(configRoot, registry, reserved).Lookup(name); ok {
-		target = role
-	}
+	target := shorthandTarget(name, configRoot, registry, reserved)
 	if target == "" {
 		if completing {
 			// Let root completion decline the unknown word even if it is
@@ -95,6 +71,38 @@ func rewriteRoleArgs(root *cobra.Command, args []string, startName string) ([]st
 		return append([]string{args[0], startName}, rewritten[1:]...), registry
 	}
 	return append([]string{startName}, rewritten...), registry
+}
+
+// shorthandWord finds the word the shorthand would rewrite: the first
+// positional token when Cobra finds no subcommand. It matches Cobra's
+// completion-command search before Execute installs the real command.
+func shorthandWord(root *cobra.Command, args []string) (int, string) {
+	completionRequest := &cobra.Command{
+		Use:     cobra.ShellCompRequestCmd,
+		Aliases: []string{cobra.ShellCompNoDescRequestCmd},
+		Hidden:  true,
+		Args:    cobra.ArbitraryArgs,
+	}
+	root.AddCommand(completionRequest)
+	defer root.RemoveCommand(completionRequest)
+	if found, _, _ := root.Find(args); found != root {
+		return -1, ""
+	}
+	return firstPositional(args)
+}
+
+// shorthandTarget is the role a word expands to: the word itself for a known
+// role, the target for an effective alias, and "" for anything else.
+// Precedence is command > known role > alias; the caller checks commands.
+func shorthandTarget(name, configRoot string, registry *roles.Registry, reserved map[string]struct{}) string {
+	if _, isReserved := reserved[name]; isReserved {
+		return ""
+	}
+	if registry.Known(name) {
+		return name
+	}
+	role, _ := aliasSet(configRoot, registry, reserved).Lookup(name)
+	return role
 }
 
 // aliasSet loads the user's aliases over the shipped defaults. Callers that
