@@ -20,9 +20,11 @@ const CheckEventsPrefix = "events:"
 // the command that exits 1.
 func captureEventsChecks(root string, defs []*clis.Definition) []Check {
 	var all []*clis.Definition
+	byName := map[string]*clis.Definition{}
 	for _, def := range defs {
 		if def.HasEvents() {
 			all = append(all, def)
+			byName[def.Name] = def
 		}
 	}
 	records, _ := events.ReadRecords(root)
@@ -42,6 +44,10 @@ func captureEventsChecks(root string, defs []*clis.Definition) []Check {
 
 	var checks []Check
 	for _, cli := range order {
+		def, ok := byName[cli]
+		if !ok || !launch.Installed(def) {
+			continue
+		}
 		present := false
 		warn := false
 		var details []string
