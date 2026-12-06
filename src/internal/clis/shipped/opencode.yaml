@@ -27,3 +27,16 @@ chat:
   resume: ["--session", "{id}"]
 start_prompt: "flag:--prompt"
 verified: "2.4.4"
+# Events: OpenCode 2.4.4 has no declarative command hooks; gig writes a plugin
+# (export default { id, setup(ctx) }) that subscribes with ctx.event.subscribe.
+# Child/subagent sessions are ignored (the root-session rule).
+events:
+  installer: { reader: opencode-plugin }
+  path: "${XDG_CONFIG_HOME:-~/.config}/opencode/plugins"
+  moments:
+    session_start: [{ event: session.created }]
+    turn_start:    [{ event: session.status, matcher: busy }]
+    waiting:       [{ event: permission.asked }]
+    idle:          [{ event: session.idle }]
+  payload: { chat_field: session_id }
+  note: "OpenCode loads plugins at startup: restart running sessions to pick it up."
