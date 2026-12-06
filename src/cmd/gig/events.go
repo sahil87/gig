@@ -309,12 +309,12 @@ Exit codes: 0 success, 1 a target was refused, 2 usage error.`,
 }
 
 type installEnvelope struct {
-	By         string             `json:"by"`
-	Argv       []string           `json:"argv"`
-	DryRun     bool               `json:"dry_run"`
-	Record     string             `json:"record"`
-	RecordErr  string             `json:"record_error,omitempty"`
-	CLIs       []events.CLIAction `json:"clis"`
+	By        string             `json:"by"`
+	Argv      []string           `json:"argv"`
+	DryRun    bool               `json:"dry_run"`
+	Record    string             `json:"record"`
+	RecordErr string             `json:"record_error,omitempty"`
+	CLIs      []events.CLIAction `json:"clis"`
 }
 
 type removeEnvelope struct {
@@ -340,7 +340,8 @@ func validateBy(by string) error {
 // named CLIs (installed or not); an unknown name or a CLI without events is a
 // failed row for that CLI only — the other targets still run, and the command
 // exits 1. Without --cli, install takes the installed CLIs with events and
-// reports the rest as skipped; rm takes every CLI with events.
+// reports the rest as skipped; rm visits every CLI with events (removal is not
+// gated on PATH) and yields one action per visited CLI.
 func resolveTargets(defs *clis.Set, clisIn []string, install bool) (targets []*clis.Definition, skipped []events.CLIAction) {
 	if len(clisIn) > 0 {
 		seen := map[string]bool{}
@@ -364,23 +365,16 @@ func resolveTargets(defs *clis.Set, clisIn []string, install bool) (targets []*c
 	}
 	for _, def := range defs.List() {
 		if !def.HasEvents() {
-			skipped = append(skipped, events.CLIAction{CLI: def.Name, Action: events.ActionSkipped, Reason: "no lifecycle events"})
+			if install {
+				skipped = append(skipped, events.CLIAction{CLI: def.Name, Action: events.ActionSkipped, Reason: "no lifecycle events"})
+			}
 			continue
 		}
-		if !launch.Installed(def) {
+		if install && !launch.Installed(def) {
 			skipped = append(skipped, events.CLIAction{CLI: def.Name, Action: events.ActionSkipped, Reason: "not installed"})
 			continue
 		}
 		targets = append(targets, def)
-	}
-	if !install {
-		// rm visits every CLI with events, installed or not.
-		targets = targets[:0]
-		for _, def := range defs.List() {
-			if def.HasEvents() {
-				targets = append(targets, def)
-			}
-		}
 	}
 	return targets, skipped
 }

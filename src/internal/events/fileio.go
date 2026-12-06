@@ -181,6 +181,37 @@ func removeRegularFile(path string) error {
 	return nil
 }
 
+// configIdentity is the filesystem identity of a config path: the real path of
+// its nearest existing ancestor (symlinks resolved) joined with the components
+// that do not exist yet. Two routes to one file — a real directory and a
+// symlinked one — therefore yield one identity even while the file itself is
+// missing, so the shared-path conflict check and the advisory lock agree.
+func configIdentity(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	cur := abs
+	var rest []string
+	for {
+		resolved, err := filepath.EvalSymlinks(cur)
+		if err == nil {
+			for i := len(rest) - 1; i >= 0; i-- {
+				resolved = filepath.Join(resolved, rest[i])
+			}
+			return resolved, nil
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur || !errors.Is(err, os.ErrNotExist) {
+			// Nothing on the route resolves (or it is unreadable): fall back to
+			// the lexical path rather than guessing at a target.
+			return abs, nil
+		}
+		rest = append(rest, filepath.Base(cur))
+		cur = parent
+	}
+}
+
 // lockDir is where gig keeps the advisory locks that serialize its own edits of
 // another tool's config: under gig's state home, keyed by the RESOLVED target
 // path, so nothing is ever left in the CLI's own directory (a leftover file
@@ -194,16 +225,17 @@ func lockDir() (string, error) {
 	return filepath.Join(state, "events-locks"), nil
 }
 
-// withConfigLock runs fn holding an exclusive flock keyed on the final target
-// of path — even when the file or its directory does not exist yet, so two
-// first-time installers cannot read the same empty config and let the later
-// rename discard the other's entries. The CLI itself is outside the lock: a
-// CLI rewriting its own settings while gig holds the lock can still race,
-// which is why every write is atomic and ownership is decided on content. A
-// lock that cannot be taken is a refusal — gig never edits unlocked. Callers
-// skip the lock entirely for --dry-run, which writes nothing.
+// withConfigLock runs fn holding an exclusive flock keyed on the filesystem
+// identity of path — even when the file or its directory does not exist yet, so
+// two first-time installers cannot read the same empty config and let the later
+// rename discard the other's entries (and a real and a symlinked route to one
+// file share one lock). The CLI itself is outside the lock: a CLI rewriting its
+// own settings while gig holds the lock can still race, which is why every
+// write is atomic and ownership is decided on content. A lock that cannot be
+// taken is a refusal — gig never edits unlocked. Callers skip the lock entirely
+// for --dry-run, which writes nothing.
 func withConfigLock(path string, fn func() error) error {
-	target, err := resolveWritePath(path)
+	target, err := configIdentity(path)
 	if err != nil {
 		return err
 	}
@@ -226,4 +258,50 @@ func withConfigLock(path string, fn func() error) error {
 	}
 	defer syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 	return fn()
+}
+
+// withConfig runs one installer edit of path through the single path every
+// installer takes, so the dry-run-versus-locked-edit decision lives in one
+// place. edit receives the file's current body (empty when missing) and its
+// existence, and returns the body to write — or nil to remove the file. A
+// real edit re-reads the file under gig's lock and replaces it atomically; a
+// dry-run computes the same result without writing or locking. changed reports
+// whether the resulting file differs from what was there (a dry-run reports the
+// change it would make).
+func withConfig(path string, dryRun bool, defaultMode os.FileMode, edit func(cur []byte, exists bool) (next []byte, err error)) (changed bool, err error) {
+	run := func() error {
+		cur, exists, err := readConfig(path)
+		if err != nil {
+			return err
+		}
+		next, err := edit([]byte(cur), exists)
+		if err != nil {
+			return err
+		}
+		if next == nil {
+			changed = exists
+			if dryRun || !exists {
+				return nil
+			}
+			return removeRegularFile(path)
+		}
+		if exists && string(next) == cur {
+			changed = false
+			return nil
+		}
+		changed = true
+		if err := refuseOversize(path, next); err != nil {
+			return err
+		}
+		if dryRun {
+			return nil
+		}
+		return writeConfigFile(path, next, defaultMode)
+	}
+	if dryRun {
+		err = run()
+	} else {
+		err = withConfigLock(path, run)
+	}
+	return changed, err
 }

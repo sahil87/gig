@@ -25,40 +25,18 @@ func (namedJSON) Install(def *clis.Definition, tool string, argv []string, dryRu
 		return InstallResult{Path: path}, err
 	}
 	desired := BuildEntries(def, tool, argv)
-	var res InstallResult
-	edit := func() error {
-		root, body, exists, err := readJSONSettings(path)
+	changed, err := withConfig(path, dryRun, 0o600, func(cur []byte, exists bool) ([]byte, error) {
+		root, err := settingsRoot(path, cur, exists)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		root.set(namedKey(tool), namedHookValue(desired))
-		newBody := encodeSettings(root, body, exists)
-		if newBody == body {
-			res = InstallResult{Path: path, Action: ActionUnchanged, Entries: desired}
-			return nil
-		}
-		if err := refuseOversize(path, []byte(newBody)); err != nil {
-			return err
-		}
-		if dryRun {
-			res = InstallResult{Path: path, Action: ActionWouldWrite, Entries: desired}
-			return nil
-		}
-		if err := writeConfigFile(path, []byte(newBody), 0o600); err != nil {
-			return err
-		}
-		res = InstallResult{Path: path, Action: ActionWritten, Entries: desired}
-		return nil
-	}
-	if dryRun {
-		err = edit()
-	} else {
-		err = withConfigLock(path, edit)
-	}
+		return []byte(encodeSettings(root, string(cur), exists)), nil
+	})
 	if err != nil {
 		return InstallResult{Path: path}, err
 	}
-	return res, nil
+	return InstallResult{Path: path, Action: installAction(changed, dryRun), Entries: desired}, nil
 }
 
 func namedHookValue(entries []Entry) *jnode {
@@ -86,46 +64,27 @@ func (namedJSON) Remove(def *clis.Definition, tool string, dryRun bool) (RemoveR
 	if err != nil {
 		return RemoveResult{Path: path}, err
 	}
-	var res RemoveResult
-	edit := func() error {
-		root, body, exists, err := readJSONSettings(path)
-		if err != nil {
-			return err
-		}
+	removed := 0
+	changed, err := withConfig(path, dryRun, 0o600, func(cur []byte, exists bool) ([]byte, error) {
 		if !exists {
-			res = RemoveResult{Path: path, Action: ActionAbsent}
-			return nil
+			return cur, nil
+		}
+		root, err := settingsRoot(path, cur, exists)
+		if err != nil {
+			return nil, err
 		}
 		val := root.get(namedKey(tool))
 		if val == nil {
-			res = RemoveResult{Path: path, Action: ActionAbsent}
-			return nil
+			return cur, nil
 		}
-		removed := countNamedHandlers(val)
+		removed = countNamedHandlers(val)
 		root.del(namedKey(tool))
-		newBody := encodeSettings(root, body, exists)
-		if err := refuseOversize(path, []byte(newBody)); err != nil {
-			return err
-		}
-		if dryRun {
-			res = RemoveResult{Path: path, Action: ActionWouldRm, Removed: removed}
-			return nil
-		}
-		if err := writeConfigFile(path, []byte(newBody), 0o600); err != nil {
-			return err
-		}
-		res = RemoveResult{Path: path, Action: ActionRemoved, Removed: removed}
-		return nil
-	}
-	if dryRun {
-		err = edit()
-	} else {
-		err = withConfigLock(path, edit)
-	}
+		return []byte(encodeSettings(root, string(cur), exists)), nil
+	})
 	if err != nil {
 		return RemoveResult{Path: path}, err
 	}
-	return res, nil
+	return RemoveResult{Path: path, Action: removeAction(changed, dryRun), Removed: removed}, nil
 }
 
 func countNamedHandlers(val *jnode) int {
@@ -146,7 +105,7 @@ func (namedJSON) Present(def *clis.Definition) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	root, body, exists, err := readJSONSettings(path)
+	root, body, exists, err := readSettings(path)
 	snap := Snapshot{Path: path, Found: exists, Entries: map[string][]Entry{}, Problems: map[string]string{}}
 	if err != nil {
 		snap.Problems[problemAll] = err.Error()
@@ -194,13 +153,15 @@ func presentNamedEntries(val *jnode) []Entry {
 				continue
 			}
 			timeoutKind, timeout := scalarTyped(h.get("timeout"))
+			matcherNode := h.get("matcher")
 			out = append(out, Entry{
-				Event:       ev.key,
-				Matcher:     scalarString(h.get("matcher")),
-				Command:     scalarString(h.get("command")),
-				Type:        handlerType(h.get("type")),
-				Timeout:     timeout,
-				TimeoutKind: timeoutKind,
+				Event:          ev.key,
+				Matcher:        scalarString(matcherNode),
+				MatcherPresent: matcherNode != nil,
+				Command:        scalarString(h.get("command")),
+				Type:           handlerType(h.get("type")),
+				Timeout:        timeout,
+				TimeoutKind:    timeoutKind,
 			})
 		}
 	}

@@ -1,6 +1,7 @@
 package events
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -191,41 +192,16 @@ func (openCodePlugin) Install(def *clis.Definition, tool string, argv []string, 
 	}
 	desired := BuildEntries(def, tool, argv)
 	newBody := openCodePluginBody(def, tool, argv)
-	if err := refuseOversize(path, []byte(newBody)); err != nil {
-		return InstallResult{Path: path}, err
-	}
-	var res InstallResult
-	edit := func() error {
-		body, exists, err := readConfig(path)
-		if err != nil {
-			return err
+	changed, err := withConfig(path, dryRun, 0o644, func(cur []byte, exists bool) ([]byte, error) {
+		if exists && !openCodeOwned(string(cur), tool) {
+			return nil, fmt.Errorf("%s exists and is not owned by gig events --by %s; refusing to overwrite it", path, tool)
 		}
-		if exists && !openCodeOwned(body, tool) {
-			return fmt.Errorf("%s exists and is not owned by gig events --by %s; refusing to overwrite it", path, tool)
-		}
-		if exists && newBody == body {
-			res = InstallResult{Path: path, Action: ActionUnchanged, Entries: desired}
-			return nil
-		}
-		if dryRun {
-			res = InstallResult{Path: path, Action: ActionWouldWrite, Entries: desired}
-			return nil
-		}
-		if err := writeConfigFile(path, []byte(newBody), 0o644); err != nil {
-			return err
-		}
-		res = InstallResult{Path: path, Action: ActionWritten, Entries: desired}
-		return nil
-	}
-	if dryRun {
-		err = edit()
-	} else {
-		err = withConfigLock(path, edit)
-	}
+		return []byte(newBody), nil
+	})
 	if err != nil {
 		return InstallResult{Path: path}, err
 	}
-	return res, nil
+	return InstallResult{Path: path, Action: installAction(changed, dryRun), Entries: desired}, nil
 }
 
 func (openCodePlugin) Remove(def *clis.Definition, tool string, dryRun bool) (RemoveResult, error) {
@@ -233,39 +209,21 @@ func (openCodePlugin) Remove(def *clis.Definition, tool string, dryRun bool) (Re
 	if err != nil {
 		return RemoveResult{Path: path}, err
 	}
-	var res RemoveResult
-	edit := func() error {
-		body, exists, err := readConfig(path)
-		if err != nil {
-			return err
-		}
+	removed := 0
+	changed, err := withConfig(path, dryRun, 0o644, func(cur []byte, exists bool) ([]byte, error) {
 		if !exists {
-			res = RemoveResult{Path: path, Action: ActionAbsent}
-			return nil
+			return nil, nil
 		}
-		if !openCodeOwned(body, tool) {
-			return fmt.Errorf("%s carries no gig events --by %s mark; leaving it untouched", path, tool)
+		if !openCodeOwned(string(cur), tool) {
+			return nil, fmt.Errorf("%s carries no gig events --by %s mark; leaving it untouched", path, tool)
 		}
-		removed := len(BuildEntries(def, tool, nil))
-		if dryRun {
-			res = RemoveResult{Path: path, Action: ActionWouldRm, Removed: removed}
-			return nil
-		}
-		if err := removeRegularFile(path); err != nil {
-			return err
-		}
-		res = RemoveResult{Path: path, Action: ActionRemoved, Removed: removed}
-		return nil
-	}
-	if dryRun {
-		err = edit()
-	} else {
-		err = withConfigLock(path, edit)
-	}
+		removed = len(BuildEntries(def, tool, nil))
+		return nil, nil
+	})
 	if err != nil {
 		return RemoveResult{Path: path}, err
 	}
-	return res, nil
+	return RemoveResult{Path: path, Action: removeAction(changed, dryRun), Removed: removed}, nil
 }
 
 func (openCodePlugin) Present(def *clis.Definition) (Snapshot, error) {
@@ -273,9 +231,16 @@ func (openCodePlugin) Present(def *clis.Definition) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	snap := Snapshot{Path: dir, Found: false, Entries: map[string][]Entry{}, Bodies: map[string]string{}, Problems: map[string]string{}}
+	snap := Snapshot{Path: dir, Found: false, Bodies: map[string]string{}, Problems: map[string]string{}}
 	info, err := os.Stat(dir)
-	if err != nil || !info.IsDir() {
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			snap.Problems[problemAll] = fmt.Sprintf("%s: %v", dir, err)
+		}
+		return snap, nil
+	}
+	if !info.IsDir() {
+		snap.Problems[problemAll] = fmt.Sprintf("%s is not a directory", dir)
 		return snap, nil
 	}
 	snap.Found = true
@@ -315,4 +280,6 @@ func (openCodePlugin) CurrentFrom(snap Snapshot, def *clis.Definition, tool stri
 	return body == openCodePluginBody(def, tool, argv)
 }
 
-func init() { registerInstaller(clis.InstallerOpenCodePlugin, func() installer { return openCodePlugin{} }) }
+func init() {
+	registerInstaller(clis.InstallerOpenCodePlugin, func() installer { return openCodePlugin{} })
+}

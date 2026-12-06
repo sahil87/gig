@@ -14,17 +14,30 @@ import (
 // non-gig entry and its order.
 type nestedJSON struct{}
 
-func readJSONSettings(path string) (root *jnode, body string, exists bool, err error) {
+// settingsRoot parses a settings body into an ordered tree. A missing or
+// whitespace-only file is an empty object; anything else must parse.
+func settingsRoot(path string, body []byte, exists bool) (*jnode, error) {
+	if !exists || strings.TrimSpace(string(body)) == "" {
+		return objNode(), nil
+	}
+	root, err := parseEmptyObject(string(body))
+	if err != nil {
+		return nil, fmt.Errorf("%s: existing config is not valid JSON: %w", path, err)
+	}
+	return root, nil
+}
+
+// readSettings reads and parses a CLI's config for a read-only snapshot. A
+// missing file is an empty object; a read or parse problem is returned and
+// reported by the caller rather than treated as fatal.
+func readSettings(path string) (root *jnode, body string, exists bool, err error) {
 	body, exists, err = readConfig(path)
 	if err != nil {
 		return nil, "", false, err
 	}
-	if !exists || strings.TrimSpace(body) == "" {
-		return objNode(), body, exists, nil
-	}
-	root, err = parseEmptyObject(body)
+	root, err = settingsRoot(path, []byte(body), exists)
 	if err != nil {
-		return nil, "", exists, fmt.Errorf("%s: existing config is not valid JSON: %w", path, err)
+		return nil, "", exists, err
 	}
 	return root, body, exists, nil
 }
@@ -51,12 +64,13 @@ func scalarString(n *jnode) string {
 	return s
 }
 
-// handlerType reports a handler's type for comparison. An absent type is a
-// command handler (hexokit's rule); a type that is not a string can never equal
-// what gig writes, so it keeps a marker that no desired entry carries.
+// handlerType reports a handler's type for comparison. An absent type is not a
+// command handler here: install always writes "command", so a missing field is
+// a hand-edit and must read as stale. A type that is not a string likewise can
+// never equal what gig writes.
 func handlerType(n *jnode) string {
 	if n == nil {
-		return "command"
+		return absentHandlerType
 	}
 	if n.kind == jScalar && strings.HasPrefix(n.raw, `"`) {
 		return scalarString(n)
@@ -64,8 +78,11 @@ func handlerType(n *jnode) string {
 	return invalidHandlerType
 }
 
-// invalidHandlerType never equals a desired entry's type.
-const invalidHandlerType = "\x00not-a-command-handler"
+// absentHandlerType and invalidHandlerType never equal a desired entry's type.
+const (
+	absentHandlerType  = "\x00absent-handler-type"
+	invalidHandlerType = "\x00not-a-command-handler"
+)
 
 func (nestedJSON) Install(def *clis.Definition, tool string, argv []string, dryRun bool) (InstallResult, error) {
 	path, err := EventPath(def)
@@ -73,63 +90,64 @@ func (nestedJSON) Install(def *clis.Definition, tool string, argv []string, dryR
 		return InstallResult{Path: path}, err
 	}
 	desired := BuildEntries(def, tool, argv)
-	var res InstallResult
-	edit := func() error {
-		root, body, exists, err := readJSONSettings(path)
+	changed, err := withConfig(path, dryRun, 0o600, func(cur []byte, exists bool) ([]byte, error) {
+		root, err := settingsRoot(path, cur, exists)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		// Already exactly what install would write: report unchanged and
-		// rewrite nothing, so the tool's entries keep their position beside
-		// another tool's.
+		// Already exactly what install would write: keep the file (and the
+		// tool's position beside another tool's) untouched.
 		hooks := root.get("hooks")
 		if hooks != nil && hooks.kind == jObject &&
 			sameEntries(presentNestedEntries(hooks, tool), withType(desired, "command")) {
-			res = InstallResult{Path: path, Action: ActionUnchanged, Entries: desired}
-			return nil
+			return cur, nil
 		}
 		if hooks == nil {
 			hooks = objNode()
 		} else if hooks.kind != jObject {
-			return fmt.Errorf("%s: \"hooks\" is not an object; refusing to change it", path)
+			return nil, fmt.Errorf("%s: \"hooks\" is not an object; refusing to change it", path)
 		}
 		stripNestedTool(hooks, tool)
 		for _, e := range desired {
 			if err := appendNested(hooks, e); err != nil {
-				return fmt.Errorf("%s: %w", path, err)
+				return nil, fmt.Errorf("%s: %w", path, err)
 			}
 		}
 		if len(hooks.members) > 0 {
 			root.set("hooks", hooks)
 		}
-		newBody := encodeSettings(root, body, exists)
-		if newBody == body {
-			res = InstallResult{Path: path, Action: ActionUnchanged, Entries: desired}
-			return nil
-		}
-		if err := refuseOversize(path, []byte(newBody)); err != nil {
-			return err
-		}
-		if dryRun {
-			res = InstallResult{Path: path, Action: ActionWouldWrite, Entries: desired}
-			return nil
-		}
-		if err := writeConfigFile(path, []byte(newBody), 0o600); err != nil {
-			return err
-		}
-		res = InstallResult{Path: path, Action: ActionWritten, Entries: desired}
-		return nil
-	}
-	// A dry-run writes nothing, so it takes no lock at all.
-	if dryRun {
-		err = edit()
-	} else {
-		err = withConfigLock(path, edit)
-	}
+		return []byte(encodeSettings(root, string(cur), exists)), nil
+	})
 	if err != nil {
 		return InstallResult{Path: path}, err
 	}
-	return res, nil
+	return InstallResult{Path: path, Action: installAction(changed, dryRun), Entries: desired}, nil
+}
+
+// installAction names what an edit that changed (or did not change) the file
+// did.
+func installAction(changed, dryRun bool) string {
+	switch {
+	case !changed:
+		return ActionUnchanged
+	case dryRun:
+		return ActionWouldWrite
+	default:
+		return ActionWritten
+	}
+}
+
+// removeAction names what a removal that changed (or did not change) the file
+// did.
+func removeAction(changed, dryRun bool) string {
+	switch {
+	case !changed:
+		return ActionAbsent
+	case dryRun:
+		return ActionWouldRm
+	default:
+		return ActionRemoved
+	}
 }
 
 // stripNestedTool removes every handler owned by tool from every event array
@@ -227,54 +245,34 @@ func (nestedJSON) Remove(def *clis.Definition, tool string, dryRun bool) (Remove
 	if err != nil {
 		return RemoveResult{Path: path}, err
 	}
-	var res RemoveResult
-	edit := func() error {
-		root, body, exists, err := readJSONSettings(path)
-		if err != nil {
-			return err
-		}
+	removed := 0
+	changed, err := withConfig(path, dryRun, 0o600, func(cur []byte, exists bool) ([]byte, error) {
 		if !exists {
-			res = RemoveResult{Path: path, Action: ActionAbsent}
-			return nil
+			return cur, nil
+		}
+		root, err := settingsRoot(path, cur, exists)
+		if err != nil {
+			return nil, err
 		}
 		hooks := root.get("hooks")
 		if hooks == nil || hooks.kind != jObject {
-			res = RemoveResult{Path: path, Action: ActionAbsent}
-			return nil
+			return cur, nil
 		}
-		removed := stripNestedTool(hooks, tool)
+		removed = stripNestedTool(hooks, tool)
 		if removed == 0 {
-			res = RemoveResult{Path: path, Action: ActionAbsent}
-			return nil
+			return cur, nil
 		}
 		if len(hooks.members) == 0 {
 			root.del("hooks")
 		} else {
 			root.set("hooks", hooks)
 		}
-		newBody := encodeSettings(root, body, exists)
-		if err := refuseOversize(path, []byte(newBody)); err != nil {
-			return err
-		}
-		if dryRun {
-			res = RemoveResult{Path: path, Action: ActionWouldRm, Removed: removed}
-			return nil
-		}
-		if err := writeConfigFile(path, []byte(newBody), 0o600); err != nil {
-			return err
-		}
-		res = RemoveResult{Path: path, Action: ActionRemoved, Removed: removed}
-		return nil
-	}
-	if dryRun {
-		err = edit()
-	} else {
-		err = withConfigLock(path, edit)
-	}
+		return []byte(encodeSettings(root, string(cur), exists)), nil
+	})
 	if err != nil {
 		return RemoveResult{Path: path}, err
 	}
-	return res, nil
+	return RemoveResult{Path: path, Action: removeAction(changed, dryRun), Removed: removed}, nil
 }
 
 func (nestedJSON) Present(def *clis.Definition) (Snapshot, error) {
@@ -282,7 +280,7 @@ func (nestedJSON) Present(def *clis.Definition) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	root, body, exists, err := readJSONSettings(path)
+	root, body, exists, err := readSettings(path)
 	snap := Snapshot{Path: path, Found: exists, Entries: map[string][]Entry{}, Problems: map[string]string{}}
 	if err != nil {
 		snap.Problems[problemAll] = err.Error()
@@ -343,7 +341,7 @@ func presentNestedEntries(hooks *jnode, tool string) []Entry {
 			if g.kind != jObject {
 				continue
 			}
-			matcher := scalarString(g.get("matcher"))
+			matcherNode := g.get("matcher")
 			hs := g.get("hooks")
 			if hs == nil || hs.kind != jArray {
 				continue
@@ -351,12 +349,27 @@ func presentNestedEntries(hooks *jnode, tool string) []Entry {
 			for _, h := range hs.elems {
 				cmd := scalarString(h.get("command"))
 				if MarkedTool(cmd) == tool {
-					out = append(out, Entry{Event: ev.key, Matcher: matcher, Command: cmd, Type: handlerType(h.get("type"))})
+					out = append(out, Entry{
+						Event:          ev.key,
+						Matcher:        scalarString(matcherNode),
+						MatcherPresent: matcherNode != nil,
+						Command:        cmd,
+						Type:           handlerType(h.get("type")),
+					})
 				}
 			}
 		}
 	}
 	return out
+}
+
+// boolMark keeps a present/absent field pair distinguishable in a comparison
+// key without colliding with the field's value.
+func boolMark(present bool) string {
+	if present {
+		return "1\x00"
+	}
+	return "0\x00"
 }
 
 func sortedKeys(m map[string]bool) []string {
@@ -379,12 +392,12 @@ func withType(entries []Entry, typ string) []Entry {
 	return out
 }
 
-// sameEntries compares two entry lists as multisets on event, matcher, command,
-// handler type and timeout (the moment is not recoverable from an installed
-// entry).
+// sameEntries compares two entry lists as multisets on event, matcher presence
+// and value, command, handler type and timeout (the moment is not recoverable
+// from an installed entry).
 func sameEntries(a, b []Entry) bool {
 	key := func(e Entry) string {
-		return e.Event + "\x00" + e.Matcher + "\x00" + e.Command + "\x00" + e.Type + "\x00" + e.Timeout + "\x00" + e.TimeoutKind
+		return e.Event + "\x00" + boolMark(e.MatcherPresent) + e.Matcher + "\x00" + e.Command + "\x00" + e.Type + "\x00" + e.Timeout + "\x00" + e.TimeoutKind
 	}
 	as := make([]string, len(a))
 	bs := make([]string, len(b))

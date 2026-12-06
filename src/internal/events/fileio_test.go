@@ -10,18 +10,18 @@ import (
 
 func TestParseJSON_RejectsInvalidJSON(t *testing.T) {
 	bad := []string{
-		"{\"a\": True}",           // bare capital literal
-		"{\"a\": nul}",            // truncated null
-		"{\"a\": 01}",             // leading zero
-		"{\"a\": 1.}",             // bare fraction
-		"{\"a\": \"x\\q\"}",       // invalid escape
-		"{\"a\": \"x\\u12g4\"}",   // bad unicode escape
-		"{\"a\": \"x\ny\"}",       // raw control character (RFC 8259)
-		"{\"a\": \"x\x01y\"}",     // raw control character
-		"{\"a\": 'x'}",            // single quotes
-		"{\"a\": \"unterminated",  // unterminated string
-		"[1, 2,",                  // unterminated array
-		"{\"a\": 1} trailing",     // trailing data
+		"{\"a\": True}",          // bare capital literal
+		"{\"a\": nul}",           // truncated null
+		"{\"a\": 01}",            // leading zero
+		"{\"a\": 1.}",            // bare fraction
+		"{\"a\": \"x\\q\"}",      // invalid escape
+		"{\"a\": \"x\\u12g4\"}",  // bad unicode escape
+		"{\"a\": \"x\ny\"}",      // raw control character (RFC 8259)
+		"{\"a\": \"x\x01y\"}",    // raw control character
+		"{\"a\": 'x'}",           // single quotes
+		"{\"a\": \"unterminated", // unterminated string
+		"[1, 2,",                 // unterminated array
+		"{\"a\": 1} trailing",    // trailing data
 	}
 	for _, body := range bad {
 		if _, err := parseEmptyObject(body); err == nil {

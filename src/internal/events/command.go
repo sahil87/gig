@@ -16,18 +16,20 @@ import (
 )
 
 // Entry is one installed hook: the moment it reports, the CLI's native event
-// and matcher, and the exact command gig writes. Type, Timeout and TimeoutKind
-// are carried only on the entries status compares (they never appear in
-// command output); TimeoutKind keeps the JSON type so the number 30 and the
-// string "30" never compare equal.
+// and matcher, and the exact command gig writes. Type, Timeout, TimeoutKind and
+// MatcherPresent are carried only on the entries status compares (they never
+// appear in command output); TimeoutKind keeps the JSON type so the number 30
+// and the string "30" never compare equal, and MatcherPresent keeps a matcher
+// of any type distinct from no matcher at all.
 type Entry struct {
-	Moment      string `json:"moment,omitempty"`
-	Event       string `json:"event"`
-	Matcher     string `json:"matcher,omitempty"`
-	Command     string `json:"command"`
-	Type        string `json:"-"`
-	Timeout     string `json:"-"`
-	TimeoutKind string `json:"-"`
+	Moment         string `json:"moment,omitempty"`
+	Event          string `json:"event"`
+	Matcher        string `json:"matcher,omitempty"`
+	Command        string `json:"command"`
+	Type           string `json:"-"`
+	Timeout        string `json:"-"`
+	TimeoutKind    string `json:"-"`
+	MatcherPresent bool   `json:"-"`
 }
 
 // shPrefix is the interpreter line every installed entry starts with.
@@ -170,10 +172,11 @@ func BuildEntries(def *clis.Definition, tool string, argv []string) []Entry {
 		sub := substitute(argv, def, moment)
 		for _, h := range def.Events.Moments[moment] {
 			out = append(out, Entry{
-				Moment:  moment,
-				Event:   h.Event,
-				Matcher: h.Matcher,
-				Command: BuildCommand(sub, tool, def.Events.Reply),
+				Moment:         moment,
+				Event:          h.Event,
+				Matcher:        h.Matcher,
+				MatcherPresent: h.Matcher != "",
+				Command:        BuildCommand(sub, tool, def.Events.Reply),
 			})
 		}
 	}

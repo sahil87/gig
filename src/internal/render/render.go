@@ -310,18 +310,27 @@ func EventsList(rows []events.ListRow) string {
 		if len(row.Tools) > 0 {
 			tools = strings.Join(row.Tools, ",")
 		}
-		table = append(table, []string{EscapeCell(row.CLI), EscapeCell(installer), EscapeCell(row.Path), EscapeCell(moments), EscapeCell(tools)})
+		table = append(table, []string{EscapeCell(row.CLI), EscapeCell(installer), EscapeCell(row.Path), EscapeCell(moments), EscapeCell(tools), detailCell(row.Detail)})
 	}
-	return columns([]string{"CLI", "INSTALLER", "PATH", "MOMENTS", "TOOLS"}, table)
+	return columns([]string{"CLI", "INSTALLER", "PATH", "MOMENTS", "TOOLS", "DETAIL"}, table)
 }
 
 // EventsStatus renders `gig events status`: one row per (cli, tool).
 func EventsStatus(rows []events.StatusRow) string {
 	var table [][]string
 	for _, row := range rows {
-		table = append(table, []string{EscapeCell(row.CLI), EscapeCell(row.Tool), row.State(), EscapeCell(row.Path)})
+		table = append(table, []string{EscapeCell(row.CLI), EscapeCell(row.Tool), row.State(), EscapeCell(row.Path), detailCell(row.Detail)})
 	}
-	return columns([]string{"CLI", "TOOL", "STATE", "PATH"}, table)
+	return columns([]string{"CLI", "TOOL", "STATE", "PATH", "DETAIL"}, table)
+}
+
+// detailCell renders a row's detail, which may explain a conflict or a read
+// problem, with the same placeholder the other cells use when empty.
+func detailCell(detail string) string {
+	if detail == "" {
+		return "-"
+	}
+	return EscapeCell(detail)
 }
 
 // Doctor renders the checks, their totals and the session preset selection.
