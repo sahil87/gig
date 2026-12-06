@@ -33,7 +33,7 @@ Behavior changes SHALL be developed test-first: the failing tests that state the
 `gig` MAY locate an agent CLI's conversations (chats) and MUST NOT print, copy or cache their content. A reader may read as much of a chat file as it needs to confirm an id and the directory the chat belongs to. One exception: where a CLI keeps chats in a store with no per-chat file, `gig` MAY have that CLI's own sanitizing export write the chat into a private file under gig's state home and return its path; a later export removes such files once they are past an hour. Rationale: transcripts hold secrets (Principle VII), and a path is all a caller needs.
 
 ### XI. Other Tools' Config Is Written Only Through `gig events`
-`gig` writes into an agent CLI's own configuration only through `gig events install`. Every entry it writes is marked with the installing tool's name, leaves other tools' and the person's entries untouched, and is removed by `gig events rm`. No other command writes outside gig's own config and state homes. Rationale: an agent's config belongs to the person and to several tools at once.
+`gig` writes into an agent CLI's own configuration only through `gig events install`. Every entry it writes is marked with the installing tool's name, leaves other tools' and the person's entries untouched, and is removed by `gig events rm`. No other command writes outside gig's own config and state homes, except the toolkit's telemetry files (§ Usage Telemetry). Rationale: an agent's config belongs to the person and to several tools at once.
 
 ## Additional Constraints
 
@@ -57,9 +57,17 @@ Recordings require `vhs`, `ttyd` and `ffmpeg`; `brew install vhs` installs all t
 
 The rig MUST use a temporary `HOME` and fake agent CLIs on a temporary `PATH`, and MUST keep the user's `~/.config/gig/` and `~/.local/state/gig/` out of the run.
 
+### Usage Telemetry
+
+`gig` sends the toolkit's usage ping through the shared sender (`github.com/sahil87/shll/src/telemetry`). The sender owns every rule: what is sent, how often, the notice, and the switches (`shll telemetry disable`, `DO_NOT_TRACK`, `CI`). `gig` MUST NOT add a field, a switch or a rule of its own, and MUST NOT print or log a payload.
+
+`gig` MUST ping only where it launches an agent (`start`, `run`, the `gig <role>` shorthand, a choice in the role menu), and only after the role has resolved and the launch has passed its checks. A command that answers a question MUST NOT ping (Principle III). The ping MUST NOT be able to fail a launch, and MUST NOT hold one longer than the sender's own wait of 300 ms.
+
+The sender's files (`~/.config/shll/telemetry.json` and `$XDG_STATE_HOME/shll/telemetry/`) belong to the toolkit. They are files on disk, not state in memory (Principle I). They hold a random install ID, which is not a credential (Principle VII), and nothing about a caller (Principle IV). They are the one exception to the last sentence of Principle XI. The switches are the toolkit's, not `gig` preferences (Principle VI).
+
 ## Governance
 
-**Version**: 1.5.0 | **Ratified**: 2026-12-01 | **Last Amended**: 2026-12-05
+**Version**: 1.6.0 | **Ratified**: 2026-12-01 | **Last Amended**: 2026-12-06
 
 <!-- 2026-12-05 (261205-ekv0): Trimmed Additional Constraints § PR Evidence to the rules
      specific to gig. The toolkit's `pr-evidence` standard (shll PR #126) now owns the
@@ -71,3 +79,9 @@ The rig MUST use a temporary `HOME` and fake agent CLIs on a temporary `PATH`, a
 <!-- 2026-12-05 (261205-xj3j): Principle X gains one exception: a CLI that keeps chats in a
      store with no per-chat file may have its own sanitizing export write a private file under
      gig's state home. Minor version bump from 1.4.1 to 1.5.0. -->
+
+<!-- 2026-12-06 (261206-pp0g): Added Additional Constraints § Usage Telemetry: gig sends the
+     toolkit's usage ping through the shared sender, only where it launches an agent and only
+     after the role has resolved, and never on a command that answers a question. Principle XI
+     gains the matching exception for the toolkit's telemetry files, which sit outside gig's
+     own config and state homes. Minor version bump from 1.5.0 to 1.6.0. -->

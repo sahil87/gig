@@ -72,5 +72,8 @@ func startRole(cmd *cobra.Command, req *lookupRequest, role string, extra []stri
 	if err != nil {
 		return err
 	}
+	// Give the sender at most 300 ms, including its file checks, before
+	// Exec replaces gig with the agent.
+	startPing().wait()
 	return l.Exec()
 }

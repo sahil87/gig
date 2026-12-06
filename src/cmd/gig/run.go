@@ -67,7 +67,11 @@ reference or no $HOME; 2 usage error.`,
 				return err
 			}
 			l.Prompt = prompt
+			// The ping runs beside the agent. Give it up to 300 ms once
+			// the agent run returns.
+			ping := startPing()
 			code, err := l.Run(cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr())
+			ping.wait()
 			if err != nil {
 				return err
 			}

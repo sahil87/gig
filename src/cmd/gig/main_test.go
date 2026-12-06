@@ -21,6 +21,13 @@ var gigBinary string
 const runUsage = "gig run [role] [prompt] [-- args...] [flags]"
 
 func TestMain(m *testing.M) {
+	// Keep telemetry off in the parent. Only the telemetry helper clears
+	// this in its child process with a local endpoint and temporary HOME.
+	os.Setenv("DO_NOT_TRACK", "1")
+	if os.Getenv(helperEndpointEnv) != "" {
+		// The telemetry helper runs gig in this child and needs no build.
+		os.Exit(m.Run())
+	}
 	tmpDir, err := os.MkdirTemp("", "gig-test-bin-*")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "cannot create temp dir: %v\n", err)

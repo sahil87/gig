@@ -128,7 +128,7 @@ Built so far:
   (`gig models`). Field-specific refusals include `error.field`.
 
 `gig` reads no preference from environment variables (the model cache's state
-directory aside). One-launch overrides are `--preset` (`-p`), `--cli` (`-c`),
+directory and the toolkit's [telemetry](#telemetry) switch aside). One-launch overrides are `--preset` (`-p`), `--cli` (`-c`),
 `--model` (`-m`) and `--effort` (`-e`). `--effort` passes through on a CLI that
 takes effort. Gig warns on unlisted values only if the CLI lists effort
 levels.
@@ -197,6 +197,30 @@ operational failure, `2` usage error; `start` and `run` exit with the agent's
 own code once it runs. `gig -h` and `gig <command> -h` list every command and
 flag, as does the generated
 [command reference](https://hexokit.com/gig/commands/).
+
+## Telemetry
+
+On a day it launches an agent, a released `gig` reports once that it was used:
+its name and version, the machine's OS and CPU type, how it was installed, and
+a random ID shared by the HexoKit tools on that machine. It sends no names,
+paths, commands, prompts or content. A build that is not a release never sends,
+and nothing is sent when `CI` is set.
+
+`gig` pings only where it launches an agent: `gig start`, `gig run`, the
+`gig <role>` shorthand and a choice in the role menu, and only after the role
+has resolved and the launch has passed its checks. `gig who` and every other
+command that answers a question never ping, so a tool that asks gig who plays
+a role is never slowed by telemetry. `gig run` sends the ping while the agent
+runs. `gig start` gives telemetry at most 300 ms before the agent replaces gig.
+A ping is due on the first launch of a UTC day, and again after 15 minutes if
+the last attempt got no answer. The agent launches even when the ping fails.
+
+The first launch from a terminal on a machine prints a notice on stderr instead
+of sending, and nothing is sent until 24 hours after that notice. `shll telemetry disable` turns the ping
+off for every HexoKit tool on the machine, and so does `DO_NOT_TRACK=1`. The
+public numbers are at [telemetry.hexokit.com](https://telemetry.hexokit.com),
+and the [telemetry contract](https://github.com/sahil87/shll/blob/main/src/telemetry/contract-v1.md)
+lists every field.
 
 ## Development
 
