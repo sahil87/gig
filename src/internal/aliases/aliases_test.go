@@ -384,12 +384,16 @@ func TestRemove_NotAnAlias(t *testing.T) {
 // R10: a file the reader skipped parts of is never rewritten.
 func TestWrites_RefuseToRewriteSkippedContent(t *testing.T) {
 	for name, body := range map[string]string{
-		"unknown key":   "colour: red\n",
-		"bad entry":     "aliases:\n  x: quick\n",
-		"malformed":     "not: [valid\n",
-		"wrong shape":   "aliases: [quick]\n",
-		"bad value":     "aliases:\n  x: [fast]\n",
-		"invalid alias": "aliases:\n  \"bad/name\": fast\n",
+		"unknown key":     "colour: red\n",
+		"bad entry":       "aliases:\n  x: quick\n",
+		"malformed":       "not: [valid\n",
+		"wrong shape":     "aliases: [quick]\n",
+		"bad value":       "aliases:\n  x: [fast]\n",
+		"invalid alias":   "aliases:\n  \"bad/name\": fast\n",
+		"second document": "aliases:\n  plan: orchestrator\n---\naliases:\n  triage: worker\n",
+		"duplicate alias": "aliases:\n  plan: orchestrator\n  plan: worker\n",
+		"duplicate key":   "aliases: {plan: orchestrator}\naliases: {triage: worker}\n",
+		"typed value":     "aliases:\n  study: false\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, op := range []struct {
@@ -420,4 +424,86 @@ func readFile(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+// R2: a second YAML document is not silently dropped; the file is skipped
+// whole so a later rewrite cannot erase it.
+func TestLoad_SecondDocumentSkipsTheWholeFile(t *testing.T) {
+	root := t.TempDir()
+	path := writeAliases(t, root, "aliases:\n  plan: orchestrator\n---\naliases:\n  triage: worker\n")
+	set := Load(root, shippedRoles, nil)
+	if !hasWarning(set, "skipping "+path+": multiple YAML documents") {
+		t.Errorf("warnings = %v, want a whole-file skip for a second document", set.Warnings)
+	}
+	if _, ok := set.Lookup("plan"); ok {
+		t.Error("a skipped whole file must not contribute entries")
+	}
+}
+
+// R2/R10: a duplicate key at either level is a reader warning, so add and rm
+// refuse to rewrite the file.
+func TestLoad_DuplicateKeysWarn(t *testing.T) {
+	for name, body := range map[string]string{
+		"alias":     "aliases:\n  plan: orchestrator\n  plan: worker\n",
+		"top level": "aliases: {plan: orchestrator}\naliases: {triage: worker}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			writeAliases(t, root, body)
+			set := Load(root, shippedRoles, nil)
+			if !hasWarning(set, "repeated") && !hasWarning(set, "duplicate") {
+				t.Errorf("warnings = %v, want a duplicate/repeated-key warning", set.Warnings)
+			}
+		})
+	}
+}
+
+// R1/R2: keys must be plain strings and values plain strings or null. Alias,
+// anchor, bool and other typed nodes are skipped alone with a warning.
+func TestLoad_NodeTypesAreChecked(t *testing.T) {
+	root := t.TempDir()
+	writeAliases(t, root, `aliases:
+  study: false
+  plain: session
+  "anchored-value": &v session
+  &k plan: worker
+  "alias-value": *v
+  ? [sequence-key]
+  : worker
+`)
+	set := Load(root, shippedRoles, nil)
+	for _, want := range []string{
+		`"study" must be a role name or null`,
+		`"anchored-value" must be a role name or null`,
+		`"alias-value" must be a role name or null`,
+		"must be a plain string",
+	} {
+		if !hasWarning(set, want) {
+			t.Errorf("warnings = %v, want one containing %q", set.Warnings, want)
+		}
+	}
+	for _, name := range []string{"study", "anchored-value", "alias-value"} {
+		if _, ok := set.Lookup(name); ok {
+			t.Errorf("%q must not be effective", name)
+		}
+	}
+	if role, ok := set.Lookup("plain"); !ok || role != "session" {
+		t.Errorf("the valid sibling plain = %q, %v, want session", role, ok)
+	}
+}
+
+// R10: a whole-file parse refusal carries the same "skipping <path>:" text
+// that `gig alias ls` warns with.
+func TestRefuseUpdate_UsesTheSameSkipWarningAsLoad(t *testing.T) {
+	root := t.TempDir()
+	path := writeAliases(t, root, "not: [valid\n")
+	set := Load(root, shippedRoles, nil)
+	if len(set.Warnings) != 1 {
+		t.Fatalf("warnings = %v, want one", set.Warnings)
+	}
+	err := Add(root, "plan", "orchestrator", shippedRoles, nil)
+	want := "cannot update " + path + ": " + set.Warnings[0] + "; fix or remove the file first"
+	if err == nil || err.Error() != want {
+		t.Errorf("Add = %v, want %q", err, want)
+	}
 }

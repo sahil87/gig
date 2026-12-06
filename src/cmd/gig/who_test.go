@@ -890,3 +890,14 @@ func TestAlias_RefusalSkipsHooksAndPresets(t *testing.T) {
 	assertNameError(t, runEnv(t, h.opts(), "who", "quick", "--preset", "nope"), 2, "",
 		`unknown role "quick"; did you mean "fast"? ("quick" is a gig shorthand)`)
 }
+
+// R6: gig run with an alias refuses before reading stdin.
+func TestAlias_RunThinkDoesNotReadStdin(t *testing.T) {
+	f := newFake(t)
+	f.agent("claude")
+	o := f.opts()
+	o.stdinFile = openPipe(t)
+	assertNameError(t, runEnv(t, o, "run", "think"), 2, "",
+		`unknown role "think"; did you mean "session"? ("think" is a gig shorthand)`)
+	f.wantNotRun()
+}

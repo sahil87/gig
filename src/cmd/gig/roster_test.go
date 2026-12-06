@@ -311,7 +311,7 @@ func TestRoster_DoesNotPrintPartialTableOnFailure(t *testing.T) {
 	}
 }
 
-const wantBareRosterHint = "gig <role> starts one; gig preset use <name> changes the default; gig -h lists commands\n"
+const wantBareRosterHint = "gig <role> or an alias starts one; gig preset use <name> changes the default; gig -h lists commands\n"
 
 func TestBareGig_PrintsRosterAndHint(t *testing.T) {
 	o := opts{home: t.TempDir(), dir: t.TempDir()}

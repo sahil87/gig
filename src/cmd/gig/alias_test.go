@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -202,13 +203,19 @@ func TestAliasAdd_Expands(t *testing.T) {
 	}
 }
 
-// R8: adding a shipped alias with its shipped target deletes the disabling
-// entry and re-enables the word.
+// R9/R8: rm disables a shipped alias, then adding it back with its shipped
+// role deletes the file and re-enables the word.
 func TestAliasAdd_ReenablesShippedAlias(t *testing.T) {
 	f := newFake(t)
 	f.agent("claude")
 	o := f.opts()
-	path := writeAliases(t, o.home, "aliases:\n  quick: null\n")
+	path := aliasPath(o.home)
+	if r := runEnv(t, o, "alias", "rm", "quick"); r.exit != 0 || r.stderr != "" {
+		t.Fatalf("rm quick: exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if got, want := readFile(t, path), "aliases:\n  quick: null\n"; got != want {
+		t.Fatalf("after rm quick, aliases.yaml = %q, want %q", got, want)
+	}
 	if err := runEnv(t, o, "alias", "add", "quick", "fast"); err.exit != 0 {
 		t.Fatalf("add quick fast: exit %d, stderr %q", err.exit, err.stderr)
 	}
@@ -354,5 +361,31 @@ func TestAlias_NoHome(t *testing.T) {
 	want := runEnv(t, o, "start", "fast")
 	if got := runEnv(t, o, "quick"); got != want {
 		t.Errorf("gig quick = %+v, want gig start fast = %+v", got, want)
+	}
+}
+
+// R8: concurrent adds each read-modify-write the same file; every successful
+// add must survive. The writer serializes the whole operation across processes.
+func TestAliasAdd_ConcurrentAddsAllSurvive(t *testing.T) {
+	home := t.TempDir()
+	o := opts{home: home}
+	const count = 16
+	procs := make([]*proc, count)
+	for i := range procs {
+		procs[i] = startEnv(t, o, "alias", "add", fmt.Sprintf("alias%02d", i), "session")
+	}
+	for i, p := range procs {
+		if r := p.wait(); r.exit != 0 {
+			t.Errorf("concurrent add %d: exit %d, stderr %q", i, r.exit, r.stderr)
+		}
+	}
+	names := map[string]bool{}
+	for _, e := range aliasList(t, o) {
+		names[e.Name] = true
+	}
+	for i := 0; i < count; i++ {
+		if name := fmt.Sprintf("alias%02d", i); !names[name] {
+			t.Errorf("alias %q was lost by a concurrent add", name)
+		}
 	}
 }

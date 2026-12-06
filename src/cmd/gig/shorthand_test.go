@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -337,7 +338,7 @@ func TestShorthand_AliasCompletionRequest(t *testing.T) {
 				t.Fatalf("directive %q, exit %d, stderr %q", directive, r.exit, r.stderr)
 			}
 			for _, want := range []string{"claude", "codex"} {
-				if !slicesContains(names, want) {
+				if !slices.Contains(names, want) {
 					t.Errorf("candidates %q lack %q; the alias must expand to start's CLI override", names, want)
 				}
 			}
@@ -354,7 +355,9 @@ func TestShorthand_RoleWinsOverAlias(t *testing.T) {
 	shorthandAliasEquals(t, f, o, []string{"quick"}, []string{"start", "quick"})
 }
 
-// R3: a tool-registered role that shadows a shipped alias works with no warning.
+// R3: a tool-registered role that shadows a shipped alias works with no
+// warning, and resolves as the registered role (the worker fallback), not as
+// the alias's target (session).
 func TestShorthand_RegisteredRoleShadowsAliasSilently(t *testing.T) {
 	f := newFake(t)
 	f.agent("claude")
@@ -363,6 +366,19 @@ func TestShorthand_RegisteredRoleShadowsAliasSilently(t *testing.T) {
 	got := runEnv(t, o, "research")
 	if got != (result{stdout: "out", stderr: "err"}) {
 		t.Fatalf("gig research = %+v, want the registered role and no warning", got)
+	}
+	gotArgv := f.read("argv")
+	if r := runEnv(t, o, "start", "research"); r.exit != 0 {
+		t.Fatalf("gig start research: exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if wantArgv := f.read("argv"); gotArgv != wantArgv {
+		t.Errorf("gig research argv = %q, want the registered role's %q", gotArgv, wantArgv)
+	}
+	if r := runEnv(t, o, "start", "session"); r.exit != 0 {
+		t.Fatalf("gig start session: exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if f.read("argv") == gotArgv {
+		t.Error("gig research resolved like the alias (session); the registered role must win")
 	}
 }
 
@@ -377,13 +393,4 @@ func shorthandAliasEquals(t *testing.T, f *fakeEnv, o opts, aliasArgs, startArgs
 	if got != want || gotArgv != wantArgv {
 		t.Errorf("gig %v = %+v (argv %q), want gig %v = %+v (argv %q)", aliasArgs, got, gotArgv, startArgs, want, wantArgv)
 	}
-}
-
-func slicesContains(names []string, want string) bool {
-	for _, name := range names {
-		if name == want {
-			return true
-		}
-	}
-	return false
 }
