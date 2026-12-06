@@ -68,6 +68,8 @@ type Decision struct {
 	Env         map[string]string `json:"env"`
 	Can         clis.Can          `json:"can"`
 	SkillPrefix string            `json:"skill_prefix"`
+	Chat        string            `json:"chat,omitempty"`
+	StartPrompt string            `json:"start_prompt,omitempty"`
 
 	Origin Origin `json:"-"`
 }
@@ -190,6 +192,7 @@ func Resolve(role string, flags Flags, defs *clis.Set, ps *presets.Set, cwd stri
 	d.Origin.CLI, d.Origin.Model, d.Origin.Effort = cliLayer, modelLayer, effortLayer
 	d.Command = Command{Start: clis.Substitute(def.Start, vars), Prompt: def.Prompt}
 	d.Env, d.Can, d.SkillPrefix = copyEnv(def.Env), def.Can, def.SkillPrefix
+	d.StartPrompt = def.StartPrompt
 	if len(def.Run) > 0 {
 		d.Command.Run = clis.Substitute(def.Run, vars)
 	}

@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Schema-1 JSON success and error envelopes for role decisions, rosters, CLI definitions and skill directories, doctor checks, models, presets, hooks and roles. Covers cached model sources, built-in preset marks, preset documents and field-specific write refusals."
+description: "Schema-1 JSON success and error envelopes for role decisions, rosters, CLI definitions, chat location and listing, and skill directories, doctor checks, models, presets, hooks and roles. Covers chat references, cached model sources, built-in preset marks, preset documents and field-specific write refusals."
 ---
 # JSON Envelope
 
@@ -13,14 +13,16 @@ Gig's `--json` responses are indented schema-1 objects on stdout, built by `src/
 ## Requirements
 
 ### Requirement: Success envelope
-A success envelope SHALL contain `schema: 1`, `result` and `warnings`. The `warnings` array contains strings and is `[]` when empty. Warnings in that array also go to stderr as `warning: <text>`. Doctor reports warning checks in `result.checks` and sets `warnings` to `[]`. A single-role `gig who` response has a top-level `sources` array. `gig who --all`, `gig clis`, `gig clis show`, `gig skills dirs`, `gig doctor`, `gig models` and every `gig preset`, `gig hook` and `gig role` subcommand omit top-level `sources`.
+A success envelope SHALL contain `schema: 1`, `result` and `warnings`. The `warnings` array contains strings and is `[]` when empty. Warnings in that array also go to stderr as `warning: <text>`. Doctor reports warning checks in `result.checks` and sets `warnings` to `[]`. A single-role `gig who` response has a top-level `sources` array. `gig who --all`, `gig clis`, `gig clis show`, `gig chat`, `gig skills dirs`, `gig doctor`, `gig models` and every `gig preset`, `gig hook` and `gig role` subcommand omit top-level `sources`.
 
 ### Requirement: `gig who` single-role result
-`result` SHALL carry `role`, `registered`, `preset`, `cli`, `model`, `effort`, `command`, `env`, `can` and `skill_prefix`.
+`result` SHALL carry `role`, `registered`, `preset`, `cli`, `model`, `effort`, `command`, `env`, `can` and `skill_prefix`, plus `start_prompt` and `chat` when set.
 
 - `command` is `{start, run?, prompt}`. `start` and `run` are JSON arrays of strings after placeholder substitution. `run` is omitted when the definition has no headless form.
 - `env` is the definition's `env` map of `$NAME` references, `{}` when none. Values are never expanded.
-- `can` is `{run, effort?, resume, native}`.
+- `can` is `{run, effort?, resume, fork, native}`.
+- `start_prompt` is the definition's `start_prompt` (`argument` or `flag:<name>`) and is omitted when the definition sets none.
+- `chat` is the `<cli>:<id>` reference given to `--resume`/`--fork`, and is omitted when neither is given. `command.run` is unchanged by resume or fork.
 - `model` and `effort` are empty strings when nothing set them.
 - `preset` is the selected preset's name (`claude` when no source named one; the hook's preset when a hook won).
 - `registered` is `true` for a shipped or registered role and `false` for an unknown one.
@@ -60,17 +62,19 @@ A layer appears even when its `set` is empty. `hook`, `config` and `repo` are sh
 - **THEN** `flag.set` is `{cli: codex}`, the `preset` layer is `{preset claude, {cli: claude}}`, and `result` model and effort come from the `cli` layer
 
 ### Requirement: `gig clis` result
-`result` SHALL be an array in CLI name order with entries of the form `{name, source, path?, description, extends?, can, installed}`. `source` is `shipped` or `user`, `path` appears only for a user definition, `extends` appears when set and `can` is `{run, effort?, resume, native}`. The boolean `installed` is always present and uses the same launch executable check as the human list. Skipped definition warnings appear in `warnings`. See [commands](/cli/commands.md#requirement-gig-clis).
+`result` SHALL be an array in CLI name order with entries of the form `{name, source, path?, description, extends?, can, installed}`. `source` is `shipped` or `user`, `path` appears only for a user definition, `extends` appears when set and `can` is `{run, effort?, resume, fork, native}`. The boolean `installed` is always present and uses the same launch executable check as the human list. Skipped definition warnings appear in `warnings`. See [commands](/cli/commands.md#requirement-gig-clis).
 
 With `--full`, `result` is an array in the same order whose entries are exactly the [definition object](/cli/json-envelope.md#requirement-gig-clis-show-result) that `gig clis show <name> --json` returns, including `installed`. `--full` requires `--json`.
 
 ### Requirement: `gig clis show` result
-`result` SHALL be the flattened definition: `{name, source, path?, description, extends?, start, run?, prompt, roles, can, env, skill_prefix, discover?, process?, skills?, screen?, verified?, installed}`. Each optional key is omitted when the flattened definition has none and is otherwise present:
+`result` SHALL be the flattened definition: `{name, source, path?, description, extends?, start, run?, prompt, roles, can, env, skill_prefix, discover?, process?, skills?, screen?, chat?, start_prompt?, verified?, installed}`. Each optional key is omitted when the flattened definition has none and is otherwise present:
 
 - `discover` is `{"reader": "<name>"}` or `{"argv": [...]}`.
 - `process` is `{binary, comm, host?, version?}`; `comm` defaults to `[binary]` and `version` to `[binary, --version]`.
 - `skills` is `{dirs, project}`, with both arrays always present under the key when `skills` is set.
 - `screen` is `{composer?, walls?, paste_chips?, image_chips?, popups?}`, each array present when set and a wall `{kind, text}`.
+- `chat` is `{id, locate?, live?, resume?, fork?}` with the set sub-keys present; `locate` is `{"reader": "<name>"}` or `{"export": [...]}`.
+- `start_prompt` is the configured prompt mode.
 - `verified` is the version string.
 - `installed` is the boolean launch lookup, the same value the `gig clis` list uses.
 
@@ -84,6 +88,23 @@ The `gig clis` list entries do not carry these keys.
 - `project` is the project-scope directories as written (relative to a repository root), `[]` when none.
 
 Both arrays are always present. An explicitly empty CLI argument is an unknown-CLI error, not the list form. See [commands](/cli/commands.md#requirement-gig-skills-dirs-cli).
+
+### Requirement: `gig chat` results
+`gig chat path <cli>:<id> --json` SHALL print a schema-1 envelope whose `result` is one object:
+
+```json
+{ "chat": "claude:6f1c2a9e-0000-4000-8000-000000000001", "cli": "claude",
+  "id": "6f1c2a9e-0000-4000-8000-000000000001", "path": "/abs/path.jsonl", "kind": "file" }
+```
+
+`kind` is `file` for a per-chat file and `export` for the OpenCode sanitized export. `gig chat ls --json` SHALL print `result` as an array of rows newest first:
+
+```json
+{ "chat": "<cli>:<id>", "cli": "<cli>", "id": "<id>", "path": "/abs/path",
+  "cwd": "/a/dir" , "modified": "2026-12-05T09:14:03Z", "live": true }
+```
+
+`cwd` is a string or `null`; `live` is `true`, `false` or `null`. `modified` is RFC 3339 UTC. When rows were cut, `warnings` carries `showing the <N> most recent chats; raise --limit to see more`; the skip warning for an export-only CLI and loading warnings are there too. Neither command emits top-level `sources`. See [commands](/cli/commands.md#requirement-gig-chat) and [chats](/resolution/chats.md).
 
 ### Requirement: `gig doctor` result
 `gig doctor --json` SHALL print one schema-1 success envelope with `warnings: []` and the following `result`.

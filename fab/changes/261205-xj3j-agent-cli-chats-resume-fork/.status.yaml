@@ -1,0 +1,57 @@
+id: xj3j
+name: 261205-xj3j-agent-cli-chats-resume-fork
+created: 2026-12-05T19:31:44Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: active
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 14
+    acceptance_count: 26
+    acceptance_completed: 26
+confidence:
+    certain: 10
+    confident: 8
+    tentative: 0
+    unresolved: 0
+    score: 4.2
+    fuzzy: true
+    dimensions:
+        signal: 77.5
+        reversibility: 81.1
+        competence: 81.9
+        disambiguation: 78.1
+stage_metrics:
+    intake: {started_at: "2026-12-05T19:31:44Z", driver: fab-new, iterations: 1, completed_at: "2026-12-05T19:35:51Z"}
+    apply: {started_at: "2026-12-05T21:43:04Z", driver: fab-continue, iterations: 9, completed_at: "2026-12-05T21:48:27Z", first_started_at: "2026-12-05T21:14:00Z", active_s: 2167}
+    review: {started_at: "2026-12-05T21:48:27Z", driver: fab-continue, iterations: 9, completed_at: "2026-12-05T21:52:07Z", first_started_at: "2026-12-05T21:06:09Z", active_s: 1231}
+    hydrate: {started_at: "2026-12-05T21:52:07Z", driver: fab-continue, iterations: 1, completed_at: "2026-12-05T22:50:26Z", first_started_at: "2026-12-05T21:52:07Z", active_s: 3499}
+    ship: {started_at: "2026-12-05T22:50:26Z", driver: fab-continue, iterations: 1, first_started_at: "2026-12-05T22:50:26Z"}
+prs: []
+base_branch: main
+true_impact:
+    added: 5513
+    deleted: 103
+    net: 5410
+    excluding:
+        added: 4383
+        deleted: 50
+        net: 4333
+    tests:
+        added: 2321
+        deleted: 6
+        net: 2315
+    computed_at: "2026-12-05T22:50:27Z"
+    computed_at_stage: hydrate
+change_type_source: explicit
+summary: 'Agent CLI chats: definitions gain chat/start_prompt, gig chat path|ls locate and list chats, --resume/--fork reopen or fork one'
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-05T22:50:27Z

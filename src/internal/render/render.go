@@ -12,6 +12,7 @@ import (
 	"github.com/mattn/go-runewidth"
 	"gopkg.in/yaml.v3"
 
+	"github.com/sahil87/gig/internal/chats"
 	"github.com/sahil87/gig/internal/clis"
 	"github.com/sahil87/gig/internal/config"
 	"github.com/sahil87/gig/internal/doctor"
@@ -109,6 +110,9 @@ func Who(d resolve.Decision) string {
 		{"model", orDash(d.Model), originLabel(d.Origin.Model, d.Preset, cliName, "--model")},
 		{"effort", orDash(d.Effort), originLabel(d.Origin.Effort, d.Preset, cliName, "--effort")},
 		{"prompt", d.Command.Prompt, cliName},
+	}
+	if d.Chat != "" {
+		rows = append(rows, [3]string{"chat", d.Chat, ""})
 	}
 	fieldW, valueW := 0, 0
 	for _, r := range rows {
@@ -245,6 +249,31 @@ func CLIList(defs []clis.Summary) string {
 
 // SkillDirs renders `gig skills dirs` as aligned CLI / SCOPE / DIR columns
 // under a header row: user rows first, then project rows, per CLI.
+// ChatList renders `gig chat ls` rows. A truncated list ends with a sentence
+// that says so, so nothing is cut silently.
+func ChatList(rows []chats.Row, truncated bool, limit int) string {
+	table := make([][]string, len(rows))
+	for i, row := range rows {
+		cwd, live := emptyValue, emptyValue
+		if row.Cwd != nil {
+			cwd = EscapeCell(*row.Cwd)
+		}
+		if row.Live != nil {
+			if *row.Live {
+				live = "yes"
+			} else {
+				live = "no"
+			}
+		}
+		table[i] = []string{EscapeCell(row.Chat), row.Modified, live, cwd, EscapeCell(row.Path)}
+	}
+	out := columns([]string{"CHAT", "MODIFIED", "LIVE", "CWD", "PATH"}, table)
+	if truncated {
+		out += fmt.Sprintf("showing the %d most recent chats; raise --limit to see more\n", limit)
+	}
+	return out
+}
+
 func SkillDirs(rows []clis.SkillDirs) string {
 	var table [][]string
 	for _, row := range rows {

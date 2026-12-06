@@ -7,7 +7,8 @@
       "description": "agy (Gemini)",
       "can": {
         "run": true,
-        "resume": false,
+        "resume": true,
+        "fork": false,
         "native": false
       },
       "installed": false
@@ -25,7 +26,8 @@
           "xhigh",
           "max"
         ],
-        "resume": false,
+        "resume": true,
+        "fork": true,
         "native": true
       },
       "installed": false
@@ -42,7 +44,8 @@
           "high",
           "xhigh"
         ],
-        "resume": false,
+        "resume": true,
+        "fork": true,
         "native": false
       },
       "installed": false
@@ -53,7 +56,8 @@
       "description": "Kimi CLI; uses your default_model unless a preset names a model",
       "can": {
         "run": true,
-        "resume": false,
+        "resume": true,
+        "fork": false,
         "native": false
       },
       "installed": false

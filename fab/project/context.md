@@ -13,6 +13,7 @@ The first cut is built and released (`v0.2.0`, in the Homebrew tap and the `shll
 - **Roles**: five shipped (`session`, `orchestrator`, `worker`, `review`, `fast`), plus `gig role ls|add|rm` for the roles tools register.
 - **Context hooks**: `gig hook ls|add|rm`. A hook names the preset for where you are.
 - **Model discovery**: `gig models [cli]`, cached for 24 hours.
+- **Chats**: `gig chat path <cli>:<id>` and `gig chat ls` locate an agent CLI's conversations without reading them; `--resume`/`--fork` on `who` and `start` reopen or branch one.
 - **Toolkit plumbing**: `gig skill`, `gig update`, `gig --version`, the hidden `help-dump`.
 
 Plans are in `fab/plans/sahil/`. `26-12-01-gig-first-cut.md` is the specification of what is built ("Reference: the contracts"); `26-12-03-gig-quality-of-life.md` is the work in progress and wins where the two disagree. Changes are developed tests first (Constitution IX).
@@ -32,6 +33,7 @@ src/
   cmd/gig/          # main.go + one file per command; lookup.go is the path who, start and run share;
                     # skill.md is an embedded copy
   internal/
+    chats/          # locate and list an agent CLI's chats: per-CLI readers, live detection, the OpenCode export
     clis/           # agent CLI definitions: load, validate, flatten `extends`, substitute placeholders; shipped/*.yaml
     config/         # the config root (~/.config/gig), config.yaml, atomic file writes
     envelope/       # the schema-1 JSON envelope and the typed error that carries an exit code

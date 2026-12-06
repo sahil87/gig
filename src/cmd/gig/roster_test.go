@@ -162,7 +162,7 @@ func TestRoster_RejectsSingleRoleArguments(t *testing.T) {
 	} {
 		t.Run(strings.Join(conflict, " "), func(t *testing.T) {
 			args := append([]string{"who", "--all"}, conflict...)
-			const message = "--all cannot be combined with a role, --cli, --model or --effort"
+			const message = "--all cannot be combined with a role, --cli, --model, --effort, --resume or --fork"
 			assertNameError(t, run(t, args...), 2, "", message)
 			assertNameError(t, run(t, append(args, "--json")...), 2, "usage", message)
 		})

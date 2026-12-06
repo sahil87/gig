@@ -41,7 +41,18 @@ func checkCompletionStderr(t *testing.T, r result) {
 	}
 }
 
-var completionRootCommands = []string{"clis", "completion", "doctor", "help", "hook", "models", "preset", "role", "run", "skill", "skills", "start", "update", "who"}
+var completionRootCommands = []string{"chat", "clis", "completion", "doctor", "help", "hook", "models", "preset", "role", "run", "skill", "skills", "start", "update", "who"}
+
+func TestComplete_ChatReferencesAndCLIs(t *testing.T) {
+	o := opts{env: isolatedPATH(t)}
+	// The positional chat argument offers <cli>: for CLIs with a locator, with
+	// no space so the id follows the colon immediately.
+	checkCompletion(t, o, []string{"agy:", "claude:", "codex:", "gemini:", "kimi:", "opencode:"}, ":6", "chat", "path", "")
+	// Only the reference position completes; later words complete nothing.
+	checkCompletion(t, o, nil, ":4", "chat", "path", "claude:"+claudeID, "")
+	// --cli completes every CLI name, locator or not.
+	checkCompletion(t, o, []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode"}, ":4", "chat", "ls", "--cli", "")
+}
 
 func TestComplete_DoctorTakesNoArguments(t *testing.T) {
 	checkCompletion(t, opts{env: []string{"PATH=" + t.TempDir()}}, nil, ":4", "doctor", "")
@@ -256,7 +267,7 @@ func TestComplete_RoleShorthand(t *testing.T) {
 	checkCompletion(t, o, nil, ":4", "sesion", "-c", "")
 	checkCompletion(t, o, []string{"gpt-5.6-luna", "gpt-5.6-sol", "gpt-6-astra"}, ":4", "--cli=codex", "review", "--model", "")
 	checkCompletionRequest(t, o, "__completeNoDesc", clis, ":4", "review", "-c", "")
-	checkCompletionRequest(t, o, "__completeNoDesc", []string{"--cli", "--effort", "--help", "--json", "--model", "--preset"}, ":4", "review", "--")
+	checkCompletionRequest(t, o, "__completeNoDesc", []string{"--cli", "--effort", "--fork", "--help", "--json", "--model", "--preset", "--resume"}, ":4", "review", "--")
 	writeRoles(t, m.home, "test", "roles: {models: {}, triage: {}}\n")
 	checkCompletion(t, o, clis, ":4", "models", "")
 	checkCompletion(t, o, clis, ":4", "triage", "-c", "")
@@ -287,7 +298,7 @@ func TestComplete_AlreadyTypedOverrides(t *testing.T) {
 	checkCompletion(t, o, nil, ":0", "run", "fast", "--", "-ccodex", "-m", "-p")
 	checkCompletion(t, o, nil, ":4", "-v", "-")
 	checkCompletionRequest(t, o, "__completeNoDesc",
-		[]string{"--all", "--cli", "-c", "--effort", "-e", "--help", "-h", "--json", "--model", "-m", "--preset", "-p"},
+		[]string{"--all", "--cli", "-c", "--effort", "-e", "--fork", "--help", "-h", "--json", "--model", "-m", "--preset", "-p", "--resume"},
 		":4", "who", "-")
 }
 

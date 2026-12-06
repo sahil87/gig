@@ -23,6 +23,14 @@ after -- is appended to the agent's arguments unchanged.
 
 For a known role, gig <role> is shorthand for gig start <role>.
 
+--resume <cli>:<id> and --fork <cli>:<id> select the CLI that wrote the chat,
+as --cli would, and append its resume or fork arguments to the start command.
+Checks run in this order: the reference's shape (exit 2) before anything is
+read; gig's configuration (exit 1 when $HOME is unusable); the CLI and id
+guards once the definitions load (exit 2), before any chat store is touched;
+whether the CLI can resume or fork (exit 1). gig never checks that the chat
+exists.
+
 ` + lookupRoleHelp + `
 
 gig runs the CLI directly, not through a shell, and from your PATH. From a
@@ -37,7 +45,8 @@ on PATH, an unset env reference or no $HOME; 2 usage error.`,
 		Example: `  gig start
   gig start worker --preset claude-codex
   gig start review -c codex -m gpt-5.6-sol -e xhigh
-  gig start worker -- --resume`,
+  gig start worker -- --resume
+  gig start --resume claude:6f1c2a9e-0000-4000-8000-000000000001`,
 		Args:              cobra.ArbitraryArgs,
 		ValidArgsFunction: complete,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -49,6 +58,7 @@ on PATH, an unset env reference or no $HOME; 2 usage error.`,
 		},
 	}
 	req.addFlags(cmd, "launch", launchJSONUsage)
+	req.addChatFlags(cmd)
 	return cmd
 }
 

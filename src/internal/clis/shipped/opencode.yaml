@@ -1,4 +1,5 @@
 # Flags checked against OpenCode 2.4.4 (`opencode --help`, `opencode run --help`).
+# Chats: opencode 2.4.4 `session export --sanitize` (no per-chat file); --session resumes, --prompt starts.
 # Only `opencode run` takes -m provider/model#variant, so start carries no model
 # and effort is the model's #variant; the prompt is a positional argument.
 # comm observed: opencode.
@@ -6,7 +7,7 @@ description: "OpenCode; uses its default model unless a preset names one"
 start: [opencode, --auto]
 run: [opencode, run, --auto, -m, "{model}"]
 prompt: argument
-can: { run: true, resume: false, native: false }
+can: { run: true, native: false }
 skill_prefix: "/"
 process: { binary: opencode }
 # Skills: opencode 2.4.4 watcher logs confirm ${XDG_CONFIG_HOME:-~/.config}/
@@ -20,4 +21,9 @@ skills:
 # chip is hexokit's pattern, rendering [Pasted ~1 lines].
 screen:
   paste_chips: ['\[Pasted~\d+lines?\]']
+chat:
+  id: '^ses_[0-9a-f]{12}[A-Za-z0-9]{14}$'
+  locate: { export: [opencode, session, export, --sanitize, --, "{id}"] }
+  resume: ["--session", "{id}"]
+start_prompt: "flag:--prompt"
 verified: "2.4.4"

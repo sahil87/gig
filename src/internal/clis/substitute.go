@@ -103,3 +103,13 @@ func HasPlaceholder(argv []string, p string) bool {
 	}
 	return false
 }
+
+// ChatArgv substitutes {id} into a chat resume or fork argv. Chat argv takes
+// no other placeholder, so a plain replacement is the whole grammar.
+func ChatArgv(argv []string, id string) []string {
+	out := make([]string, len(argv))
+	for i, a := range argv {
+		out[i] = strings.ReplaceAll(a, PlaceholderID, id)
+	}
+	return out
+}

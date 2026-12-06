@@ -30,7 +30,7 @@ Subcommands are `cobra.Command` constructors under `src/cmd/gig/` that parse fla
 Behavior changes SHALL be developed test-first: the failing tests that state the new behavior are written and committed before the code that makes them pass, so the history shows the order. A change that adds behavior without a test that would have failed before it is incomplete. Rationale: `gig`'s value is a stable contract, and a test written after the code tends to describe the code instead of the contract.
 
 ### X. Chats Are Located, Never Read Out
-`gig` MAY locate an agent CLI's conversations (chats) and MUST NOT print, copy or cache their content. A reader may read as much of a chat file as it needs to confirm an id. Rationale: transcripts hold secrets (Principle VII), and a path is all a caller needs.
+`gig` MAY locate an agent CLI's conversations (chats) and MUST NOT print, copy or cache their content. A reader may read as much of a chat file as it needs to confirm an id and the directory the chat belongs to. One exception: where a CLI keeps chats in a store with no per-chat file, `gig` MAY have that CLI's own sanitizing export write the chat into a private file under gig's state home and return its path; a later export removes such files once they are past an hour. Rationale: transcripts hold secrets (Principle VII), and a path is all a caller needs.
 
 ### XI. Other Tools' Config Is Written Only Through `gig events`
 `gig` writes into an agent CLI's own configuration only through `gig events install`. Every entry it writes is marked with the installing tool's name, leaves other tools' and the person's entries untouched, and is removed by `gig events rm`. No other command writes outside gig's own config and state homes. Rationale: an agent's config belongs to the person and to several tools at once.
@@ -59,7 +59,7 @@ The rig MUST use a temporary `HOME` and fake agent CLIs on a temporary `PATH`, a
 
 ## Governance
 
-**Version**: 1.4.1 | **Ratified**: 2026-12-01 | **Last Amended**: 2026-12-05
+**Version**: 1.5.0 | **Ratified**: 2026-12-01 | **Last Amended**: 2026-12-05
 
 <!-- 2026-12-05 (261205-ekv0): Trimmed Additional Constraints § PR Evidence to the rules
      specific to gig. The toolkit's `pr-evidence` standard (shll PR #126) now owns the
@@ -67,3 +67,7 @@ The rig MUST use a temporary `HOME` and fake agent CLIs on a temporary `PATH`, a
      attachments, `No evidence:` and incomplete-evidence disclosure, and the `just demo`
      interface. It binds this repo through § Toolkit Standards, so the restated MUST rules
      were removed, not relaxed. Patch version bump from 1.4.0 to 1.4.1. -->
+
+<!-- 2026-12-05 (261205-xj3j): Principle X gains one exception: a CLI that keeps chats in a
+     store with no per-chat file may have its own sanitizing export write a private file under
+     gig's state home. Minor version bump from 1.4.1 to 1.5.0. -->

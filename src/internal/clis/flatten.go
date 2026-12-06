@@ -44,7 +44,17 @@ func flatten(name string, entries map[string]*entry) (*Definition, error) {
 	if len(d.Start) == 0 {
 		return nil, errors.New("start is required and must not be empty")
 	}
-	d.Can = Can{Effort: can.Effort, Resume: deref(can.Resume, false), Native: deref(can.Native, false)}
+	if err := finalizeChat(d); err != nil {
+		return nil, err
+	}
+	resume, fork := chatCapabilities(d.Chat)
+	if can.Resume != nil && *can.Resume != resume {
+		return nil, errors.New("can.resume disagrees with chat (chat.resume decides it)")
+	}
+	if can.Fork != nil && *can.Fork != fork {
+		return nil, errors.New("can.fork disagrees with chat (chat.fork decides it)")
+	}
+	d.Can = Can{Effort: can.Effort, Resume: resume, Fork: fork, Native: deref(can.Native, false)}
 	// Without a headless form there is nothing to run, whatever the file says.
 	d.Can.Run = len(d.Run) > 0 && deref(can.Run, true)
 	d.Process = processDefaults(d.Process)
@@ -67,6 +77,36 @@ func processDefaults(p *Process) *Process {
 		out.Version = []string{out.Binary, "--version"}
 	}
 	return &out
+}
+
+// finalizeChat validates the merged chat and compiles its id grammar. An
+// empty chat (no keys at all) is dropped.
+func finalizeChat(d *Definition) error {
+	if d.Chat == nil {
+		return nil
+	}
+	other := d.Chat.Locate != nil || d.Chat.Live != nil || d.Chat.Resume != nil || d.Chat.Fork != nil
+	if d.Chat.ID == "" {
+		if other {
+			return errors.New("chat.id is required when any other chat key is set")
+		}
+		d.Chat = nil
+		return nil
+	}
+	re, err := compileChatID(d.Chat.ID)
+	if err != nil {
+		return fmt.Errorf("chat.id: %v", err)
+	}
+	d.chatIDRe = re
+	return checkChatShape(d.Chat)
+}
+
+// chatCapabilities reports whether resume and fork are set after flattening.
+func chatCapabilities(c *Chat) (resume, fork bool) {
+	if c == nil {
+		return false, false
+	}
+	return len(c.Resume) > 0, len(c.Fork) > 0
 }
 
 func deref(p *bool, def bool) bool {
@@ -141,6 +181,29 @@ func overlay(d *Definition, can *rawCan, r raw) {
 	if r.Verified != "" { // absent inherits; non-empty replaces
 		d.Verified = r.Verified
 	}
+	if r.StartPrompt != "" { // absent inherits; scalar, child wins
+		d.StartPrompt = r.StartPrompt
+	}
+	if r.Chat != nil { // merges per sub-key
+		if d.Chat == nil {
+			d.Chat = &Chat{}
+		}
+		if r.Chat.ID != "" {
+			d.Chat.ID = r.Chat.ID
+		}
+		if r.Chat.Locate != nil {
+			d.Chat.Locate = r.Chat.Locate
+		}
+		if r.Chat.Live != nil {
+			d.Chat.Live = r.Chat.Live
+		}
+		if r.Chat.Resume != nil {
+			d.Chat.Resume = r.Chat.Resume
+		}
+		if r.Chat.Fork != nil {
+			d.Chat.Fork = r.Chat.Fork
+		}
+	}
 	for role, e := range r.Roles {
 		cur := d.Roles[role]
 		if e.Model != "" {
@@ -162,6 +225,9 @@ func overlay(d *Definition, can *rawCan, r raw) {
 	}
 	if r.Can.Resume != nil {
 		can.Resume = r.Can.Resume
+	}
+	if r.Can.Fork != nil {
+		can.Fork = r.Can.Fork
 	}
 	if r.Can.Native != nil {
 		can.Native = r.Can.Native

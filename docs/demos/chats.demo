@@ -1,0 +1,14 @@
+# Chats: locate and list, then resume and fork. The fixture trees are synthetic
+# (structure and ids only, no conversation content) in the demo's throwaway HOME.
+mkdir -p "$HOME/.claude/projects/-home-demo-work"
+printf '%s\n' '{"cwd":"/home/demo/work","content":"SANITIZED"}' > "$HOME/.claude/projects/-home-demo-work/6f1c2a9e-0000-4000-8000-000000000001.jsonl"
+mkdir -p "$HOME/.codex/sessions/2026/12/05"
+printf '%s\n' '{"type":"session_meta","payload":{"id":"01a06319-6a63-7791-84df-86736cd58e2e","cwd":"/home/demo/work"}}' > "$HOME/.codex/sessions/2026/12/05/rollout-2026-12-05T10-00-00-01a06319-6a63-7791-84df-86736cd58e2e.jsonl"
+gig chat path claude:6f1c2a9e-0000-4000-8000-000000000001
+gig chat path codex:01a06319-6a63-7791-84df-86736cd58e2e --json
+gig chat ls
+gig chat ls --cwd /home/demo/work
+gig chat ls --cli claude --limit 5 --json
+gig who worker --resume claude:6f1c2a9e-0000-4000-8000-000000000001 --json
+gig who worker --fork codex:01a06319-6a63-7791-84df-86736cd58e2e --json
+gig chat path claude:../not-an-id

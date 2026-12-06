@@ -32,7 +32,26 @@ type raw struct {
 	Process     *rawProcess          `yaml:"process"`
 	Skills      *Skills              `yaml:"skills"`
 	Screen      *Screen              `yaml:"screen"`
+	Chat        *rawChat             `yaml:"chat"`
+	StartPrompt string               `yaml:"start_prompt"`
 	Verified    string               `yaml:"verified"`
+}
+
+// rawChat keeps every chat sub-key apart so `extends` can merge per key.
+type rawChat struct {
+	ID     string      `yaml:"id"`
+	Locate *ChatLocate `yaml:"locate"`
+	Live   *ChatReader `yaml:"live"`
+	Resume []string    `yaml:"resume"`
+	Fork   []string    `yaml:"fork"`
+}
+
+// chat converts the raw chat into the merged definition's Chat.
+func (c *rawChat) chat() *Chat {
+	if c == nil {
+		return nil
+	}
+	return &Chat{ID: c.ID, Locate: c.Locate, Live: c.Live, Resume: c.Resume, Fork: c.Fork}
 }
 
 // rawProcess keeps "host absent" apart from "host is an empty string", so a
@@ -49,6 +68,7 @@ type rawCan struct {
 	Run    *bool    `yaml:"run"`
 	Effort []string `yaml:"effort"`
 	Resume *bool    `yaml:"resume"`
+	Fork   *bool    `yaml:"fork"`
 	Native *bool    `yaml:"native"`
 }
 
@@ -58,6 +78,7 @@ const (
 	PlaceholderEffort = "{effort}"
 	PlaceholderDir    = "{dir}"
 	PlaceholderRole   = "{role}"
+	PlaceholderID     = "{id}"
 )
 
 var (
@@ -119,6 +140,14 @@ func (r raw) validate() error {
 		return err
 	}
 	if err := checkScreen(r.Screen); err != nil {
+		return err
+	}
+	// chat.id's presence is checked after flatten (a child may inherit it);
+	// every other structural rule holds for one file on its own.
+	if err := checkChatShape(r.Chat.chat()); err != nil {
+		return err
+	}
+	if err := checkStartPrompt(r.StartPrompt); err != nil {
 		return err
 	}
 	if r.Verified != "" && !verifiedRE.MatchString(r.Verified) {
@@ -280,6 +309,104 @@ func checkNonEmpty(field string, values []string) error {
 		}
 	}
 	return nil
+}
+
+// The built-in chat readers a definition may name.
+const (
+	ChatReaderAgy    = "agy"
+	ChatReaderClaude = "claude"
+	ChatReaderCodex  = "codex"
+	ChatReaderGemini = "gemini"
+	ChatReaderKimi   = "kimi"
+)
+
+// ChatLocateReaders lists the readers chat.locate may name, in the order
+// error messages print them.
+var ChatLocateReaders = []string{ChatReaderAgy, ChatReaderClaude, ChatReaderCodex, ChatReaderGemini, ChatReaderKimi}
+
+// ChatLiveReaders lists the readers chat.live may name.
+var ChatLiveReaders = []string{ChatReaderClaude}
+
+// checkChatShape validates a chat's structure. It does not require chat.id;
+// the merged definition must set one when any other key is present.
+func checkChatShape(c *Chat) error {
+	if c == nil {
+		return nil
+	}
+	if c.ID != "" {
+		if _, err := compileChatID(c.ID); err != nil {
+			return fmt.Errorf("chat.id: %v", err)
+		}
+	}
+	if c.Locate != nil {
+		if (c.Locate.Reader == "") == (c.Locate.Export == nil) {
+			return errors.New("chat.locate must set exactly one of reader or export")
+		}
+		if c.Locate.Reader != "" && !slices.Contains(ChatLocateReaders, c.Locate.Reader) {
+			return fmt.Errorf("chat.locate.reader %q is not a known reader (known: %s)", c.Locate.Reader, strings.Join(ChatLocateReaders, ", "))
+		}
+		if c.Locate.Export != nil {
+			if err := checkChatArgv("chat.locate.export", c.Locate.Export); err != nil {
+				return err
+			}
+		}
+	}
+	if c.Live != nil && !slices.Contains(ChatLiveReaders, c.Live.Reader) {
+		return fmt.Errorf("chat.live.reader %q is not a known reader (known: %s)", c.Live.Reader, strings.Join(ChatLiveReaders, ", "))
+	}
+	if c.Resume != nil {
+		if err := checkChatArgv("chat.resume", c.Resume); err != nil {
+			return err
+		}
+	}
+	if c.Fork != nil {
+		if err := checkChatArgv("chat.fork", c.Fork); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// compileChatID compiles a chat-id grammar into a full-string match. The
+// whole expression is wrapped in ^(?:…)$ — an alternation anchored on
+// opposite ends (^a|b$) must not admit partial ids, so the wrap is not
+// conditional on the first and last characters.
+func compileChatID(pattern string) (*regexp.Regexp, error) {
+	anchored := "^(?:" + pattern + ")$"
+	re, err := regexp.Compile(anchored)
+	if err != nil {
+		return nil, fmt.Errorf("%q is not a valid RE2 pattern: %v", pattern, err)
+	}
+	return re, nil
+}
+
+// checkChatArgv validates a chat argv: a command that contains {id} and no
+// other placeholder.
+func checkChatArgv(field string, argv []string) error {
+	if len(argv) == 0 || argv[0] == "" {
+		return fmt.Errorf("%s must be a command: a non-empty list whose first element is not empty", field)
+	}
+	found := false
+	for _, a := range argv {
+		for _, p := range placeholderRE.FindAllString(a, -1) {
+			if p != PlaceholderID {
+				return fmt.Errorf("%s: %s is not allowed (only {id})", field, p)
+			}
+			found = true
+		}
+	}
+	if !found {
+		return fmt.Errorf("%s must contain {id}", field)
+	}
+	return nil
+}
+
+func checkStartPrompt(p string) error {
+	switch {
+	case p == "", p == PromptArgument, flagPromptRE.MatchString(p):
+		return nil
+	}
+	return fmt.Errorf("start_prompt %q must be argument or flag:<name>", p)
 }
 
 func checkPrompt(p string) error {
