@@ -11,12 +11,13 @@ as, where it loads skills, what its screen looks like, where its chats live,
 how to resume or fork one, and the version those facts were checked against —
 so that tools and people ask the same question the same way.
 
-**Status: lookup, presets, launching, hooks, roles, models and chats.** `gig who`
+**Status: lookup, presets, launching, hooks, roles, models, chats and lifecycle events.** `gig who`
 answers the question, `gig clis` lists the agent CLIs it knows, `gig models`
 summarises the models each one offers (`gig models <cli>` lists them),
 `gig preset` manages the presets that assign them to roles, `gig start` and `gig run` launch the agent, `gig hook` registers
-the context hooks that name a preset for where you are, and `gig role` lets a
-tool register the roles it uses. The design is in
+the context hooks that name a preset for where you are, `gig events` installs
+the lifecycle hooks a tool registers in each CLI's own config, and `gig role`
+lets a tool register the roles it uses. The design is in
 [`fab/plans/`](https://github.com/sahil87/gig/tree/main/fab/plans).
 
 ## Why
@@ -47,6 +48,16 @@ Built so far:
   are past an hour. `--resume <cli>:<id>` and
   `--fork <cli>:<id>` on `gig who` and `gig start` reopen or branch a chat with
   the CLI that wrote it.
+- **Lifecycle events:** each definition maps its CLI's native hook events onto
+  gig's moments (`session_start`, `turn_start`, `tool_start`, `tool_end`,
+  `waiting`, `idle`, `session_end`). `gig events install --by <tool> -- <argv…>`
+  is the only command that writes into another tool's configuration: it marks
+  every entry with the tool's name, leaves other tools' and the person's entries
+  untouched, and substitutes the per-CLI payload facts into the argv once. The
+  installed entry receives the CLI's payload on stdin, discards its output and
+  always exits 0, so it can never inject context, answer a permission or block a
+  tool. `gig events status` reports current, stale and dangling entries, and
+  `gig events rm --by <tool>` removes only that tool's entries.
 - **Shipped roles** are `session`, `orchestrator`, `worker`, `review` and `fast`,
   each with model and effort defaults per CLI. By default, `orchestrator` follows
   the session's CLI, while `review` and `fast` follow the worker's CLI. A tool
@@ -162,6 +173,10 @@ gig chat path claude:6f1c…   # where that conversation is stored
 gig chat ls --cwd .          # conversations started here, newest first
 gig who worker --resume claude:6f1c… --json   # reopen one, with the CLI that wrote it
 gig start --fork codex:01J…  # branch one
+gig events ls                # which CLIs report lifecycle moments, and to whom
+gig events install --by hexokit -- xk agent hook --agent {cli} {moment}   # install hooks
+gig events status            # current, stale or dangling lifecycle hooks
+gig events rm --by hexokit   # remove only that tool's hooks
 gig doctor                   # check the local setup and see which preset applies here
 gig preset ls                # every preset, its source, and the machine default
 gig preset use codex         # make a preset the machine default (use --clear to unset)

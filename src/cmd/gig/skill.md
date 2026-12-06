@@ -24,6 +24,9 @@ People and tools such as `fab` and `hexokit` use the same commands. Generate she
 - `gig chat path <cli>:<id> [--json]` names a chat's file (or an exported copy); `gig chat ls [--cli C] [--cwd DIR]
   [--limit N] [--json]` lists recent chats newest first, with cwd and live. gig locates chats and never prints
   their content (Principle X). `--resume`/`--fork <cli>:<id>` on `who` and `start` reopen or branch one.
+- `gig events ls [cli]` lists installed CLIs and their moments; `install --by <tool> [--cli C] [--dry-run] -- <argv…>` writes marked hooks
+  (placeholders `{cli}`, `{moment}`, `{chat_field}`, `{mid_turn_sources}`, `{idle_field}`); `rm --by <tool>` removes only that tool's; `status` reports current/stale/dangling. All take `--json`.
+  Entries get the CLI payload on stdin, discard output and always exit 0, so a hook never injects context, answers a permission or blocks a tool (Principle XI).
 
 ## Presets
 
@@ -40,11 +43,8 @@ Both hybrid presets use Claude for `session` and `orchestrator`. gig looks for
 your `~/.config/gig/presets/<name>.yaml`, then the repo's `gig.yaml` presets,
 then the shipped one. Shipped preset names are reserved.
 
-A preset holds `description`, `extends` (one parent, at most 5 presets, no cycles,
-child wins per field) and `roles: {<role>: {cli, model, effort}}`. Broken presets warn and are skipped.
-Editable fields are `description`, `extends` and `<role>.cli|model|effort`. Atomic writes check names
-and one-line models (≤128 characters). `extends` and `use` require user or shipped presets.
-If the CLI lists efforts, writes accept those and the role's model efforts from the cached model list (`gig models`).
+A preset holds `description`, `extends` (one parent, ≤5 presets, no cycles, child wins per field) and
+`roles: {<role>: {cli, model, effort}}`; broken ones warn and are skipped. Editable fields are `description`, `extends` and `<role>.cli|model|effort` (atomic writes check names and one-line models ≤128 chars; `extends`/`use` need user or shipped presets; writes accept the CLI's listed efforts and the cached model list (gig models) for the role's model).
 
 ## Roles and how they resolve
 
@@ -110,7 +110,7 @@ Exit 0 if any CLI answered (always with `--cached` for known CLIs), else 1. `who
 - `gig models --json` puts an array of `{cli, discovery, from: discovered|cache|
   stale-cache|definition, fetched_at?, models: [{id, label, efforts, default,
   source: tool|alias|definition}]}` in `result`. Preset, role, hook and models envelopes omit `sources`.
-- `warnings` is an array and typically also goes to stderr as `warning: …`. Doctor reports warnings in its checks.
+- `warnings` is an array and typically also goes to stderr as `warning: …`. Doctor reports warnings in its checks. `events ls` rows are `{cli, installed, installer, path, found, moments, tools, note}`; `status` rows `{cli, tool, path, present, current, runnable, detail}`; `install`/`rm` give `{by, dry_run, record, clis: [{cli, action, entries?, error?}]}`.
 - Without `--json`, commands print aligned text. A write prints one line.
 
 ## Errors and exit codes
