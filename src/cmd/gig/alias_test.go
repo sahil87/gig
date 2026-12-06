@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -387,5 +388,44 @@ func TestAliasAdd_ConcurrentAddsAllSurvive(t *testing.T) {
 		if name := fmt.Sprintf("alias%02d", i); !names[name] {
 			t.Errorf("alias %q was lost by a concurrent add", name)
 		}
+	}
+}
+
+// A-022/R8: a no-op must do no filesystem work. Removing an already-disabled
+// shipped alias in a read-only config root succeeds without taking the lock.
+func TestAliasRm_AlreadyDisabledNeedsNoWrite(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	home := t.TempDir()
+	root := filepath.Join(home, ".config", "gig")
+	path := writeFile(t, filepath.Join(root, "aliases.yaml"), "aliases:\n  think: null\n")
+	if err := os.Chmod(root, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(root, 0o755) })
+	before := readFile(t, path)
+	r := runEnv(t, opts{home: home}, "alias", "rm", "think")
+	if r.exit != 0 || r.stderr != "" {
+		t.Errorf("exit %d, stderr %q; want a silent success", r.exit, r.stderr)
+	}
+	if got := readFile(t, path); got != before {
+		t.Errorf("file changed to %q, want %q", got, before)
+	}
+	if exists(filepath.Join(root, "aliases.yaml.lock")) {
+		t.Error("a no-op rm created a lock file")
+	}
+}
+
+// R8: adding a shipped alias with its shipped role changes nothing, so it
+// creates no config root, lock or aliases file.
+func TestAliasAdd_NoOpNeedsNoFiles(t *testing.T) {
+	home := t.TempDir()
+	r := runEnv(t, opts{home: home}, "alias", "add", "quick", "fast")
+	if r.exit != 0 || r.stderr != "" {
+		t.Errorf("exit %d, stderr %q; want a silent success", r.exit, r.stderr)
+	}
+	if exists(filepath.Join(home, ".config", "gig")) {
+		t.Error("a no-op add created the config root")
 	}
 }

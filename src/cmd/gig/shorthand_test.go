@@ -394,3 +394,22 @@ func shorthandAliasEquals(t *testing.T, f *fakeEnv, o opts, aliasArgs, startArgs
 		t.Errorf("gig %v = %+v (argv %q), want gig %v = %+v (argv %q)", aliasArgs, got, gotArgv, startArgs, want, wantArgv)
 	}
 }
+
+// R5/R11: a preset named like a Cobra command does not turn the word into an
+// alias. The command wins even though Cobra installs help and completion only
+// during Execute, after the shorthand rewrite.
+func TestShorthand_CommandNamesWinOverAliasesWithPresets(t *testing.T) {
+	for _, command := range []string{"help", "completion"} {
+		t.Run(command, func(t *testing.T) {
+			f := newFake(t)
+			f.agent("claude")
+			o := f.opts()
+			writePreset(t, o.home, command, "extends: claude\n")
+			got := runEnv(t, o, "--json", "-p", command, "quick")
+			if got.exit != 2 {
+				t.Errorf("gig --json -p %s quick = %+v, want exit 2 before any alias expansion", command, got)
+			}
+			f.wantNotRun()
+		})
+	}
+}

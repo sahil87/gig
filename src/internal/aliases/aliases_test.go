@@ -507,3 +507,37 @@ func TestRefuseUpdate_UsesTheSameSkipWarningAsLoad(t *testing.T) {
 		t.Errorf("Add = %v, want %q", err, want)
 	}
 }
+
+// R2: the enclosing types are checked too. A document or aliases value that is
+// not a plain mapping, an alias-node key, and a custom-tagged key all skip the
+// whole file, so a rewrite refuses instead of acting on what it half-read.
+func TestLoad_EnclosingTypesAreChecked(t *testing.T) {
+	for name, body := range map[string]string{
+		"alias node key":  "other: &aliases word\n*aliases: {plan: worker}\n",
+		"tagged key":      "!other aliases: {plan: worker}\n",
+		"aliases as set":  "aliases: !!set {quick: null}\n",
+		"tagged document": "!other\nplan: worker\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			path := writeAliases(t, root, body)
+			set := Load(root, shippedRoles, nil)
+			if !hasWarning(set, "skipping "+path+":") {
+				t.Errorf("warnings = %v, want a whole-file skip naming %s", set.Warnings, path)
+			}
+			if _, ok := set.Lookup("plan"); ok {
+				t.Error("a skipped whole file must not contribute entries")
+			}
+			if role, ok := set.Lookup("quick"); !ok || role != "fast" {
+				t.Errorf("quick = %q, %v, want the shipped default to survive", role, ok)
+			}
+			err := Add(root, "extra", "worker", shippedRoles, nil)
+			if err == nil || !strings.HasPrefix(err.Error(), "cannot update "+path+": skipping "+path+":") {
+				t.Errorf("Add = %v, want the cannot-update refusal carrying the skip warning", err)
+			}
+			if got := readFile(t, path); got != body {
+				t.Errorf("a refused add changed the file to %q", got)
+			}
+		})
+	}
+}
