@@ -128,12 +128,12 @@ type EventInstaller struct {
 // Events is a CLI's lifecycle-event facts: how to write its hook config, where,
 // which native events mean which moments, and what its hook payload carries.
 type Events struct {
-	Installer *EventInstaller          `yaml:"installer" json:"installer"`
-	Path      string                   `yaml:"path" json:"path"`
-	Moments   map[string][]EventHook   `yaml:"moments" json:"moments"`
-	Payload   *EventPayload            `yaml:"payload,omitempty" json:"payload,omitempty"`
-	Reply     string                   `yaml:"reply,omitempty" json:"reply,omitempty"`
-	Note      string                   `yaml:"note,omitempty" json:"note,omitempty"`
+	Installer *EventInstaller        `yaml:"installer" json:"installer"`
+	Path      string                 `yaml:"path" json:"path"`
+	Moments   map[string][]EventHook `yaml:"moments" json:"moments"`
+	Payload   *EventPayload          `yaml:"payload,omitempty" json:"payload,omitempty"`
+	Reply     string                 `yaml:"reply,omitempty" json:"reply,omitempty"`
+	Note      string                 `yaml:"note,omitempty" json:"note,omitempty"`
 }
 
 // Wall is a notice that blocks input although the composer still draws.

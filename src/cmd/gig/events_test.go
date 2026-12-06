@@ -383,10 +383,10 @@ func TestEvents_UsageErrors(t *testing.T) {
 	_, o := eventsRig(t, "claude")
 	long := strings.Repeat("a", 65)
 	cases := [][]string{
-		{"events", "install", "--", "hook"},                       // --by missing
-		{"events", "install", "--by", long, "--", "hook"},          // 65 characters
-		{"events", "install", "--by", "-tool", "--", "hook"},       // leading dash
-		{"events", "install", "--by", "hexokit"},                   // no -- argv
+		{"events", "install", "--", "hook"},                              // --by missing
+		{"events", "install", "--by", long, "--", "hook"},                // 65 characters
+		{"events", "install", "--by", "-tool", "--", "hook"},             // leading dash
+		{"events", "install", "--by", "hexokit"},                         // no -- argv
 		{"events", "install", "--by", "hexokit", "--", "hook", "{nope}"}, // unknown placeholder
 		{"events", "install", "--by", "hexokit", "--", "hook", "a\x01b"}, // control char
 		{"events", "install", "--by", "hexokit", "claude", "--", "hook"}, // positional before --

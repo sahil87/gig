@@ -74,7 +74,7 @@ func TestMarkedTool(t *testing.T) {
 		t.Errorf("MarkedTool(inside) = %q, want fab (the body's own text must not shadow the real mark)", got)
 	}
 	for _, cmd := range []string{
-		`/bin/sh -c 'echo gig-events:hexokit'`,        // mark inside the body, not $0
+		`/bin/sh -c 'echo gig-events:hexokit'`,         // mark inside the body, not $0
 		`/bin/sh -c 'echo hi' other-mark`,              // bare word, no mark
 		`/bin/sh -c 'true' extra gig-events:hexokit`,   // an extra argument between body and mark
 		`/bin/sh -c 'true' gig-events:hexokit extra`,   // an extra argument after a valid mark

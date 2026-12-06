@@ -113,4 +113,3 @@ func TestEvents_StatusMatrix(t *testing.T) {
 		})
 	}
 }
-
