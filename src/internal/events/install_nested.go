@@ -42,14 +42,39 @@ func readSettings(path string) (root *jnode, body string, exists bool, err error
 	return root, body, exists, nil
 }
 
-func encodeSettings(root *jnode, body string, exists bool) string {
+func encodeSettings(root *jnode, body string, exists bool) (string, error) {
 	unit := "  "
 	trailing := true
 	if exists {
 		unit = detectIndent([]byte(body))
 		trailing = strings.HasSuffix(body, "\n")
 	}
-	return string(encodeJSON(root, unit, trailing))
+	data, err := encodeJSON(root, unit, trailing)
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
+// nestedShapeProblem returns the problem with a settings document's shape that
+// install refuses to edit, or "" when the document is editable. One check
+// serves install, rm and status, so a preview, a write and a report agree about
+// a structure gig cannot safely change (for example `hooks` that is not an
+// object, or an event that is not an array).
+func nestedShapeProblem(root *jnode) string {
+	hooks := root.get("hooks")
+	if hooks == nil {
+		return ""
+	}
+	if hooks.kind != jObject {
+		return `"hooks" is not an object`
+	}
+	for _, ev := range hooks.members {
+		if ev.val.kind != jArray {
+			return fmt.Sprintf("%q is not an array", "hooks."+ev.key)
+		}
+	}
+	return ""
 }
 
 // scalarString decodes a scalar string node; it returns "" for anything else.
@@ -95,17 +120,17 @@ func (nestedJSON) Install(def *clis.Definition, tool string, argv []string, dryR
 		if err != nil {
 			return nil, err
 		}
+		if problem := nestedShapeProblem(root); problem != "" {
+			return nil, fmt.Errorf("%s: %s; refusing to change it", path, problem)
+		}
 		// Already exactly what install would write: keep the file (and the
 		// tool's position beside another tool's) untouched.
 		hooks := root.get("hooks")
-		if hooks != nil && hooks.kind == jObject &&
-			sameEntries(presentNestedEntries(hooks, tool), nestedEntryShape(desired)) {
+		if hooks != nil && sameEntries(presentNestedEntries(hooks, tool), nestedEntryShape(desired)) {
 			return cur, nil
 		}
 		if hooks == nil {
 			hooks = objNode()
-		} else if hooks.kind != jObject {
-			return nil, fmt.Errorf("%s: \"hooks\" is not an object; refusing to change it", path)
 		}
 		stripNestedTool(hooks, tool)
 		for _, e := range desired {
@@ -116,7 +141,11 @@ func (nestedJSON) Install(def *clis.Definition, tool string, argv []string, dryR
 		if len(hooks.members) > 0 {
 			root.set("hooks", hooks)
 		}
-		return []byte(encodeSettings(root, string(cur), exists)), nil
+		body, err := encodeSettings(root, string(cur), exists)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		return []byte(body), nil
 	})
 	if err != nil {
 		return InstallResult{Path: path}, err
@@ -218,6 +247,18 @@ func handlerOwnedBy(h *jnode, tool string) bool {
 	return MarkedTool(scalarString(h.get("command"))) == tool
 }
 
+// nestedGroupNode is the matcher group install writes for one entry.
+func nestedGroupNode(e Entry) *jnode {
+	g := objNode()
+	if e.Matcher != "" {
+		g.set("matcher", strNode(e.Matcher))
+	}
+	hs := arrNode()
+	hs.elems = append(hs.elems, nestedHandlerNode(e))
+	g.set("hooks", hs)
+	return g
+}
+
 func appendNested(hooks *jnode, e Entry) error {
 	arr := hooks.get(e.Event)
 	if arr == nil {
@@ -226,14 +267,7 @@ func appendNested(hooks *jnode, e Entry) error {
 	} else if arr.kind != jArray {
 		return fmt.Errorf("\"hooks.%s\" is not an array; refusing to change it", e.Event)
 	}
-	g := objNode()
-	if e.Matcher != "" {
-		g.set("matcher", strNode(e.Matcher))
-	}
-	hs := arrNode()
-	hs.elems = append(hs.elems, nestedHandlerNode(e))
-	g.set("hooks", hs)
-	arr.elems = append(arr.elems, g)
+	arr.elems = append(arr.elems, nestedGroupNode(e))
 	return nil
 }
 
@@ -259,8 +293,11 @@ func (nestedJSON) Remove(def *clis.Definition, tool string, dryRun bool) (Remove
 		if err != nil {
 			return nil, err
 		}
+		if problem := nestedShapeProblem(root); problem != "" {
+			return nil, fmt.Errorf("%s: %s; refusing to change it", path, problem)
+		}
 		hooks := root.get("hooks")
-		if hooks == nil || hooks.kind != jObject {
+		if hooks == nil {
 			return cur, nil
 		}
 		removed = stripNestedTool(hooks, tool)
@@ -272,7 +309,11 @@ func (nestedJSON) Remove(def *clis.Definition, tool string, dryRun bool) (Remove
 		} else {
 			root.set("hooks", hooks)
 		}
-		return []byte(encodeSettings(root, string(cur), exists)), nil
+		body, err := encodeSettings(root, string(cur), exists)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		return []byte(body), nil
 	})
 	if err != nil {
 		return RemoveResult{Path: path}, err
@@ -295,8 +336,12 @@ func (nestedJSON) Present(def *clis.Definition) (Snapshot, error) {
 		snap.Body = body
 	}
 	hooks := root.get("hooks")
+	if problem := nestedShapeProblem(root); problem != "" {
+		snap.Problems[problemAll] = fmt.Sprintf("%s: %s", path, problem)
+		return snap, nil
+	}
 	tools := map[string]bool{}
-	if hooks != nil && hooks.kind == jObject {
+	if hooks != nil {
 		for tool := range allMarkedTools(hooks) {
 			tools[tool] = true
 		}
@@ -335,8 +380,10 @@ func (nestedJSON) CurrentFrom(snap Snapshot, def *clis.Definition, tool string, 
 }
 
 // presentNestedEntries lists the entries a tool owns under a hooks object,
-// carrying the handler type and the whole handler object so any altered field —
-// missing or extra, whichever JSON type — reads as stale.
+// carrying the handler type, the whole handler object and the whole matcher
+// group around them (with the group's hooks narrowed to this tool's handlers),
+// so any altered field at either level — missing or extra, whichever JSON type —
+// reads as stale.
 func presentNestedEntries(hooks *jnode, tool string) []Entry {
 	var out []Entry
 	for _, ev := range hooks.members {
@@ -352,22 +399,54 @@ func presentNestedEntries(hooks *jnode, tool string) []Entry {
 			if hs == nil || hs.kind != jArray {
 				continue
 			}
+			var owned []Entry
 			for _, h := range hs.elems {
 				cmd := scalarString(h.get("command"))
-				if MarkedTool(cmd) == tool {
-					out = append(out, Entry{
-						Event:          ev.key,
-						Matcher:        scalarString(matcherNode),
-						MatcherPresent: matcherNode != nil,
-						Command:        cmd,
-						Type:           handlerType(h.get("type")),
-						RawHandler:     canonicalNode(h),
-					})
+				if MarkedTool(cmd) != tool {
+					continue
 				}
+				owned = append(owned, Entry{
+					Event:          ev.key,
+					Matcher:        scalarString(matcherNode),
+					MatcherPresent: matcherNode != nil,
+					Command:        cmd,
+					Type:           handlerType(h.get("type")),
+					RawHandler:     canonicalNode(h),
+				})
 			}
+			if len(owned) == 0 {
+				continue
+			}
+			group := canonicalNode(nestedGroupView(g, tool))
+			for i := range owned {
+				owned[i].RawGroup = group
+			}
+			out = append(out, owned...)
 		}
 	}
 	return out
+}
+
+// nestedGroupView is the owned part of a matcher group: its fields as written
+// (matcher, any other group-level field) with its hooks narrowed to the
+// handlers this tool owns, so a person's handlers beside gig's do not make the
+// group different from what install writes.
+func nestedGroupView(g *jnode, tool string) *jnode {
+	view := objNode()
+	for _, m := range g.members {
+		if m.key == "hooks" {
+			continue
+		}
+		view.members = append(view.members, m)
+	}
+	hs := arrNode()
+	for _, h := range g.get("hooks").elems {
+		if handlerOwnedBy(h, tool) {
+			hs.elems = append(hs.elems, h)
+		}
+	}
+	view.set("hooks", hs)
+	return view
 }
 
 // boolMark keeps a present/absent field pair distinguishable in a comparison
@@ -389,23 +468,24 @@ func sortedKeys(m map[string]bool) []string {
 }
 
 // nestedEntryShape returns the entries as status compares them: the handler type
-// install writes and the whole handler object.
+// install writes, the whole handler object and the matcher group around it.
 func nestedEntryShape(entries []Entry) []Entry {
 	out := make([]Entry, len(entries))
 	for i, e := range entries {
 		e.Type = "command"
 		e.RawHandler = canonicalNode(nestedHandlerNode(e))
+		e.RawGroup = canonicalNode(nestedGroupNode(e))
 		out[i] = e
 	}
 	return out
 }
 
 // sameEntries compares two entry lists as multisets on event, matcher presence
-// and value, command, handler type and timeout, and the whole handler object
-// (the moment is not recoverable from an installed entry).
+// and value, command, handler type and timeout, and the whole handler and group
+// objects (the moment is not recoverable from an installed entry).
 func sameEntries(a, b []Entry) bool {
 	key := func(e Entry) string {
-		return e.Event + "\x00" + boolMark(e.MatcherPresent) + e.Matcher + "\x00" + e.Command + "\x00" + e.Type + "\x00" + e.Timeout + "\x00" + e.TimeoutKind + "\x00" + e.RawHandler
+		return e.Event + "\x00" + boolMark(e.MatcherPresent) + e.Matcher + "\x00" + e.Command + "\x00" + e.Type + "\x00" + e.Timeout + "\x00" + e.TimeoutKind + "\x00" + e.RawHandler + "\x00" + e.RawGroup
 	}
 	as := make([]string, len(a))
 	bs := make([]string, len(b))

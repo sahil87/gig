@@ -1,6 +1,7 @@
 package events
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/sahil87/gig/internal/clis"
@@ -31,7 +32,11 @@ func (namedJSON) Install(def *clis.Definition, tool string, argv []string, dryRu
 			return nil, err
 		}
 		root.set(namedKey(tool), namedHookValue(desired))
-		return []byte(encodeSettings(root, string(cur), exists)), nil
+		body, err := encodeSettings(root, string(cur), exists)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		return []byte(body), nil
 	})
 	if err != nil {
 		return InstallResult{Path: path}, err
@@ -64,15 +69,19 @@ func namedHandlerNode(e Entry) *jnode {
 	return h
 }
 
-// namedEntryShape returns the entries as status compares them: the handler type,
-// the timeout with its JSON type, and the whole handler object.
+// namedEntryShape returns the entries as status compares them: the handler type
+// and timeout install writes, the whole handler object and the whole owned
+// `gig-<tool>` value around it (so a group-level field such as agy's `enabled`
+// is a difference too).
 func namedEntryShape(entries []Entry) []Entry {
 	out := make([]Entry, len(entries))
+	group := canonicalNode(namedHookValue(entries))
 	for i, e := range entries {
 		e.Type = "command"
 		e.Timeout = hookTimeout
 		e.TimeoutKind = hookTimeoutKind
 		e.RawHandler = canonicalNode(namedHandlerNode(e))
+		e.RawGroup = group
 		out[i] = e
 	}
 	return out
@@ -98,7 +107,11 @@ func (namedJSON) Remove(def *clis.Definition, tool string, dryRun bool) (RemoveR
 		}
 		removed = countNamedHandlers(val)
 		root.del(namedKey(tool))
-		return []byte(encodeSettings(root, string(cur), exists)), nil
+		body, err := encodeSettings(root, string(cur), exists)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		return []byte(body), nil
 	})
 	if err != nil {
 		return RemoveResult{Path: path}, err
@@ -135,8 +148,10 @@ func (namedJSON) Present(def *clis.Definition) (Snapshot, error) {
 	}
 	tools := map[string]bool{}
 	for _, m := range root.members {
-		if strings.HasPrefix(m.key, "gig-") {
-			tools[strings.TrimPrefix(m.key, "gig-")] = true
+		// A top-level key is gig's only when it is `gig-` plus a valid tool name;
+		// any other `gig-` text is the person's and is never a tool.
+		if tool, ok := strings.CutPrefix(m.key, "gig-"); ok && ValidTool(tool) {
+			tools[tool] = true
 		}
 	}
 	for tool := range tools {
@@ -151,13 +166,16 @@ func (namedJSON) CurrentFrom(snap Snapshot, def *clis.Definition, tool string, a
 }
 
 // presentNamedEntries lists the flat handlers under gig's named key, carrying
-// the handler type, the timeout with its JSON type and the whole handler object,
-// so any hand-edit — including an extra field — reads as stale.
+// the handler type, the timeout with its JSON type, the whole handler object and
+// the whole owned value around them, so any hand-edit at either level — an
+// extra handler field or a group-level field install does not write — reads as
+// stale.
 func presentNamedEntries(val *jnode) []Entry {
 	var out []Entry
 	if val == nil || val.kind != jObject {
 		return out
 	}
+	group := canonicalNode(val)
 	for _, ev := range val.members {
 		if ev.val.kind != jArray {
 			continue
@@ -177,6 +195,7 @@ func presentNamedEntries(val *jnode) []Entry {
 				Timeout:        timeout,
 				TimeoutKind:    timeoutKind,
 				RawHandler:     canonicalNode(h),
+				RawGroup:       group,
 			})
 		}
 	}

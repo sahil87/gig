@@ -39,11 +39,12 @@ type raw struct {
 }
 
 // rawEvents keeps every events sub-key apart so `extends` can merge per key.
-// Reply, note and the string payload fields are pointers so a child can clear
-// a parent's value by writing an empty one.
+// Reply, note, path and the string payload fields are pointers so a child can
+// set (or clear) a parent's value — an explicitly empty path wins, and is then
+// a validation error rather than a silent inherit.
 type rawEvents struct {
 	Installer *EventInstaller        `yaml:"installer"`
-	Path      string                 `yaml:"path"`
+	Path      *string                `yaml:"path"`
 	Moments   map[string][]EventHook `yaml:"moments"`
 	Payload   *rawEventPayload       `yaml:"payload"`
 	Reply     *string                `yaml:"reply"`

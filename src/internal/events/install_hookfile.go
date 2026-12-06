@@ -24,7 +24,7 @@ func hookFilePath(def *clis.Definition, tool string) (string, error) {
 }
 
 // hookFileBody renders the whole hook file for the desired entries.
-func hookFileBody(entries []Entry) string {
+func hookFileBody(entries []Entry) (string, error) {
 	root := objNode()
 	root.set("version", rawNode(HookFileVersion))
 	hooks := objNode()
@@ -43,7 +43,11 @@ func hookFileBody(entries []Entry) string {
 		arr.elems = append(arr.elems, h)
 	}
 	root.set("hooks", hooks)
-	return string(encodeJSON(root, "  ", true))
+	body, err := encodeJSON(root, "  ", true)
+	if err != nil {
+		return "", err
+	}
+	return string(body), nil
 }
 
 // hookFileOwned reports whether body is a file gig authored for tool: it
@@ -78,7 +82,10 @@ func (hookFile) Install(def *clis.Definition, tool string, argv []string, dryRun
 		return InstallResult{Path: path}, err
 	}
 	desired := BuildEntries(def, tool, argv)
-	newBody := hookFileBody(desired)
+	newBody, err := hookFileBody(desired)
+	if err != nil {
+		return InstallResult{Path: path}, fmt.Errorf("%s: %w", path, err)
+	}
 	changed, err := withConfig(path, dryRun, 0o600, func(cur []byte, exists bool) ([]byte, error) {
 		if exists && !hookFileOwned(string(cur), tool) {
 			return nil, fmt.Errorf("%s exists and is not owned by gig events --by %s; refusing to overwrite it", path, tool)
@@ -194,7 +201,21 @@ func (hookFile) CurrentFrom(snap Snapshot, def *clis.Definition, tool string, ar
 	if !owned {
 		return false
 	}
-	return body == hookFileBody(BuildEntries(def, tool, argv))
+	got, err := parseEmptyObject(body)
+	if err != nil {
+		return false
+	}
+	wantBody, err := hookFileBody(BuildEntries(def, tool, argv))
+	if err != nil {
+		return false
+	}
+	want, err := parseEmptyObject(wantBody)
+	if err != nil {
+		return false
+	}
+	// Compare decoded, typed values, so an escaped spelling of the same command
+	// is current.
+	return canonicalNode(got) == canonicalNode(want)
 }
 
 func init() { registerInstaller(clis.InstallerHookFile, func() installer { return hookFile{} }) }

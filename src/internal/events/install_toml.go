@@ -24,11 +24,38 @@ const (
 	tomlEndPrefix   = "# <<< gig events:"
 )
 
-// tomlBasicString renders s as a TOML basic string.
+// tomlBasicString renders s as a TOML basic string. Every control character is
+// escaped (TOML forbids a raw one), so a substituted or definition-supplied
+// value can never produce a config a TOML parser rejects.
 func tomlBasicString(s string) string {
-	s = strings.ReplaceAll(s, `\`, `\\`)
-	s = strings.ReplaceAll(s, `"`, `\"`)
-	return `"` + s + `"`
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		switch r {
+		case '\\':
+			b.WriteString(`\\`)
+		case '"':
+			b.WriteString(`\"`)
+		case '\b':
+			b.WriteString(`\b`)
+		case '\t':
+			b.WriteString(`\t`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\f':
+			b.WriteString(`\f`)
+		case '\r':
+			b.WriteString(`\r`)
+		default:
+			if r < 0x20 || r == 0x7f {
+				fmt.Fprintf(&b, `\u%04X`, r)
+			} else {
+				b.WriteRune(r)
+			}
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
 }
 
 // tomlBlockText renders the marker block for the desired entries.

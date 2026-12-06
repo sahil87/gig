@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"github.com/sahil87/gig/internal/config"
@@ -52,28 +53,91 @@ func readConfig(path string) (body string, exists bool, err error) {
 // than guessed at.
 const maxSymlinkHops = 16
 
+// resolvePath resolves path component by component, following symlinks without
+// lexically cleaning the path first: a `..` after a symlinked directory must
+// climb out of the link's real target, exactly as the kernel reads it. A
+// component that does not exist yet (and everything below it) is appended after
+// the last resolvable ancestor, so a dangling symlink resolves to its future
+// target. A chain longer than maxSymlinkHops is an error.
+func resolvePath(path string) (string, error) {
+	var comps []string
+	if filepath.IsAbs(path) {
+		comps = pathComponents(path)
+	} else {
+		wd, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		comps = append(pathComponents(wd), pathComponents(path)...)
+	}
+	resolved := string(filepath.Separator)
+	hops := 0
+	for i := 0; i < len(comps); i++ {
+		c := comps[i]
+		switch c {
+		case "", ".":
+			continue
+		case "..":
+			resolved = filepath.Dir(resolved)
+			continue
+		}
+		next := filepath.Join(resolved, c)
+		info, err := os.Lstat(next)
+		if err != nil {
+			// Nothing below a missing component can exist, so the remainder is
+			// appended without further link resolution; `..` still pops the
+			// physical parent.
+			for _, rest := range comps[i:] {
+				switch rest {
+				case "", ".":
+				case "..":
+					resolved = filepath.Dir(resolved)
+				default:
+					resolved = filepath.Join(resolved, rest)
+				}
+			}
+			return resolved, nil
+		}
+		if info.Mode()&os.ModeSymlink == 0 {
+			resolved = next
+			continue
+		}
+		hops++
+		if hops > maxSymlinkHops {
+			return "", fmt.Errorf("%s resolves through more than %d symlinks; refusing to write through the chain", path, maxSymlinkHops)
+		}
+		link, err := os.Readlink(next)
+		if err != nil {
+			return "", fmt.Errorf("cannot read the symlink %s: %w", next, err)
+		}
+		linkComps := pathComponents(link)
+		if filepath.IsAbs(link) {
+			resolved = string(filepath.Separator)
+		}
+		// Re-read the link's components from the current (physical) directory.
+		comps = append(linkComps, comps[i+1:]...)
+		i = -1
+	}
+	return resolved, nil
+}
+
+// pathComponents splits p on the separator, ignoring a leading slash.
+func pathComponents(p string) []string {
+	p = filepath.ToSlash(p)
+	p = strings.TrimPrefix(p, "/")
+	if p == "" {
+		return nil
+	}
+	return strings.Split(p, "/")
+}
+
 // resolveWritePath follows a symlink chain to the final target, so a dotfiles
 // symlink survives an install or rm and its target is the file that changes.
 // A symlink whose target does not exist yet resolves to that target's path. A
 // chain longer than maxSymlinkHops is an error: gig refuses to write through a
 // bound it cannot resolve.
 func resolveWritePath(path string) (string, error) {
-	cur := path
-	for range maxSymlinkHops {
-		info, err := os.Lstat(cur)
-		if err != nil || info.Mode()&os.ModeSymlink == 0 {
-			return cur, nil
-		}
-		link, err := os.Readlink(cur)
-		if err != nil {
-			return cur, nil
-		}
-		if !filepath.IsAbs(link) {
-			link = filepath.Join(filepath.Dir(cur), link)
-		}
-		cur = link
-	}
-	return "", fmt.Errorf("%s resolves through more than %d symlinks; refusing to write through the chain", path, maxSymlinkHops)
+	return resolvePath(path)
 }
 
 // refuseOversize rejects an edit whose result gig could not read back: a config
@@ -208,53 +272,15 @@ func removeRegularFile(path string) error {
 // that do not exist yet. Two routes to one file — a real directory and a
 // symlinked one — therefore yield one identity even while the file itself is
 // missing, so the shared-path conflict check and the advisory lock agree. A
-// dangling symlink is followed to its target, recursively within the hop bound,
-// so a link and the target it is waiting for are one identity too.
+// dangling symlink is followed to its target, so a link and the target it is
+// waiting for are one identity too. An unresolvable chain falls back to the
+// path as given rather than failing a read-only report.
 func configIdentity(path string) (string, error) {
-	abs, err := filepath.Abs(path)
+	resolved, err := resolvePath(path)
 	if err != nil {
-		return "", err
+		return path, nil
 	}
-	cur := abs
-	var rest []string
-	hops := 0
-	for {
-		resolved, err := filepath.EvalSymlinks(cur)
-		if err == nil {
-			for i := len(rest) - 1; i >= 0; i-- {
-				resolved = filepath.Join(resolved, rest[i])
-			}
-			return resolved, nil
-		}
-		if !errors.Is(err, os.ErrNotExist) {
-			// Nothing on the route resolves (or it is unreadable or cyclic):
-			// fall back to the lexical path rather than guessing at a target.
-			return abs, nil
-		}
-		// cur is missing as a whole, but the component may itself be a dangling
-		// symlink: follow it so the link and its future target share one identity.
-		if info, lerr := os.Lstat(cur); lerr == nil && info.Mode()&os.ModeSymlink != 0 {
-			hops++
-			if hops > maxSymlinkHops {
-				return abs, nil
-			}
-			link, lerr := os.Readlink(cur)
-			if lerr != nil {
-				return abs, nil
-			}
-			if !filepath.IsAbs(link) {
-				link = filepath.Join(filepath.Dir(cur), link)
-			}
-			cur = link
-			continue
-		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return abs, nil
-		}
-		rest = append(rest, filepath.Base(cur))
-		cur = parent
-	}
+	return resolved, nil
 }
 
 // lockDir is where gig keeps the advisory locks that serialize its own edits of
@@ -325,7 +351,20 @@ func withConfig(path string, dryRun bool, defaultMode os.FileMode, edit func(cur
 		}
 		if next == nil {
 			changed = exists
-			if dryRun || !exists {
+			if !exists {
+				return nil
+			}
+			// The same deterministic path checks a real removal runs — the hop
+			// bound and a regular-file target — so a preview refuses what the live
+			// command would refuse instead of promising the removal.
+			target, err := resolveWritePath(path)
+			if err != nil {
+				return err
+			}
+			if info, lerr := os.Lstat(target); lerr == nil && !info.Mode().IsRegular() {
+				return fmt.Errorf("%s is not a regular file; refusing to remove it", target)
+			}
+			if dryRun {
 				return nil
 			}
 			return removeRegularFile(path)

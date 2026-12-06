@@ -238,19 +238,27 @@ func (p *parser) object() (*jnode, error) {
 		p.i++
 		return n, nil
 	}
+	seen := map[string]bool{}
 	for {
 		p.skipWS()
 		if p.i >= len(p.data) || p.data[p.i] != '"' {
 			return nil, fmt.Errorf("expected an object key at byte %d", p.i)
 		}
+		keyStart := p.i
 		key, err := p.str()
 		if err != nil {
 			return nil, err
 		}
 		var decoded string
 		if err := json.Unmarshal([]byte(key.raw), &decoded); err != nil {
-			return nil, fmt.Errorf("invalid object key at byte %d: %w", p.i-len(key.raw), err)
+			return nil, fmt.Errorf("invalid object key at byte %d: %w", keyStart, err)
 		}
+		// A duplicate member makes the document's meaning depend on which copy a
+		// reader picks; ownership must never see only one of two. Refuse it.
+		if seen[decoded] {
+			return nil, fmt.Errorf("duplicate object member at byte %d", keyStart)
+		}
+		seen[decoded] = true
 		p.skipWS()
 		if p.i >= len(p.data) || p.data[p.i] != ':' {
 			return nil, fmt.Errorf("expected ':' after an object key at byte %d", p.i)
@@ -328,56 +336,91 @@ func detectIndent(data []byte) string {
 }
 
 // encodeJSON renders n with unit indentation, optionally adding a trailing
-// newline.
-func encodeJSON(n *jnode, unit string, trailingNewline bool) []byte {
-	var b strings.Builder
-	encodeNode(n, unit, 0, &b)
+// newline, refusing a document past MaxConfigSize while it is being written:
+// the cap is enforced on the way out, so an oversized edit is never built whole.
+func encodeJSON(n *jnode, unit string, trailingNewline bool) ([]byte, error) {
+	w := &jsonWriter{max: MaxConfigSize}
+	encodeNode(n, unit, 0, w)
 	if trailingNewline {
-		b.WriteByte('\n')
+		w.writeByte('\n')
 	}
-	return []byte(b.String())
+	if w.over {
+		return nil, fmt.Errorf("the formatted config would be larger than %d bytes; refusing", MaxConfigSize)
+	}
+	return []byte(w.b.String()), nil
 }
 
-func encodeNode(n *jnode, unit string, depth int, b *strings.Builder) {
+// jsonWriter accumulates JSON text up to max bytes. Once the next write would
+// cross max it stops storing anything and records the overflow, so an oversized
+// document costs no more memory than the cap.
+type jsonWriter struct {
+	b    strings.Builder
+	max  int
+	over bool
+}
+
+func (w *jsonWriter) writeString(s string) {
+	if w.over {
+		return
+	}
+	if w.max > 0 && w.b.Len()+len(s) > w.max {
+		w.over = true
+		return
+	}
+	w.b.WriteString(s)
+}
+
+func (w *jsonWriter) writeByte(c byte) {
+	if w.over {
+		return
+	}
+	if w.max > 0 && w.b.Len()+1 > w.max {
+		w.over = true
+		return
+	}
+	w.b.WriteByte(c)
+}
+
+func encodeNode(n *jnode, unit string, depth int, w *jsonWriter) {
 	pad := strings.Repeat(unit, depth+1)
 	closePad := strings.Repeat(unit, depth)
 	switch n.kind {
 	case jScalar:
-		b.WriteString(n.raw)
+		w.writeString(n.raw)
 	case jObject:
 		if len(n.members) == 0 {
-			b.WriteString("{}")
+			w.writeString("{}")
 			return
 		}
-		b.WriteString("{\n")
+		w.writeString("{\n")
 		for i, m := range n.members {
-			b.WriteString(pad)
-			b.WriteString(m.keyRaw)
-			b.WriteString(": ")
-			encodeNode(m.val, unit, depth+1, b)
+			w.writeString(pad)
+			w.writeString(m.keyRaw)
+			w.writeString(": ")
+			encodeNode(m.val, unit, depth+1, w)
 			if i < len(n.members)-1 {
-				b.WriteByte(',')
+				w.writeByte(',')
 			}
-			b.WriteByte('\n')
+			w.writeByte('\n')
 		}
-		b.WriteString(closePad)
-		b.WriteByte('}')
+		w.writeString(closePad)
+		w.writeByte('}')
 	case jArray:
 		if len(n.elems) == 0 {
-			b.WriteString("[]")
+			w.writeString("[]")
 			return
 		}
-		b.WriteString("[\n")
+		w.writeString("[\n")
 		for i, e := range n.elems {
-			b.WriteString(pad)
-			encodeNode(e, unit, depth+1, b)
+			w.writeString(pad)
+			encodeNode(e, unit, depth+1, w)
 			if i < len(n.elems)-1 {
-				b.WriteByte(',')
+				w.writeByte(',')
 			}
-			b.WriteByte('\n')
+			w.writeByte('\n')
 		}
-		b.WriteString(closePad)
-		b.WriteByte(']')
+		w.writeString(closePad)
+		w.writeByte(']')
 	}
 }
 
@@ -396,14 +439,29 @@ func parseEmptyObject(body string) (*jnode, error) {
 	return n, nil
 }
 
-// canonicalNode renders a node as a key-order-insensitive canonical string that
-// keeps every scalar's exact source text, so two nodes are equal exactly when
-// they hold the same keys carrying the same typed values (the number 30 and the
-// string "30" differ; so does each extra or missing key).
+// canonicalNode renders a node as a key-order-insensitive canonical string over
+// decoded, typed JSON values, so two nodes are equal exactly when they hold the
+// same keys carrying the same decoded values (an escaped spelling of the same
+// string is equal; the number 30 and the string "30" differ; so does each extra
+// or missing key).
 func canonicalNode(n *jnode) string {
 	var b strings.Builder
 	writeCanonical(&b, n)
 	return b.String()
+}
+
+// canonicalScalar is a scalar's canonical spelling: a string is decoded and
+// re-quoted so every escape style of one value is equal; every other literal is
+// kept as written, which keeps its JSON type.
+func canonicalScalar(raw string) string {
+	if !strings.HasPrefix(raw, `"`) {
+		return raw
+	}
+	var s string
+	if json.Unmarshal([]byte(raw), &s) != nil {
+		return raw
+	}
+	return jsonQuote(s)
 }
 
 func writeCanonical(b *strings.Builder, n *jnode) {
@@ -412,7 +470,7 @@ func writeCanonical(b *strings.Builder, n *jnode) {
 	}
 	switch n.kind {
 	case jScalar:
-		b.WriteString(n.raw)
+		b.WriteString(canonicalScalar(n.raw))
 	case jObject:
 		members := append([]jmember(nil), n.members...)
 		sort.SliceStable(members, func(i, j int) bool { return members[i].key < members[j].key })
@@ -421,7 +479,7 @@ func writeCanonical(b *strings.Builder, n *jnode) {
 			if i > 0 {
 				b.WriteByte(',')
 			}
-			b.WriteString(m.keyRaw)
+			b.WriteString(jsonQuote(m.key))
 			b.WriteByte(':')
 			writeCanonical(b, m.val)
 		}

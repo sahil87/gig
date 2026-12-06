@@ -28,7 +28,7 @@ func checkRawEvents(e *rawEvents) error {
 	if e == nil {
 		return nil
 	}
-	if e.Installer == nil && e.Path == "" && e.Moments == nil && e.Payload == nil && e.Reply == nil && e.Note == nil {
+	if e.Installer == nil && e.Path == nil && e.Moments == nil && e.Payload == nil && e.Reply == nil && e.Note == nil {
 		return errors.New("events must set at least one key")
 	}
 	if e.Installer != nil {
@@ -39,12 +39,74 @@ func checkRawEvents(e *rawEvents) error {
 			return fmt.Errorf("events.installer.reader %q is not a known installer (known: %s)", e.Installer.Reader, strings.Join(Installers, ", "))
 		}
 	}
-	if e.Path != "" && !validSkillDir(e.Path) {
-		return fmt.Errorf("events.path %q must be ~, a ~/ or / path, or ${NAME:-default} with a ~/-, /- or ~-default", e.Path)
+	if e.Path != nil && !validSkillDir(*e.Path) {
+		return fmt.Errorf("events.path %q must be ~, a ~/ or / path, or ${NAME:-default} with a ~/-, /- or ~-default", *e.Path)
 	}
 	if e.Moments != nil {
 		if err := checkMoments(e.Moments); err != nil {
 			return err
+		}
+	}
+	if e.Payload != nil {
+		if err := checkRawPayload(e.Payload); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// hasControlChar reports whether s holds a character argv substitution could
+// never write into a hook format (a control character below 0x20 or DEL).
+func hasControlChar(s string) bool {
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
+// checkRawPayload holds a definition's payload facts to the same
+// control-character rule as the argv: they are substituted into the installed
+// command at install time, so a raw control character could break the TOML
+// basic string or the JS literal it lands in.
+func checkRawPayload(p *rawEventPayload) error {
+	if p == nil {
+		return nil
+	}
+	fields := []struct {
+		name  string
+		value *string
+	}{
+		{"chat_field", p.ChatField},
+		{"idle_field", p.IdleField},
+	}
+	for _, f := range fields {
+		if f.value != nil && hasControlChar(*f.value) {
+			return fmt.Errorf("events.payload.%s must not contain a control character", f.name)
+		}
+	}
+	for _, s := range p.MidTurnSources {
+		if hasControlChar(s) {
+			return errors.New("events.payload.mid_turn_sources must not contain a control character")
+		}
+	}
+	return nil
+}
+
+// checkPayload is checkRawPayload over the merged definition.
+func checkPayload(p *EventPayload) error {
+	if p == nil {
+		return nil
+	}
+	for name, value := range map[string]string{"chat_field": p.ChatField, "idle_field": p.IdleField} {
+		if hasControlChar(value) {
+			return fmt.Errorf("events.payload.%s must not contain a control character", name)
+		}
+	}
+	for _, s := range p.MidTurnSources {
+		if hasControlChar(s) {
+			return errors.New("events.payload.mid_turn_sources must not contain a control character")
 		}
 	}
 	return nil
@@ -85,7 +147,10 @@ func checkEvents(e *Events) error {
 	if e.Path == "" {
 		return errors.New("events.path is required")
 	}
-	return checkMoments(e.Moments)
+	if err := checkMoments(e.Moments); err != nil {
+		return err
+	}
+	return checkPayload(e.Payload)
 }
 
 // overlayEvents merges one definition's events over what its parents set.
@@ -102,8 +167,8 @@ func overlayEvents(d *Definition, e *rawEvents) {
 	if e.Installer != nil {
 		d.Events.Installer = e.Installer
 	}
-	if e.Path != "" {
-		d.Events.Path = e.Path
+	if e.Path != nil {
+		d.Events.Path = *e.Path
 	}
 	if e.Reply != nil {
 		d.Events.Reply = *e.Reply
