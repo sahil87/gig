@@ -6,16 +6,16 @@ change_type: fix
 issues: []
 progress:
     intake: done
-    apply: skipped
+    apply: done
     review: active
     hydrate: pending
     ship: pending
     review-pr: pending
 plan:
-    generated: false
-    task_count: 0
-    acceptance_count: 0
-    acceptance_completed: 0
+    generated: true
+    task_count: 1
+    acceptance_count: 1
+    acceptance_completed: 1
 confidence:
     certain: 5
     confident: 4
@@ -30,11 +30,25 @@ confidence:
         disambiguation: 75.6
 stage_metrics:
     intake: {started_at: "2026-12-06T15:26:32Z", driver: fab-adopt, iterations: 1, completed_at: "2026-12-06T15:27:48Z", first_started_at: "2026-12-06T15:26:32Z", active_s: 76}
-    apply: {iterations: 1, first_started_at: "2026-12-06T15:27:48Z", active_s: 29}
-    review: {started_at: "2026-12-06T15:28:18Z", driver: fab-adopt, iterations: 1, first_started_at: "2026-12-06T15:28:18Z"}
+    apply: {started_at: "2026-12-06T15:34:48Z", driver: fab-adopt, iterations: 2, completed_at: "2026-12-06T15:49:19Z", first_started_at: "2026-12-06T15:27:48Z", active_s: 900}
+    review: {started_at: "2026-12-06T15:49:19Z", driver: fab-adopt, iterations: 2, first_started_at: "2026-12-06T15:28:18Z", active_s: 390}
 prs: []
 base_branch: main
 summary: adopted off-pipeline change; apply skipped
+true_impact:
+    added: 898
+    deleted: 3
+    net: 895
+    excluding:
+        added: 579
+        deleted: 1
+        net: 578
+    tests:
+        added: 521
+        deleted: 0
+        net: 521
+    computed_at: "2026-12-06T15:49:19Z"
+    computed_at_stage: apply
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-06T15:28:18Z
+last_updated: 2026-12-06T15:49:19Z

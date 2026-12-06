@@ -209,11 +209,11 @@ and nothing is sent when `CI` is set.
 `gig` pings only where it launches an agent: `gig start`, `gig run`, the
 `gig <role>` shorthand and a choice in the role menu, and only after the role
 has resolved and the launch has passed its checks. `gig who` and every other
-command that answers a question never ping and never touch the network, so a
-tool that asks gig who plays a role is never slowed. `gig run` sends the ping
-while the agent runs. `gig start` gives it at most 300 ms before the agent
-replaces gig, on the one start a day that has a ping due. A ping that fails or
-gets no answer changes nothing about the launch.
+command that answers a question never ping, so a tool that asks gig who plays
+a role is never slowed by telemetry. `gig run` sends the ping while the agent
+runs. `gig start` gives telemetry at most 300 ms before the agent replaces gig.
+A ping is due on the first launch of a UTC day, and again after 15 minutes if
+the last attempt got no answer. The agent launches even when the ping fails.
 
 The first launch from a terminal on a machine prints a notice on stderr instead
 of sending, and nothing is sent until 24 hours after that notice. `shll telemetry disable` turns the ping

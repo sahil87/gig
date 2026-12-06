@@ -68,16 +68,16 @@ A launch that fails before the agent starts does not ping either (a usage error,
 ```go
 ping := startPing()
 code, err := l.Run(cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr())
-ping.Wait()
+ping.wait()
 ```
 
-The ping runs beside the agent. `Wait` runs once the agent has exited, on every outcome, and gives the ping what is left of its 300 ms. A headless agent run takes far longer than a ping, so in practice `run` gains no delay.
+The ping runs beside the agent. On every outcome, `wait` starts a fresh limit of 300 ms once `l.Run` returns. It returns when the sender finishes or the limit expires.
 
 ### The `start` path
 
 ```go
 // Exec does not return, so this is the ping's only moment.
-startPing().Wait()
+startPing().wait()
 return l.Exec()
 ```
 
@@ -85,8 +85,9 @@ return l.Exec()
 
 - **The answer is complete first.** The role has resolved and `launch.Prepare` has found the binary and built the environment before `startPing` runs. Nothing on the resolve path touches the network, and `who` shares none of this code.
 - **It cannot fail the start.** The sender returns no error and recovers its own panics; gig ignores the outcome.
-- **It is bounded.** `Wait` returns when the ping finishes or after 300 ms, whichever is first, then gig execs. A collector that accepts the connection and never answers costs 300 ms, not the sender's 5 s request timeout. A test pins this.
-- **It is rare.** On most starts no ping is due: `Start` reads three small local files, starts nothing, and `Wait` returns at once. A ping is due on the first launch of a UTC day. While the collector is unreachable, the sender allows one attempt per 15 minutes, so a dead network costs at most 300 ms per 15 minutes of starts.
+- **It is bounded.** `wait` returns when the sender finishes or after 300 ms, whichever comes first, then gig execs. A collector that accepts the connection and never answers can hold the start for at most 300 ms. A test pins this.
+- **The bound includes stalled reads.** `startPing` calls `Start` in a goroutine. The same 300 ms covers both `Start`, including its file reads and notice lock, and the sender's `Run.Wait()`.
+- **It is rare.** On most starts no ping is due and `wait` returns as soon as the sender finishes checking. A ping is due on the first launch of a UTC day. While the collector is unreachable, the sender allows one attempt per 15 minutes, so a dead network costs at most 300 ms per 15 minutes of starts.
 
 ### No other behaviour change
 

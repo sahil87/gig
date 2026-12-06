@@ -65,7 +65,7 @@ The constitution moves to 1.6.0. It gains Additional Constraints § Usage Teleme
 
 ## Tasks
 
-- [x] Adopted: implementation authored outside the pipeline (see branch `261206-pp0g-shared-telemetry-ping`, formerly `telemetry-ping`).
+- [x] Adopted: implementation authored outside the pipeline (see branch `261206-pp0g-shared-telemetry-ping`, formerly `telemetry-ping`). <!-- rework: review cycle 1 — the sender's Start reads its files before returning, so a stalled read can hold a launch; bound the whole ping on the launch path -->
 
 ## Acceptance
 
@@ -74,3 +74,9 @@ The constitution moves to 1.6.0. It gains Additional Constraints § Usage Teleme
 ## Assumptions
 
 0 assumptions.
+
+## Deferred Findings
+
+- should-fix — `src/cmd/gig/run.go:72` — A run can send the day's ping before it has read the prompt or started the child. For example, an input error in Kimi's flag-based prompt mode leaves the collector counting a launch that never happened. Begin the run ping after the child starts successfully.
+- should-fix — `README.md:212` — Limit the offline guarantee to telemetry. For example, `gig models --refresh` can invoke a configured discovery command that uses the network.
+- should-fix — `README.md:215` — An unanswered request becomes eligible for retry after 15 minutes. Several starts on the same UTC day can therefore incur the sender's wait.
