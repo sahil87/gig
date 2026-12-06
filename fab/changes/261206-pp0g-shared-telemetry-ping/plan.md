@@ -78,5 +78,4 @@ The constitution moves to 1.6.0. It gains Additional Constraints § Usage Teleme
 ## Deferred Findings
 
 - should-fix — `src/cmd/gig/run.go:72` — A run can send the day's ping before it has read the prompt or started the child. For example, an input error in Kimi's flag-based prompt mode leaves the collector counting a launch that never happened. Begin the run ping after the child starts successfully.
-- should-fix — `README.md:212` — Limit the offline guarantee to telemetry. For example, `gig models --refresh` can invoke a configured discovery command that uses the network.
-- should-fix — `README.md:215` — An unanswered request becomes eligible for retry after 15 minutes. Several starts on the same UTC day can therefore incur the sender's wait.
+- should-fix — `src/cmd/gig/telemetry_test.go:195` — The test binary names the startup goroutine `github.com/sahil87/gig/cmd/gig.startPing.func1`. The guard searches for `main.startPing` and can miss this goroutine before it enters the telemetry package. After a startup timeout, cleanup can therefore restore the real endpoint while tracking is still enabled. Keep the endpoint local for the lifetime of an isolated test process, or synchronize explicitly with sender completion.
