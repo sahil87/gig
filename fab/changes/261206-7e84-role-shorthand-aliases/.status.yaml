@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-06T04:18:19Z", driver: fab-new, iterations: 1, completed_at: "2026-12-06T04:22:43Z", first_started_at: "2026-12-06T04:18:19Z", active_s: 105}
     apply: {started_at: "2026-12-06T05:03:22Z", driver: fab-fff, iterations: 4, completed_at: "2026-12-06T05:06:47Z", first_started_at: "2026-12-06T04:22:43Z", active_s: 1884}
     review: {started_at: "2026-12-06T05:06:47Z", driver: fab-fff, iterations: 4, completed_at: "2026-12-06T05:08:39Z", first_started_at: "2026-12-06T04:38:33Z", active_s: 872}
-    hydrate: {started_at: "2026-12-06T05:08:39Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-06T05:08:39Z"}
+    hydrate: {started_at: "2026-12-06T05:08:39Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-06T05:13:59Z", first_started_at: "2026-12-06T05:08:39Z", active_s: 320}
+    ship: {started_at: "2026-12-06T05:13:59Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-06T05:13:59Z"}
 prs: []
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 2542
-    deleted: 71
-    net: 2471
+    added: 2758
+    deleted: 87
+    net: 2671
     excluding:
-        added: 1998
-        deleted: 63
-        net: 1935
+        added: 2150
+        deleted: 79
+        net: 2071
     tests:
         added: 1296
         deleted: 23
         net: 1273
-    computed_at: "2026-12-06T05:06:47Z"
-    computed_at_stage: apply
+    computed_at: "2026-12-06T05:13:59Z"
+    computed_at_stage: hydrate
+summary: 'Added shorthand aliases: gig <alias> expands to a role (quick, research, think shipped; aliases.yaml overlay), gig alias ls|add|rm with locking, alias refusal in who/start/run, root completion and roster display.'
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-06T05:08:39Z
+last_updated: 2026-12-06T05:13:59Z

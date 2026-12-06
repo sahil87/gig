@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Schema-1 JSON success and error envelopes for role decisions, rosters, CLI definitions, chat location and listing, and skill directories, doctor checks, models, presets, hooks and roles. Covers chat references, cached model sources, built-in preset marks, preset documents and field-specific write refusals."
+description: "Schema-1 JSON success and error envelopes for role decisions, rosters, CLI definitions, chat location and listing, and skill directories, doctor checks, models, presets, hooks, roles and shorthand aliases. Covers chat references, cached model sources, built-in preset marks, preset documents and field-specific write refusals."
 ---
 # JSON Envelope
 
@@ -13,7 +13,7 @@ Gig's `--json` responses are indented schema-1 objects on stdout, built by `src/
 ## Requirements
 
 ### Requirement: Success envelope
-A success envelope SHALL contain `schema: 1`, `result` and `warnings`. The `warnings` array contains strings and is `[]` when empty. Warnings in that array also go to stderr as `warning: <text>`. Doctor reports warning checks in `result.checks` and sets `warnings` to `[]`. A single-role `gig who` response has a top-level `sources` array. `gig who --all`, `gig clis`, `gig clis show`, `gig chat`, `gig skills dirs`, `gig doctor`, `gig models` and every `gig preset`, `gig hook` and `gig role` subcommand omit top-level `sources`.
+A success envelope SHALL contain `schema: 1`, `result` and `warnings`. The `warnings` array contains strings and is `[]` when empty. Warnings in that array also go to stderr as `warning: <text>`. Doctor reports warning checks in `result.checks` and sets `warnings` to `[]`. A single-role `gig who` response has a top-level `sources` array. `gig who --all`, `gig clis`, `gig clis show`, `gig chat`, `gig skills dirs`, `gig doctor`, `gig models` and every `gig preset`, `gig hook`, `gig role` and `gig alias` subcommand omit top-level `sources`.
 
 ### Requirement: `gig who` single-role result
 `result` SHALL carry `role`, `registered`, `preset`, `cli`, `model`, `effort`, `command`, `env`, `can` and `skill_prefix`, plus `start_prompt` and `chat` when set.
@@ -167,6 +167,14 @@ Every `gig hook` and `gig role` subcommand with `--json` prints a schema-1 envel
 - `role ls`: an array of `{name, source: "shipped"|"registered", by: [<tool>…], about}`, shipped roles first; a shipped role has `by: ["gig"]`.
 - `role add`: the role's `ls` entry after the write.
 - `role rm`: `{name, by: "<tool>", removed: true}`; the warning that user presets still assign the role is in `warnings`.
+
+### Requirement: `gig alias` results
+Every `gig alias` subcommand with `--json` prints a schema-1 envelope with `result` and no `sources`; alias read warnings go to stderr and `warnings`:
+
+- `alias ls`: an array of `{name, role, source}` sorted by alias name. `source` is `shipped`, `user`, `disabled` or `shadowed`; a disabled or shadowed shipped alias carries its shipped target as `role`. An ignored user entry is absent and appears only as a warning.
+- `alias add` and `alias rm`: the resulting alias list in the same shape as `ls`.
+
+A refused `add` (a command or role name, an unknown role) or `rm` (not an alias) uses the [error envelope](#requirement-error-envelope); an invalid alias name or wrong positional count is a `usage` error.
 
 ### Requirement: Error envelope
 

@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Shipped and registered roles, near-miss refusal and worker fallback for explicit role lookups, preset selection and flattening, session and worker defaults, lookup overrides and effort warnings, resume and fork from a chat reference, command construction, and the fixed config root at $HOME/.config/gig."
+description: "Shipped and registered roles, shorthand-alias and near-miss refusal plus worker fallback for explicit role lookups, preset selection and flattening, session and worker defaults, lookup overrides and effort warnings, resume and fork from a chat reference, command construction, and the fixed config root at $HOME/.config/gig."
 ---
 # Roles and Resolver
 
@@ -8,7 +8,7 @@ description: "Shipped and registered roles, near-miss refusal and worker fallbac
 
 ## Overview
 
-A role is a name for a job an agent does. The resolver turns a role plus optional one-lookup flags into a CLI, model, effort and ready-to-run argument lists, using the CLI definitions in [agent-cli-definitions](/resolution/agent-cli-definitions.md). It lives in `src/internal/resolve`; roles in `src/internal/roles`; the config root in `src/internal/config`. Nothing is kept between invocations: every answer is computed from files, flags and the working directory at call time (Constitution I). The resolver runs six steps: (1) classify the role, (2) select a preset, (3) flatten it through `extends`, (4) choose the CLI, (5) choose model and effort, (6) build the commands. Presets are described in [presets](/resolution/presets.md); the selection step is `src/internal/resolve/select.go`. Registered roles are in [role-registration](/resolution/role-registration.md) and the hook stage of selection is in [context-hooks](/resolution/context-hooks.md).
+A role is a name for a job an agent does. The resolver turns a role plus optional one-lookup flags into a CLI, model, effort and ready-to-run argument lists, using the CLI definitions in [agent-cli-definitions](/resolution/agent-cli-definitions.md). It lives in `src/internal/resolve`; roles in `src/internal/roles`; the config root in `src/internal/config`. Nothing is kept between invocations: every answer is computed from files, flags and the working directory at call time (Constitution I). The resolver runs six steps: (1) classify the role, (2) select a preset, (3) flatten it through `extends`, (4) choose the CLI, (5) choose model and effort, (6) build the commands. Presets are described in [presets](/resolution/presets.md); the selection step is `src/internal/resolve/select.go`. Registered roles are in [role-registration](/resolution/role-registration.md), aliases that expand in the root shorthand are in [role-aliases](/resolution/role-aliases.md), and the hook stage of selection is in [context-hooks](/resolution/context-hooks.md).
 
 ## Requirements
 
@@ -16,11 +16,11 @@ A role is a name for a job an agent does. The resolver turns a role plus optiona
 gig SHALL ship five roles in this order: `session` (who you talk to), `orchestrator` (who coordinates the work), `worker` (who does the work), `review` (who checks the work), `fast` (who does the small stuff). `orchestrator` is a kind of session. `review` and `fast` are kinds of worker. gig assigns the roles meaning only for resolution. Roles have no configurable parent field or strength scale. Tools may register further roles ([role-registration](/resolution/role-registration.md)). A role is *known* when it is shipped or registered by at least one tool. Role, CLI, preset, tool and hook names share one rule, `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$` (`roles.ValidName`).
 
 ### Requirement: Unknown roles
-`who`, `start` and `run` validate the role name before loading the lookup context. After loading, they SHALL refuse a well-formed unknown role that is a [near miss](/cli/commands.md#requirement-near-miss-suggestions) of a known role with exit 2 and `unknown role "<typed>"; did you mean "<known>"?`. Candidates are `fast`, `orchestrator`, `review`, `session` and `worker` in that order, followed by registered names alphabetically. The check runs before the resolver selects a preset or starts a context hook.
+`who`, `start` and `run` validate the role name before loading the lookup context. After loading, they SHALL refuse a well-formed unknown role that is an effective [shorthand alias](/resolution/role-aliases.md) with exit 2 and `unknown role "<alias>"; did you mean "<role>"? ("<alias>" is a gig shorthand)`. They next refuse an unknown role that is a [near miss](/cli/commands.md#requirement-near-miss-suggestions) of a known role with exit 2 and `unknown role "<typed>"; did you mean "<known>"?`. Candidates are `fast`, `orchestrator`, `review`, `session` and `worker` in that order, followed by registered names alphabetically. The checks run before the resolver selects a preset or starts a context hook; `run` returns before reading stdin. Both refusals print the registry loading warnings first, as for the near miss.
 
 Every other well-formed unknown role passed to `gig who`, `gig start` or `gig run` reaches the resolver and uses worker fallbacks, as registered names do. The resolver warns `role "<R>" is not registered; resolving it as a worker` (stderr as `warning: …`, and in `warnings`) and reports `registered: false`. Known roles resolve directly and report `registered: true` without an unknown-role warning.
 
-The unknown-role worker fallback requires a role argument to one of those commands. Shorthand `gig <role>` expands only for known roles eligible for shorthand. An unknown first word on the root's command-error path exits 2 as an unknown command. See [root command dispatch and errors](/cli/commands.md#requirement-unknown-subcommand). (tsr2)
+The unknown-role worker fallback requires a role argument to one of those commands. Shorthand `gig <word>` expands for a known role or an effective alias, refused as above by the explicit commands. An unknown first word that is neither exits 2 on the root's command-error path as an unknown command. See [root command dispatch and errors](/cli/commands.md#requirement-unknown-subcommand). (tsr2)
 
 #### Scenario: Near miss of a known role
 - **GIVEN** only the shipped roles
@@ -36,6 +36,11 @@ The unknown-role worker fallback requires a role argument to one of those comman
 - **GIVEN** `foo` registered by a tool
 - **WHEN** `gig who foo --json` runs
 - **THEN** exit 0, no warning, `result.registered` is `true`, and cli, model and effort are the same worker values
+
+#### Scenario: Alias is refused
+- **GIVEN** no configuration
+- **WHEN** `gig who quick` runs
+- **THEN** exit 2, stderr `gig: unknown role "quick"; did you mean "fast"? ("quick" is a gig shorthand)`, empty stdout, and `gig quick` starts `fast`
 
 ### Requirement: Preset selection
 Step 2 SHALL pick the first of: `--preset P`; the preset a context hook names ([context-hooks](/resolution/context-hooks.md)); the `preset` named in `~/.config/gig/config.yaml`; the `preset` named in the nearest repo `gig.yaml`; the shipped `claude`. The result is reported as `preset` in the decision. With `--preset`, no hook is started.
@@ -163,11 +168,12 @@ The config root SHALL be `$HOME/.config/gig`. `$XDG_CONFIG_HOME` is never read a
 **Rejected**: `worker` uses implementation settings, and a registered role follows the worker's CLI by default. Sharing `fast` would couple the chat's settings to unattended runs.
 *Introduced by*: 261203-tuht-ship-orchestrator-role
 
-### The small-stuff role is `fast`, with one name only
-**Decision**: The fifth shipped role is `fast`. No other spelling resolves to it: `quick` is an ordinary unknown name (`gig quick` is an unknown command; `gig who quick` takes the worker fallback with a warning), and gig carries no alias or preset migration.
-**Why**: `fast` is fab's name for the role, so the toolkit keeps one vocabulary. gig, fab-kit and hexokit release together, so no consumer needs a transition.
-**Rejected**: Accepting `quick` as an alias of `fast`, which would keep two vocabularies for one role.
+### The contract vocabulary keeps one role name; aliases are shorthand-only
+**Decision**: The fifth shipped role is `fast`, and every contract surface — `who`, `start`, `run`, presets, JSON and `gig role ls` — accepts that one name. Words such as `quick`, `research` and `think` are [shorthand aliases](/resolution/role-aliases.md) that expand only in the root `gig <word>` form; the explicit commands refuse an alias and name the role it means. Aliases appear in no preset, and gig carries no migration of stored names.
+**Why**: `fast` is fab's name for the role, so tools keep one vocabulary while a person at a terminal can use a synonym. Confining aliases to the typing layer keeps the JSON and preset contract single-vocabulary.
+**Rejected**: Resolver-level aliases would bring two vocabularies into presets and JSON. Removing aliases entirely leaves the terminal user to remember the role name.
 *Introduced by*: 261204-x6iy-rename-quick-role-fast
+*Introduced by*: 261206-7e84-role-shorthand-aliases
 
 ### The shipped `claude` preset is the only built-in
 **Decision**: No assignment is hard-coded in the resolver; when no source names a preset, the shipped `claude` preset is read like any other.

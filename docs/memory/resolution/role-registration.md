@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Role registration files in roles.d/<tool>.yaml, fail-open reading and multiple owners. Covers shipped and command names reserved on add, existing command-named registrations, atomic writes and removal, and how known roles affect preset validation and lookup."
+description: "Role registration files in roles.d/<tool>.yaml, fail-open reading and multiple owners. Covers shipped, command and alias name reservations on add, existing command-named registrations, registered roles shadowing shipped aliases, atomic writes and removal, and how known roles affect preset validation and lookup."
 ---
 # Role Registration
 
@@ -35,13 +35,19 @@ Reading registrations SHALL never fail a lookup (Constitution III), and a missin
 A role SHALL be known when it is shipped or registered by at least one tool. A role stays registered until every tool that registered it has removed it. A registered role resolves normally even when its name resembles another known role. Registered names, and unknown names that are not near misses of a known role, use the worker fallback for CLI selection and definition defaults.
 
 - A lookup of a known role reports `registered: true` and no unknown-role warning; the `who` role row reads `shipped` or `registered`.
-- For `who`, `start` and `run`, an unknown name that is a near miss of any known role is a usage error (exit 2). Other unknown roles take the worker fallback with a warning and `registered: false`. See [unknown roles](/resolution/roles-and-resolver.md#requirement-unknown-roles).
+- For `who`, `start` and `run`, an unknown name that is an effective [shorthand alias](/resolution/role-aliases.md#requirement-precedence-and-effectiveness) or a near miss of any known role is a usage error (exit 2). Other unknown roles take the worker fallback with a warning and `registered: false`. See [unknown roles](/resolution/roles-and-resolver.md#requirement-unknown-roles).
+- A registered role shadows a shipped alias of the same name: the alias is dropped from the effective set silently and `gig alias ls` lists it as `shadowed`, while `gig <name>` starts the registered role. A registered role matching a gig command name stays available through `gig start <name>` and `gig run <name>`, and the command keeps the root position.
 - A preset write accepts known role keys. For an unknown role it exits 1 and writes nothing. The diagnostic lists `session, orchestrator, worker, review, fast` followed by any registered names in alphabetical order. Read-time preset loading stays structural.
 
 #### Scenario: A preset can assign a registered role
 - **GIVEN** no registrations
 - **WHEN** `gig preset set p triage.cli codex` runs
 - **THEN** exit 1 and `presets/p.yaml` does not exist; after `gig role add triage --by fab` the same command exits 0 and writes the file, and `gig who triage --json` has `registered: true`, no warning, and the worker's claude/sonnet/high
+
+#### Scenario: A registered role shadows a shipped alias
+- **GIVEN** no registrations
+- **WHEN** `gig role add research --by fab` runs
+- **THEN** `gig research` starts the registered role with the worker fallback and no alias warning; `gig alias ls` lists `research` as `shadowed`, and `gig who research --json` reports `registered: true`
 
 #### Scenario: The last owner removes a role whose name is a near miss
 - **GIVEN** `reviewer` is registered by one tool and assigned in a user preset `p`
@@ -64,7 +70,7 @@ Registered roles follow in alphabetical order, with `by` listing the owning tool
 ### Requirement: Adding and removing
 `Add` SHALL write only `roles.d/<tool>.yaml`, atomically (`config.AtomicWrite`). Re-adding an allowed role with the same `about` writes nothing. A different `about` replaces the stored one. `Add` refuses shipped names (`"review" is a shipped role and cannot be registered`) and reserved command names (`"<name>" is a gig command and cannot be registered as a role`). `gig role add` exits 1 without writing for either refusal, including a repeat add of a command-named role. (tsr2)
 
-The CLI passes `roles.Add` the reserved set from the root command tree. It includes all root command names and aliases, hidden commands included, Cobra's default `help` and `completion`, and the completion-request names `__complete` and `__completeNoDesc`. A valid file with a command-named registration remains writable when adding a different, allowed role.
+The CLI passes `roles.Add` the reserved set from the root command tree. It includes all root command names and aliases — among them `alias`, `hook`, `preset` and `role` — hidden commands included, Cobra's default `help` and `completion`, and the completion-request names `__complete` and `__completeNoDesc`. A valid file with a command-named registration remains writable when adding a different, allowed role.
 
 `Remove` drops the role from that tool's file and deletes the file when its last role goes. It accepts registered command-named roles. A role the tool did not register returns `role "x" is not registered by "fab"`, and a shipped role is refused. Both operations leave presets intact.
 
