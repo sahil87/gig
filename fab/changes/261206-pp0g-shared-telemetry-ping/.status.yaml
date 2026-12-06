@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-06T15:58:51Z", driver: fab-adopt, iterations: 3, completed_at: "2026-12-06T16:07:20Z", first_started_at: "2026-12-06T15:27:48Z", active_s: 1409}
     review: {started_at: "2026-12-06T16:07:20Z", driver: fab-adopt, iterations: 3, completed_at: "2026-12-06T16:09:33Z", first_started_at: "2026-12-06T15:28:18Z", active_s: 1095}
     hydrate: {started_at: "2026-12-06T16:09:33Z", driver: fab-adopt, iterations: 1, completed_at: "2026-12-06T16:12:47Z", first_started_at: "2026-12-06T16:09:33Z", active_s: 194}
-    ship: {started_at: "2026-12-06T16:12:47Z", driver: fab-adopt, iterations: 1, first_started_at: "2026-12-06T16:12:47Z"}
-prs: []
+    ship: {started_at: "2026-12-06T16:12:47Z", driver: fab-adopt, iterations: 1, completed_at: "2026-12-06T16:17:02Z", first_started_at: "2026-12-06T16:12:47Z", active_s: 255}
+prs:
+    - https://github.com/sahil87/gig/pull/44
 base_branch: main
 summary: Documents launch-only usage telemetry, the shared sender policy, and the bounded waits for start and run
 true_impact:
-    added: 962
-    deleted: 3
-    net: 959
+    added: 1028
+    deleted: 6
+    net: 1022
     excluding:
         added: 592
         deleted: 1
@@ -49,8 +50,8 @@ true_impact:
         added: 493
         deleted: 0
         net: 493
-    computed_at: "2026-12-06T16:12:47Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-06T16:17:02Z"
+    computed_at_stage: ship
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-06T16:12:47Z
+last_updated: 2026-12-06T16:17:02Z
