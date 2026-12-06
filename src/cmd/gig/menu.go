@@ -42,7 +42,7 @@ func runBare(cmd *cobra.Command, bare bool) error {
 		}
 	}
 	if result.PrintRoster {
-		if err := printRoster(cmd, entries); err != nil {
+		if err := printRoster(cmd, entries, roleAliases(cmd, lookup)); err != nil {
 			return err
 		}
 		if _, err := fmt.Fprintln(cmd.ErrOrStderr(), rosterHint); err != nil {

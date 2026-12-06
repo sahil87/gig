@@ -10,7 +10,7 @@ People and tools such as `fab` and `hexokit` use the same commands. Generate she
 - Use `gig who --all [--preset P] [--json]` for the roster, with shipped roles first
   and registered roles by name. Bare `gig` opens an interactive menu on a terminal.
 - `gig start [role]` starts the agent; `--resume`/`--fork <cli>:<id>` reopen or branch a chat. `gig run [role] [prompt]`
-  takes a prompt argument or stdin. Both take lookup flags and `[-- args…]`; `gig <role>` is `gig start <role>`. Commands win.
+  takes a prompt argument or stdin. Both take lookup flags and `[-- args…]`; `gig <role>` is `gig start <role>`, and `gig <alias>` starts the alias's role. Commands win.
 - `gig clis` lists CLI definitions; `--json --full` returns every fact about each CLI. `INSTALLED` checks the
   session executable; `gig clis show <name>` prints the flattened definition. `gig skills dirs [cli] [--json]` says where skills load.
 - `gig doctor [--json]` checks the local setup, runs each installed CLI's version command (never an agent session)
@@ -18,8 +18,8 @@ People and tools such as `fab` and `hexokit` use the same commands. Generate she
 - `gig preset ls|show|use|put|set|unset|mv|rm|cp` manages presets. `use <name>` and `use --clear` set the
   default; `put <name> [--check]` replaces one from JSON on stdin; `set`/`unset` edit a field; all take `--json`.
 - `gig role ls|add <name> --by <tool> [--about T]|rm <name> --by <tool>` — list
-  roles; register or remove a tool's role. `gig hook ls|add <name> -- <argv…>|rm
-  <name>` — list, register or remove context hooks. All take `--json`.
+  roles; register or remove a tool's role. `gig alias ls|add <alias> <role>|rm
+  <alias>` — list or edit shorthand aliases (quick→fast; research, think→session); `gig hook ls|add <name> -- <argv…>|rm <name>` — context hooks. All take `--json`.
 - `gig models [cli] [--cached | --refresh] [--json]` gives one summary row per CLI. `gig models <cli>` or `--json` lists models and efforts.
 - `gig chat path <cli>:<id> [--json]` names a chat's file (or an exported copy); `gig chat ls [--cli C] [--cwd DIR]
   [--limit N] [--json]` lists recent chats newest first, with cwd and live. gig locates chats and never prints
@@ -50,7 +50,8 @@ If the CLI lists efforts, writes accept those and the role's model efforts from 
 
 gig ships `session` (you talk to it), `orchestrator` (coordinates the work), `worker` (does
 the work), `review` (checks it) and `fast` (small stuff). A near miss of a known role is a
-usage error with a suggestion; others warn and resolve as a `worker` (`registered: false`).
+usage error with a suggestion; others warn and resolve as a `worker` (`registered: false`). `who`, `start` and
+`run` refuse a shorthand alias with the role it means; it expands only as `gig <alias>`.
 
 1. Use `--cli`, then the preset's `roles.<role>.cli`, then its parent role's
    CLI, then `claude`. `orchestrator` follows `session`, which has no parent.
@@ -59,8 +60,7 @@ usage error with a suggestion; others warn and resolve as a `worker` (`registere
    for the role if `--cli` did not change the CLI, then the CLI definition's role
    entry (its parent's entry if absent). Empty fields use CLI defaults.
 
-`--model` passes through. `--effort` passes through on a CLI that takes effort. Gig warns on
-unlisted values only if the CLI lists effort levels. A CLI that takes no effort ignores the flag and warns.
+`--model` passes through. `--effort` passes through on a CLI that takes effort; gig warns on unlisted values only if the CLI lists effort levels, and a CLI that takes no effort ignores the flag and warns.
 
 ## Context hooks and roles
 
@@ -105,8 +105,8 @@ Exit 0 if any CLI answered (always with `--cached` for known CLIs), else 1. `who
   `builtin` marks the fallback preset. `default` marks the machine default. `use` gives `{preset}`, `rm` gives `{name, removed}`.
   `show`, `put` (including `--check`), `set`, `unset`, `cp` and `mv` return the raw preset, `editable` for user presets,
   resolved `applies` and `options.<role>.efforts` from `can.effort` and the model cache (`[]` when `can.effort` is empty).
-- `role ls` gives `[{name, source: shipped|registered, by, about}]` (`add` the entry,
-  `rm` `{name, by, removed}`). `hook ls` and `add` give `{name, argv, path}` (`rm` `{name, removed}`).
+- `role ls` gives `[{name, source: shipped|registered, by, about}]` (`add` the entry, `rm` `{name, by, removed}`);
+  `alias ls` gives `[{name, role, source: shipped|user|disabled|shadowed}]` (`add`/`rm` the list); `hook ls`/`add` give `{name, argv, path}` (`rm` `{name, removed}`).
 - `gig models --json` puts an array of `{cli, discovery, from: discovered|cache|
   stale-cache|definition, fetched_at?, models: [{id, label, efforts, default,
   source: tool|alias|definition}]}` in `result`. Preset, role, hook and models envelopes omit `sources`.

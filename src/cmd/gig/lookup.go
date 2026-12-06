@@ -18,8 +18,10 @@ import (
 
 const lookupRoleHelp = `A near miss of a known role is a usage error (exit 2) with a "did you mean"
 suggestion. One edit qualifies, or two if the typed name has at least six
-characters. An adjacent swap counts as one edit. Other unknown roles resolve
-as a worker with a warning.
+characters. An adjacent swap counts as one edit. A shorthand alias such as
+quick is also refused, naming the role it expands to; an alias works only as
+gig <alias> at the root. Other unknown roles resolve as a worker with a
+warning.
 
 --effort passes through on a CLI that takes effort. Gig warns on unlisted
 values only if the CLI lists effort levels. A CLI that takes no effort
@@ -341,6 +343,12 @@ func (r *lookupRequest) resolve(cmd *cobra.Command, role string) (*resolve.Outco
 		return nil, nil, err
 	}
 	if !lookup.roles.Known(role) {
+		// A root shorthand alias is refused with the role it expands to,
+		// before the near-miss list and before any preset or hook runs.
+		if target, ok := aliasSet(lookup.root, lookup.roles, reservedCommandNames(cmd.Root())).Lookup(role); ok {
+			printWarnings(cmd, lookup.loadingWarnings)
+			return nil, nil, envelope.Usage("unknown role %q; did you mean %q? (%q is a gig shorthand)", role, target, role)
+		}
 		if name, ok := suggest.Nearest(role, roleSuggestionCandidates(lookup.roles)); ok {
 			printWarnings(cmd, lookup.loadingWarnings)
 			return nil, nil, envelope.Usage("unknown role %q%s", role, suggest.Clause(name))

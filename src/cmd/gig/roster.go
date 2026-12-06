@@ -24,14 +24,14 @@ func (l *loadedLookup) roster(flags resolve.Flags) iter.Seq[resolve.RoleOutcome]
 
 // runRoster resolves the roles in registry order before printing any rows.
 func runRoster(cmd *cobra.Command, req lookupRequest) error {
-	_, entries, warnings, err := loadRoster(cmd, req.flags)
+	lookup, entries, warnings, err := loadRoster(cmd, req.flags)
 	if err != nil {
 		return err
 	}
 	if req.asJSON {
 		return writeEnvelope(cmd, entries, nil, warnings)
 	}
-	return printRoster(cmd, entries)
+	return printRoster(cmd, entries, roleAliases(cmd, lookup))
 }
 
 // loadRoster shares the initial lookup and diagnostics between the root and
@@ -61,12 +61,23 @@ func (lookup *loadedLookup) rosterEntries(flags resolve.Flags) ([]resolve.Roster
 	return entries, uniqueWarnings(warnings), nil
 }
 
-func printRoster(cmd *cobra.Command, entries []resolve.RosterEntry) error {
+// roleAliases maps each known role to the aliases the human roster shows in
+// its ROLE cell. The alias file is read silently: warnings belong to gig alias.
+func roleAliases(cmd *cobra.Command, lookup *loadedLookup) map[string][]string {
+	set := aliasSet(lookup.root, lookup.roles, reservedCommandNames(cmd.Root()))
+	out := make(map[string][]string)
+	for _, role := range lookup.roles.List() {
+		out[role.Name] = set.ByRole(role.Name)
+	}
+	return out
+}
+
+func printRoster(cmd *cobra.Command, entries []resolve.RosterEntry, aliases map[string][]string) error {
 	decisions := make([]resolve.Decision, len(entries))
 	for i, entry := range entries {
 		decisions[i] = entry.Decision
 	}
-	_, err := fmt.Fprint(cmd.OutOrStdout(), render.Roster(decisions))
+	_, err := fmt.Fprint(cmd.OutOrStdout(), render.Roster(decisions, aliases))
 	return err
 }
 

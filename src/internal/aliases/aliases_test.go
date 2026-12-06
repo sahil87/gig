@@ -333,6 +333,9 @@ func TestRemove(t *testing.T) {
 	if err := Remove(root, "plan", shippedRoles, nil); err != nil {
 		t.Fatal(err)
 	}
+	if err := Remove(root, "quick", shippedRoles, nil); err != nil {
+		t.Fatal(err)
+	}
 	if got, want := readFile(t, Path(root)), "aliases:\n  quick: null\n"; got != want {
 		t.Errorf("after removing plan and quick, file =\n%s\nwant:\n%s", got, want)
 	}

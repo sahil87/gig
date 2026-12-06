@@ -148,6 +148,7 @@ gig who worker --preset claude-codex   # resolve against a preset for this looku
 gig who worker --json        # schema-1 JSON envelope for tools
 gig start                    # replace gig with the session agent, interactive
 gig review                   # shorthand for gig start review
+gig quick                    # shorthand alias: the same as gig start fast
 gig start worker --preset claude-codex -- --resume   # extra args after -- go to the agent
 gig run fast "fix the typo"           # headless with a prompt argument
 echo "fix the typo" | gig run fast    # headless: prompt on stdin, the agent's output and exit code out
@@ -167,6 +168,8 @@ gig preset show mine         # one preset as written
 gig preset mv mine team      # also: put, unset, rm
 gig role ls                  # shipped roles, then the ones tools registered
 gig role add triage --by fab # register a role for a tool (rm removes it)
+gig alias ls                 # shipped and user aliases, with their source
+gig alias add plan orchestrator  # add a word (rm disables a shipped one)
 gig hook add hexokit -- xk gig-context   # a context hook: argv after --
 gig hook ls                  # hooks in the order they run (also: rm)
 gig completion zsh           # print the zsh completion script

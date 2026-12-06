@@ -12,6 +12,7 @@ import (
 	"github.com/mattn/go-runewidth"
 	"gopkg.in/yaml.v3"
 
+	"github.com/sahil87/gig/internal/aliases"
 	"github.com/sahil87/gig/internal/chats"
 	"github.com/sahil87/gig/internal/clis"
 	"github.com/sahil87/gig/internal/config"
@@ -134,11 +135,16 @@ func Who(d resolve.Decision) string {
 	return b.String()
 }
 
-// Roster renders one row per decision in the given order.
-func Roster(decisions []resolve.Decision) string {
+// Roster renders one row per decision in the given order. The ROLE cell shows
+// the role followed by its effective aliases in parentheses, sorted.
+func Roster(decisions []resolve.Decision, roleAliases map[string][]string) string {
 	rows := make([][]string, len(decisions))
 	for i, d := range decisions {
-		row := []string{d.Role, d.CLI, orDash(d.Model), orDash(d.Effort), d.Preset, PresetLabel(d.Origin)}
+		role := d.Role
+		if names := roleAliases[d.Role]; len(names) > 0 {
+			role = fmt.Sprintf("%s (%s)", role, strings.Join(names, ", "))
+		}
+		row := []string{role, d.CLI, orDash(d.Model), orDash(d.Effort), d.Preset, PresetLabel(d.Origin)}
 		for col, cell := range row {
 			row[col] = EscapeCell(cell)
 		}
@@ -399,6 +405,16 @@ func PresetShow(e presets.Entry) (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("# %s (%s)\n%s", e.Name, where, body), nil
+}
+
+// AliasList renders `gig alias ls` as aligned ALIAS / ROLE / SOURCE columns
+// under a header row; SOURCE is shipped, user, disabled or shadowed.
+func AliasList(list []aliases.Entry) string {
+	rows := make([][]string, len(list))
+	for i, e := range list {
+		rows[i] = []string{EscapeCell(e.Name), EscapeCell(e.Role), e.Source}
+	}
+	return columns([]string{"ALIAS", "ROLE", "SOURCE"}, rows)
 }
 
 // RoleList renders `gig role ls` as aligned NAME / SOURCE / BY / ABOUT columns

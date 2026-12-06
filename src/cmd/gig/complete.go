@@ -73,12 +73,23 @@ func completionRoleNames() []string {
 	return names
 }
 
+// completeShorthandRoles offers the root shorthand's words: roles, then the
+// effective aliases. Role completion for who, start and run never offers
+// aliases.
 func completeShorthandRoles(cmd *cobra.Command, _ []string, prefix string) ([]string, cobra.ShellCompDirective) {
+	root, err := config.Root()
+	if err != nil {
+		return completeNames(nil, prefix)
+	}
+	registry := roles.Load(root)
 	reserved := reservedCommandNames(cmd.Root())
-	names := slices.DeleteFunc(completionRoleNames(), func(name string) bool {
-		_, reserved := reserved[name]
-		return reserved
-	})
+	names := make([]string, 0, len(roles.Shipped))
+	for _, entry := range registry.List() {
+		if _, isReserved := reserved[entry.Name]; !isReserved {
+			names = append(names, entry.Name)
+		}
+	}
+	names = append(names, aliasSet(root, registry, reserved).EffectiveNames()...)
 	return completeNames(names, prefix)
 }
 

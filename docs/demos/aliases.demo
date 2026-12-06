@@ -1,0 +1,9 @@
+# Shorthand aliases expand only in the root form gig <alias>.
+gig quick
+gig who quick
+gig alias ls
+gig alias add plan orchestrator
+gig plan
+gig alias rm think
+gig alias ls
+gig who --all
