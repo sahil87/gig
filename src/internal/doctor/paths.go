@@ -31,6 +31,7 @@ type PathChecks struct {
 	defaults    map[string]definitionStart
 	executables map[executable]executableCheck
 	versions    []Check
+	events      []Check
 }
 
 // CapturePathChecks probes the configuration and every executable the report
@@ -56,6 +57,7 @@ func CapturePathChecks(root, cwd string, cwdErr error, defs *clis.Set, ps *prese
 		checks.defaults[def.Name] = definitionStart{binary: checks.probeExecutable(def.Name, start)}
 	}
 	checks.versions = captureVersionChecks(checks.definitions, checks.defaults, checks.executables)
+	checks.events = captureEventsChecks(root, checks.definitions)
 	if cwdErr == nil {
 		checks.captureRosterExecutables(cwd, defs, ps, registry, len(hookSet.Hooks) > 0)
 	} else {

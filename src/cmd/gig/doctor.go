@@ -23,6 +23,9 @@ func doctorCmd() *cobra.Command {
 configuration. Each installed CLI's version command is run, with a 2 s budget
 and never an agent session, and compared with the version its definition was
 verified against. A newer or unreadable version warns and never fails a check.
+Each installed CLI that holds marked lifecycle-event entries adds an
+events:<cli> row (OK when current, Warn when stale or dangling; never Fail —
+gig events status is the command that exits 1).
 The Here section shows how gig selected the session preset.
 If the working directory is unavailable, doctor reports the failure alongside
 the checks that can run without it.
