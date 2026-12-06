@@ -70,43 +70,43 @@
 
 ### Phase 1: Shared machinery and Claude (part 1)
 
-- [ ] T001 [docs] Write the failing round-trip and unit tests for the moment vocabulary, `events:` parsing/validation/`extends` merge, the installed-command builder and placeholder substitution in `src/internal/clis/events_test.go` and `src/internal/events/command_test.go`; commit them with a `test:` message. <!-- R1,R2,R3,R5,R6,R7 -->
-- [ ] T002 [docs] Write the failing black-box tests for `gig events ls|install|rm|status` against fake `claude` (empty config, person's hooks, re-install, `rm` restore, `--dry-run`, two tools, malformed/FIFO/symlink, status stale/dangling, `clis --json` byte-identical) in `src/cmd/gig/events_test.go`; commit them with a `test:` message. <!-- R4,R8,R9,R10,R11,R12,R13,R14 -->
-- [ ] T003 Add `Events`, `EventHook`, `EventPayload` and the moment vocabulary to `src/internal/clis/definition.go`, the raw/merge/validation logic to `raw.go` and `flatten.go`, and wire `events` into `Full`/`YAMLView`; commit with a `feat:` message. <!-- R1,R2,R3,R4 -->
-- [ ] T004 Implement `src/internal/events/` (command builder, order-preserving JSON editor, safe read/write, `nested-json` installer, record, list, install, rm, status); commit with a `feat:` message. <!-- R5,R6,R7,R8,R9,R10,R14 -->
-- [ ] T005 Add `src/cmd/gig/events.go` (thin cobra constructors, `--json`/`--dry-run`/`--cli`/`--by`, text rendering in `src/internal/render`) and register the command in `main.go`; commit with a `feat:` message. <!-- R11,R12,R13 -->
-- [ ] T006 Add the `events:` block to `src/internal/clis/shipped/claude.yaml`; commit with a `feat:` message. <!-- R8 -->
+- [x] T001 [docs] Write the failing round-trip and unit tests for the moment vocabulary, `events:` parsing/validation/`extends` merge, the installed-command builder and placeholder substitution in `src/internal/clis/events_test.go` and `src/internal/events/command_test.go`; commit them with a `test:` message. <!-- R1,R2,R3,R5,R6,R7 -->
+- [x] T002 [docs] Write the failing black-box tests for `gig events ls|install|rm|status` against fake `claude` (empty config, person's hooks, re-install, `rm` restore, `--dry-run`, two tools, malformed/FIFO/symlink, status stale/dangling, `clis --json` byte-identical) in `src/cmd/gig/events_test.go`; commit them with a `test:` message. <!-- R4,R8,R9,R10,R11,R12,R13,R14 -->
+- [x] T003 Add `Events`, `EventHook`, `EventPayload` and the moment vocabulary to `src/internal/clis/definition.go`, the raw/merge/validation logic to `raw.go` and `flatten.go`, and wire `events` into `Full`/`YAMLView`; commit with a `feat:` message. <!-- R1,R2,R3,R4 -->
+- [x] T004 Implement `src/internal/events/` (command builder, order-preserving JSON editor, safe read/write, `nested-json` installer, record, list, install, rm, status); commit with a `feat:` message. <!-- R5,R6,R7,R8,R9,R10,R14 -->
+- [x] T005 Add `src/cmd/gig/events.go` (thin cobra constructors, `--json`/`--dry-run`/`--cli`/`--by`, text rendering in `src/internal/render`) and register the command in `main.go`; commit with a `feat:` message. <!-- R11,R12,R13 -->
+- [x] T006 Add the `events:` block to `src/internal/clis/shipped/claude.yaml`; commit with a `feat:` message. <!-- R8 -->
 
 ### Phase 2: Codex, Gemini (parts 2–3)
 
-- [ ] T007 Write failing tests covering Codex (`nested-json`, `$CODEX_HOME/hooks.json`) and Gemini (`nested-json`, `~/.gemini/settings.json`, unverified); commit with a `test:` message. <!-- R8,R9 -->
-- [ ] T008 Add `events:` to `src/internal/clis/shipped/codex.yaml` and `gemini.yaml`; commit with a `feat:` message. <!-- R8 -->
+- [x] T007 Write failing tests covering Codex (`nested-json`, `$CODEX_HOME/hooks.json`) and Gemini (`nested-json`, `~/.gemini/settings.json`, unverified); commit with a `test:` message. <!-- R8,R9 -->
+- [x] T008 Add `events:` to `src/internal/clis/shipped/codex.yaml` and `gemini.yaml`; commit with a `feat:` message. <!-- R8 -->
 
 ### Phase 3: agy (part 4)
 
-- [ ] T009 Write failing tests for the `named-json` installer and agy's definition (the `gig-<tool>` key, `timeout: 30`, the `{}` reply, `idle_field`); commit with a `test:` message. <!-- R8,R9 -->
-- [ ] T010 Implement the `named-json` installer in `src/internal/events/install_named.go` and add `events:` to `agy.yaml`; commit with a `feat:` message. <!-- R8,R9 -->
+- [x] T009 Write failing tests for the `named-json` installer and agy's definition (the `gig-<tool>` key, `timeout: 30`, the `{}` reply, `idle_field`); commit with a `test:` message. <!-- R8,R9 -->
+- [x] T010 Implement the `named-json` installer in `src/internal/events/install_named.go` and add `events:` to `agy.yaml`; commit with a `feat:` message. <!-- R8,R9 -->
 
 ### Phase 4: Copilot (part 5)
 
-- [ ] T011 Write failing tests for the `hook-file` installer and Copilot's definition; commit with a `test:` message. <!-- R8,R9 -->
-- [ ] T012 Implement the `hook-file` installer in `src/internal/events/install_hookfile.go` and add `events:` to `copilot.yaml`; commit with a `feat:` message. <!-- R8,R9 -->
+- [x] T011 Write failing tests for the `hook-file` installer and Copilot's definition; commit with a `test:` message. <!-- R8,R9 -->
+- [x] T012 Implement the `hook-file` installer in `src/internal/events/install_hookfile.go` and add `events:` to `copilot.yaml`; commit with a `feat:` message. <!-- R8,R9 -->
 
 ### Phase 5: Kimi (part 6)
 
-- [ ] T013 Write failing tests for the `toml-block` installer and Kimi's definition (block upsert/remove byte-exact, malformed block refusal); commit with a `test:` message. <!-- R8,R9 -->
-- [ ] T014 Implement the `toml-block` installer in `src/internal/events/install_toml.go` and add `events:` to `kimi.yaml`; commit with a `feat:` message. <!-- R8,R9 -->
+- [x] T013 Write failing tests for the `toml-block` installer and Kimi's definition (block upsert/remove byte-exact, malformed block refusal); commit with a `test:` message. <!-- R8,R9 -->
+- [x] T014 Implement the `toml-block` installer in `src/internal/events/install_toml.go` and add `events:` to `kimi.yaml`; commit with a `feat:` message. <!-- R8,R9 -->
 
 ### Phase 6: OpenCode (part 7)
 
-- [ ] T015 Write failing tests for the `opencode-plugin` installer and the node-run plugin (root-session rule, payload on stdin); commit with a `test:` message. <!-- R8,R9 -->
-- [ ] T016 Implement the `opencode-plugin` installer in `src/internal/events/install_opencode.go` and add `events:` to `opencode.yaml`; commit with a `feat:` message. <!-- R8,R9 -->
+- [x] T015 Write failing tests for the `opencode-plugin` installer and the node-run plugin (root-session rule, payload on stdin); commit with a `test:` message. <!-- R8,R9 -->
+- [x] T016 Implement the `opencode-plugin` installer in `src/internal/events/install_opencode.go` and add `events:` to `opencode.yaml`; commit with a `feat:` message. <!-- R8,R9 -->
 
 ### Phase 7: Docs and doctor (part 8)
 
-- [ ] T017 Write failing tests for the `gig doctor` `events:<cli>` rows (OK/Warn, exit 0) and the help-dump coverage; commit with a `test:` message. <!-- R15,R16 -->
-- [ ] T018 Implement the doctor `events:` rows in `src/internal/doctor/` (constant `CheckEventsPrefix`, file reads only); commit with a `feat:` message. <!-- R16 -->
-- [ ] T019 Update `docs/site/clis.md`, `README.md`, `docs/site/skill.md` (net-zero, then `just sync-skill`), help text and `docs/demos/events.demo`; commit with a `docs:` message. <!-- R15 -->
+- [x] T017 Write failing tests for the `gig doctor` `events:<cli>` rows (OK/Warn, exit 0) and the help-dump coverage; commit with a `test:` message. <!-- R15,R16 -->
+- [x] T018 Implement the doctor `events:` rows in `src/internal/doctor/` (constant `CheckEventsPrefix`, file reads only); commit with a `feat:` message. <!-- R16 -->
+- [x] T019 Update `docs/site/clis.md`, `README.md`, `docs/site/skill.md` (net-zero, then `just sync-skill`), help text and `docs/demos/events.demo`; commit with a `docs:` message. <!-- R15 -->
 
 ## Execution Order
 
