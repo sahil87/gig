@@ -2,7 +2,7 @@ id: pp0g
 name: 261206-pp0g-shared-telemetry-ping
 created: 2026-12-06T15:26:32Z
 created_by: sahil-noon
-change_type: fix
+change_type: feat
 issues: []
 progress:
     intake: done
@@ -52,6 +52,7 @@ true_impact:
         net: 493
     computed_at: "2026-12-06T16:17:02Z"
     computed_at_stage: ship
+change_type_source: explicit
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-06T16:17:02Z
+last_updated: 2026-12-06T16:18:11Z
