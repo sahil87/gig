@@ -17,6 +17,7 @@ import (
 	"github.com/sahil87/gig/internal/clis"
 	"github.com/sahil87/gig/internal/config"
 	"github.com/sahil87/gig/internal/doctor"
+	"github.com/sahil87/gig/internal/events"
 	"github.com/sahil87/gig/internal/hooks"
 	"github.com/sahil87/gig/internal/presets"
 	"github.com/sahil87/gig/internal/resolve"
@@ -291,6 +292,36 @@ func SkillDirs(rows []clis.SkillDirs) string {
 		}
 	}
 	return columns([]string{"CLI", "SCOPE", "DIR"}, table)
+}
+
+// EventsList renders `gig events ls`: one row per CLI.
+func EventsList(rows []events.ListRow) string {
+	var table [][]string
+	for _, row := range rows {
+		installer := "-"
+		if row.Installer != nil {
+			installer = *row.Installer
+		}
+		moments := "-"
+		if len(row.Moments) > 0 {
+			moments = strings.Join(row.Moments, ",")
+		}
+		tools := "-"
+		if len(row.Tools) > 0 {
+			tools = strings.Join(row.Tools, ",")
+		}
+		table = append(table, []string{EscapeCell(row.CLI), EscapeCell(installer), EscapeCell(row.Path), EscapeCell(moments), EscapeCell(tools)})
+	}
+	return columns([]string{"CLI", "INSTALLER", "PATH", "MOMENTS", "TOOLS"}, table)
+}
+
+// EventsStatus renders `gig events status`: one row per (cli, tool).
+func EventsStatus(rows []events.StatusRow) string {
+	var table [][]string
+	for _, row := range rows {
+		table = append(table, []string{EscapeCell(row.CLI), EscapeCell(row.Tool), row.State(), EscapeCell(row.Path)})
+	}
+	return columns([]string{"CLI", "TOOL", "STATE", "PATH"}, table)
 }
 
 // Doctor renders the checks, their totals and the session preset selection.

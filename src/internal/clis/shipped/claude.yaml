@@ -34,3 +34,20 @@ chat:
   fork: ["--resume", "{id}", "--fork-session"]
 start_prompt: argument
 verified: "2.1.332"
+# Events: Claude Code 2.1.332 hooks (settings.json, nested shape). Hooks are read
+# at session start; SessionStart source is startup|resume|clear|compact|fork, and
+# only compact fires mid-turn. SessionStart/UserPromptSubmit stdout reaches the
+# model, so the installed entry discards its own output and always exits 0.
+events:
+  installer: { reader: nested-json }
+  path: "${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json"
+  moments:
+    session_start: [{ event: SessionStart }]
+    turn_start:    [{ event: UserPromptSubmit }]
+    tool_start:    [{ event: PreToolUse }]
+    tool_end:      [{ event: PostToolUse }]
+    waiting:       [{ event: Notification, matcher: "permission_prompt|elicitation_dialog|agent_needs_input" }]
+    idle:          [{ event: Notification, matcher: idle_prompt }, { event: Stop }, { event: StopFailure }]
+    session_end:   [{ event: SessionEnd }]
+  payload: { chat_field: session_id, mid_turn_sources: [compact] }
+  note: "Claude Code reads hooks at session start: restart running sessions to pick them up."

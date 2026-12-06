@@ -1,0 +1,446 @@
+package main
+
+import (
+	"fmt"
+
+	"github.com/spf13/cobra"
+
+	"github.com/sahil87/gig/internal/clis"
+	"github.com/sahil87/gig/internal/config"
+	"github.com/sahil87/gig/internal/envelope"
+	"github.com/sahil87/gig/internal/events"
+	"github.com/sahil87/gig/internal/launch"
+	"github.com/sahil87/gig/internal/render"
+	"github.com/sahil87/gig/internal/suggest"
+	"github.com/sahil87/gig/internal/toolkit"
+)
+
+func eventsCmd() *cobra.Command {
+	var unused bool
+	cmd := &cobra.Command{
+		Use:   "events",
+		Short: "Install and inspect agent CLI lifecycle-event hooks",
+		Long: `Install, remove and inspect the lifecycle-event hooks a tool registers in an
+agent CLI's own configuration.
+
+A moment is a point in an agent's turn a CLI can run a command at: session_start,
+turn_start, tool_start, tool_end, waiting, idle or session_end. Each definition
+maps its own native events onto these moments, and gig writes a command that
+reports the moment and then always exits 0: the CLI's hook payload reaches the
+command on stdin unchanged, its output is discarded, and it can never inject
+context, answer a permission or block a tool.
+
+gig events install is the only gig command that writes into another tool's
+configuration. Every entry it writes is marked with the installing tool's name,
+leaves other tools' and the person's entries untouched, and is removed by
+gig events rm.
+
+Exit codes: 0 success, 1 operational failure, 2 usage error.`,
+		Example: `  gig events ls
+  gig events status
+  gig events install --by hexokit -- xk agent hook --agent {cli} {moment}
+  gig events rm --by hexokit`,
+		Args: usageArgs(cobra.NoArgs),
+		RunE: func(cmd *cobra.Command, args []string) error { return cmd.Help() },
+	}
+	cmd.Flags().BoolVar(&unused, "json", false, "")
+	_ = cmd.Flags().MarkHidden("json")
+	cmd.AddCommand(eventsLsCmd(), eventsInstallCmd(), eventsRmCmd(), eventsStatusCmd())
+	return cmd
+}
+
+func eventsLsCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "ls [cli]",
+		Short: "List the installed CLIs and the lifecycle moments they report",
+		Long: `List the installed agent CLIs that report lifecycle events, in gig clis order,
+with the installer, config path, moments and the tools whose entries are present.
+With a CLI name, list that CLI whether or not it is installed; a CLI with no
+events is a row whose installer is null. An unknown name is exit 1.
+
+Exit codes: 0 success, 1 unknown CLI or no $HOME, 2 usage error.`,
+		Example: `  gig events ls
+  gig events ls claude --json`,
+		Args:              usageArgs(cobra.MaximumNArgs(1)),
+		ValidArgsFunction: firstArgCompletion(completeCLIs),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			defs, err := loadDefinitions()
+			if err != nil {
+				return err
+			}
+			printWarnings(cmd, defs.Warnings)
+			var list []*clis.Definition
+			if len(args) == 1 {
+				if _, err := defs.Lookup(args[0]); err != nil {
+					return withSuggestion(err, args[0], defs.Names())
+				}
+				def, _ := defs.Lookup(args[0])
+				list = append(list, def)
+			} else {
+				for _, def := range defs.List() {
+					if def.HasEvents() && launch.Installed(def) {
+						list = append(list, def)
+					}
+				}
+			}
+			rows, err := events.ListRows(list, launch.Installed)
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				return writeEnvelope(cmd, rows, nil, defs.Warnings)
+			}
+			_, err = fmt.Fprint(cmd.OutOrStdout(), render.EventsList(rows))
+			return err
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the rows as a schema-1 JSON envelope")
+	return cmd
+}
+
+func eventsStatusCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "status",
+		Short: "Report which lifecycle hooks are installed, current and runnable",
+		Long: `Report, per CLI and tool, whether the tool's entries are present, current (they
+match what install would write now from the recorded argv and the definition)
+and runnable (the recorded command resolves on gig's PATH). A row whose entries
+are present but not current is stale; one whose command no longer resolves is
+dangling. The command exits 1 when an installed CLI has a stale or dangling row.
+Reading is fail-open: an unreadable config is a row naming the problem.
+
+Exit codes: 0 all current, 1 stale or dangling on an installed CLI, 2 usage error.`,
+		Example: `  gig events status
+  gig events status --json`,
+		Args:              usageArgs(cobra.NoArgs),
+		ValidArgsFunction: cobra.NoFileCompletions,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			root, err := config.Root()
+			if err != nil {
+				return err
+			}
+			defs, err := loadDefinitions()
+			if err != nil {
+				return err
+			}
+			printWarnings(cmd, defs.Warnings)
+			records, recordWarnings := events.ReadRecords(root)
+			printWarnings(cmd, recordWarnings)
+			var all []*clis.Definition
+			for _, def := range defs.List() {
+				if def.HasEvents() {
+					all = append(all, def)
+				}
+			}
+			rows, err := events.Status(events.StatusOptions{Root: root, All: all, Installed: launch.Installed, Records: records})
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				err = writeEnvelope(cmd, rows, nil, append(defs.Warnings, recordWarnings...))
+			} else {
+				_, err = fmt.Fprint(cmd.OutOrStdout(), render.EventsStatus(rows))
+			}
+			if err != nil {
+				return err
+			}
+			for _, row := range rows {
+				if !row.Failed() {
+					continue
+				}
+				if def, err := defs.Lookup(row.CLI); err == nil && launch.Installed(def) {
+					return &exitCodeError{toolkit.ExitGeneralError}
+				}
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the rows as a schema-1 JSON envelope")
+	return cmd
+}
+
+func eventsInstallCmd() *cobra.Command {
+	var (
+		by     string
+		clisIn []string
+		dryRun bool
+		asJSON bool
+	)
+	cmd := &cobra.Command{
+		Use:   "install --by <tool> [--cli C]... [--dry-run] [--json] -- <argv...>",
+		Short: "Install a tool's lifecycle hooks into the agent CLIs' configs",
+		Long: `Install the caller's command for every moment of every installed CLI that
+reports lifecycle events, or the CLIs named with --cli (installed or not).
+
+The argv after -- is substituted per CLI and moment: {cli} is the definition
+name, {moment} the moment, {chat_field}, {mid_turn_sources} and {idle_field}
+come from the CLI's payload facts. An unknown placeholder or a control character
+in the argv is refused before any file is read. Re-running replaces that tool's
+entries only and never duplicates them; another tool's and the person's entries
+and order are untouched.
+
+The registration (the argv) is recorded in events.d/<tool>.yaml so status can
+tell current from stale. --dry-run writes neither a config nor the record.
+Each CLI is handled independently; a refusal for one is reported and the others
+proceed.
+
+Exit codes: 0 success, 1 a target was refused or a named CLI is unknown or has
+no events, 2 usage error.`,
+		Example: `  gig events install --by hexokit -- xk agent hook --agent {cli} {moment}
+  gig events install --by hexokit --dry-run --cli claude -- my-hook {moment}`,
+		Args: func(cmd *cobra.Command, args []string) error {
+			if cmd.ArgsLenAtDash() < 0 {
+				return envelope.Usage("a command is required after --")
+			}
+			return nil
+		},
+		ValidArgsFunction: cobra.NoFileCompletions,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			argv := args[cmd.ArgsLenAtDash():]
+			if err := validateBy(by); err != nil {
+				return err
+			}
+			if err := events.ValidateArgv(argv); err != nil {
+				return envelope.Usage("%v", err)
+			}
+			root, err := config.Root()
+			if err != nil {
+				return err
+			}
+			defs, err := loadDefinitions()
+			if err != nil {
+				return err
+			}
+			printWarnings(cmd, defs.Warnings)
+			targets, skipped, err := resolveTargets(defs, clisIn, true)
+			if err != nil {
+				return err
+			}
+			recordPath, actions, anyFailed := events.Install(events.InstallOptions{Root: root, By: by, Argv: argv, CLIs: targets, DryRun: dryRun})
+			actions = append(actions, skipped...)
+			if asJSON {
+				result := installEnvelope{By: by, Argv: argv, DryRun: dryRun, Record: recordPath, CLIs: actions}
+				if err := writeEnvelope(cmd, result, nil, defs.Warnings); err != nil {
+					return err
+				}
+			} else {
+				printInstallText(cmd, actions)
+			}
+			if anyFailed {
+				return &exitCodeError{toolkit.ExitGeneralError}
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&by, "by", "", "the installing tool's name (required)")
+	cmd.Flags().StringArrayVar(&clisIn, "cli", nil, "install only into this CLI (repeatable)")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would be written without writing anything")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the result as a schema-1 JSON envelope")
+	_ = cmd.RegisterFlagCompletionFunc("cli", completeCLIsFlag)
+	return cmd
+}
+
+func eventsRmCmd() *cobra.Command {
+	var (
+		by     string
+		clisIn []string
+		dryRun bool
+		asJSON bool
+	)
+	cmd := &cobra.Command{
+		Use:   "rm --by <tool> [--cli C]... [--dry-run] [--json]",
+		Short: "Remove a tool's lifecycle hooks from the agent CLIs' configs",
+		Long: `Remove only the entries carrying the tool's mark, leaving other tools' and the
+person's entries untouched. Removal is not gated on the CLI being installed, so
+it works after the CLI is gone. Without --cli it visits every CLI with events
+and deletes the events.d/<tool>.yaml record; with --cli the record stays.
+A whole file gig owns is deleted and its now-empty parent pruned; a file at
+gig's name that is not owned is left untouched.
+
+Exit codes: 0 success, 1 a target was refused, 2 usage error.`,
+		Example: `  gig events rm --by hexokit
+  gig events rm --by hexokit --cli claude --dry-run`,
+		Args:              usageArgs(cobra.NoArgs),
+		ValidArgsFunction: cobra.NoFileCompletions,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := validateBy(by); err != nil {
+				return err
+			}
+			root, err := config.Root()
+			if err != nil {
+				return err
+			}
+			defs, err := loadDefinitions()
+			if err != nil {
+				return err
+			}
+			printWarnings(cmd, defs.Warnings)
+			targets, _, err := resolveTargets(defs, clisIn, false)
+			if err != nil {
+				return err
+			}
+			recordPath, recordRemoved, actions, anyFailed := events.Remove(events.RemoveOptions{Root: root, By: by, CLIs: targets, DryRun: dryRun, Explicit: len(clisIn) > 0})
+			if asJSON {
+				result := removeEnvelope{By: by, DryRun: dryRun, Record: recordPath, RecordRemoved: recordRemoved, CLIs: actions}
+				if err := writeEnvelope(cmd, result, nil, defs.Warnings); err != nil {
+					return err
+				}
+			} else {
+				printRemoveText(cmd, actions)
+			}
+			if anyFailed {
+				return &exitCodeError{toolkit.ExitGeneralError}
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&by, "by", "", "the installing tool's name (required)")
+	cmd.Flags().StringArrayVar(&clisIn, "cli", nil, "remove only from this CLI (repeatable)")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would be removed without writing anything")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the result as a schema-1 JSON envelope")
+	_ = cmd.RegisterFlagCompletionFunc("cli", completeCLIsFlag)
+	return cmd
+}
+
+type installEnvelope struct {
+	By     string             `json:"by"`
+	Argv   []string           `json:"argv"`
+	DryRun bool               `json:"dry_run"`
+	Record string             `json:"record"`
+	CLIs   []events.CLIAction `json:"clis"`
+}
+
+type removeEnvelope struct {
+	By            string             `json:"by"`
+	DryRun        bool               `json:"dry_run"`
+	Record        string             `json:"record"`
+	RecordRemoved bool               `json:"record_removed"`
+	CLIs          []events.CLIAction `json:"clis"`
+}
+
+func validateBy(by string) error {
+	if by == "" {
+		return envelope.Usage("--by is required")
+	}
+	if !events.ValidTool(by) {
+		return envelope.Usage("--by %q is not a valid tool name (lowercase letters, digits and dashes)", by)
+	}
+	return nil
+}
+
+// resolveTargets selects the CLIs install or rm visits. With --cli they are the
+// named CLIs (installed or not; a named CLI without events is an error). Without
+// it, install takes the installed CLIs with events and reports the rest as
+// skipped; rm takes every CLI with events.
+func resolveTargets(defs *clis.Set, clisIn []string, install bool) (targets []*clis.Definition, skipped []events.CLIAction, err error) {
+	if len(clisIn) > 0 {
+		seen := map[string]bool{}
+		for _, name := range clisIn {
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			def, err := defs.Lookup(name)
+			if err != nil {
+				return nil, nil, withSuggestion(err, name, defs.Names())
+			}
+			if !def.HasEvents() {
+				return nil, nil, fmt.Errorf("CLI %q has no lifecycle events", name)
+			}
+			targets = append(targets, def)
+		}
+		return targets, nil, nil
+	}
+	for _, def := range defs.List() {
+		if !def.HasEvents() {
+			skipped = append(skipped, events.CLIAction{CLI: def.Name, Action: events.ActionSkipped, Reason: "no lifecycle events"})
+			continue
+		}
+		if !launch.Installed(def) {
+			skipped = append(skipped, events.CLIAction{CLI: def.Name, Action: events.ActionSkipped, Reason: "not installed"})
+			continue
+		}
+		targets = append(targets, def)
+	}
+	if !install {
+		// rm visits every CLI with events, installed or not.
+		var all []*clis.Definition
+		for _, def := range defs.List() {
+			if def.HasEvents() {
+				all = append(all, def)
+			}
+		}
+		targets = all
+	}
+	return targets, skipped, nil
+}
+
+func withSuggestion(err error, name string, names []string) error {
+	if nearest, ok := suggest.Nearest(name, names); ok {
+		return fmt.Errorf("%v%s", err, suggest.Clause(nearest))
+	}
+	return err
+}
+
+func completeCLIsFlag(cmd *cobra.Command, args []string, prefix string) ([]string, cobra.ShellCompDirective) {
+	defs, err := loadDefinitions()
+	if err != nil {
+		return cobra.NoFileCompletions(cmd, args, prefix)
+	}
+	return completeNames(defs.Names(), prefix)
+}
+
+func printInstallText(cmd *cobra.Command, actions []events.CLIAction) {
+	out := cmd.OutOrStdout()
+	wrote := 0
+	for _, a := range actions {
+		switch a.Action {
+		case events.ActionWritten:
+			wrote++
+			fmt.Fprintf(out, "%s: wrote %s (%d entries)\n", a.CLI, a.Path, len(a.Entries))
+		case events.ActionUnchanged:
+			wrote++
+			fmt.Fprintf(out, "%s: unchanged (%s)\n", a.CLI, a.Path)
+		case events.ActionWouldWrite:
+			wrote++
+			fmt.Fprintf(out, "%s: would write %s (%d entries)\n", a.CLI, a.Path, len(a.Entries))
+			for _, e := range a.Entries {
+				matcher := ""
+				if e.Matcher != "" {
+					matcher = " (" + e.Matcher + ")"
+				}
+				fmt.Fprintf(out, "  + %s%s → %s\n", e.Event, matcher, e.Moment)
+			}
+		case events.ActionFailed:
+			fmt.Fprintf(out, "%s: failed: %s\n", a.CLI, a.Error)
+		}
+		if a.Note != "" && a.Action != events.ActionSkipped && a.Action != events.ActionFailed {
+			fmt.Fprintf(cmd.ErrOrStderr(), "note: %s: %s\n", a.CLI, a.Note)
+		}
+	}
+	if wrote == 0 {
+		for _, a := range actions {
+			if a.Action == events.ActionSkipped {
+				fmt.Fprintf(cmd.ErrOrStderr(), "skipped %s: %s\n", a.CLI, a.Reason)
+			}
+		}
+	}
+}
+
+func printRemoveText(cmd *cobra.Command, actions []events.CLIAction) {
+	out := cmd.OutOrStdout()
+	for _, a := range actions {
+		switch a.Action {
+		case events.ActionRemoved:
+			fmt.Fprintf(out, "%s: removed %d entries from %s\n", a.CLI, a.Removed, a.Path)
+		case events.ActionWouldRm:
+			fmt.Fprintf(out, "%s: would remove %d entries from %s\n", a.CLI, a.Removed, a.Path)
+		case events.ActionAbsent:
+			// quiet: nothing of this tool's was there
+		case events.ActionFailed:
+			fmt.Fprintf(out, "%s: failed: %s\n", a.CLI, a.Error)
+		}
+	}
+}
