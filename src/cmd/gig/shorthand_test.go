@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -290,4 +291,125 @@ func TestShorthand_CommandSuggestionsUseKnownRoles(t *testing.T) {
 		})
 	}
 	f.wantNotRun()
+}
+
+// R5: an effective alias starts the same agent as its role.
+func TestShorthand_AliasMatchesItsRole(t *testing.T) {
+	for _, alias := range []string{"quick", "research", "think"} {
+		t.Run(alias, func(t *testing.T) {
+			f := newFake(t)
+			f.agent("claude")
+			o := f.opts()
+			if alias == "quick" {
+				shorthandAliasEquals(t, f, o, []string{alias}, []string{"start", "fast"})
+			} else {
+				shorthandAliasEquals(t, f, o, []string{alias}, []string{"start", "session"})
+			}
+		})
+	}
+}
+
+// R5: flags may come before or after the alias and -- is preserved.
+func TestShorthand_AliasWithFlagsAndPassthrough(t *testing.T) {
+	for _, tc := range []struct {
+		alias, start []string
+	}{
+		{[]string{"quick", "--cli", "codex"}, []string{"start", "fast", "--cli", "codex"}},
+		{[]string{"--cli", "codex", "quick"}, []string{"start", "fast", "--cli", "codex"}},
+		{[]string{"-c", "codex", "think", "--", "--foo"}, []string{"start", "session", "-c", "codex", "--", "--foo"}},
+		{[]string{"-c=codex", "research", "--", "--foo"}, []string{"start", "session", "-c=codex", "--", "--foo"}},
+		{[]string{"--json", "quick", "-c", "codex", "--", "--foo"}, []string{"start", "--json", "fast", "-c", "codex", "--", "--foo"}},
+	} {
+		t.Run(strings.Join(tc.alias, " "), func(t *testing.T) {
+			f := newFake(t)
+			f.agent("codex")
+			shorthandAliasEquals(t, f, f.opts(), tc.alias, tc.start)
+		})
+	}
+}
+
+// R5: a completion request expands the alias and completes start's flags.
+func TestShorthand_AliasCompletionRequest(t *testing.T) {
+	o := opts{home: t.TempDir(), env: []string{"PATH=" + t.TempDir()}}
+	for _, request := range []string{"__complete", "__completeNoDesc"} {
+		t.Run(request, func(t *testing.T) {
+			names, directive, r := completion(t, o, request, "quick", "-c", "")
+			if directive != ":4" || r.exit != 0 {
+				t.Fatalf("directive %q, exit %d, stderr %q", directive, r.exit, r.stderr)
+			}
+			for _, want := range []string{"claude", "codex"} {
+				if !slices.Contains(names, want) {
+					t.Errorf("candidates %q lack %q; the alias must expand to start's CLI override", names, want)
+				}
+			}
+		})
+	}
+}
+
+// R3: a known role of the same name wins over the shipped alias.
+func TestShorthand_RoleWinsOverAlias(t *testing.T) {
+	f := newFake(t)
+	f.agent("claude")
+	o := f.opts()
+	roleOK(t, o, "add", "quick", "--by", "t")
+	shorthandAliasEquals(t, f, o, []string{"quick"}, []string{"start", "quick"})
+}
+
+// R3: a tool-registered role that shadows a shipped alias works with no
+// warning, and resolves as the registered role (the worker fallback), not as
+// the alias's target (session).
+func TestShorthand_RegisteredRoleShadowsAliasSilently(t *testing.T) {
+	f := newFake(t)
+	f.agent("claude")
+	o := f.opts()
+	roleOK(t, o, "add", "research", "--by", "t")
+	got := runEnv(t, o, "research")
+	if got != (result{stdout: "out", stderr: "err"}) {
+		t.Fatalf("gig research = %+v, want the registered role and no warning", got)
+	}
+	gotArgv := f.read("argv")
+	if r := runEnv(t, o, "start", "research"); r.exit != 0 {
+		t.Fatalf("gig start research: exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if wantArgv := f.read("argv"); gotArgv != wantArgv {
+		t.Errorf("gig research argv = %q, want the registered role's %q", gotArgv, wantArgv)
+	}
+	if r := runEnv(t, o, "start", "session"); r.exit != 0 {
+		t.Fatalf("gig start session: exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if f.read("argv") == gotArgv {
+		t.Error("gig research resolved like the alias (session); the registered role must win")
+	}
+}
+
+// shorthandAliasEquals runs both argument lists and requires the same result
+// and the same agent argv.
+func shorthandAliasEquals(t *testing.T, f *fakeEnv, o opts, aliasArgs, startArgs []string) {
+	t.Helper()
+	want := runEnv(t, o, startArgs...)
+	wantArgv := f.read("argv")
+	got := runEnv(t, o, aliasArgs...)
+	gotArgv := f.read("argv")
+	if got != want || gotArgv != wantArgv {
+		t.Errorf("gig %v = %+v (argv %q), want gig %v = %+v (argv %q)", aliasArgs, got, gotArgv, startArgs, want, wantArgv)
+	}
+}
+
+// R5/R11: a preset named like a Cobra command does not turn the word into an
+// alias. The command wins even though Cobra installs help and completion only
+// during Execute, after the shorthand rewrite.
+func TestShorthand_CommandNamesWinOverAliasesWithPresets(t *testing.T) {
+	for _, command := range []string{"help", "completion"} {
+		t.Run(command, func(t *testing.T) {
+			f := newFake(t)
+			f.agent("claude")
+			o := f.opts()
+			writePreset(t, o.home, command, "extends: claude\n")
+			got := runEnv(t, o, "--json", "-p", command, "quick")
+			if got.exit != 2 {
+				t.Errorf("gig --json -p %s quick = %+v, want exit 2 before any alias expansion", command, got)
+			}
+			f.wantNotRun()
+		})
+	}
 }

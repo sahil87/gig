@@ -1,0 +1,58 @@
+id: 7e84
+name: 261206-7e84-role-shorthand-aliases
+created: 2026-12-06T04:18:19Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 15
+    acceptance_count: 29
+    acceptance_completed: 29
+confidence:
+    certain: 10
+    confident: 3
+    tentative: 0
+    unresolved: 0
+    score: 4.3
+    fuzzy: true
+    dimensions:
+        signal: 78.5
+        reversibility: 83.5
+        competence: 83.8
+        disambiguation: 83.8
+stage_metrics:
+    intake: {started_at: "2026-12-06T04:18:19Z", driver: fab-new, iterations: 1, completed_at: "2026-12-06T04:22:43Z", first_started_at: "2026-12-06T04:18:19Z", active_s: 105}
+    apply: {started_at: "2026-12-06T05:03:22Z", driver: fab-fff, iterations: 4, completed_at: "2026-12-06T05:06:47Z", first_started_at: "2026-12-06T04:22:43Z", active_s: 1884}
+    review: {started_at: "2026-12-06T05:06:47Z", driver: fab-fff, iterations: 4, completed_at: "2026-12-06T05:08:39Z", first_started_at: "2026-12-06T04:38:33Z", active_s: 872}
+    hydrate: {started_at: "2026-12-06T05:08:39Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-06T05:13:59Z", first_started_at: "2026-12-06T05:08:39Z", active_s: 320}
+    ship: {started_at: "2026-12-06T05:13:59Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-06T05:17:14Z", first_started_at: "2026-12-06T05:13:59Z", active_s: 195}
+prs:
+    - https://github.com/sahil87/gig/pull/42
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 2962
+    deleted: 129
+    net: 2833
+    excluding:
+        added: 2150
+        deleted: 79
+        net: 2071
+    tests:
+        added: 1296
+        deleted: 23
+        net: 1273
+    computed_at: "2026-12-06T05:17:14Z"
+    computed_at_stage: ship
+summary: 'Added shorthand aliases: gig <alias> expands to a role (quick, research, think shipped; aliases.yaml overlay), gig alias ls|add|rm with locking, alias refusal in who/start/run, root completion and roster display.'
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-06T05:17:14Z

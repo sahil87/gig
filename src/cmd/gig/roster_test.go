@@ -12,12 +12,12 @@ import (
 var shippedRoles = []string{"session", "orchestrator", "worker", "review", "fast"}
 
 func TestRoster_HumanTable(t *testing.T) {
-	const want = "ROLE           CLI      MODEL    EFFORT   PRESET   SOURCE\n" +
-		"session        claude   opus     high     claude   built-in\n" +
-		"orchestrator   claude   sonnet   medium   claude   built-in\n" +
-		"worker         claude   sonnet   high     claude   built-in\n" +
-		"review         claude   opus     high     claude   built-in\n" +
-		"fast           claude   sonnet   medium   claude   built-in\n"
+	const want = "ROLE                        CLI      MODEL    EFFORT   PRESET   SOURCE\n" +
+		"session (research, think)   claude   opus     high     claude   built-in\n" +
+		"orchestrator                claude   sonnet   medium   claude   built-in\n" +
+		"worker                      claude   sonnet   high     claude   built-in\n" +
+		"review                      claude   opus     high     claude   built-in\n" +
+		"fast (quick)                claude   sonnet   medium   claude   built-in\n"
 	r := runEnv(t, opts{}, "who", "--all")
 	if r.exit != 0 || r.stderr != "" || r.stdout != want {
 		t.Errorf("exit %d, stderr %q, stdout:\n%s\nwant:\n%s", r.exit, r.stderr, r.stdout, want)
@@ -311,7 +311,7 @@ func TestRoster_DoesNotPrintPartialTableOnFailure(t *testing.T) {
 	}
 }
 
-const wantBareRosterHint = "gig <role> starts one; gig preset use <name> changes the default; gig -h lists commands\n"
+const wantBareRosterHint = "gig <role> or an alias starts one; gig preset use <name> changes the default; gig -h lists commands\n"
 
 func TestBareGig_PrintsRosterAndHint(t *testing.T) {
 	o := opts{home: t.TempDir(), dir: t.TempDir()}
@@ -350,7 +350,8 @@ func TestBareGig_NoHomeFailsWithoutHint(t *testing.T) {
 }
 
 // rosterRows extracts the cells from a successful human roster. The source
-// label can contain spaces.
+// label can contain spaces and the ROLE cell may carry its aliases in
+// parentheses; the alias list is dropped so callers see the bare role.
 func rosterRows(t *testing.T, r result) [][]string {
 	t.Helper()
 	if r.exit != 0 || r.stderr != "" {
@@ -360,10 +361,55 @@ func rosterRows(t *testing.T, r result) [][]string {
 	var rows [][]string
 	for _, line := range lines[1:] {
 		fields := strings.Fields(line)
-		if len(fields) < 6 {
+		if len(fields) == 0 {
+			t.Fatalf("empty roster line")
+		}
+		role, rest := fields[0], fields[1:]
+		if len(rest) > 0 && strings.HasPrefix(rest[0], "(") {
+			for len(rest) > 0 {
+				part := rest[0]
+				rest = rest[1:]
+				if strings.HasSuffix(part, ")") {
+					break
+				}
+			}
+		}
+		if len(rest) < 5 {
 			t.Fatalf("expected six columns in %q", line)
 		}
-		rows = append(rows, append(fields[:5], strings.Join(fields[5:], " ")))
+		rows = append(rows, append(append([]string{role}, rest[:4]...), strings.Join(rest[4:], " ")))
 	}
 	return rows
+}
+
+// R13: the human roster shows each role's effective aliases in parentheses,
+// sorted, while the JSON envelope keeps the bare role names.
+func TestRoster_HumanRoleCellShowsAliases(t *testing.T) {
+	home := t.TempDir()
+	writeAliases(t, home, "aliases:\n  plan: worker\n")
+	r := runEnv(t, opts{home: home}, "who", "--all")
+	if r.exit != 0 || r.stderr != "" {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	lines := strings.Split(strings.TrimSuffix(r.stdout, "\n"), "\n")
+	want := map[string]string{
+		"session":      "session (research, think)",
+		"orchestrator": "orchestrator",
+		"worker":       "worker (plan)",
+		"review":       "review",
+		"fast":         "fast (quick)",
+	}
+	for _, line := range lines[1:] {
+		role := strings.Fields(line)[0]
+		if !strings.HasPrefix(strings.TrimSpace(line), want[role]) || !strings.HasPrefix(strings.TrimSpace(line), want[role]+" ") {
+			t.Errorf("row %q does not start with the ROLE cell %q", line, want[role])
+		}
+	}
+	env := rosterJSON(t, opts{home: home}, "who", "--all", "--json")
+	for _, e := range env["result"].([]any) {
+		role := e.(map[string]any)["role"]
+		if strings.Contains(role.(string), "(") {
+			t.Errorf("JSON role = %q, want the bare role name", role)
+		}
+	}
 }

@@ -133,7 +133,7 @@ func TestRoster_AlignsColumnsAndLabelsThePresetSource(t *testing.T) {
 		"fast      claude   sonnet   low      base     config\n" +
 		"alpha     claude   sonnet   high     base     repo /r/gig.yaml\n" +
 		"zeta      claude   sonnet   high     base     built-in\n"
-	if got := Roster(decisions); got != want {
+	if got := Roster(decisions, nil); got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
@@ -150,7 +150,7 @@ func TestRoster_AlignsByDisplayWidth(t *testing.T) {
 		"worker    claude   Cafe\u0301           medium   base     built-in\n" +
 		"review    claude   ＡＢ           low      base     built-in\n" +
 		"fast      claude   sonnet         low      base     built-in\n"
-	if got := Roster(decisions); got != want {
+	if got := Roster(decisions, nil); got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
@@ -190,7 +190,7 @@ func TestRoster_AlignsUnicodeModelWidths(t *testing.T) {
 			}
 			padding := strings.Repeat(" ", modelWidthWithGap-c.cells)
 			want := header + "session   claude   " + c.model + padding + "high     base     built-in\n"
-			if got := Roster(decisions); got != want {
+			if got := Roster(decisions, nil); got != want {
 				t.Errorf("Roster = %q, want %q", got, want)
 			}
 		})
@@ -204,7 +204,7 @@ func TestRoster_EscapesControlCharactersWithinCells(t *testing.T) {
 	}
 	const want = "ROLE      CLI      MODEL   EFFORT   PRESET   SOURCE\n" +
 		`session   claude   m\t1    high     base     repo /r\n\r\t\x1b\x85\u2028/gig.yaml` + "\n"
-	if got := Roster(decisions); got != want {
+	if got := Roster(decisions, nil); got != want {
 		t.Errorf("Roster = %q, want %q", got, want)
 	}
 }
@@ -233,5 +233,26 @@ func TestPresetShow_HeaderNamesSourceAndPath(t *testing.T) {
 	user, _ := PresetShow(presets.Entry{Name: "mine", Source: "user", Path: "/h/mine.yaml"})
 	if user != "# mine (user: /h/mine.yaml)\n{}\n" {
 		t.Errorf("user: %q", user)
+	}
+}
+
+// R13: the ROLE cell carries the role's effective aliases, sorted, in
+// parentheses; a role with no aliases is unchanged.
+func TestRoster_ShowsRoleAliases(t *testing.T) {
+	decisions := []resolve.Decision{
+		{Role: "session", CLI: "claude", Model: "opus", Effort: "high", Preset: "base"},
+		{Role: "fast", CLI: "claude", Model: "sonnet", Effort: "medium", Preset: "base"},
+		{Role: "worker", CLI: "claude", Model: "sonnet", Effort: "high", Preset: "base"},
+	}
+	aliases := map[string][]string{
+		"session": {"research", "think"},
+		"fast":    {"quick"},
+	}
+	const want = "ROLE                        CLI      MODEL    EFFORT   PRESET   SOURCE\n" +
+		"session (research, think)   claude   opus     high     base     built-in\n" +
+		"fast (quick)                claude   sonnet   medium   base     built-in\n" +
+		"worker                      claude   sonnet   high     base     built-in\n"
+	if got := Roster(decisions, aliases); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }

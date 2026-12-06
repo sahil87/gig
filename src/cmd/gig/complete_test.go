@@ -41,7 +41,7 @@ func checkCompletionStderr(t *testing.T, r result) {
 	}
 }
 
-var completionRootCommands = []string{"chat", "clis", "completion", "doctor", "help", "hook", "models", "preset", "role", "run", "skill", "skills", "start", "update", "who"}
+var completionRootCommands = []string{"alias", "chat", "clis", "completion", "doctor", "help", "hook", "models", "preset", "role", "run", "skill", "skills", "start", "update", "who"}
 
 func TestComplete_ChatReferencesAndCLIs(t *testing.T) {
 	o := opts{env: isolatedPATH(t)}
@@ -101,7 +101,7 @@ func TestComplete_Positions(t *testing.T) {
 	configBefore := snapshotFiles(t, configRoot)
 	stateBefore := snapshotFiles(t, discovery.state)
 
-	checkRootCompletion(t, o, append(slices.Clone(shippedRoleNames), "triage"))
+	checkRootCompletion(t, o, append(append(slices.Clone(shippedRoleNames), "triage"), "quick", "research", "think"))
 	roles := append(slices.Clone(shippedRoleNames), "models", "triage")
 	allPresets := []string{"claude", "claude-codex", "claude-kimi", "codex", "mine", "repo-one"}
 	userPresets := []string{"mine"}
@@ -286,10 +286,10 @@ func TestComplete_AlreadyTypedOverrides(t *testing.T) {
 		{[]string{"who", "-mopus", "re"}, []string{"review"}},
 		{[]string{"who", "-ehigh", "re"}, []string{"review"}},
 		{[]string{"run", "fast", "-ccodex", ""}, nil},
-		{[]string{"-c", "codex", "re"}, []string{"review"}},
-		{[]string{"-ccodex", "re"}, []string{"review"}},
-		{[]string{"--cli=codex", "re"}, []string{"review"}},
-		{[]string{"--json", "re"}, []string{"review"}},
+		{[]string{"-c", "codex", "re"}, []string{"review", "research"}},
+		{[]string{"-ccodex", "re"}, []string{"review", "research"}},
+		{[]string{"--cli=codex", "re"}, []string{"review", "research"}},
+		{[]string{"--json", "re"}, []string{"review", "research"}},
 		{[]string{"-c", "re"}, nil},
 		{[]string{"who", "--model", "-p", "re"}, []string{"review"}},
 	} {
@@ -450,4 +450,18 @@ func TestComplete_PresetUseClear(t *testing.T) {
 	checkCompletion(t, o, nil, ":4", "preset", "use", "--clear", "co")
 	checkCompletion(t, o, []string{"codex"}, ":4", "preset", "use", "co")
 	checkCompletion(t, o, []string{"codex"}, ":4", "preset", "use", "--clear=false", "co")
+}
+
+// R12: the root offers effective aliases; the who/start/run role completion
+// offers roles only.
+func TestComplete_AliasesOnlyAtTheRoot(t *testing.T) {
+	o := opts{home: t.TempDir(), env: []string{"PATH=" + t.TempDir()}}
+	checkRootCompletion(t, o, append(slices.Clone(shippedRoleNames), "quick", "research", "think"))
+	checkCompletion(t, o, []string{"quick"}, ":4", "qu")
+	for _, command := range []string{"who", "start", "run"} {
+		checkCompletion(t, o, nil, ":4", command, "qu")
+	}
+	// A disabled alias is no longer offered at the root.
+	writeAliases(t, o.home, "aliases:\n  think: null\n")
+	checkRootCompletion(t, o, append(slices.Clone(shippedRoleNames), "quick", "research"))
 }

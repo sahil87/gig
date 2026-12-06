@@ -848,3 +848,56 @@ func TestJSONFlagDetection(t *testing.T) {
 		assertNameError(t, run(t, "who", flag, "--json", "--bogus"), 2, "usage", "unknown flag: --bogus")
 	}
 }
+
+// R6: who, start and run refuse an alias before presets, hooks or stdin.
+func TestAlias_WhoStartRunRefuse(t *testing.T) {
+	for _, command := range []string{"who", "start", "run"} {
+		for _, format := range []string{"text", "json"} {
+			t.Run(command+"/"+format, func(t *testing.T) {
+				f := newFake(t)
+				f.agent("claude")
+				o := f.opts()
+				o.stdinFile = openPipe(t)
+				args := []string{command, "quick"}
+				code := ""
+				if format == "json" {
+					args = append(args, "--json")
+					code = "usage"
+				}
+				assertNameError(t, runEnv(t, o, args...), 2, code,
+					`unknown role "quick"; did you mean "fast"? ("quick" is a gig shorthand)`)
+				f.wantNotRun()
+			})
+		}
+	}
+}
+
+// R6: the refusal names the alias's role, which is session for think.
+func TestAlias_RefusalNamesTheRole(t *testing.T) {
+	assertNameError(t, run(t, "who", "think"), 2, "",
+		`unknown role "think"; did you mean "session"? ("think" is a gig shorthand)`)
+}
+
+// R6: the alias refusal runs before preset selection and hook execution.
+func TestAlias_RefusalSkipsHooksAndPresets(t *testing.T) {
+	h := newHookFixture(t)
+	h.answering("record", `{"preset":"claude-codex","source":"test"}`)
+	assertNameError(t, runEnv(t, h.opts(), "who", "quick"), 2, "",
+		`unknown role "quick"; did you mean "fast"? ("quick" is a gig shorthand)`)
+	if h.ran("record") {
+		t.Error("hook ran before the alias was refused")
+	}
+	assertNameError(t, runEnv(t, h.opts(), "who", "quick", "--preset", "nope"), 2, "",
+		`unknown role "quick"; did you mean "fast"? ("quick" is a gig shorthand)`)
+}
+
+// R6: gig run with an alias refuses before reading stdin.
+func TestAlias_RunThinkDoesNotReadStdin(t *testing.T) {
+	f := newFake(t)
+	f.agent("claude")
+	o := f.opts()
+	o.stdinFile = openPipe(t)
+	assertNameError(t, runEnv(t, o, "run", "think"), 2, "",
+		`unknown role "think"; did you mean "session"? ("think" is a gig shorthand)`)
+	f.wantNotRun()
+}

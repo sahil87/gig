@@ -45,7 +45,10 @@ gig who --all; on a terminal too small for the menu it first says what size
 the menu needs.
 
 For a known role, gig <role> starts its agent, the same as gig start <role>.
-Command names take precedence. An unknown first word is a usage error.
+A shorthand alias such as quick starts the role it names, the same as
+gig start fast; gig alias lists and edits them. Command names take precedence.
+An unknown first word is a usage error. who, start and run take role names
+only and refuse an alias with the role it means.
 
 gig completion <shell> prints a script that completes commands, roles, presets,
 CLIs, models and efforts.
@@ -59,7 +62,8 @@ agent for a role (start) or run it headless on a prompt (run), list the agent
 CLIs it knows (clis), the models each offers (models) and where each loads
 skills from (skills), keep the presets
 that assign them to roles (preset), let a tool register the roles it uses
-(role) and the context hooks that name a preset for where you are (hook).`,
+(role), keep the words that expand in the root shorthand (alias) and the
+context hooks that name a preset for where you are (hook).`,
 		Example: `  gig
   gig review
   gig review --cli codex -- --resume
@@ -85,6 +89,7 @@ that assign them to roles (preset), let a tool register the roles it uses
 		modelsCmd(),
 		presetCmd(),
 		roleCmd(),
+		aliasCmd(),
 		hookCmd(),
 		updateCmd(),
 		skillCmd(),
@@ -145,7 +150,7 @@ func report(cmd *cobra.Command, err error, args []string, stdout, stderr *os.Fil
 	return exit
 }
 
-const rosterHint = "gig <role> starts one; gig preset use <name> changes the default; gig -h lists commands"
+const rosterHint = "gig <role> or an alias starts one; gig preset use <name> changes the default; gig -h lists commands"
 
 // runRoot handles a bare gig and reports stray arguments as usage errors.
 func runRoot(cmd *cobra.Command, args []string, registry *roles.Registry, bare bool) error {
@@ -189,18 +194,26 @@ func unknownCommand(root *cobra.Command, args []string) string {
 	if found, _, _ := root.Find(args); found != root {
 		return ""
 	}
+	_, name := firstPositional(args)
+	return name
+}
+
+// firstPositional returns the index and value of the first positional token,
+// skipping flags and the separate values of the value-taking ones. An index
+// of -1 means there is none, including after a "--" delimiter.
+func firstPositional(args []string) (int, string) {
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; {
 		case a == "--":
-			return ""
+			return -1, ""
 		case valueFlags[a]:
 			i++
 		case strings.HasPrefix(a, "-"):
 		default:
-			return a
+			return i, a
 		}
 	}
-	return ""
+	return -1, ""
 }
 
 // Exact tokens in valueFlags consume the next argument, even if it looks like

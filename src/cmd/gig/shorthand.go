@@ -1,8 +1,11 @@
 package main
 
 import (
+	"slices"
+
 	"github.com/spf13/cobra"
 
+	"github.com/sahil87/gig/internal/aliases"
 	"github.com/sahil87/gig/internal/config"
 	"github.com/sahil87/gig/internal/roles"
 )
@@ -25,23 +28,55 @@ func reservedCommandNames(root *cobra.Command) map[string]struct{} {
 	return names
 }
 
-// rewriteRoleArgs expands a known role to start and returns the registry it
-// checked. An empty registry still knows the shipped roles.
+// rewriteRoleArgs expands a known role or an effective alias to start and
+// returns the registry it checked. An empty registry still knows the shipped
+// roles, and the shipped aliases apply even without a config root.
 func rewriteRoleArgs(root *cobra.Command, args []string, startName string) ([]string, *roles.Registry) {
 	registry := &roles.Registry{}
-	reserved := reservedCommandNames(root)
-
-	searchArgs := args
+	searchArgs, offset := args, 0
 	completing := len(args) > 0 && isCompletionRequest(args[0])
 	if completing {
 		if len(args) < 3 {
 			return args, registry
 		}
 		// The last word is still being typed.
-		searchArgs = args[1 : len(args)-1]
+		searchArgs, offset = args[1:len(args)-1], 1
 	}
+	// Install Cobra's default help and completion commands before the search,
+	// so their names keep command precedence exactly as they will at Execute.
+	reserved := reservedCommandNames(root)
 
-	// Match Cobra's completion-command search before Execute installs the real command.
+	index, name := shorthandWord(root, searchArgs)
+	if index < 0 {
+		return args, registry
+	}
+	configRoot := ""
+	if root, err := config.Root(); err == nil {
+		configRoot = root
+		registry = roles.Load(configRoot)
+	}
+	target := shorthandTarget(name, configRoot, registry, reserved)
+	if target == "" {
+		if completing {
+			// Let root completion decline the unknown word even if it is
+			// followed by flags that the root does not accept.
+			root.DisableFlagParsing = true
+		}
+		return args, registry
+	}
+	rewritten := slices.Clone(args)
+	rewritten[offset+index] = target
+	// Put start before any flags so Cobra passes them all to start.
+	if completing {
+		return append([]string{args[0], startName}, rewritten[1:]...), registry
+	}
+	return append([]string{startName}, rewritten...), registry
+}
+
+// shorthandWord finds the word the shorthand would rewrite: the first
+// positional token when Cobra finds no subcommand. It matches Cobra's
+// completion-command search before Execute installs the real command.
+func shorthandWord(root *cobra.Command, args []string) (int, string) {
 	completionRequest := &cobra.Command{
 		Use:     cobra.ShellCompRequestCmd,
 		Aliases: []string{cobra.ShellCompNoDescRequestCmd},
@@ -49,30 +84,40 @@ func rewriteRoleArgs(root *cobra.Command, args []string, startName string) ([]st
 		Args:    cobra.ArbitraryArgs,
 	}
 	root.AddCommand(completionRequest)
-	name := unknownCommand(root, searchArgs)
-	root.RemoveCommand(completionRequest)
+	defer root.RemoveCommand(completionRequest)
+	if found, _, _ := root.Find(args); found != root {
+		return -1, ""
+	}
+	return firstPositional(args)
+}
 
-	if name == "" {
-		return args, registry
-	}
+// shorthandTarget is the role a word expands to: the word itself for a known
+// role, the target for an effective alias, and "" for anything else.
+// Precedence is command > known role > alias; the caller checks commands.
+func shorthandTarget(name, configRoot string, registry *roles.Registry, reserved map[string]struct{}) string {
 	if _, isReserved := reserved[name]; isReserved {
-		return args, registry
-	}
-	if configRoot, err := config.Root(); err == nil {
-		registry = roles.Load(configRoot)
+		return ""
 	}
 	if registry.Known(name) {
-		// Put start before any flags so Cobra passes them all to start.
-		if completing {
-			return append([]string{args[0], startName}, args[1:]...), registry
-		}
-		args = append([]string{startName}, args...)
-	} else if completing {
-		// Let root completion decline the unknown word even if it is
-		// followed by flags that the root does not accept.
-		root.DisableFlagParsing = true
+		return name
 	}
-	return args, registry
+	role, _ := aliasSet(configRoot, registry, reserved).Lookup(name)
+	return role
+}
+
+// aliasSet loads the user's aliases over the shipped defaults. Callers that
+// only need the shipped defaults pass an empty root.
+func aliasSet(root string, registry *roles.Registry, reserved map[string]struct{}) *aliases.Set {
+	return aliases.Load(root, aliasRoles(registry), reserved)
+}
+
+// aliasRoles describes the known roles to the alias package: membership plus
+// the order a "not a known role" diagnostic lists them in.
+func aliasRoles(registry *roles.Registry) aliases.Roles {
+	return aliases.Roles{
+		Known: registry.Known,
+		Names: append(append([]string{}, roles.Shipped...), registry.RegisteredNames()...),
+	}
 }
 
 func isCompletionRequest(arg string) bool {
