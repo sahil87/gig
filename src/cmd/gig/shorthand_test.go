@@ -291,3 +291,99 @@ func TestShorthand_CommandSuggestionsUseKnownRoles(t *testing.T) {
 	}
 	f.wantNotRun()
 }
+
+// R5: an effective alias starts the same agent as its role.
+func TestShorthand_AliasMatchesItsRole(t *testing.T) {
+	for _, alias := range []string{"quick", "research", "think"} {
+		t.Run(alias, func(t *testing.T) {
+			f := newFake(t)
+			f.agent("claude")
+			o := f.opts()
+			if alias == "quick" {
+				shorthandAliasEquals(t, f, o, []string{alias}, []string{"start", "fast"})
+			} else {
+				shorthandAliasEquals(t, f, o, []string{alias}, []string{"start", "session"})
+			}
+		})
+	}
+}
+
+// R5: flags may come before or after the alias and -- is preserved.
+func TestShorthand_AliasWithFlagsAndPassthrough(t *testing.T) {
+	for _, tc := range []struct {
+		alias, start []string
+	}{
+		{[]string{"quick", "--cli", "codex"}, []string{"start", "fast", "--cli", "codex"}},
+		{[]string{"--cli", "codex", "quick"}, []string{"start", "fast", "--cli", "codex"}},
+		{[]string{"-c", "codex", "think", "--", "--foo"}, []string{"start", "session", "-c", "codex", "--", "--foo"}},
+		{[]string{"-c=codex", "research", "--", "--foo"}, []string{"start", "session", "-c=codex", "--", "--foo"}},
+		{[]string{"--json", "quick", "-c", "codex", "--", "--foo"}, []string{"start", "--json", "fast", "-c", "codex", "--", "--foo"}},
+	} {
+		t.Run(strings.Join(tc.alias, " "), func(t *testing.T) {
+			f := newFake(t)
+			f.agent("codex")
+			shorthandAliasEquals(t, f, f.opts(), tc.alias, tc.start)
+		})
+	}
+}
+
+// R5: a completion request expands the alias and completes start's flags.
+func TestShorthand_AliasCompletionRequest(t *testing.T) {
+	o := opts{home: t.TempDir(), env: []string{"PATH=" + t.TempDir()}}
+	for _, request := range []string{"__complete", "__completeNoDesc"} {
+		t.Run(request, func(t *testing.T) {
+			names, directive, r := completion(t, o, request, "quick", "-c", "")
+			if directive != ":4" || r.exit != 0 {
+				t.Fatalf("directive %q, exit %d, stderr %q", directive, r.exit, r.stderr)
+			}
+			for _, want := range []string{"claude", "codex"} {
+				if !slicesContains(names, want) {
+					t.Errorf("candidates %q lack %q; the alias must expand to start's CLI override", names, want)
+				}
+			}
+		})
+	}
+}
+
+// R3: a known role of the same name wins over the shipped alias.
+func TestShorthand_RoleWinsOverAlias(t *testing.T) {
+	f := newFake(t)
+	f.agent("claude")
+	o := f.opts()
+	roleOK(t, o, "add", "quick", "--by", "t")
+	shorthandAliasEquals(t, f, o, []string{"quick"}, []string{"start", "quick"})
+}
+
+// R3: a tool-registered role that shadows a shipped alias works with no warning.
+func TestShorthand_RegisteredRoleShadowsAliasSilently(t *testing.T) {
+	f := newFake(t)
+	f.agent("claude")
+	o := f.opts()
+	roleOK(t, o, "add", "research", "--by", "t")
+	got := runEnv(t, o, "research")
+	if got != (result{stdout: "out", stderr: "err"}) {
+		t.Fatalf("gig research = %+v, want the registered role and no warning", got)
+	}
+}
+
+// shorthandAliasEquals runs both argument lists and requires the same result
+// and the same agent argv.
+func shorthandAliasEquals(t *testing.T, f *fakeEnv, o opts, aliasArgs, startArgs []string) {
+	t.Helper()
+	want := runEnv(t, o, startArgs...)
+	wantArgv := f.read("argv")
+	got := runEnv(t, o, aliasArgs...)
+	gotArgv := f.read("argv")
+	if got != want || gotArgv != wantArgv {
+		t.Errorf("gig %v = %+v (argv %q), want gig %v = %+v (argv %q)", aliasArgs, got, gotArgv, startArgs, want, wantArgv)
+	}
+}
+
+func slicesContains(names []string, want string) bool {
+	for _, name := range names {
+		if name == want {
+			return true
+		}
+	}
+	return false
+}
