@@ -155,12 +155,21 @@ func For(def *clis.Definition) (installer, error) {
 }
 
 // DotDotPathError reports an events path whose expanded form contains a `..`
-// component. Such a path is refused before any file is read, resolved or
-// written: after a symlinked component the kernel's reading of `..` differs from
-// a lexical collapse, and gig will not guess which file was meant.
-type DotDotPathError struct{ Path string }
+// component, or a symlink target met while resolving the path that contains one.
+// Such a path is refused before any file is read, resolved or written: after a
+// symlinked component the kernel's reading of `..` differs from a lexical
+// collapse, and gig will not guess which file was meant.
+type DotDotPathError struct {
+	Path string
+	// LinkTarget names the symlink whose target carried the `..`; it is empty
+	// when the configured path itself did.
+	LinkTarget string
+}
 
 func (e *DotDotPathError) Error() string {
+	if e.LinkTarget != "" {
+		return fmt.Sprintf("%s: \"..\" is not allowed in an events path, including in a symlink target (%s)", e.Path, e.LinkTarget)
+	}
 	return fmt.Sprintf("%s: \"..\" is not allowed in an events path", e.Path)
 }
 
@@ -213,6 +222,12 @@ func configConflicts(all []*clis.Definition) (map[string]configConflict, error) 
 		}
 		id, err := configIdentity(path)
 		if err != nil {
+			// A `..` in the path or a symlink target is refused per CLI by every
+			// surface, so it is never a shared-path conflict; another error is real.
+			var dd *DotDotPathError
+			if errors.As(err, &dd) {
+				continue
+			}
 			return nil, err
 		}
 		byIdentity[id] = append(byIdentity[id], def)
@@ -301,17 +316,18 @@ func ListRows(all []*clis.Definition, list []*clis.Definition, installed func(*c
 				return nil, err
 			}
 			row.Found = snap.Found
+			problem := snap.Problems[problemAll]
 			if c, dup := conflicts[def.Name]; dup {
 				// The config is shared: say so instead of reporting another
-				// definition's entries as this CLI's.
-				row.Detail = conflictMessage(c)
+				// definition's entries as this CLI's. A resolution or read problem
+				// is kept alongside the conflict, so neither diagnostic hides the
+				// other.
+				row.Detail = joinDetail(problem, conflictMessage(c))
 			} else {
 				row.Tools = snap.Tools
 				// A config that could not be resolved or read keeps its problem
 				// in detail, so a not-found row is never silent.
-				if problem := snap.Problems[problemAll]; problem != "" {
-					row.Detail = problem
-				}
+				row.Detail = problem
 			}
 		} else {
 			row.Moments = []string{}
@@ -320,6 +336,18 @@ func ListRows(all []*clis.Definition, list []*clis.Definition, installed func(*c
 		rows = append(rows, normalizeListRow(row))
 	}
 	return rows, nil
+}
+
+// joinDetail joins the diagnostics one row carries with "; ", dropping an empty
+// one so a row with a single problem reads as before.
+func joinDetail(parts ...string) string {
+	kept := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p != "" {
+			kept = append(kept, p)
+		}
+	}
+	return strings.Join(kept, "; ")
 }
 
 // normalizeListRow fills the list fields every row carries, so the JSON shapes

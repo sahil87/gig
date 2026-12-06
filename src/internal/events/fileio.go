@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -76,14 +77,18 @@ func configExists(path string) (bool, error) {
 const maxSymlinkHops = 16
 
 // resolvePath resolves path component by component, following symlinks without
-// lexically cleaning the path first: a `..` in a symlink's target climbs out of
-// the link's real directory, exactly as the kernel reads it. An events path
-// itself cannot contain a `..` (EventPath refuses one), so a `..` reaching this
-// resolver comes only from a link target. A component that does not exist yet
-// (and everything below it) is appended after the last resolvable ancestor, so a
-// dangling symlink resolves to its future target. A chain longer than
+// lexically cleaning the path first. A `..` is never interpreted: an events path
+// cannot contain one (EventPath refuses one), and a symlink target that contains
+// one is refused here, exactly as EventPath refuses a configured `..` — after a
+// symlinked component the kernel's reading of `..` and a lexical collapse can
+// name different files, so gig does not guess. A component that does not exist
+// yet (and everything below it) is appended after the last resolvable ancestor,
+// so a dangling symlink resolves to its future target. A chain longer than
 // maxSymlinkHops is an error.
 func resolvePath(path string) (string, error) {
+	if slices.Contains(pathComponents(path), "..") {
+		return "", &DotDotPathError{Path: path}
+	}
 	var comps []string
 	if filepath.IsAbs(path) {
 		comps = pathComponents(path)
@@ -102,20 +107,20 @@ func resolvePath(path string) (string, error) {
 		case "", ".":
 			continue
 		case "..":
-			resolved = filepath.Dir(resolved)
-			continue
+			// Unreachable: a `..` is refused above and in every symlink target.
+			// Never collapse it onto a parent component anyway.
+			return "", &DotDotPathError{Path: path}
 		}
 		next := filepath.Join(resolved, c)
 		info, err := os.Lstat(next)
 		if err != nil {
 			// Nothing below a missing component can exist, so the remainder is
-			// appended without further link resolution; a `..` still pops the
-			// physical parent.
+			// appended without further link resolution.
 			for _, rest := range comps[i:] {
 				switch rest {
 				case "", ".":
 				case "..":
-					resolved = filepath.Dir(resolved)
+					return "", &DotDotPathError{Path: path}
 				default:
 					resolved = filepath.Join(resolved, rest)
 				}
@@ -144,6 +149,11 @@ func resolvePath(path string) (string, error) {
 			return "", fmt.Errorf("cannot read the symlink %s: %w", next, err)
 		}
 		linkComps := pathComponents(link)
+		if slices.Contains(linkComps, "..") {
+			// The same R9a rule as a configured `..` path: a link target that
+			// backs out of its directory is refused, never followed.
+			return "", &DotDotPathError{Path: path, LinkTarget: next}
+		}
 		if filepath.IsAbs(link) {
 			resolved = string(filepath.Separator)
 		}
@@ -323,11 +333,17 @@ func removeRegularFile(path string) error {
 // symlinked one — therefore yield one identity even while the file itself is
 // missing, so the shared-path conflict check and the advisory lock agree. A
 // dangling symlink is followed to its target, so a link and the target it is
-// waiting for are one identity too. An unresolvable chain falls back to the
-// path as given rather than failing a read-only report.
+// waiting for are one identity too. A `..` in the path or a symlink target is a
+// refusal on every surface, so it is returned rather than hidden; any other
+// unresolvable chain falls back to the path as given rather than failing a
+// read-only report.
 func configIdentity(path string) (string, error) {
 	resolved, err := resolvePath(path)
 	if err != nil {
+		var dd *DotDotPathError
+		if errors.As(err, &dd) {
+			return "", err
+		}
 		return path, nil
 	}
 	return resolved, nil
