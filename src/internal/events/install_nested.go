@@ -24,7 +24,7 @@ func readJSONSettings(path string) (root *jnode, body string, exists bool, err e
 	}
 	root, err = parseEmptyObject(body)
 	if err != nil {
-		return nil, "", exists, fmt.Errorf("existing config is not valid JSON: %w", err)
+		return nil, "", exists, fmt.Errorf("%s: existing config is not valid JSON: %w", path, err)
 	}
 	return root, body, exists, nil
 }
@@ -51,46 +51,76 @@ func scalarString(n *jnode) string {
 	return s
 }
 
+// handlerType normalizes a handler's type the way hexokit's ownership check
+// did: an absent type is a command handler.
+func handlerType(n *jnode) string {
+	t := scalarString(n)
+	if t == "" {
+		return "command"
+	}
+	return t
+}
+
 func (nestedJSON) Install(def *clis.Definition, tool string, argv []string, dryRun bool) (InstallResult, error) {
 	path, err := EventPath(def)
 	if err != nil {
 		return InstallResult{Path: path}, err
 	}
 	desired := BuildEntries(def, tool, argv)
-	root, body, exists, err := readJSONSettings(path)
+	var res InstallResult
+	err = withConfigLock(path, func() error {
+		root, body, exists, err := readJSONSettings(path)
+		if err != nil {
+			return err
+		}
+		// Already exactly what install would write: report unchanged and
+		// rewrite nothing, so the tool's entries keep their position beside
+		// another tool's.
+		hooks := root.get("hooks")
+		if hooks != nil && hooks.kind == jObject &&
+			sameEntries(presentNestedEntries(hooks, tool), withType(desired, "command")) {
+			res = InstallResult{Path: path, Action: ActionUnchanged, Entries: desired}
+			return nil
+		}
+		if hooks == nil {
+			hooks = objNode()
+		} else if hooks.kind != jObject {
+			return fmt.Errorf("%s: \"hooks\" is not an object; refusing to change it", path)
+		}
+		stripNestedTool(hooks, tool)
+		for _, e := range desired {
+			if err := appendNested(hooks, e); err != nil {
+				return fmt.Errorf("%s: %w", path, err)
+			}
+		}
+		if len(hooks.members) > 0 {
+			root.set("hooks", hooks)
+		}
+		newBody := encodeSettings(root, body, exists)
+		if newBody == body {
+			res = InstallResult{Path: path, Action: ActionUnchanged, Entries: desired}
+			return nil
+		}
+		if dryRun {
+			res = InstallResult{Path: path, Action: ActionWouldWrite, Entries: desired}
+			return nil
+		}
+		if err := writeConfigFile(path, []byte(newBody), 0o600); err != nil {
+			return err
+		}
+		res = InstallResult{Path: path, Action: ActionWritten, Entries: desired}
+		return nil
+	})
 	if err != nil {
 		return InstallResult{Path: path}, err
 	}
-	hooks := root.get("hooks")
-	if hooks == nil {
-		hooks = objNode()
-	} else if hooks.kind != jObject {
-		return InstallResult{Path: path}, fmt.Errorf("%s: \"hooks\" is not an object; refusing to change it", path)
-	}
-	stripNestedTool(hooks, tool)
-	for _, e := range desired {
-		if err := appendNested(hooks, e); err != nil {
-			return InstallResult{Path: path}, fmt.Errorf("%s: %w", path, err)
-		}
-	}
-	if len(hooks.members) > 0 {
-		root.set("hooks", hooks)
-	}
-	newBody := encodeSettings(root, body, exists)
-	if newBody == body {
-		return InstallResult{Path: path, Action: ActionUnchanged, Entries: desired}, nil
-	}
-	if dryRun {
-		return InstallResult{Path: path, Action: ActionWouldWrite, Entries: desired}, nil
-	}
-	if err := writeConfigFile(path, []byte(newBody), 0o600); err != nil {
-		return InstallResult{Path: path}, err
-	}
-	return InstallResult{Path: path, Action: ActionWritten, Entries: desired}, nil
+	return res, nil
 }
 
 // stripNestedTool removes every handler owned by tool from every event array
-// and returns the number removed. An event array or group left empty is deleted.
+// and returns the number removed. An event array that holds none of the tool's
+// handlers — including a pre-existing empty one — is left exactly as it is; an
+// array left empty by the removal is deleted.
 func stripNestedTool(hooks *jnode, tool string) int {
 	removed := 0
 	var keptEvents []jmember
@@ -101,6 +131,7 @@ func stripNestedTool(hooks *jnode, tool string) int {
 			continue
 		}
 		var keptGroups []*jnode
+		dropped := 0
 		for _, g := range arr.elems {
 			if g.kind != jObject {
 				keptGroups = append(keptGroups, g)
@@ -125,11 +156,17 @@ func stripNestedTool(hooks *jnode, tool string) int {
 			case len(keptHandlers) > 0:
 				hs.elems = keptHandlers
 				keptGroups = append(keptGroups, g)
+			default:
+				dropped++
 				// all handlers were gig's: drop the group
 			}
 		}
-		if len(keptGroups) == 0 {
+		if dropped == 0 {
+			keptEvents = append(keptEvents, ev) // nothing of this tool's here: leave the event alone
 			continue
+		}
+		if len(keptGroups) == 0 {
+			continue // the removal emptied the event array: delete it
 		}
 		arr.elems = keptGroups
 		keptEvents = append(keptEvents, ev)
@@ -176,54 +213,79 @@ func (nestedJSON) Remove(def *clis.Definition, tool string, dryRun bool) (Remove
 	if err != nil {
 		return RemoveResult{Path: path}, err
 	}
-	root, body, exists, err := readJSONSettings(path)
+	var res RemoveResult
+	err = withConfigLock(path, func() error {
+		root, body, exists, err := readJSONSettings(path)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			res = RemoveResult{Path: path, Action: ActionAbsent}
+			return nil
+		}
+		hooks := root.get("hooks")
+		if hooks == nil || hooks.kind != jObject {
+			res = RemoveResult{Path: path, Action: ActionAbsent}
+			return nil
+		}
+		removed := stripNestedTool(hooks, tool)
+		if removed == 0 {
+			res = RemoveResult{Path: path, Action: ActionAbsent}
+			return nil
+		}
+		if len(hooks.members) == 0 {
+			root.del("hooks")
+		} else {
+			root.set("hooks", hooks)
+		}
+		newBody := encodeSettings(root, body, exists)
+		if dryRun {
+			res = RemoveResult{Path: path, Action: ActionWouldRm, Removed: removed}
+			return nil
+		}
+		if err := writeConfigFile(path, []byte(newBody), 0o600); err != nil {
+			return err
+		}
+		res = RemoveResult{Path: path, Action: ActionRemoved, Removed: removed}
+		return nil
+	})
 	if err != nil {
 		return RemoveResult{Path: path}, err
 	}
-	if !exists {
-		return RemoveResult{Path: path, Action: ActionAbsent}, nil
-	}
-	hooks := root.get("hooks")
-	if hooks == nil || hooks.kind != jObject {
-		return RemoveResult{Path: path, Action: ActionAbsent}, nil
-	}
-	removed := stripNestedTool(hooks, tool)
-	if removed == 0 {
-		return RemoveResult{Path: path, Action: ActionAbsent}, nil
-	}
-	if len(hooks.members) == 0 {
-		root.del("hooks")
-	} else {
-		root.set("hooks", hooks)
-	}
-	newBody := encodeSettings(root, body, exists)
-	if dryRun {
-		return RemoveResult{Path: path, Action: ActionWouldRm, Removed: removed}, nil
-	}
-	if err := writeConfigFile(path, []byte(newBody), 0o600); err != nil {
-		return RemoveResult{Path: path}, err
-	}
-	return RemoveResult{Path: path, Action: ActionRemoved, Removed: removed}, nil
+	return res, nil
 }
 
-func (nestedJSON) Present(def *clis.Definition) (Present, error) {
+func (nestedJSON) Present(def *clis.Definition) (Snapshot, error) {
 	path, err := EventPath(def)
 	if err != nil {
-		return Present{}, err
+		return Snapshot{}, err
 	}
-	root, _, exists, err := readJSONSettings(path)
+	root, body, exists, err := readJSONSettings(path)
+	snap := Snapshot{Path: path, Found: exists, Entries: map[string][]Entry{}}
 	if err != nil {
-		return Present{Path: path, Found: exists, Problem: err.Error()}, nil
+		snap.Problem = err.Error()
+		return snap, nil
 	}
-	return Present{Path: path, Found: exists, Tools: nestedPresentTools(root)}, nil
+	if exists {
+		snap.Body = body
+	}
+	hooks := root.get("hooks")
+	tools := map[string]bool{}
+	if hooks != nil && hooks.kind == jObject {
+		for tool := range allMarkedTools(hooks) {
+			tools[tool] = true
+		}
+	}
+	for tool := range tools {
+		snap.Entries[tool] = presentNestedEntries(hooks, tool)
+	}
+	snap.Tools = sortedKeys(tools)
+	return snap, nil
 }
 
-func nestedPresentTools(root *jnode) []string {
+// allMarkedTools lists the tools owning any handler under a hooks object.
+func allMarkedTools(hooks *jnode) map[string]bool {
 	tools := map[string]bool{}
-	hooks := root.get("hooks")
-	if hooks == nil || hooks.kind != jObject {
-		return []string{}
-	}
 	for _, ev := range hooks.members {
 		if ev.val.kind != jArray {
 			continue
@@ -240,28 +302,15 @@ func nestedPresentTools(root *jnode) []string {
 			}
 		}
 	}
-	return sortedKeys(tools)
+	return tools
 }
 
-func (nestedJSON) Current(def *clis.Definition, tool string, argv []string) (bool, error) {
-	path, err := EventPath(def)
-	if err != nil {
-		return false, err
-	}
-	root, _, exists, err := readJSONSettings(path)
-	if err != nil {
-		return false, err
-	}
-	if !exists {
-		return false, nil
-	}
-	hooks := root.get("hooks")
-	if hooks == nil || hooks.kind != jObject {
-		return false, nil
-	}
-	return sameEntries(presentNestedEntries(hooks, tool), BuildEntries(def, tool, argv)), nil
+func (nestedJSON) CurrentFrom(snap Snapshot, def *clis.Definition, tool string, argv []string) bool {
+	return sameEntries(snap.Entries[tool], withType(BuildEntries(def, tool, argv), "command"))
 }
 
+// presentNestedEntries lists the entries a tool owns under a hooks object,
+// carrying the handler type so a hand-edit reads as stale.
 func presentNestedEntries(hooks *jnode, tool string) []Entry {
 	var out []Entry
 	for _, ev := range hooks.members {
@@ -280,7 +329,7 @@ func presentNestedEntries(hooks *jnode, tool string) []Entry {
 			for _, h := range hs.elems {
 				cmd := scalarString(h.get("command"))
 				if MarkedTool(cmd) == tool {
-					out = append(out, Entry{Event: ev.key, Matcher: matcher, Command: cmd})
+					out = append(out, Entry{Event: ev.key, Matcher: matcher, Command: cmd, Type: handlerType(h.get("type"))})
 				}
 			}
 		}
@@ -297,10 +346,24 @@ func sortedKeys(m map[string]bool) []string {
 	return out
 }
 
-// sameEntries compares two entry lists as multisets on event, matcher and
-// command (the moment is not recoverable from an installed entry).
+// withType returns a copy of entries with every Type set (the handler type the
+// installers write), for comparison against what is present.
+func withType(entries []Entry, typ string) []Entry {
+	out := make([]Entry, len(entries))
+	for i, e := range entries {
+		e.Type = typ
+		out[i] = e
+	}
+	return out
+}
+
+// sameEntries compares two entry lists as multisets on event, matcher, command,
+// handler type and timeout (the moment is not recoverable from an installed
+// entry).
 func sameEntries(a, b []Entry) bool {
-	key := func(e Entry) string { return e.Event + "\x00" + e.Matcher + "\x00" + e.Command }
+	key := func(e Entry) string {
+		return e.Event + "\x00" + e.Matcher + "\x00" + e.Command + "\x00" + e.Type + "\x00" + e.Timeout
+	}
 	as := make([]string, len(a))
 	bs := make([]string, len(b))
 	for i, e := range a {

@@ -15,6 +15,13 @@ type tomlBlock struct{}
 func tomlBegin(tool string) string { return "# >>> gig events: " + tool + " >>>" }
 func tomlEnd(tool string) string   { return "# <<< gig events: " + tool + " <<<" }
 
+// tomlBeginPrefix marks any tool's block begin; a foreign one inside a block
+// makes the region's extent ambiguous.
+const (
+	tomlBeginPrefix = "# >>> gig events: "
+	tomlEndPrefix   = "# <<< gig events: "
+)
+
 // tomlBasicString renders s as a TOML basic string.
 func tomlBasicString(s string) string {
 	s = strings.ReplaceAll(s, `\`, `\\`)
@@ -39,33 +46,41 @@ func tomlBlockText(tool string, entries []Entry) string {
 	return b.String()
 }
 
-func tomlBlockCount(entries []Entry) int { return len(entries) }
-
 func (tomlBlock) Install(def *clis.Definition, tool string, argv []string, dryRun bool) (InstallResult, error) {
 	path, err := EventPath(def)
 	if err != nil {
 		return InstallResult{Path: path}, err
 	}
 	desired := BuildEntries(def, tool, argv)
-	content, exists, err := readConfig(path)
+	var res InstallResult
+	err = withConfigLock(path, func() error {
+		content, exists, err := readConfig(path)
+		if err != nil {
+			return err
+		}
+		block := tomlBlockText(tool, desired)
+		next, err := upsertMarkerBlock(content, tool, block)
+		if err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		if exists && next == content {
+			res = InstallResult{Path: path, Action: ActionUnchanged, Entries: desired}
+			return nil
+		}
+		if dryRun {
+			res = InstallResult{Path: path, Action: ActionWouldWrite, Entries: desired}
+			return nil
+		}
+		if err := writeConfigFile(path, []byte(next), 0o600); err != nil {
+			return err
+		}
+		res = InstallResult{Path: path, Action: ActionWritten, Entries: desired}
+		return nil
+	})
 	if err != nil {
 		return InstallResult{Path: path}, err
 	}
-	block := tomlBlockText(tool, desired)
-	next, err := upsertMarkerBlock(content, tomlBegin(tool), tomlEnd(tool), block)
-	if err != nil {
-		return InstallResult{Path: path}, fmt.Errorf("%s: %w", path, err)
-	}
-	if exists && next == content {
-		return InstallResult{Path: path, Action: ActionUnchanged, Entries: desired}, nil
-	}
-	if dryRun {
-		return InstallResult{Path: path, Action: ActionWouldWrite, Entries: desired}, nil
-	}
-	if err := writeConfigFile(path, []byte(next), 0o600); err != nil {
-		return InstallResult{Path: path}, err
-	}
-	return InstallResult{Path: path, Action: ActionWritten, Entries: desired}, nil
+	return res, nil
 }
 
 func (tomlBlock) Remove(def *clis.Definition, tool string, dryRun bool) (RemoveResult, error) {
@@ -73,37 +88,48 @@ func (tomlBlock) Remove(def *clis.Definition, tool string, dryRun bool) (RemoveR
 	if err != nil {
 		return RemoveResult{Path: path}, err
 	}
-	content, exists, err := readConfig(path)
+	var res RemoveResult
+	err = withConfigLock(path, func() error {
+		content, exists, err := readConfig(path)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			res = RemoveResult{Path: path, Action: ActionAbsent}
+			return nil
+		}
+		lines := strings.Split(content, "\n")
+		_, _, found, err := markerBlockBounds(lines, tool)
+		if err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		if !found {
+			res = RemoveResult{Path: path, Action: ActionAbsent}
+			return nil
+		}
+		removed := countTOMLHooks(lines, tool)
+		next, err := removeMarkerBlock(content, tool)
+		if err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		if dryRun {
+			res = RemoveResult{Path: path, Action: ActionWouldRm, Removed: removed}
+			return nil
+		}
+		if err := writeConfigFile(path, []byte(next), 0o600); err != nil {
+			return err
+		}
+		res = RemoveResult{Path: path, Action: ActionRemoved, Removed: removed}
+		return nil
+	})
 	if err != nil {
 		return RemoveResult{Path: path}, err
 	}
-	if !exists {
-		return RemoveResult{Path: path, Action: ActionAbsent}, nil
-	}
-	lines := strings.Split(content, "\n")
-	_, _, found, err := markerBlockBounds(lines, tomlBegin(tool), tomlEnd(tool))
-	if err != nil {
-		return RemoveResult{Path: path}, fmt.Errorf("%s: %w", path, err)
-	}
-	if !found {
-		return RemoveResult{Path: path, Action: ActionAbsent}, nil
-	}
-	removed := countTOMLHooks(lines, tomlBegin(tool), tomlEnd(tool))
-	next, err := removeMarkerBlock(content, tomlBegin(tool), tomlEnd(tool))
-	if err != nil {
-		return RemoveResult{Path: path}, fmt.Errorf("%s: %w", path, err)
-	}
-	if dryRun {
-		return RemoveResult{Path: path, Action: ActionWouldRm, Removed: removed}, nil
-	}
-	if err := writeConfigFile(path, []byte(next), 0o600); err != nil {
-		return RemoveResult{Path: path}, err
-	}
-	return RemoveResult{Path: path, Action: ActionRemoved, Removed: removed}, nil
+	return res, nil
 }
 
-func countTOMLHooks(lines []string, begin, end string) int {
-	start, stop, found, err := markerBlockBounds(lines, begin, end)
+func countTOMLHooks(lines []string, tool string) int {
+	start, stop, found, err := markerBlockBounds(lines, tool)
 	if err != nil || !found {
 		return 0
 	}
@@ -116,69 +142,71 @@ func countTOMLHooks(lines []string, begin, end string) int {
 	return n
 }
 
-func (tomlBlock) Present(def *clis.Definition) (Present, error) {
+func (tomlBlock) Present(def *clis.Definition) (Snapshot, error) {
 	path, err := EventPath(def)
 	if err != nil {
-		return Present{}, err
+		return Snapshot{}, err
 	}
 	content, exists, err := readConfig(path)
+	snap := Snapshot{Path: path, Found: exists, Entries: map[string][]Entry{}}
 	if err != nil {
-		return Present{Path: path, Found: exists, Problem: err.Error()}, nil
+		snap.Problem = err.Error()
+		return snap, nil
 	}
-	pres := Present{Path: path, Found: exists, Tools: []string{}}
-	if !exists {
-		return pres, nil
+	if exists {
+		snap.Body = content
 	}
 	tools := map[string]bool{}
-	for _, line := range strings.Split(content, "\n") {
-		t := strings.TrimSpace(line)
-		if strings.HasPrefix(t, "# >>> gig events: ") && strings.HasSuffix(t, " >>>") {
-			tools[strings.TrimSuffix(strings.TrimPrefix(t, "# >>> gig events: "), " >>>")] = true
+	if exists {
+		for _, line := range strings.Split(content, "\n") {
+			t := strings.TrimSpace(line)
+			if strings.HasPrefix(t, tomlBeginPrefix) && strings.HasSuffix(t, " >>>") {
+				tools[strings.TrimSuffix(strings.TrimPrefix(t, tomlBeginPrefix), " >>>")] = true
+			}
 		}
 	}
-	pres.Tools = sortedKeys(tools)
-	return pres, nil
+	snap.Tools = sortedKeys(tools)
+	return snap, nil
 }
 
-func (tomlBlock) Current(def *clis.Definition, tool string, argv []string) (bool, error) {
-	path, err := EventPath(def)
+func (tomlBlock) CurrentFrom(snap Snapshot, def *clis.Definition, tool string, argv []string) bool {
+	if !snap.Found {
+		return false
+	}
+	expected, err := upsertMarkerBlock(snap.Body, tool, tomlBlockText(tool, BuildEntries(def, tool, argv)))
 	if err != nil {
-		return false, err
+		return false
 	}
-	content, exists, err := readConfig(path)
-	if err != nil {
-		return false, err
-	}
-	if !exists {
-		return false, nil
-	}
-	lines := strings.Split(content, "\n")
-	if _, _, found, err := markerBlockBounds(lines, tomlBegin(tool), tomlEnd(tool)); err != nil || !found {
-		return false, nil
-	}
-	expected, err := upsertMarkerBlock(content, tomlBegin(tool), tomlEnd(tool), tomlBlockText(tool, BuildEntries(def, tool, argv)))
-	if err != nil {
-		return false, nil
-	}
-	return expected == content, nil
+	return expected == snap.Body
 }
 
 // --- marker-block machinery (ported from hexokit agent_setup.go) ---------------
 
-// markerBlockBounds locates the marker-owned region (begin through the first
-// end below it, inclusive), whitespace-trimmed. A begin with no end, or a
-// second begin before the end, is malformed: the region's extent is unknowable.
-func markerBlockBounds(lines []string, begin, end string) (start, stop int, found bool, err error) {
+// markerBlockBounds locates tool's marker-owned region (begin through the first
+// end below it, inclusive), whitespace-trimmed, and refuses two malformed
+// shapes: a begin with no end, and a second begin — of the same tool or any
+// other gig tool — before the end, which would let a replace or remove claim a
+// region holding another tool's block or the person's lines.
+func markerBlockBounds(lines []string, tool string) (start, stop int, found bool, err error) {
+	begin, end := tomlBegin(tool), tomlEnd(tool)
 	for i, line := range lines {
 		if strings.TrimSpace(line) != begin {
 			continue
 		}
 		for j := i + 1; j < len(lines); j++ {
-			switch strings.TrimSpace(lines[j]) {
-			case end:
+			trimmed := strings.TrimSpace(lines[j])
+			switch {
+			case trimmed == end:
+				if err := noForeignBegin(lines[i+1 : j], begin); err != nil {
+					return 0, 0, false, err
+				}
 				return i, j, true, nil
-			case begin:
+			case trimmed == begin:
 				return 0, 0, false, fmt.Errorf("marker block %q begins again before its end marker %q — the block is malformed", begin, end)
+			case strings.HasPrefix(trimmed, tomlBeginPrefix):
+				return 0, 0, false, fmt.Errorf("marker block %q holds another gig events marker (%s) before its end marker — the block is malformed", begin, trimmed)
+			case strings.HasPrefix(trimmed, tomlEndPrefix) && trimmed != end:
+				return 0, 0, false, fmt.Errorf("marker block %q holds another gig events marker (%s) before its end marker — the block is malformed", begin, trimmed)
 			}
 		}
 		return 0, 0, false, fmt.Errorf("marker block %q has no end marker %q — the block is malformed", begin, end)
@@ -186,9 +214,19 @@ func markerBlockBounds(lines []string, begin, end string) (start, stop int, foun
 	return 0, 0, false, nil
 }
 
-func removeMarkerBlock(content, begin, end string) (string, error) {
+// noForeignBegin rejects a duplicated begin inside the region.
+func noForeignBegin(lines []string, begin string) error {
+	for _, line := range lines {
+		if strings.TrimSpace(line) == begin {
+			return fmt.Errorf("marker block %q begins again inside its own region — the block is malformed", begin)
+		}
+	}
+	return nil
+}
+
+func removeMarkerBlock(content, tool string) (string, error) {
 	lines := strings.Split(content, "\n")
-	start, stop, found, err := markerBlockBounds(lines, begin, end)
+	start, stop, found, err := markerBlockBounds(lines, tool)
 	if err != nil {
 		return "", err
 	}
@@ -199,10 +237,10 @@ func removeMarkerBlock(content, begin, end string) (string, error) {
 	return strings.Join(out, "\n"), nil
 }
 
-func upsertMarkerBlock(content, begin, end, block string) (string, error) {
+func upsertMarkerBlock(content, tool, block string) (string, error) {
 	blockLines := strings.Split(strings.TrimSuffix(block, "\n"), "\n")
 	lines := strings.Split(content, "\n")
-	start, stop, found, err := markerBlockBounds(lines, begin, end)
+	start, stop, found, err := markerBlockBounds(lines, tool)
 	if err != nil {
 		return "", err
 	}

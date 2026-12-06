@@ -21,22 +21,32 @@ func (namedJSON) Install(def *clis.Definition, tool string, argv []string, dryRu
 		return InstallResult{Path: path}, err
 	}
 	desired := BuildEntries(def, tool, argv)
-	root, body, exists, err := readJSONSettings(path)
+	var res InstallResult
+	err = withConfigLock(path, func() error {
+		root, body, exists, err := readJSONSettings(path)
+		if err != nil {
+			return err
+		}
+		root.set(namedKey(tool), namedHookValue(desired))
+		newBody := encodeSettings(root, body, exists)
+		if newBody == body {
+			res = InstallResult{Path: path, Action: ActionUnchanged, Entries: desired}
+			return nil
+		}
+		if dryRun {
+			res = InstallResult{Path: path, Action: ActionWouldWrite, Entries: desired}
+			return nil
+		}
+		if err := writeConfigFile(path, []byte(newBody), 0o600); err != nil {
+			return err
+		}
+		res = InstallResult{Path: path, Action: ActionWritten, Entries: desired}
+		return nil
+	})
 	if err != nil {
 		return InstallResult{Path: path}, err
 	}
-	root.set(namedKey(tool), namedHookValue(desired))
-	newBody := encodeSettings(root, body, exists)
-	if newBody == body {
-		return InstallResult{Path: path, Action: ActionUnchanged, Entries: desired}, nil
-	}
-	if dryRun {
-		return InstallResult{Path: path, Action: ActionWouldWrite, Entries: desired}, nil
-	}
-	if err := writeConfigFile(path, []byte(newBody), 0o600); err != nil {
-		return InstallResult{Path: path}, err
-	}
-	return InstallResult{Path: path, Action: ActionWritten, Entries: desired}, nil
+	return res, nil
 }
 
 func namedHookValue(entries []Entry) *jnode {
@@ -64,27 +74,38 @@ func (namedJSON) Remove(def *clis.Definition, tool string, dryRun bool) (RemoveR
 	if err != nil {
 		return RemoveResult{Path: path}, err
 	}
-	root, body, exists, err := readJSONSettings(path)
+	var res RemoveResult
+	err = withConfigLock(path, func() error {
+		root, body, exists, err := readJSONSettings(path)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			res = RemoveResult{Path: path, Action: ActionAbsent}
+			return nil
+		}
+		val := root.get(namedKey(tool))
+		if val == nil {
+			res = RemoveResult{Path: path, Action: ActionAbsent}
+			return nil
+		}
+		removed := countNamedHandlers(val)
+		root.del(namedKey(tool))
+		newBody := encodeSettings(root, body, exists)
+		if dryRun {
+			res = RemoveResult{Path: path, Action: ActionWouldRm, Removed: removed}
+			return nil
+		}
+		if err := writeConfigFile(path, []byte(newBody), 0o600); err != nil {
+			return err
+		}
+		res = RemoveResult{Path: path, Action: ActionRemoved, Removed: removed}
+		return nil
+	})
 	if err != nil {
 		return RemoveResult{Path: path}, err
 	}
-	if !exists {
-		return RemoveResult{Path: path, Action: ActionAbsent}, nil
-	}
-	val := root.get(namedKey(tool))
-	if val == nil {
-		return RemoveResult{Path: path, Action: ActionAbsent}, nil
-	}
-	removed := countNamedHandlers(val)
-	root.del(namedKey(tool))
-	newBody := encodeSettings(root, body, exists)
-	if dryRun {
-		return RemoveResult{Path: path, Action: ActionWouldRm, Removed: removed}, nil
-	}
-	if err := writeConfigFile(path, []byte(newBody), 0o600); err != nil {
-		return RemoveResult{Path: path}, err
-	}
-	return RemoveResult{Path: path, Action: ActionRemoved, Removed: removed}, nil
+	return res, nil
 }
 
 func countNamedHandlers(val *jnode) int {
@@ -100,14 +121,19 @@ func countNamedHandlers(val *jnode) int {
 	return n
 }
 
-func (namedJSON) Present(def *clis.Definition) (Present, error) {
+func (namedJSON) Present(def *clis.Definition) (Snapshot, error) {
 	path, err := EventPath(def)
 	if err != nil {
-		return Present{}, err
+		return Snapshot{}, err
 	}
-	root, _, exists, err := readJSONSettings(path)
+	root, body, exists, err := readJSONSettings(path)
+	snap := Snapshot{Path: path, Found: exists, Entries: map[string][]Entry{}}
 	if err != nil {
-		return Present{Path: path, Found: exists, Problem: err.Error()}, nil
+		snap.Problem = err.Error()
+		return snap, nil
+	}
+	if exists {
+		snap.Body = body
 	}
 	tools := map[string]bool{}
 	for _, m := range root.members {
@@ -115,31 +141,26 @@ func (namedJSON) Present(def *clis.Definition) (Present, error) {
 			tools[strings.TrimPrefix(m.key, "gig-")] = true
 		}
 	}
-	return Present{Path: path, Found: exists, Tools: sortedKeys(tools)}, nil
+	for tool := range tools {
+		snap.Entries[tool] = presentNamedEntries(root.get(namedKey(tool)))
+	}
+	snap.Tools = sortedKeys(tools)
+	return snap, nil
 }
 
-func (namedJSON) Current(def *clis.Definition, tool string, argv []string) (bool, error) {
-	path, err := EventPath(def)
-	if err != nil {
-		return false, err
+func (namedJSON) CurrentFrom(snap Snapshot, def *clis.Definition, tool string, argv []string) bool {
+	desired := withType(BuildEntries(def, tool, argv), "command")
+	for i := range desired {
+		desired[i].Timeout = hookTimeout
 	}
-	root, _, exists, err := readJSONSettings(path)
-	if err != nil {
-		return false, err
-	}
-	if !exists {
-		return false, nil
-	}
-	val := root.get(namedKey(tool))
-	if val == nil {
-		return false, nil
-	}
-	return sameEntries(presentNamedEntries(val), BuildEntries(def, tool, argv)), nil
+	return sameEntries(snap.Entries[tool], desired)
 }
 
+// presentNamedEntries lists the flat handlers under gig's named key, carrying
+// the timeout so a hand-edit reads as stale.
 func presentNamedEntries(val *jnode) []Entry {
 	var out []Entry
-	if val.kind != jObject {
+	if val == nil || val.kind != jObject {
 		return out
 	}
 	for _, ev := range val.members {
@@ -150,10 +171,29 @@ func presentNamedEntries(val *jnode) []Entry {
 			if h.kind != jObject {
 				continue
 			}
-			out = append(out, Entry{Event: ev.key, Matcher: scalarString(h.get("matcher")), Command: scalarString(h.get("command"))})
+			timeout := scalarString(h.get("timeout"))
+			if timeout == "" {
+				timeout = scalarNumber(h.get("timeout"))
+			}
+			out = append(out, Entry{
+				Event:   ev.key,
+				Matcher: scalarString(h.get("matcher")),
+				Command: scalarString(h.get("command")),
+				Type:    handlerType(h.get("type")),
+				Timeout: timeout,
+			})
 		}
 	}
 	return out
+}
+
+// scalarNumber decodes a scalar that is not a string (agy's timeout is the
+// number 30).
+func scalarNumber(n *jnode) string {
+	if n == nil || n.kind != jScalar {
+		return ""
+	}
+	return n.raw
 }
 
 func init() { registerInstaller(clis.InstallerNamedJSON, func() installer { return namedJSON{} }) }

@@ -102,7 +102,7 @@ func readArgv(path string) ([]string, []string, error) {
 			continue
 		}
 		found = true
-		if argv, err = argvOf(value); err != nil {
+		if argv, err = ArgvList(value); err != nil {
 			return nil, warnings, err
 		}
 	}
@@ -112,9 +112,10 @@ func readArgv(path string) ([]string, []string, error) {
 	return argv, warnings, nil
 }
 
-// argvOf checks that node is a non-empty list of strings whose first element
-// is not empty.
-func argvOf(node *yaml.Node) ([]string, error) {
+// ArgvList checks that node is a non-empty list of strings whose first element
+// is not empty. Shared by the hooks and events record readers so the two argv
+// documents stay one contract.
+func ArgvList(node *yaml.Node) ([]string, error) {
 	if node.Kind != yaml.SequenceNode || len(node.Content) == 0 {
 		return nil, fmt.Errorf("%q must be a non-empty list of strings", keyArgv)
 	}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -81,9 +82,6 @@ func (n *jnode) get(key string) *jnode {
 	return nil
 }
 
-// has reports whether an object has the key.
-func (n *jnode) has(key string) bool { return n.get(key) != nil }
-
 // set replaces a member's value in place or appends it, preserving key order.
 func (n *jnode) set(key string, val *jnode) {
 	for i := range n.members {
@@ -159,7 +157,9 @@ func (p *parser) str() (*jnode, error) {
 	for p.i < len(p.data) {
 		switch p.data[p.i] {
 		case '\\':
-			p.i += 2
+			if err := p.escape(); err != nil {
+				return nil, err
+			}
 		case '"':
 			p.i++
 			return &jnode{kind: jScalar, raw: string(p.data[start:p.i])}, nil
@@ -169,6 +169,38 @@ func (p *parser) str() (*jnode, error) {
 	}
 	return nil, errors.New("unterminated string")
 }
+
+// escape validates one backslash escape inside a string: ", \\, /, b, f, n, r,
+// t or u followed by four hex digits. Anything else is invalid JSON.
+func (p *parser) escape() error {
+	if p.i+1 >= len(p.data) {
+		return errors.New("unterminated escape in string")
+	}
+	switch p.data[p.i+1] {
+	case '"', '\\', '/', 'b', 'f', 'n', 'r', 't':
+		p.i += 2
+		return nil
+	case 'u':
+		if p.i+5 >= len(p.data) {
+			return errors.New("truncated unicode escape in string")
+		}
+		for k := 2; k <= 5; k++ {
+			if !isHex(p.data[p.i+k]) {
+				return errors.New("invalid unicode escape in string")
+			}
+		}
+		p.i += 6
+		return nil
+	}
+	return fmt.Errorf("invalid escape \\%q in string", p.data[p.i+1])
+}
+
+func isHex(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
+}
+
+// numberRE is the JSON number grammar.
+var numberRE = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$`)
 
 func (p *parser) literal() (*jnode, error) {
 	start := p.i
@@ -181,10 +213,23 @@ func (p *parser) literal() (*jnode, error) {
 	}
 done:
 	raw := string(p.data[start:p.i])
-	if raw == "" {
+	switch raw {
+	case "":
 		return nil, errors.New("unexpected character")
+	case "true", "false", "null":
+		return &jnode{kind: jScalar, raw: raw}, nil
+	}
+	if !numberRE.MatchString(raw) {
+		return nil, fmt.Errorf("invalid JSON literal %q", firstWord(raw))
 	}
 	return &jnode{kind: jScalar, raw: raw}, nil
+}
+
+func firstWord(s string) string {
+	if len(s) > 24 {
+		return s[:24]
+	}
+	return s
 }
 
 func (p *parser) object() (*jnode, error) {

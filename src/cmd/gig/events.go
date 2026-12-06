@@ -194,6 +194,9 @@ no events, 2 usage error.`,
 			if cmd.ArgsLenAtDash() < 0 {
 				return envelope.Usage("a command is required after --")
 			}
+			if cmd.ArgsLenAtDash() > 0 {
+				return envelope.Usage("unexpected argument %q before --; name CLIs with --cli", args[0])
+			}
 			return nil
 		},
 		ValidArgsFunction: cobra.NoFileCompletions,
@@ -214,21 +217,21 @@ no events, 2 usage error.`,
 				return err
 			}
 			printWarnings(cmd, defs.Warnings)
-			targets, skipped, err := resolveTargets(defs, clisIn, true)
-			if err != nil {
-				return err
-			}
-			recordPath, actions, anyFailed := events.Install(events.InstallOptions{Root: root, By: by, Argv: argv, CLIs: targets, DryRun: dryRun})
-			actions = append(actions, skipped...)
+			targets, skipped := resolveTargets(defs, clisIn, true)
+			outcome := events.Install(events.InstallOptions{Root: root, By: by, Argv: argv, CLIs: targets, DryRun: dryRun})
+			actions := append(outcome.CLIs, skipped...)
 			if asJSON {
-				result := installEnvelope{By: by, Argv: argv, DryRun: dryRun, Record: recordPath, CLIs: actions}
+				result := installEnvelope{By: by, Argv: argv, DryRun: dryRun, Record: outcome.Record, RecordErr: outcome.RecordErr, CLIs: actions}
 				if err := writeEnvelope(cmd, result, nil, defs.Warnings); err != nil {
 					return err
 				}
 			} else {
 				printInstallText(cmd, actions)
+				if outcome.RecordErr != "" {
+					fmt.Fprintf(cmd.ErrOrStderr(), "events: cannot record the registration in %s: %s\n", outcome.Record, outcome.RecordErr)
+				}
 			}
-			if anyFailed {
+			if outcome.Failed || anyFailedAction(actions) {
 				return &exitCodeError{toolkit.ExitGeneralError}
 			}
 			return nil
@@ -238,7 +241,7 @@ no events, 2 usage error.`,
 	cmd.Flags().StringArrayVar(&clisIn, "cli", nil, "install only into this CLI (repeatable)")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would be written without writing anything")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the result as a schema-1 JSON envelope")
-	_ = cmd.RegisterFlagCompletionFunc("cli", completeCLIsFlag)
+	_ = cmd.RegisterFlagCompletionFunc("cli", completeCLIs)
 	return cmd
 }
 
@@ -277,20 +280,20 @@ Exit codes: 0 success, 1 a target was refused, 2 usage error.`,
 				return err
 			}
 			printWarnings(cmd, defs.Warnings)
-			targets, _, err := resolveTargets(defs, clisIn, false)
-			if err != nil {
-				return err
-			}
-			recordPath, recordRemoved, actions, anyFailed := events.Remove(events.RemoveOptions{Root: root, By: by, CLIs: targets, DryRun: dryRun, Explicit: len(clisIn) > 0})
+			targets, _ := resolveTargets(defs, clisIn, false)
+			outcome := events.Remove(events.RemoveOptions{Root: root, By: by, CLIs: targets, DryRun: dryRun, Explicit: len(clisIn) > 0})
 			if asJSON {
-				result := removeEnvelope{By: by, DryRun: dryRun, Record: recordPath, RecordRemoved: recordRemoved, CLIs: actions}
+				result := removeEnvelope{By: by, DryRun: dryRun, Record: outcome.Record, RecordRemoved: outcome.RecordRemoved, RecordError: outcome.RecordErr, CLIs: outcome.CLIs}
 				if err := writeEnvelope(cmd, result, nil, defs.Warnings); err != nil {
 					return err
 				}
 			} else {
-				printRemoveText(cmd, actions)
+				printRemoveText(cmd, outcome.CLIs)
+				if outcome.RecordErr != "" {
+					fmt.Fprintf(cmd.ErrOrStderr(), "events: cannot remove the registration %s: %s\n", outcome.Record, outcome.RecordErr)
+				}
 			}
-			if anyFailed {
+			if outcome.Failed || anyFailedAction(outcome.CLIs) {
 				return &exitCodeError{toolkit.ExitGeneralError}
 			}
 			return nil
@@ -300,16 +303,17 @@ Exit codes: 0 success, 1 a target was refused, 2 usage error.`,
 	cmd.Flags().StringArrayVar(&clisIn, "cli", nil, "remove only from this CLI (repeatable)")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would be removed without writing anything")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the result as a schema-1 JSON envelope")
-	_ = cmd.RegisterFlagCompletionFunc("cli", completeCLIsFlag)
+	_ = cmd.RegisterFlagCompletionFunc("cli", completeCLIs)
 	return cmd
 }
 
 type installEnvelope struct {
-	By     string             `json:"by"`
-	Argv   []string           `json:"argv"`
-	DryRun bool               `json:"dry_run"`
-	Record string             `json:"record"`
-	CLIs   []events.CLIAction `json:"clis"`
+	By         string             `json:"by"`
+	Argv       []string           `json:"argv"`
+	DryRun     bool               `json:"dry_run"`
+	Record     string             `json:"record"`
+	RecordErr  string             `json:"record_error,omitempty"`
+	CLIs       []events.CLIAction `json:"clis"`
 }
 
 type removeEnvelope struct {
@@ -317,6 +321,7 @@ type removeEnvelope struct {
 	DryRun        bool               `json:"dry_run"`
 	Record        string             `json:"record"`
 	RecordRemoved bool               `json:"record_removed"`
+	RecordError   string             `json:"record_error,omitempty"`
 	CLIs          []events.CLIAction `json:"clis"`
 }
 
@@ -325,16 +330,17 @@ func validateBy(by string) error {
 		return envelope.Usage("--by is required")
 	}
 	if !events.ValidTool(by) {
-		return envelope.Usage("--by %q is not a valid tool name (lowercase letters, digits and dashes)", by)
+		return envelope.Usage("--by %q is not a valid tool name (1-64 letters, digits, _ or -, starting with a letter, digit or _)", by)
 	}
 	return nil
 }
 
 // resolveTargets selects the CLIs install or rm visits. With --cli they are the
-// named CLIs (installed or not; a named CLI without events is an error). Without
-// it, install takes the installed CLIs with events and reports the rest as
-// skipped; rm takes every CLI with events.
-func resolveTargets(defs *clis.Set, clisIn []string, install bool) (targets []*clis.Definition, skipped []events.CLIAction, err error) {
+// named CLIs (installed or not); an unknown name or a CLI without events is a
+// failed row for that CLI only — the other targets still run, and the command
+// exits 1. Without --cli, install takes the installed CLIs with events and
+// reports the rest as skipped; rm takes every CLI with events.
+func resolveTargets(defs *clis.Set, clisIn []string, install bool) (targets []*clis.Definition, skipped []events.CLIAction) {
 	if len(clisIn) > 0 {
 		seen := map[string]bool{}
 		for _, name := range clisIn {
@@ -344,14 +350,16 @@ func resolveTargets(defs *clis.Set, clisIn []string, install bool) (targets []*c
 			seen[name] = true
 			def, err := defs.Lookup(name)
 			if err != nil {
-				return nil, nil, withSuggestion(err, name, defs.Names())
+				skipped = append(skipped, events.CLIAction{CLI: name, Action: events.ActionFailed, Error: withSuggestion(err, name, defs.Names()).Error()})
+				continue
 			}
 			if !def.HasEvents() {
-				return nil, nil, fmt.Errorf("CLI %q has no lifecycle events", name)
+				skipped = append(skipped, events.CLIAction{CLI: name, Action: events.ActionFailed, Error: fmt.Sprintf("CLI %q has no lifecycle events", name)})
+				continue
 			}
 			targets = append(targets, def)
 		}
-		return targets, nil, nil
+		return targets, skipped
 	}
 	for _, def := range defs.List() {
 		if !def.HasEvents() {
@@ -366,15 +374,14 @@ func resolveTargets(defs *clis.Set, clisIn []string, install bool) (targets []*c
 	}
 	if !install {
 		// rm visits every CLI with events, installed or not.
-		var all []*clis.Definition
+		targets = targets[:0]
 		for _, def := range defs.List() {
 			if def.HasEvents() {
-				all = append(all, def)
+				targets = append(targets, def)
 			}
 		}
-		targets = all
 	}
-	return targets, skipped, nil
+	return targets, skipped
 }
 
 func withSuggestion(err error, name string, names []string) error {
@@ -384,12 +391,15 @@ func withSuggestion(err error, name string, names []string) error {
 	return err
 }
 
-func completeCLIsFlag(cmd *cobra.Command, args []string, prefix string) ([]string, cobra.ShellCompDirective) {
-	defs, err := loadDefinitions()
-	if err != nil {
-		return cobra.NoFileCompletions(cmd, args, prefix)
+// anyFailedAction reports whether any row failed (an unknown --cli target is a
+// failed row the batch still survives).
+func anyFailedAction(actions []events.CLIAction) bool {
+	for _, a := range actions {
+		if a.Action == events.ActionFailed {
+			return true
+		}
 	}
-	return completeNames(defs.Names(), prefix)
+	return false
 }
 
 func printInstallText(cmd *cobra.Command, actions []events.CLIAction) {
@@ -414,7 +424,7 @@ func printInstallText(cmd *cobra.Command, actions []events.CLIAction) {
 				fmt.Fprintf(out, "  + %s%s → %s\n", e.Event, matcher, e.Moment)
 			}
 		case events.ActionFailed:
-			fmt.Fprintf(out, "%s: failed: %s\n", a.CLI, a.Error)
+			fmt.Fprintf(cmd.ErrOrStderr(), "%s: failed: %s\n", a.CLI, a.Error)
 		}
 		if a.Note != "" && a.Action != events.ActionSkipped && a.Action != events.ActionFailed {
 			fmt.Fprintf(cmd.ErrOrStderr(), "note: %s: %s\n", a.CLI, a.Note)
@@ -440,7 +450,7 @@ func printRemoveText(cmd *cobra.Command, actions []events.CLIAction) {
 		case events.ActionAbsent:
 			// quiet: nothing of this tool's was there
 		case events.ActionFailed:
-			fmt.Fprintf(out, "%s: failed: %s\n", a.CLI, a.Error)
+			fmt.Fprintf(cmd.ErrOrStderr(), "%s: failed: %s\n", a.CLI, a.Error)
 		}
 	}
 }

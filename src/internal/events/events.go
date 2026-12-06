@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -72,8 +73,7 @@ func (r StatusRow) State() string {
 	}
 }
 
-// Failed reports whether a status row is a failure: a stale or dangling entry
-// on an installed CLI.
+// Failed reports whether a status row is a failure: a stale or dangling entry.
 func (r StatusRow) Failed() bool {
 	s := r.State()
 	return s == "stale" || s == "dangling"
@@ -93,12 +93,18 @@ type RemoveResult struct {
 	Removed int
 }
 
-// Present is what an installer reports about a file's current state.
-type Present struct {
+// Snapshot is one read of a CLI's config: whether it exists, its exact body
+// (per tool for whole-file installers), the entries each marked tool holds
+// there, and any problem that stopped the read. One snapshot per CLI keeps a
+// report internally consistent.
+type Snapshot struct {
 	Path    string
 	Found   bool
-	Tools   []string
-	Problem string // a read or parse problem, for status detail
+	Body    string            // the config file's body (single-file installers)
+	Bodies  map[string]string // tool -> whole owned file's body (whole-file installers)
+	Entries map[string][]Entry // tool -> present entries (Type/Timeout included)
+	Tools   []string           // sorted
+	Problem string             // a read or parse problem, for status detail
 }
 
 // installer writes one CLI's hook configuration in its native format.
@@ -108,11 +114,11 @@ type installer interface {
 	Install(def *clis.Definition, tool string, argv []string, dryRun bool) (InstallResult, error)
 	// Remove removes tool's entries, or plans to under dryRun.
 	Remove(def *clis.Definition, tool string, dryRun bool) (RemoveResult, error)
-	// Present reports the marked entries tools have in the file.
-	Present(def *clis.Definition) (Present, error)
-	// Current reports whether the tool's present entries equal what install
-	// would write now from argv.
-	Current(def *clis.Definition, tool string, argv []string) (bool, error)
+	// Present reads the config once and reports the marked entries it holds.
+	Present(def *clis.Definition) (Snapshot, error)
+	// CurrentFrom reports whether the tool's entries in the snapshot equal what
+	// install would write now from argv.
+	CurrentFrom(snap Snapshot, def *clis.Definition, tool string, argv []string) bool
 }
 
 // registerInstaller records the constructor for one installer reader name.
@@ -140,6 +146,53 @@ func EventPath(def *clis.Definition) (string, error) {
 	return clis.ExpandSkillDir(def.Events.Path)
 }
 
+// ownedConfigs maps each expanded config path to the first definition that
+// uses it, in name order so the owner does not depend on --cli order. A
+// definition that inherits another's events path writes the same file: only
+// the first definition owns it, so install, rm and status never let two CLIs'
+// entries clobber each other in one config.
+func ownedConfigs(defs []*clis.Definition) (map[string]*clis.Definition, []*clis.Definition, error) {
+	sorted := make([]*clis.Definition, len(defs))
+	copy(sorted, defs)
+	slices.SortFunc(sorted, func(a, b *clis.Definition) int { return strings.Compare(a.Name, b.Name) })
+	owners := map[string]*clis.Definition{}
+	var ordered []*clis.Definition
+	for _, def := range sorted {
+		if !def.HasEvents() {
+			continue
+		}
+		path, err := EventPath(def)
+		if err != nil {
+			return nil, nil, err
+		}
+		if _, dup := owners[path]; dup {
+			continue
+		}
+		owners[path] = def
+		ordered = append(ordered, def)
+	}
+	return owners, ordered, nil
+}
+
+// sharedConfigAction reports a definition skipped because another definition
+// already owns its config file.
+func sharedConfigAction(def *clis.Definition, owners map[string]*clis.Definition) (CLIAction, bool) {
+	path, err := EventPath(def)
+	if err != nil {
+		return CLIAction{}, false
+	}
+	owner, dup := owners[path]
+	if !dup || owner.Name == def.Name {
+		return CLIAction{}, false
+	}
+	return CLIAction{
+		CLI:    def.Name,
+		Path:   path,
+		Action: ActionFailed,
+		Error:  fmt.Sprintf("shares the events config %s with %s; only one definition may own a config file", path, owner.Name),
+	}, true
+}
+
 // ListRows builds the rows `gig events ls` prints. When named, it is the lookup
 // of cli (installed or not); otherwise it is every installed definition with
 // events, in List order.
@@ -163,12 +216,12 @@ func ListRows(list []*clis.Definition, installed func(*clis.Definition) bool) ([
 			if err != nil {
 				return nil, err
 			}
-			pres, err := inst.Present(def)
+			snap, err := inst.Present(def)
 			if err != nil {
 				return nil, err
 			}
-			row.Found = pres.Found
-			row.Tools = pres.Tools
+			row.Found = snap.Found
+			row.Tools = snap.Tools
 		} else {
 			row.Moments = []string{}
 			row.Tools = []string{}
@@ -189,17 +242,38 @@ type InstallOptions struct {
 	Root   string
 	By     string
 	Argv   []string
-	CLIs   []*clis.Definition // resolved targets: installed CLIs with events
+	CLIs   []*clis.Definition // resolved targets
 	DryRun bool
 }
 
-// Install writes tool's entries into every target CLI and records argv.
-func Install(o InstallOptions) (recordPath string, actions []CLIAction, anyFailed bool) {
-	succeeded := false
+// InstallOutcome is what an install run reports. RecordErr names a failure to
+// write or remove the events.d record; it fails the run.
+type InstallOutcome struct {
+	Record    string
+	RecordErr string
+	CLIs      []CLIAction
+	Failed    bool
+}
+
+// Install writes tool's entries into every target CLI and records argv. The
+// record is written even when no CLI was a usable target: it registers the
+// tool's argv, and status reports the CLIs it is missing from.
+func Install(o InstallOptions) InstallOutcome {
+	out := InstallOutcome{Record: RecordPath(o.Root, o.By)}
+	owners, _, err := ownedConfigs(o.CLIs)
+	if err != nil {
+		out.Failed = true
+		out.CLIs = append(out.CLIs, CLIAction{Action: ActionFailed, Error: err.Error()})
+		return out
+	}
 	for _, def := range o.CLIs {
+		if action, skip := sharedConfigAction(def, owners); skip {
+			out.CLIs = append(out.CLIs, action)
+			continue
+		}
 		inst, err := For(def)
 		if err != nil {
-			actions = append(actions, CLIAction{CLI: def.Name, Action: ActionFailed, Error: err.Error()})
+			out.CLIs = append(out.CLIs, CLIAction{CLI: def.Name, Action: ActionFailed, Error: err.Error()})
 			continue
 		}
 		res, err := inst.Install(def, o.By, o.Argv, o.DryRun)
@@ -207,21 +281,23 @@ func Install(o InstallOptions) (recordPath string, actions []CLIAction, anyFaile
 		if err != nil {
 			action.Action = ActionFailed
 			action.Error = err.Error()
-		} else if res.Action == ActionWritten || res.Action == ActionUnchanged {
-			succeeded = true
 		}
-		actions = append(actions, action)
+		out.CLIs = append(out.CLIs, action)
 	}
-	recordPath = RecordPath(o.Root, o.By)
-	if !o.DryRun && succeeded {
-		_ = WriteRecord(o.Root, o.By, o.Argv)
+	if !o.DryRun {
+		if err := WriteRecord(o.Root, o.By, o.Argv); err != nil {
+			out.RecordErr = err.Error()
+		}
 	}
-	for _, a := range actions {
+	for _, a := range out.CLIs {
 		if a.Action == ActionFailed {
-			anyFailed = true
+			out.Failed = true
 		}
 	}
-	return recordPath, actions, anyFailed
+	if out.RecordErr != "" {
+		out.Failed = true
+	}
+	return out
 }
 
 // RemoveOptions is one `gig events rm` run.
@@ -233,12 +309,33 @@ type RemoveOptions struct {
 	Explicit bool // --cli was given: keep the record
 }
 
+// RemoveOutcome is what an rm run reports.
+type RemoveOutcome struct {
+	Record        string
+	RecordRemoved bool
+	RecordErr     string
+	CLIs          []CLIAction
+	Failed        bool
+}
+
 // Remove deletes tool's entries from every CLI.
-func Remove(o RemoveOptions) (recordPath string, recordRemoved bool, actions []CLIAction, anyFailed bool) {
+func Remove(o RemoveOptions) RemoveOutcome {
+	out := RemoveOutcome{Record: RecordPath(o.Root, o.By)}
+	owners, _, err := ownedConfigs(o.CLIs)
+	if err != nil {
+		out.Failed = true
+		out.CLIs = append(out.CLIs, CLIAction{Action: ActionFailed, Error: err.Error()})
+		return out
+	}
 	for _, def := range o.CLIs {
+		if _, skip := sharedConfigAction(def, owners); skip {
+			// Removing from a shared config would remove the owner's entries
+			// too; the owner's row handles it.
+			continue
+		}
 		inst, err := For(def)
 		if err != nil {
-			actions = append(actions, CLIAction{CLI: def.Name, Action: ActionFailed, Error: err.Error()})
+			out.CLIs = append(out.CLIs, CLIAction{CLI: def.Name, Action: ActionFailed, Error: err.Error()})
 			continue
 		}
 		res, err := inst.Remove(def, o.By, o.DryRun)
@@ -247,18 +344,24 @@ func Remove(o RemoveOptions) (recordPath string, recordRemoved bool, actions []C
 			action.Action = ActionFailed
 			action.Error = err.Error()
 		}
-		actions = append(actions, action)
+		out.CLIs = append(out.CLIs, action)
 	}
-	for _, a := range actions {
-		if a.Action == ActionFailed {
-			anyFailed = true
+	if !o.Explicit && !o.DryRun {
+		removed, err := RemoveRecord(o.Root, o.By)
+		out.RecordRemoved = removed
+		if err != nil {
+			out.RecordErr = err.Error()
 		}
 	}
-	recordPath = RecordPath(o.Root, o.By)
-	if !o.Explicit && !o.DryRun {
-		recordRemoved, _ = RemoveRecord(o.Root, o.By)
+	for _, a := range out.CLIs {
+		if a.Action == ActionFailed {
+			out.Failed = true
+		}
 	}
-	return recordPath, recordRemoved, actions, anyFailed
+	if out.RecordErr != "" {
+		out.Failed = true
+	}
+	return out
 }
 
 // StatusOptions is one `gig events status` run.
@@ -269,44 +372,38 @@ type StatusOptions struct {
 	Records   map[string][]string // tool -> argv
 }
 
-// Status builds the status rows: the marked entries present in each CLI, plus
-// every recorded tool on each installed CLI.
+// Status builds the status rows from one snapshot per CLI: the marked entries
+// present in each config, plus every recorded tool on each installed CLI. A
+// config that cannot be read or parsed is a row naming the problem and counts
+// as stale for the exit code.
 func Status(o StatusOptions) ([]StatusRow, error) {
+	rows := []StatusRow{}
 	records := o.Records
-	// Recorded tools first, in name order, so the output is deterministic.
 	tools := make([]string, 0, len(records))
 	for tool := range records {
 		tools = append(tools, tool)
 	}
 	sort.Strings(tools)
 
-	present := map[string]map[string]bool{} // cli -> tool -> present
-	for _, def := range o.All {
-		inst, err := For(def)
-		if err != nil {
-			return nil, err
-		}
-		pres, err := inst.Present(def)
-		if err != nil {
-			return nil, err
-		}
-		if present[def.Name] == nil {
-			present[def.Name] = map[string]bool{}
-		}
-		for _, t := range pres.Tools {
-			present[def.Name][t] = true
-		}
+	_, ordered, err := ownedConfigs(o.All)
+	if err != nil {
+		return nil, err
 	}
-
-	var rows []StatusRow
-	for _, def := range o.All {
+	for _, def := range ordered {
 		inst, err := For(def)
 		if err != nil {
 			return nil, err
 		}
-		path, _ := EventPath(def)
+		snap, err := inst.Present(def)
+		if err != nil {
+			return nil, err
+		}
+		presentTools := map[string]bool{}
+		for _, t := range snap.Tools {
+			presentTools[t] = true
+		}
 		rowTools := map[string]bool{}
-		for t := range present[def.Name] {
+		for t := range presentTools {
 			rowTools[t] = true
 		}
 		if o.Installed(def) {
@@ -320,22 +417,26 @@ func Status(o StatusOptions) ([]StatusRow, error) {
 		}
 		sort.Strings(names)
 		for _, tool := range names {
-			row := StatusRow{CLI: def.Name, Tool: tool, Path: path, Present: present[def.Name][tool]}
-			argv, recorded := records[tool]
-			if recorded {
+			row := StatusRow{CLI: def.Name, Tool: tool, Path: snap.Path, Present: presentTools[tool]}
+			argv, hasRecord := records[tool]
+			if hasRecord {
 				runnable := isRunnable(argv)
 				row.Runnable = &runnable
 			}
 			switch {
+			case snap.Problem != "":
+				// Unreadable or malformed: report the problem and count it as
+				// stale for the exit code.
+				row.Present = true
+				row.Detail = snap.Problem
 			case !row.Present:
 				row.Detail = "no entries present"
-			case !recorded:
+			case !hasRecord:
 				row.Detail = "no events.d record — re-run install or rm"
 			default:
-				current, err := inst.Current(def, tool, argv)
-				row.Current = err == nil && current
-				if err != nil {
-					row.Detail = err.Error()
+				row.Current = inst.CurrentFrom(snap, def, tool, argv)
+				if !row.Current {
+					row.Detail = "entries differ from what install would write from the record"
 				}
 			}
 			rows = append(rows, row)

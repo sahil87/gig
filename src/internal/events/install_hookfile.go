@@ -96,24 +96,34 @@ func (hookFile) Install(def *clis.Definition, tool string, argv []string, dryRun
 		return InstallResult{Path: path}, err
 	}
 	desired := BuildEntries(def, tool, argv)
-	body, exists, err := readConfig(path)
+	var res InstallResult
+	err = withConfigLock(path, func() error {
+		body, exists, err := readConfig(path)
+		if err != nil {
+			return err
+		}
+		if exists && !hookFileOwned(body, tool) {
+			return fmt.Errorf("%s exists and is not owned by gig events --by %s; refusing to overwrite it", path, tool)
+		}
+		newBody := hookFileBody(desired)
+		if exists && newBody == body {
+			res = InstallResult{Path: path, Action: ActionUnchanged, Entries: desired}
+			return nil
+		}
+		if dryRun {
+			res = InstallResult{Path: path, Action: ActionWouldWrite, Entries: desired}
+			return nil
+		}
+		if err := writeConfigFile(path, []byte(newBody), 0o600); err != nil {
+			return err
+		}
+		res = InstallResult{Path: path, Action: ActionWritten, Entries: desired}
+		return nil
+	})
 	if err != nil {
 		return InstallResult{Path: path}, err
 	}
-	if exists && !hookFileOwned(body, tool) {
-		return InstallResult{Path: path}, fmt.Errorf("%s exists and is not owned by gig events --by %s; refusing to overwrite it", path, tool)
-	}
-	newBody := hookFileBody(desired)
-	if exists && newBody == body {
-		return InstallResult{Path: path, Action: ActionUnchanged, Entries: desired}, nil
-	}
-	if dryRun {
-		return InstallResult{Path: path, Action: ActionWouldWrite, Entries: desired}, nil
-	}
-	if err := writeConfigFile(path, []byte(newBody), 0o600); err != nil {
-		return InstallResult{Path: path}, err
-	}
-	return InstallResult{Path: path, Action: ActionWritten, Entries: desired}, nil
+	return res, nil
 }
 
 func (hookFile) Remove(def *clis.Definition, tool string, dryRun bool) (RemoveResult, error) {
@@ -121,43 +131,52 @@ func (hookFile) Remove(def *clis.Definition, tool string, dryRun bool) (RemoveRe
 	if err != nil {
 		return RemoveResult{Path: path}, err
 	}
-	body, exists, err := readConfig(path)
+	var res RemoveResult
+	err = withConfigLock(path, func() error {
+		body, exists, err := readConfig(path)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			res = RemoveResult{Path: path, Action: ActionAbsent}
+			return nil
+		}
+		if !hookFileOwned(body, tool) {
+			return fmt.Errorf("%s carries no gig events --by %s mark; leaving it untouched", path, tool)
+		}
+		removed := hookFileCount(body)
+		if dryRun {
+			res = RemoveResult{Path: path, Action: ActionWouldRm, Removed: removed}
+			return nil
+		}
+		if err := removeRegularFile(path); err != nil {
+			return err
+		}
+		res = RemoveResult{Path: path, Action: ActionRemoved, Removed: removed}
+		return nil
+	})
 	if err != nil {
 		return RemoveResult{Path: path}, err
 	}
-	if !exists {
-		return RemoveResult{Path: path, Action: ActionAbsent}, nil
-	}
-	if !hookFileOwned(body, tool) {
-		return RemoveResult{Path: path}, fmt.Errorf("%s carries no gig events --by %s mark; leaving it untouched", path, tool)
-	}
-	removed := hookFileCount(body)
-	if dryRun {
-		return RemoveResult{Path: path, Action: ActionWouldRm, Removed: removed}, nil
-	}
-	if err := os.Remove(path); err != nil {
-		return RemoveResult{Path: path}, err
-	}
-	pruneParent(path)
-	return RemoveResult{Path: path, Action: ActionRemoved, Removed: removed}, nil
+	return res, nil
 }
 
-func (hookFile) Present(def *clis.Definition) (Present, error) {
+func (hookFile) Present(def *clis.Definition) (Snapshot, error) {
 	dir, err := EventPath(def)
 	if err != nil {
-		return Present{}, err
+		return Snapshot{}, err
 	}
-	pres := Present{Path: dir, Found: false, Tools: []string{}}
+	snap := Snapshot{Path: dir, Found: false, Entries: map[string][]Entry{}, Bodies: map[string]string{}}
 	info, err := os.Stat(dir)
 	if err != nil || !info.IsDir() {
-		return pres, nil
+		return snap, nil
 	}
-	pres.Found = true
+	snap.Found = true
 	tools := map[string]bool{}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		pres.Problem = err.Error()
-		return pres, nil
+		snap.Problem = err.Error()
+		return snap, nil
 	}
 	for _, f := range entries {
 		name := f.Name()
@@ -165,31 +184,55 @@ func (hookFile) Present(def *clis.Definition) (Present, error) {
 			continue
 		}
 		tool := strings.TrimSuffix(strings.TrimPrefix(name, "gig-"), ".json")
-		body, _, err := readConfig(filepath.Join(dir, name))
+		body, exists, err := readConfig(filepath.Join(dir, name))
 		if err != nil {
+			snap.Problem = fmt.Sprintf("%s: %v", filepath.Join(dir, name), err)
 			continue
 		}
-		if hookFileOwned(body, tool) {
-			tools[tool] = true
+		if !exists || !hookFileOwned(body, tool) {
+			continue
 		}
+		tools[tool] = true
+		snap.Entries[tool] = hookFileEntries(body, tool)
+		snap.Bodies[tool] = body
 	}
-	pres.Tools = sortedKeys(tools)
-	return pres, nil
+	snap.Tools = sortedKeys(tools)
+	return snap, nil
 }
 
-func (hookFile) Current(def *clis.Definition, tool string, argv []string) (bool, error) {
-	path, err := hookFilePath(def, tool)
+// hookFileEntries lists the flat entries a tool's whole file holds, for status.
+func hookFileEntries(body, tool string) []Entry {
+	var out []Entry
+	root, err := parseEmptyObject(body)
 	if err != nil {
-		return false, err
+		return out
 	}
-	body, exists, err := readConfig(path)
-	if err != nil {
-		return false, err
+	hooks := root.get("hooks")
+	if hooks == nil || hooks.kind != jObject {
+		return out
 	}
-	if !exists || !hookFileOwned(body, tool) {
-		return false, nil
+	for _, ev := range hooks.members {
+		if ev.val.kind != jArray {
+			continue
+		}
+		for _, h := range ev.val.elems {
+			out = append(out, Entry{
+				Event:   ev.key,
+				Matcher: scalarString(h.get("matcher")),
+				Command: scalarString(h.get("command")),
+				Type:    handlerType(h.get("type")),
+			})
+		}
 	}
-	return body == hookFileBody(BuildEntries(def, tool, argv)), nil
+	return out
+}
+
+func (hookFile) CurrentFrom(snap Snapshot, def *clis.Definition, tool string, argv []string) bool {
+	body, owned := snap.Bodies[tool]
+	if !owned {
+		return false
+	}
+	return body == hookFileBody(BuildEntries(def, tool, argv))
 }
 
 func init() { registerInstaller(clis.InstallerHookFile, func() installer { return hookFile{} }) }

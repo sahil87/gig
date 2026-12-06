@@ -12,36 +12,57 @@ import (
 	"strings"
 
 	"github.com/sahil87/gig/internal/clis"
+	"github.com/sahil87/gig/internal/roles"
 )
 
 // Entry is one installed hook: the moment it reports, the CLI's native event
-// and matcher, and the exact command gig writes.
+// and matcher, and the exact command gig writes. Type and Timeout are carried
+// only on the entries status compares (they never appear in command output).
 type Entry struct {
 	Moment  string `json:"moment,omitempty"`
 	Event   string `json:"event"`
 	Matcher string `json:"matcher,omitempty"`
 	Command string `json:"command"`
+	Type    string `json:"-"`
+	Timeout string `json:"-"`
 }
 
-// The mark that makes an installed command gig's: the $0 argument after the
-// sh -c body, `gig-events:<tool>`. The whole command must match this shape;
-// a command that merely contains the mark elsewhere is not gig's.
-var markRE = regexp.MustCompile(`^/bin/sh -c '.*' gig-events:([A-Za-z0-9_-]+)$`)
+// shPrefix is the interpreter line every installed entry starts with.
+const shPrefix = "/bin/sh -c "
 
-// toolNameRE is the grammar a --by value must satisfy (a role name).
-var toolNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
-
-// ValidTool reports whether name is a usable --by value.
-func ValidTool(name string) bool { return toolNameRE.MatchString(name) }
+// ValidTool reports whether name is a usable --by value (a role name).
+func ValidTool(name string) bool { return roles.ValidName(name) }
 
 // MarkedTool returns the tool whose mark owns command, or "" when the command
-// is not a gig-installed entry at all.
+// is not a gig-installed entry at all. Ownership requires the exact shape gig
+// writes: `/bin/sh -c `, one single-quoted body word (in the shQuote encoding),
+// then the mark as the single argument after it — nothing in between.
 func MarkedTool(command string) string {
-	m := markRE.FindStringSubmatch(command)
-	if m == nil {
+	rest, ok := strings.CutPrefix(command, shPrefix)
+	if !ok || !strings.HasPrefix(rest, "'") {
 		return ""
 	}
-	return m[1]
+	i := 0
+	for {
+		// Inside a single-quoted segment: scan to the closing quote.
+		j := strings.IndexByte(rest[i+1:], '\'')
+		if j < 0 {
+			return ""
+		}
+		close := i + 1 + j
+		// shQuote escapes an embedded quote as '\'' (close, \', reopen). A
+		// closing quote followed by that idiom continues the word; otherwise
+		// the word ends here.
+		if close+3 < len(rest) && rest[close+1] == '\\' && rest[close+2] == '\'' && rest[close+3] == '\'' {
+			i = close + 3
+			continue
+		}
+		mark, ok := strings.CutPrefix(rest[close+1:], " gig-events:")
+		if !ok || mark == "" {
+			return ""
+		}
+		return mark
+	}
 }
 
 // placeholderRE matches one {…} token in an argv element.
@@ -117,9 +138,11 @@ func shQuote(s string) string {
 }
 
 // BuildCommand renders the installed command for one moment's argv, with the
-// tool's mark as $0. The runner discards stdout and stderr and always exits 0;
-// a definition with a reply (agy) prints it instead of `exit 0` so the CLI's
-// hook contract sees a no-decision result.
+// tool's mark as $0. The argv runs in a subshell so no argv — not even the
+// shell's own `exit` builtin — can bypass the success tail: the subshell
+// discards stdout and stderr and always exits 0. A definition with a reply
+// (agy) prints it instead of `exit 0` so the CLI's hook contract sees a
+// no-decision result.
 func BuildCommand(argv []string, tool, reply string) string {
 	quoted := make([]string, len(argv))
 	for i, a := range argv {
@@ -129,8 +152,8 @@ func BuildCommand(argv []string, tool, reply string) string {
 	if reply != "" {
 		tail = `printf "%s\n" ` + shQuote(reply)
 	}
-	body := strings.Join(quoted, " ") + " >/dev/null 2>&1; " + tail
-	return "/bin/sh -c " + shQuote(body) + " gig-events:" + tool
+	body := "( " + strings.Join(quoted, " ") + " ) >/dev/null 2>&1; " + tail
+	return shPrefix + shQuote(body) + " gig-events:" + tool
 }
 
 // BuildEntries renders every desired entry for def from the caller's argv, in

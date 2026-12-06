@@ -28,7 +28,7 @@ func checkRawEvents(e *rawEvents) error {
 	if e == nil {
 		return nil
 	}
-	if e.Installer == nil && e.Path == "" && e.Moments == nil && e.Payload == nil && e.Reply == "" && e.Note == "" {
+	if e.Installer == nil && e.Path == "" && e.Moments == nil && e.Payload == nil && e.Reply == nil && e.Note == nil {
 		return errors.New("events must set at least one key")
 	}
 	if e.Installer != nil {
@@ -88,25 +88,10 @@ func checkEvents(e *Events) error {
 	return checkMoments(e.Moments)
 }
 
-// events converts the raw events into the merged definition's Events; every
-// present sub-key is carried over so flatten's overlay can merge per key.
-func (e *rawEvents) events() *Events {
-	if e == nil {
-		return nil
-	}
-	out := &Events{Installer: e.Installer, Path: e.Path, Moments: map[string][]EventHook{}, Reply: e.Reply, Note: e.Note}
-	for moment, hooks := range e.Moments {
-		out.Moments[moment] = hooks
-	}
-	if e.Payload != nil {
-		out.Payload = &EventPayload{ChatField: e.Payload.ChatField, MidTurnSources: e.Payload.MidTurnSources, IdleField: e.Payload.IdleField}
-	}
-	return out
-}
-
-// overlayEvents merges one definition's events over what its parents set:
-// wholesale keys are child-wins when present, moments merge per moment, payload
-// merges per field.
+// overlayEvents merges one definition's events over what its parents set.
+// Present keys are child-wins — including an explicitly empty reply, note or
+// payload field, which clears the parent's value — moments merge per moment,
+// and payload merges per field.
 func overlayEvents(d *Definition, e *rawEvents) {
 	if e == nil {
 		return
@@ -120,11 +105,11 @@ func overlayEvents(d *Definition, e *rawEvents) {
 	if e.Path != "" {
 		d.Events.Path = e.Path
 	}
-	if e.Reply != "" {
-		d.Events.Reply = e.Reply
+	if e.Reply != nil {
+		d.Events.Reply = *e.Reply
 	}
-	if e.Note != "" {
-		d.Events.Note = e.Note
+	if e.Note != nil {
+		d.Events.Note = *e.Note
 	}
 	for moment, hooks := range e.Moments {
 		d.Events.Moments[moment] = hooks
@@ -133,14 +118,14 @@ func overlayEvents(d *Definition, e *rawEvents) {
 		if d.Events.Payload == nil {
 			d.Events.Payload = &EventPayload{}
 		}
-		if e.Payload.ChatField != "" {
-			d.Events.Payload.ChatField = e.Payload.ChatField
+		if e.Payload.ChatField != nil {
+			d.Events.Payload.ChatField = *e.Payload.ChatField
 		}
 		if e.Payload.MidTurnSources != nil {
 			d.Events.Payload.MidTurnSources = e.Payload.MidTurnSources
 		}
-		if e.Payload.IdleField != "" {
-			d.Events.Payload.IdleField = e.Payload.IdleField
+		if e.Payload.IdleField != nil {
+			d.Events.Payload.IdleField = *e.Payload.IdleField
 		}
 	}
 }

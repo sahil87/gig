@@ -88,33 +88,40 @@ func openCodePluginBody(def *clis.Definition, tool string, argv []string) string
 	return b.String()
 }
 
-// openCodeRuntime is the fixed plugin body. It targets OpenCode 2.4.4's plugin
-// API: `export default { id, setup(ctx) }`, `ctx.event.subscribe({types}, fn)`,
-// and the event envelope `{ id, created, type, data }`. It uses
+// openCodeRuntime is the fixed plugin body, written against OpenCode 2.4.4's
+// plugin API as read from the installed SDK embedded in the binary:
+// `ctx.event.subscribe({types})` returns an async iterable (the plugin context
+// factory wraps the event stream in `Plugin.Event.makeStreams`, whose value
+// implements Symbol.asyncIterator), so the plugin iterates it with for await;
+// `ctx.session.get` takes `{sessionID}` (the internal client calls
+// `client.session.get({sessionID})` and the route is /api/session/:sessionID);
+// the event envelope carries `type` and `data.sessionID`. The plugin uses
 // node:child_process (Bun- and node-compatible) so the same file runs under
 // plain node, which is how the test drives it.
 const openCodeRuntime = `const rootCache = new Map();
 
+async function sessionInfo(ctx, sessionID) {
+  try {
+    const sess = ctx && ctx.session;
+    if (!sess || typeof sess.get !== "function") return null;
+    const res = await sess.get({ sessionID });
+    return (res && (res.data || res)) || null;
+  } catch {
+    return null; // unresolvable session: fail closed (never act on a maybe-child)
+  }
+}
+
 async function isRoot(ctx, event, id) {
   if (!id) return false;
   if (event && event.type === "session.created") {
-    const info = (event.data) || (event.properties) || {};
-    const root = !info.parentID;
+    const p = (event.data) || (event.properties) || {};
+    const root = !p.parentID;
     rootCache.set(id, root);
     return root;
   }
   if (rootCache.has(id)) return rootCache.get(id);
-  let root = false;
-  try {
-    const sess = ctx && ctx.session;
-    if (sess && typeof sess.get === "function") {
-      const res = await sess.get({ id });
-      const info = (res && (res.data || res)) || {};
-      root = !info.parentID;
-    }
-  } catch {
-    root = false;
-  }
+  const info = await sessionInfo(ctx, id);
+  const root = !!(info && !info.parentID);
   rootCache.set(id, root);
   return root;
 }
@@ -133,28 +140,37 @@ async function report(moment, id) {
   }
 }
 
+async function handle(ctx, event) {
+  const defs = EVENTS[event && event.type];
+  if (!defs) return;
+  const p = (event.data) || (event.properties) || {};
+  const id = p.sessionID || (p.info && p.info.id) || "";
+  const status = (p.status && p.status.type) || "";
+  for (const d of defs) {
+    if (d.matcher && status !== d.matcher) continue;
+    if (!(await isRoot(ctx, event, id))) continue;
+    await report(d.moment, id);
+  }
+}
+
 export default {
   id: "gig-PLUGIN_ID",
   async setup(ctx) {
     try {
       if (!ctx || !ctx.event || typeof ctx.event.subscribe !== "function") return;
-      const types = Object.keys(EVENTS);
-      ctx.event.subscribe({ types }, async (event) => {
+      const stream = ctx.event.subscribe({ types: Object.keys(EVENTS) });
+      if (!stream || typeof stream[Symbol.asyncIterator] !== "function") return;
+      // Iterate without holding setup open: its return value is a disposer,
+      // not a completion signal. Every error is swallowed.
+      (async () => {
         try {
-          const defs = EVENTS[event && event.type];
-          if (!defs) return;
-          const p = (event.data) || (event.properties) || {};
-          const id = p.sessionID || (p.info && p.info.id) || "";
-          const status = (p.status && p.status.type) || "";
-          for (const d of defs) {
-            if (d.matcher && status !== d.matcher) continue;
-            if (!(await isRoot(ctx, event, id))) continue;
-            await report(d.moment, id);
+          for await (const event of stream) {
+            await handle(ctx, event);
           }
         } catch {
           // never fail the agent
         }
-      });
+      })();
     } catch {
       // never fail the agent
     }
@@ -174,24 +190,34 @@ func (openCodePlugin) Install(def *clis.Definition, tool string, argv []string, 
 		return InstallResult{Path: path}, err
 	}
 	desired := BuildEntries(def, tool, argv)
-	body, exists, err := readConfig(path)
+	var res InstallResult
+	err = withConfigLock(path, func() error {
+		body, exists, err := readConfig(path)
+		if err != nil {
+			return err
+		}
+		if exists && !openCodeOwned(body, tool) {
+			return fmt.Errorf("%s exists and is not owned by gig events --by %s; refusing to overwrite it", path, tool)
+		}
+		newBody := openCodePluginBody(def, tool, argv)
+		if exists && newBody == body {
+			res = InstallResult{Path: path, Action: ActionUnchanged, Entries: desired}
+			return nil
+		}
+		if dryRun {
+			res = InstallResult{Path: path, Action: ActionWouldWrite, Entries: desired}
+			return nil
+		}
+		if err := writeConfigFile(path, []byte(newBody), 0o644); err != nil {
+			return err
+		}
+		res = InstallResult{Path: path, Action: ActionWritten, Entries: desired}
+		return nil
+	})
 	if err != nil {
 		return InstallResult{Path: path}, err
 	}
-	if exists && !openCodeOwned(body, tool) {
-		return InstallResult{Path: path}, fmt.Errorf("%s exists and is not owned by gig events --by %s; refusing to overwrite it", path, tool)
-	}
-	newBody := openCodePluginBody(def, tool, argv)
-	if exists && newBody == body {
-		return InstallResult{Path: path, Action: ActionUnchanged, Entries: desired}, nil
-	}
-	if dryRun {
-		return InstallResult{Path: path, Action: ActionWouldWrite, Entries: desired}, nil
-	}
-	if err := writeConfigFile(path, []byte(newBody), 0o644); err != nil {
-		return InstallResult{Path: path}, err
-	}
-	return InstallResult{Path: path, Action: ActionWritten, Entries: desired}, nil
+	return res, nil
 }
 
 func (openCodePlugin) Remove(def *clis.Definition, tool string, dryRun bool) (RemoveResult, error) {
@@ -199,43 +225,52 @@ func (openCodePlugin) Remove(def *clis.Definition, tool string, dryRun bool) (Re
 	if err != nil {
 		return RemoveResult{Path: path}, err
 	}
-	body, exists, err := readConfig(path)
+	var res RemoveResult
+	err = withConfigLock(path, func() error {
+		body, exists, err := readConfig(path)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			res = RemoveResult{Path: path, Action: ActionAbsent}
+			return nil
+		}
+		if !openCodeOwned(body, tool) {
+			return fmt.Errorf("%s carries no gig events --by %s mark; leaving it untouched", path, tool)
+		}
+		removed := len(BuildEntries(def, tool, nil))
+		if dryRun {
+			res = RemoveResult{Path: path, Action: ActionWouldRm, Removed: removed}
+			return nil
+		}
+		if err := removeRegularFile(path); err != nil {
+			return err
+		}
+		res = RemoveResult{Path: path, Action: ActionRemoved, Removed: removed}
+		return nil
+	})
 	if err != nil {
 		return RemoveResult{Path: path}, err
 	}
-	if !exists {
-		return RemoveResult{Path: path, Action: ActionAbsent}, nil
-	}
-	if !openCodeOwned(body, tool) {
-		return RemoveResult{Path: path}, fmt.Errorf("%s carries no gig events --by %s mark; leaving it untouched", path, tool)
-	}
-	removed := len(BuildEntries(def, tool, nil))
-	if dryRun {
-		return RemoveResult{Path: path, Action: ActionWouldRm, Removed: removed}, nil
-	}
-	if err := os.Remove(path); err != nil {
-		return RemoveResult{Path: path}, err
-	}
-	pruneParent(path)
-	return RemoveResult{Path: path, Action: ActionRemoved, Removed: removed}, nil
+	return res, nil
 }
 
-func (openCodePlugin) Present(def *clis.Definition) (Present, error) {
+func (openCodePlugin) Present(def *clis.Definition) (Snapshot, error) {
 	dir, err := EventPath(def)
 	if err != nil {
-		return Present{}, err
+		return Snapshot{}, err
 	}
-	pres := Present{Path: dir, Found: false, Tools: []string{}}
+	snap := Snapshot{Path: dir, Found: false, Entries: map[string][]Entry{}, Bodies: map[string]string{}}
 	info, err := os.Stat(dir)
 	if err != nil || !info.IsDir() {
-		return pres, nil
+		return snap, nil
 	}
-	pres.Found = true
+	snap.Found = true
 	tools := map[string]bool{}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		pres.Problem = err.Error()
-		return pres, nil
+		snap.Problem = err.Error()
+		return snap, nil
 	}
 	for _, f := range entries {
 		name := f.Name()
@@ -243,31 +278,27 @@ func (openCodePlugin) Present(def *clis.Definition) (Present, error) {
 			continue
 		}
 		tool := strings.TrimSuffix(strings.TrimPrefix(name, "gig-"), ".js")
-		body, _, err := readConfig(filepath.Join(dir, name))
+		body, exists, err := readConfig(filepath.Join(dir, name))
 		if err != nil {
+			snap.Problem = fmt.Sprintf("%s: %v", filepath.Join(dir, name), err)
 			continue
 		}
-		if openCodeOwned(body, tool) {
-			tools[tool] = true
+		if !exists || !openCodeOwned(body, tool) {
+			continue
 		}
+		tools[tool] = true
+		snap.Bodies[tool] = body
 	}
-	pres.Tools = sortedKeys(tools)
-	return pres, nil
+	snap.Tools = sortedKeys(tools)
+	return snap, nil
 }
 
-func (openCodePlugin) Current(def *clis.Definition, tool string, argv []string) (bool, error) {
-	path, err := openCodePath(def, tool)
-	if err != nil {
-		return false, err
+func (openCodePlugin) CurrentFrom(snap Snapshot, def *clis.Definition, tool string, argv []string) bool {
+	body, owned := snap.Bodies[tool]
+	if !owned {
+		return false
 	}
-	body, exists, err := readConfig(path)
-	if err != nil {
-		return false, err
-	}
-	if !exists || !openCodeOwned(body, tool) {
-		return false, nil
-	}
-	return body == openCodePluginBody(def, tool, argv), nil
+	return body == openCodePluginBody(def, tool, argv)
 }
 
 func init() { registerInstaller(clis.InstallerOpenCodePlugin, func() installer { return openCodePlugin{} }) }

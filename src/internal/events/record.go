@@ -7,12 +7,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/sahil87/gig/internal/config"
+	"github.com/sahil87/gig/internal/hooks"
 )
 
 const (
@@ -27,7 +27,9 @@ func RecordPath(root, tool string) string {
 }
 
 // ReadRecords reads every events.d record, mapping tool to its argv. Reading is
-// fail-open: a missing directory is empty and a malformed file is skipped.
+// fail-open: a missing directory is empty, and an unreadable or malformed file
+// (including a non-regular one, which is refused without blocking) is skipped
+// with a warning.
 func ReadRecords(root string) (map[string][]string, []string) {
 	out := map[string][]string{}
 	dir := filepath.Join(root, recordDirName)
@@ -53,12 +55,17 @@ func ReadRecords(root string) (map[string][]string, []string) {
 }
 
 func readRecord(path string) ([]string, error) {
-	data, err := os.ReadFile(path)
+	// A FIFO or oversized file at a record's name is refused without blocking,
+	// the same way a config file is.
+	body, exists, err := readConfig(path)
 	if err != nil {
 		return nil, err
 	}
+	if !exists || strings.TrimSpace(body) == "" {
+		return nil, fmt.Errorf("no %q list", recordKeyArgv)
+	}
 	var doc yaml.Node
-	if err := yaml.NewDecoder(bytes.NewReader(data)).Decode(&doc); err != nil {
+	if err := yaml.NewDecoder(bytes.NewReader([]byte(body))).Decode(&doc); err != nil {
 		if errors.Is(err, io.EOF) {
 			return nil, fmt.Errorf("no %q list", recordKeyArgv)
 		}
@@ -73,21 +80,7 @@ func readRecord(path string) ([]string, error) {
 		if pairs[i].Value != recordKeyArgv {
 			continue
 		}
-		node := pairs[i+1]
-		if node.Kind != yaml.SequenceNode || len(node.Content) == 0 {
-			return nil, fmt.Errorf("%q must be a non-empty list of strings", recordKeyArgv)
-		}
-		argv := make([]string, len(node.Content))
-		for j, n := range node.Content {
-			if n.Kind != yaml.ScalarNode || n.Tag != "!!str" {
-				return nil, fmt.Errorf("%q must be a list of strings", recordKeyArgv)
-			}
-			argv[j] = n.Value
-		}
-		if argv[0] == "" {
-			return nil, fmt.Errorf("the first element of %q must not be empty", recordKeyArgv)
-		}
-		return argv, nil
+		return hooks.ArgvList(pairs[i+1])
 	}
 	return nil, fmt.Errorf("no %q list", recordKeyArgv)
 }
@@ -115,15 +108,4 @@ func RemoveRecord(root, tool string) (bool, error) {
 		return false, nil
 	}
 	return err == nil, err
-}
-
-// RecordedTools lists the tools with a record, sorted.
-func RecordedTools(root string) []string {
-	records, _ := ReadRecords(root)
-	out := make([]string, 0, len(records))
-	for tool := range records {
-		out = append(out, tool)
-	}
-	sort.Strings(out)
-	return out
 }

@@ -39,21 +39,23 @@ type raw struct {
 }
 
 // rawEvents keeps every events sub-key apart so `extends` can merge per key.
+// Reply, note and the string payload fields are pointers so a child can clear
+// a parent's value by writing an empty one.
 type rawEvents struct {
 	Installer *EventInstaller        `yaml:"installer"`
 	Path      string                 `yaml:"path"`
 	Moments   map[string][]EventHook `yaml:"moments"`
 	Payload   *rawEventPayload       `yaml:"payload"`
-	Reply     string                 `yaml:"reply"`
-	Note      string                 `yaml:"note"`
+	Reply     *string                `yaml:"reply"`
+	Note      *string                `yaml:"note"`
 }
 
 // rawEventPayload keeps every payload field apart so `extends` can merge per
 // field.
 type rawEventPayload struct {
-	ChatField      string   `yaml:"chat_field"`
+	ChatField      *string  `yaml:"chat_field"`
 	MidTurnSources []string `yaml:"mid_turn_sources"`
-	IdleField      string   `yaml:"idle_field"`
+	IdleField      *string  `yaml:"idle_field"`
 }
 
 // rawChat keeps every chat sub-key apart so `extends` can merge per key.
