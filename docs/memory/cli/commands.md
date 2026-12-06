@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "gig commands for role lookup, the terminal roster and menu, agent launches, CLI definitions and skill directories, chat location and listing, lifecycle-event hooks, doctor checks including version and events probes, model discovery and cached reads, presets, hooks, roles and shorthand aliases. Covers built-in preset selection, preset documents and previews, completion, suggestions, output, exit codes and help."
+description: "gig commands for role lookup, the terminal roster and menu, agent launches and their telemetry, CLI definitions and skill directories, chat location and listing, lifecycle-event hooks, doctor checks including version and events probes, model discovery and cached reads, presets, hooks, roles and shorthand aliases. Covers built-in preset selection, preset documents and previews, completion, suggestions, output, exit codes and help."
 ---
 # CLI Commands
 
@@ -124,11 +124,13 @@ A prompt argument is delivered as given, including trailing newlines, with no ne
 
 In `stdin` mode gig writes a prompt argument through an in-memory pipe. The writer closes after delivery or when the agent exits, whichever comes first. gig returns the agent's exit status promptly even if another process still holds the read end open and the prompt is only partly read.
 
-While the child runs, gig forwards `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` to it and exits when the child does. gig exits with the child's exit code, or `128 + N` when signal `N` killed it (the convention is `proc.ExitStatus` in `src/internal/proc`, shared with the hook runner). The agent's own non-zero exit produces no `gig:` line or error envelope, even with `--json`.
+While the child runs, gig forwards `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` to it. After the bounded telemetry wait, gig exits with the child's exit code, or `128 + N` when signal `N` killed it (the convention is `proc.ExitStatus` in `src/internal/proc`, shared with the hook runner). The agent's own non-zero exit produces no `gig:` line or error envelope, even with `--json`.
 
 Without a prompt argument, `run` prints `reading the prompt from stdin; end with Ctrl-D` followed by a newline on stderr when stdin passes the terminal check. It prints this bare line in all three prompt modes after the pre-launch checks pass and before reading stdin or starting the agent. The hint is independent of `--json`. The standard-library check in `src/internal/launch` accepts an `*os.File` with `os.ModeCharDevice` and excludes the null device with `os.SameFile` against `os.DevNull`. Pipes, regular files, other readers, and stat failures produce no hint.
 
 Pre-launch checks in `launch.Prepare` run before the hint, stdin reads or prompt delivery. In order, they report a missing `run` command for `run` (`CLI "<cli>" cannot run headless (its definition has no run command)`), an unset `env` reference, or `argv[0]` missing from `PATH` (`CLI "<cli>" runs "<bin>", which is not on PATH; install it, or point ~/.config/gig/clis/<cli>.yaml at it`). These failures are exit 1 with a message on stderr.
+
+Both commands invoke the toolkit's usage sender after role resolution and successful launch preparation. `start` waits up to 300 ms before replacing gig. `run` starts the sender before attempting to start the child and waits up to 300 ms after the run returns. The sender controls whether a ping is due. See [Usage Telemetry](/cli/telemetry.md).
 
 With `--json` before `--`, a gig failure before the agent starts (usage error, unknown preset or CLI, no headless form, binary not on `PATH`, unset env reference, no `$HOME`) prints the schema-1 error envelope on stdout as well as `gig: <message>` on stderr. A successful launch prints nothing from gig on stdout, `--json` or not. The definition side (`prompt`, `env`) is in [agent-cli-definitions](/resolution/agent-cli-definitions.md).
 
