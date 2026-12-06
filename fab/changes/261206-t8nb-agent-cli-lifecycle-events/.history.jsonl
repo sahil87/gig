@@ -114,3 +114,17 @@
 {"action":"end","cli":"claude","duration_s":652,"effort":"high","event":"dispatch","kind":"fresh","model":"auto[1m]","run":"709180ca","rung":"pane","stage":"apply","state":"done","ts":"2026-12-06T12:56:34Z"}
 {"action":"exit","driver":"fab-continue","duration_s":852,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-06T12:58:07Z"}
 {"action":"re-entry","driver":"fab-continue","event":"stage-transition","stage":"review","ts":"2026-12-06T12:58:07Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-astra","run":"ef4ce66f","rung":"pane","stage":"review","ts":"2026-12-06T12:58:44Z"}
+{"action":"end","cli":"codex","duration_s":183,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-astra","run":"ef4ce66f","rung":"pane","stage":"review","state":"done","ts":"2026-12-06T13:01:47Z"}
+{"action":"exit","duration_s":235,"event":"stage-transition","stage":"review","state":"failed","ts":"2026-12-06T13:02:02Z"}
+{"event":"review","result":"failed","ts":"2026-12-06T13:02:02Z"}
+{"action":"re-entry","driver":"fab-continue","event":"stage-transition","stage":"apply","ts":"2026-12-06T13:02:02Z"}
+{"action":"start","cli":"claude","effort":"high","event":"dispatch","kind":"fresh","model":"auto[1m]","run":"65154710","rung":"pane","stage":"apply","ts":"2026-12-06T13:03:41Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-06T13:03:59Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-06T13:12:35Z"}
+{"action":"done","event":"task","task":"T012","ts":"2026-12-06T13:12:35Z"}
+{"action":"done","event":"task","task":"T014","ts":"2026-12-06T13:12:35Z"}
+{"action":"done","event":"task","task":"T016","ts":"2026-12-06T13:12:35Z"}
+{"action":"end","cli":"claude","duration_s":554,"effort":"high","event":"dispatch","kind":"fresh","model":"auto[1m]","run":"65154710","rung":"pane","stage":"apply","state":"done","ts":"2026-12-06T13:12:55Z"}
+{"action":"exit","driver":"fab-continue","duration_s":762,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-06T13:14:44Z"}
+{"action":"re-entry","driver":"fab-continue","event":"stage-transition","stage":"review","ts":"2026-12-06T13:14:44Z"}
