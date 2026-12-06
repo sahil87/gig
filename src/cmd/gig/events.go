@@ -218,7 +218,7 @@ no events, 2 usage error.`,
 			}
 			printWarnings(cmd, defs.Warnings)
 			targets, skipped := resolveTargets(defs, clisIn, true)
-			outcome := events.Install(events.InstallOptions{Root: root, By: by, Argv: argv, All: defs.List(), CLIs: targets, DryRun: dryRun, Explicit: len(clisIn) > 0})
+			outcome := events.Install(events.InstallOptions{Root: root, By: by, Argv: argv, All: defs.List(), CLIs: targets, DryRun: dryRun})
 			actions := append(outcome.CLIs, skipped...)
 			if asJSON {
 				result := installEnvelope{By: by, Argv: argv, DryRun: dryRun, Record: outcome.Record, RecordErr: outcome.RecordErr, CLIs: actions}

@@ -278,17 +278,14 @@ func ListRows(all []*clis.Definition, list []*clis.Definition, installed func(*c
 }
 
 // InstallOptions is one `gig events install` run. All is every definition with
-// events (for shared-path detection); CLIs are the resolved targets; Explicit
-// records that the targets came from --cli, in which case a wholly refused
-// request must not touch the registration.
+// events (for shared-path detection); CLIs are the resolved targets.
 type InstallOptions struct {
-	Root     string
-	By       string
-	Argv     []string
-	All      []*clis.Definition
-	CLIs     []*clis.Definition
-	DryRun   bool
-	Explicit bool
+	Root   string
+	By     string
+	Argv   []string
+	All    []*clis.Definition
+	CLIs   []*clis.Definition
+	DryRun bool
 }
 
 // InstallOutcome is what an install run reports. RecordErr names a failure to
@@ -301,10 +298,9 @@ type InstallOutcome struct {
 }
 
 // Install writes tool's entries into every target CLI and records argv. The
-// record is written when at least one target ended written or unchanged, or
-// when there was no target at all (a tool can register before any CLI is
-// installed, and status then reports the CLIs it is missing from). Refusals and
-// skips never count, so a failed run cannot replace a working registration.
+// record is written only when at least one target ended written or unchanged;
+// refusals and skips never count, so a run that changed nothing cannot replace a
+// working registration.
 func Install(o InstallOptions) InstallOutcome {
 	out := InstallOutcome{Record: RecordPath(o.Root, o.By)}
 	conflicts, err := configConflicts(o.All)
@@ -335,11 +331,7 @@ func Install(o InstallOptions) InstallOutcome {
 		}
 		out.CLIs = append(out.CLIs, action)
 	}
-	// An explicit request names its targets, so an empty target list is a
-	// refusal; a non-explicit run with no installed CLI still registers the
-	// tool's argv for status to report against.
-	writeRecord := processed > 0 || (!o.Explicit && len(o.CLIs) == 0)
-	if !o.DryRun && writeRecord {
+	if !o.DryRun && processed > 0 {
 		if err := WriteRecord(o.Root, o.By, o.Argv); err != nil {
 			out.RecordErr = err.Error()
 		}
