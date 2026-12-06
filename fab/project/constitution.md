@@ -79,3 +79,9 @@ The sender's files (`~/.config/shll/telemetry.json` and `$XDG_STATE_HOME/shll/te
 <!-- 2026-12-05 (261205-xj3j): Principle X gains one exception: a CLI that keeps chats in a
      store with no per-chat file may have its own sanitizing export write a private file under
      gig's state home. Minor version bump from 1.4.1 to 1.5.0. -->
+
+<!-- 2026-12-06 (261206-pp0g): Added Additional Constraints § Usage Telemetry: gig sends the
+     toolkit's usage ping through the shared sender, only where it launches an agent and only
+     after the role has resolved, and never on a command that answers a question. Principle XI
+     gains the matching exception for the toolkit's telemetry files, which sit outside gig's
+     own config and state homes. Minor version bump from 1.5.0 to 1.6.0. -->

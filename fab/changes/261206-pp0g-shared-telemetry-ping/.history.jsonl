@@ -1,0 +1,8 @@
+{"action":"enter","driver":"fab-adopt","event":"stage-transition","stage":"intake","ts":"2026-12-06T15:26:32Z"}
+{"args":"Add the shared telemetry ping to gig (adopted from branch telemetry-ping)","cmd":"fab-adopt","event":"command","ts":"2026-12-06T15:26:32Z"}
+{"delta":"+4.8","event":"confidence","score":4.8,"trigger":"calc-score","ts":"2026-12-06T15:27:48Z"}
+{"action":"exit","duration_s":76,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-06T15:27:48Z"}
+{"action":"enter","event":"stage-transition","stage":"apply","ts":"2026-12-06T15:27:48Z"}
+{"delta":"+0.0","event":"confidence","score":4.8,"trigger":"calc-score","ts":"2026-12-06T15:28:17Z"}
+{"action":"exit","duration_s":29,"event":"stage-transition","stage":"apply","state":"skipped","ts":"2026-12-06T15:28:17Z"}
+{"action":"enter","driver":"fab-adopt","event":"stage-transition","stage":"review","ts":"2026-12-06T15:28:18Z"}
