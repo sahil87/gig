@@ -66,6 +66,9 @@
 
 **Status comparison.** `current` compares the set of present `(event, matcher, command)` entries for a tool against the set `install` would write from the record's argv and the current definition, so a changed definition, argv, missing/extra moment or hand-edited entry all read as stale. Whole-file and block installers compare their content. (Why: robust without needing to reverse-map commands to moments.)
 
+**OpenCode 2.4.4 plugin API, confirmed at apply (2026-12-06).** The installed package is `/home/linuxbrew/.linuxbrew/Cellar/opencode/2.4.4/bin/opencode` (a Bun-compiled binary). Read from its strings without starting a session or calling a model: the plugin loader requires a plugin object with a `setup()` function (`Expected plugin to have a setup() function`, and the loader calls `e.setup(ctx)`), a plugin object with a non-empty name/id (`Expected plugin to be an object` / `Expected plugin to have a non-empty name`), and the event stream is `event.subscribe` with a `{types}` query (`Subscribe to events` / `event.subscribe({types:[…]})` appears in the CLI's own internal plugins). Not observed: the plugin file actually loading or firing — `opencode plugin list` lists configured plugins only and we did not start a session, so the envelope `{id, created, type, data}` and `event.data.sessionID` remain the intake's binary-strings reading. The template reads `event.data` first and falls back to `event.properties`, and the Go test drives the generated plugin under plain `node` with a fake `ctx`.
+
+
 ## Tasks
 
 ### Phase 1: Shared machinery and Claude (part 1)
