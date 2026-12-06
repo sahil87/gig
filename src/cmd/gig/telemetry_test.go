@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -36,9 +37,9 @@ const (
 	releaseBuild   = "v1.2.3"
 	releaseVersion = "1.2.3"
 
-	// silentCollectorLimit is how long a start may take when the collector
-	// never answers. The sender waits 300 ms and its request times out after
-	// 5 s; the limit sits between the two with room for a loaded machine.
+	// silentCollectorLimit bounds a launch with a stalled collector or file
+	// read. It leaves room for process startup and scheduling around the
+	// 300 ms wait and is shorter than the sender's 5 s request timeout.
 	silentCollectorLimit = 3 * time.Second
 )
 
@@ -63,12 +64,12 @@ func newCollector(t *testing.T, silent bool) *collector {
 			c.conns.Add(1)
 		}
 	}
-	c.server.Start()
 	t.Cleanup(c.server.Close)
 	if silent {
 		c.silent = make(chan struct{})
 		t.Cleanup(func() { close(c.silent) }) // before Close, which waits for handlers
 	}
+	c.server.Start()
 	return c
 }
 
@@ -284,35 +285,44 @@ func TestTelemetry_QuestionsNeverPing(t *testing.T) {
 	rig.collector.wantPings(t, 1, "the first launch after the questions")
 }
 
-// The start tests need the real exec, which would replace the test process,
-// so each one runs gig's start in a child copy of this test binary.
+// Run launch tests in a child copy of this test binary when an exec could
+// replace the test process or a stalled read could block it.
 const (
 	helperEndpointEnv = "GIG_TELEMETRY_HELPER_ENDPOINT"
 	helperHomeEnv     = "GIG_TELEMETRY_HELPER_HOME"
+	helperNowEnv      = "GIG_TELEMETRY_HELPER_NOW"
 )
 
-// TestTelemetryStartHelper is that child, not a test of its own. It makes a
-// ping due, runs gig with the arguments after "--" and is replaced by the
-// agent.
+// TestTelemetryStartHelper is the child process. It runs gig with the
+// arguments after "--" and the sender's clock set by the parent.
 func TestTelemetryStartHelper(t *testing.T) {
 	endpoint := os.Getenv(helperEndpointEnv)
 	if endpoint == "" {
-		t.Skip("runs only as the child process of the start telemetry tests")
+		t.Skip("runs only as the child process of the telemetry launch tests")
 	}
+	now, err := time.Parse(time.RFC3339Nano, os.Getenv(helperNowEnv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	telemetrytest.SetNow(t, func() time.Time { return now })
 	telemetrytest.Isolate(t, endpoint)
 	// One home for every run of a test, so the day's marker carries over.
 	t.Setenv("HOME", os.Getenv(helperHomeEnv))
-	if err := telemetry.MarkNoticeShown(time.Now().Add(-2 * telemetry.NoticeGrace)); err != nil {
+	if err := telemetry.MarkNoticeShown(now.Add(-2 * telemetry.NoticeGrace)); err != nil {
 		t.Fatal(err)
 	}
 	version = releaseBuild
-	_, err := newRootCmd(flag.Args()).ExecuteC()
-	t.Fatalf("gig %v returned instead of handing over to the agent: %v", flag.Args(), err)
+	args := flag.Args()
+	os.Args = append([]string{os.Args[0]}, args...)
+	main()
+	if len(args) > 0 && args[0] == "run" {
+		os.Exit(0)
+	}
+	t.Fatalf("gig %v returned instead of handing over to the agent", args)
 }
 
-// startHelper runs gig in the helper process against c and returns the
-// process, which the agent replaces.
-func startHelper(t *testing.T, f *fakeEnv, c *collector, args ...string) *proc {
+// startHelper starts gig in the helper process against c.
+func startHelper(t *testing.T, f *fakeEnv, c *collector, now time.Time, agentExit int, args ...string) *proc {
 	t.Helper()
 	self, err := os.Executable()
 	if err != nil {
@@ -324,6 +334,8 @@ func startHelper(t *testing.T, f *fakeEnv, c *collector, args ...string) *proc {
 	o := f.opts(
 		helperEndpointEnv+"="+c.server.URL,
 		helperHomeEnv+"="+f.home,
+		helperNowEnv+"="+now.Format(time.RFC3339Nano),
+		"GIG_FAKE_EXIT="+strconv.Itoa(agentExit),
 		"TMPDIR="+t.TempDir(), // the helper's own temporary home, removed with this test
 	)
 	o.path = f.bin
@@ -338,8 +350,9 @@ func TestTelemetry_StartPingsOnceThenHandsOver(t *testing.T) {
 			f := newFake(t)
 			f.agent("claude")
 			c := newCollector(t, false)
+			now := time.Now().UTC()
 			for _, when := range []string{"first start of the day", "second start the same day"} {
-				p := startHelper(t, f, c, args...)
+				p := startHelper(t, f, c, now, 0, args...)
 				pid := p.pid()
 				if r := p.wait(); r.exit != 0 {
 					t.Fatalf("%s: exit %d, stderr %q", when, r.exit, r.stderr)
@@ -360,7 +373,7 @@ func TestTelemetry_StartIsNotHeldByASilentCollector(t *testing.T) {
 	f.agent("claude")
 	c := newCollector(t, true)
 	began := time.Now()
-	p := startHelper(t, f, c, "start", "fast")
+	p := startHelper(t, f, c, began.UTC(), 0, "start", "fast")
 	pid := p.pid()
 	r := p.wait()
 	elapsed := time.Since(began)
@@ -375,6 +388,42 @@ func TestTelemetry_StartIsNotHeldByASilentCollector(t *testing.T) {
 	}
 	if elapsed > silentCollectorLimit {
 		t.Errorf("start took %v against a silent collector, want under %v", elapsed, silentCollectorLimit)
+	}
+}
+
+// Constitution III: a read of the sender's state that never returns cannot
+// stop start or run from launching the agent, or hold either past the limit.
+func TestTelemetry_LaunchIsNotHeldByAStalledRead(t *testing.T) {
+	for _, args := range [][]string{{"start", "fast"}, {"run", "fast", "summarise"}} {
+		t.Run(args[0], func(t *testing.T) {
+			f := newFake(t)
+			f.agent("claude")
+			c := newCollector(t, false)
+			state := filepath.Join(f.home, ".local", "state", "shll", "telemetry", "gig.json")
+			mkdir(t, filepath.Dir(state))
+			// Opening this FIFO to read blocks because there is no writer.
+			if err := syscall.Mkfifo(state, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			const agentExit = 37
+			began := time.Now()
+			p := startHelper(t, f, c, began.UTC(), agentExit, args...)
+			timer := time.AfterFunc(time.Until(began.Add(silentCollectorLimit)), func() {
+				_ = p.cmd.Process.Kill()
+			})
+			defer timer.Stop()
+			r := p.wait()
+			if elapsed := time.Since(began); elapsed > silentCollectorLimit {
+				t.Errorf("gig %v took %v with a stalled telemetry read, want under %v", args, elapsed, silentCollectorLimit)
+			}
+			if !f.ran() {
+				t.Errorf("gig %v did not run the agent", args)
+			}
+			if r.exit != agentExit || r.stdout != "out" || r.stderr != "err" {
+				t.Errorf("gig %v = %+v, want the agent's own output and exit %d", args, r, agentExit)
+			}
+		})
 	}
 }
 
