@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // aliasEntry mirrors one `gig alias ls --json` element.
@@ -427,5 +429,48 @@ func TestAliasAdd_NoOpNeedsNoFiles(t *testing.T) {
 	}
 	if exists(filepath.Join(home, ".config", "gig")) {
 		t.Error("a no-op add created the config root")
+	}
+}
+
+// R9/A-029: two concurrent removes of a user-only alias serialize on the lock;
+// exactly one removes it and the other reports that it is not an alias.
+func TestAliasRm_ConcurrentRemovalHasOneWinner(t *testing.T) {
+	home := t.TempDir()
+	writeAliases(t, home, "aliases:\n  study: session\n")
+	lockPath := filepath.Join(home, ".config", "gig", "aliases.yaml.lock")
+	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	o := opts{home: home}
+	procs := []*proc{
+		startEnv(t, o, "alias", "rm", "study"),
+		startEnv(t, o, "alias", "rm", "study"),
+	}
+	// Both processes pass their pre-lock checks while this test holds the lock.
+	time.Sleep(300 * time.Millisecond)
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_UN); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	f.Close()
+
+	success, notAlias := 0, 0
+	for _, p := range procs {
+		switch r := p.wait(); {
+		case r.exit == 0 && r.stderr == "":
+			success++
+		case r.exit == 1 && r.stderr == "gig: \"study\" is not an alias\n":
+			notAlias++
+		default:
+			t.Errorf("concurrent rm = %+v, want exit 0 or the not-an-alias error", r)
+		}
+	}
+	if success != 1 || notAlias != 1 {
+		t.Errorf("got %d successes and %d not-an-alias errors, want exactly one each", success, notAlias)
 	}
 }
