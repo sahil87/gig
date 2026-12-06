@@ -185,19 +185,18 @@ func TestEvents_StatusReportsAMalformedConfigAsStale(t *testing.T) {
 	}
 }
 
-// TestEvents_RecordsWithoutInstalledTargets: the registration is written even
-// when no CLI was a usable target, so status can report what is missing.
-func TestEvents_RecordsWithoutInstalledTargets(t *testing.T) {
+// TestEvents_NoTargetWritesNoRecord: a run with no usable target wrote nothing,
+// so it must not record the registration (R14a). Status stays clean and exits 0.
+func TestEvents_NoTargetWritesNoRecord(t *testing.T) {
 	f, o := eventsRig(t) // nothing installed
 	r := runEnv(t, o, installArgs()...)
 	if r.exit != 0 {
 		t.Fatalf("exit = %d, stderr %q", r.exit, r.stderr)
 	}
 	record := filepath.Join(f.home, ".config", "gig", "events.d", "hexokit.yaml")
-	if body, err := os.ReadFile(record); err != nil || !strings.Contains(string(body), "argv") {
-		t.Errorf("the record must be written with no installed CLIs: %v", err)
+	if _, err := os.Stat(record); !os.IsNotExist(err) {
+		t.Errorf("a run that wrote or confirmed nothing must not write the record: %v", err)
 	}
-	// status reports the recorded tool as missing on no installed CLI, exit 0.
 	s := runEnv(t, o, "events", "status")
 	if s.exit != 0 {
 		t.Errorf("status exit = %d, want 0", s.exit)
