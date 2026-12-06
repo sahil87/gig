@@ -138,3 +138,5 @@
 {"action":"done","event":"task","task":"T012","ts":"2026-12-06T13:30:53Z"}
 {"action":"done","event":"task","task":"T016","ts":"2026-12-06T13:30:53Z"}
 {"action":"end","cli":"claude","duration_s":743,"effort":"high","event":"dispatch","kind":"fresh","model":"auto[1m]","run":"98e8992a","rung":"pane","stage":"apply","state":"done","ts":"2026-12-06T13:32:32Z"}
+{"action":"exit","driver":"fab-continue","duration_s":933,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-06T13:34:07Z"}
+{"action":"re-entry","driver":"fab-continue","event":"stage-transition","stage":"review","ts":"2026-12-06T13:34:07Z"}
