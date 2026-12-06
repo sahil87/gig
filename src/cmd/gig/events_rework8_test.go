@@ -53,15 +53,21 @@ func TestEvents_InstallRefusesDotDotPath(t *testing.T) {
 }
 
 // TestEvents_RmRefusesDotDotPath: rm refuses a `..` events path with exit 1 and
-// touches nothing. The managed file sits under the hooks directory the
-// configured path would reach, so a collapse would find it; refusal must leave
-// both it and its parent alone.
+// touches nothing. An installed gig handler sits under the hooks directory the
+// configured path would reach, so ordinary rm would remove it; the refusal must
+// leave both it and its parent alone.
 func TestEvents_RmRefusesDotDotPath(t *testing.T) {
 	f, o := eventsRig(t, "copilot")
+	// Seed a real installed handler: rm has something of its own to remove.
+	if r := runEnv(t, o, installArgs("--cli", "copilot")...); r.exit != 0 {
+		t.Fatalf("seed install exit = %d, want 0: %s%s", r.exit, r.stdout, r.stderr)
+	}
 	hooksDir := filepath.Join(f.home, ".copilot", "hooks")
 	managed := filepath.Join(hooksDir, "gig-hexokit.json")
-	const personal = `{"version": "1", "hooks": {}}` + "\n"
-	writeFile(t, managed, personal)
+	installed := readFile(t, managed)
+	if !strings.Contains(installed, "gig-events:hexokit") {
+		t.Fatalf("the seeded file carries no gig handler:\n%s", installed)
+	}
 	writeCLI(t, f.home, "mycopilot", "extends: copilot\nstart: [copilot]\nevents:\n  path: \"~/.copilot/x/../hooks\"\n")
 
 	r := runEnv(t, o, "events", "rm", "--by", "hexokit", "--cli", "mycopilot")
@@ -71,8 +77,8 @@ func TestEvents_RmRefusesDotDotPath(t *testing.T) {
 	if !strings.Contains(r.stderr, "not allowed in an events path") {
 		t.Errorf("the refusal must say `..` is not allowed: %q", r.stderr)
 	}
-	if after := readFile(t, managed); after != personal {
-		t.Errorf("a refused rm touched the managed file:\n%s", after)
+	if after := readFile(t, managed); after != installed {
+		t.Errorf("a refused rm touched the owned file:\n%s", after)
 	}
 	if _, err := os.Stat(hooksDir); err != nil {
 		t.Errorf("a refused rm removed the hooks directory: %v", err)

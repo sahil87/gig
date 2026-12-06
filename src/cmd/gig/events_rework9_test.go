@@ -48,14 +48,17 @@ func TestEvents_InstallRefusesDotDotInASymlinkTarget(t *testing.T) {
 }
 
 // TestEvents_RmRefusesDotDotInASymlinkTarget: rm refuses the same link target,
-// leaving the directory's owned file untouched.
+// leaving the directory's owned file untouched. The link target `../hooks-real`
+// resolves from ~/.copilot to ~/hooks-real, so the fixture lives there — exactly
+// where a reader that followed the link would go.
 func TestEvents_RmRefusesDotDotInASymlinkTarget(t *testing.T) {
 	f, o := eventsRig(t, "copilot")
-	realDir := filepath.Join(f.home, ".copilot", "hooks-real")
+	realDir := filepath.Join(f.home, "hooks-real")
 	mkdir(t, realDir)
+	mkdir(t, filepath.Join(f.home, ".copilot"))
 	managed := filepath.Join(realDir, "gig-hexokit.json")
-	const personal = `{"version": "1", "hooks": {}}` + "\n"
-	writeFile(t, managed, personal)
+	const installed = `{"version": 1, "hooks": {"preToolUse": [{"type": "command", "command": "/bin/sh -c 'true' gig-events:hexokit"}]}}` + "\n"
+	writeFile(t, managed, installed)
 	configured := filepath.Join(f.home, ".copilot", "hooks")
 	if err := os.Symlink("../hooks-real", configured); err != nil {
 		t.Fatal(err)
@@ -68,8 +71,8 @@ func TestEvents_RmRefusesDotDotInASymlinkTarget(t *testing.T) {
 	if !strings.Contains(r.stderr, configured) || !strings.Contains(r.stderr, "not allowed in an events path") || !strings.Contains(r.stderr, "symlink target") {
 		t.Errorf("the refusal must name %q and say `..` is not allowed in a symlink target: %q", configured, r.stderr)
 	}
-	if after := readFile(t, managed); after != personal {
-		t.Errorf("a refused rm touched the managed file:\n%s", after)
+	if after := readFile(t, managed); after != installed {
+		t.Errorf("a refused rm touched the owned file:\n%s", after)
 	}
 	if info, err := os.Stat(realDir); err != nil || !info.IsDir() {
 		t.Errorf("a refused rm removed the link target directory: %v", err)
