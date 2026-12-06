@@ -72,5 +72,9 @@ func startRole(cmd *cobra.Command, req *lookupRequest, role string, extra []stri
 	if err != nil {
 		return err
 	}
+	// Exec does not return, so this is the ping's only moment. Most starts
+	// have none due and Wait returns at once; when one is due it holds the
+	// agent at most the sender's 300 ms, answered or not.
+	startPing().Wait()
 	return l.Exec()
 }

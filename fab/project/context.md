@@ -65,6 +65,8 @@ scripts/            # build.sh, demo.sh, install.sh, release.sh, render-formula.
 - `docs/site/skill.md` is the canonical skill bundle. `just sync-skill` copies it to `src/cmd/gig/skill.md` for embedding, and a test fails if the two differ.
 - Stdout is data, stderr is diagnostics. Anything a tool parses is the schema-1 JSON envelope (`--json`).
 - Resolving a role (`who`, `start`, `run`) never discovers models, never reads the model cache and never touches the network (Constitution III).
+- The toolkit's usage ping is sent only where gig launches an agent (`start`, `run`, the `gig <role>` shorthand, a menu choice), after the role has resolved, through `startPing` in `src/cmd/gig/telemetry.go`. A command that answers a question never pings (Constitution § Usage Telemetry).
+- Tests never send a real ping: the ones that need a collector run gig's commands in the test process behind `telemetrytest.Isolate`, and a release-stamped binary runs only under `DO_NOT_TRACK=1` with a temporary `HOME`.
 - Tests never read or write the real `~/.config/gig/` or `~/.local/state/gig/`.
 
 ## Commands
