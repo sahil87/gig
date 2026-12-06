@@ -6,8 +6,8 @@ change_type: feat
 issues: []
 progress:
     intake: done
-    apply: active
-    review: pending
+    apply: done
+    review: active
     hydrate: pending
     ship: pending
     review-pr: pending
@@ -30,25 +30,25 @@ confidence:
         disambiguation: 73.2
 stage_metrics:
     intake: {started_at: "2026-12-06T08:43:58Z", driver: fab-new, iterations: 1, completed_at: "2026-12-06T09:06:46Z", first_started_at: "2026-12-06T08:43:58Z", active_s: 1271}
-    apply: {started_at: "2026-12-06T13:37:28Z", driver: fab-continue, iterations: 10, first_started_at: "2026-12-06T09:06:46Z", active_s: 10172}
-    review: {iterations: 9, first_started_at: "2026-12-06T09:38:12Z", active_s: 2712}
+    apply: {started_at: "2026-12-06T13:37:28Z", driver: fab-continue, iterations: 10, completed_at: "2026-12-06T13:47:14Z", first_started_at: "2026-12-06T09:06:46Z", active_s: 10758}
+    review: {started_at: "2026-12-06T13:47:14Z", driver: fab-continue, iterations: 10, first_started_at: "2026-12-06T09:38:12Z", active_s: 2712}
 prs: []
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 10389
+    added: 10691
     deleted: 47
-    net: 10342
+    net: 10644
     excluding:
-        added: 9353
+        added: 9646
         deleted: 39
-        net: 9314
+        net: 9607
     tests:
-        added: 4608
+        added: 4857
         deleted: 23
-        net: 4585
-    computed_at: "2026-12-06T13:34:07Z"
+        net: 4834
+    computed_at: "2026-12-06T13:47:14Z"
     computed_at_stage: apply
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-06T13:37:28Z
+last_updated: 2026-12-06T13:47:14Z
