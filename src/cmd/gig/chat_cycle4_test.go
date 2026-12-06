@@ -46,14 +46,15 @@ func TestChatPath_ExportDrainDeadlineKillsTheGroupChild(t *testing.T) {
 	if err != nil || pid <= 1 {
 		t.Fatalf("child pid %q is not a pid: %v", data, err)
 	}
-	if processAlive(pid) {
-		deadline := time.Now().Add(5 * time.Second)
-		for processAlive(pid) && time.Now().Before(deadline) {
-			time.Sleep(20 * time.Millisecond)
+	// The kill is asynchronous: poll until the child is seen gone once. Gone
+	// is final (a pid is not reused this fast), so there is no re-check that
+	// could race the reaper.
+	deadline := time.Now().Add(5 * time.Second)
+	for processAlive(pid) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the exporter's same-group child %d survived the deadline", pid)
 		}
-	}
-	if processAlive(pid) {
-		t.Fatalf("the exporter's same-group child %d survived the deadline", pid)
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 
@@ -64,6 +65,10 @@ func processAlive(pid int) bool {
 		return !errors.Is(err, syscall.ESRCH)
 	}
 	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if errors.Is(err, os.ErrNotExist) {
+		// Reaped between the signal probe and this read.
+		return false
+	}
 	if err != nil {
 		return true
 	}
