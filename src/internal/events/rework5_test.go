@@ -7,21 +7,22 @@ import (
 	"testing"
 )
 
-// TestResolveWritePath_FollowsDotDotAfterASymlinkedDirectory: a relative symlink
-// target is resolved from the link's physical directory, so `..` climbs out of
-// the real target, not out of the lexical path. Collapsing the path first sends
-// the write to a different file than the one the kernel reads.
-func TestResolveWritePath_FollowsDotDotAfterASymlinkedDirectory(t *testing.T) {
+// TestResolveWritePath_RefusesDotDotAfterASymlinkedDirectory: a relative symlink
+// target containing `..` is refused (manual rework round 9), even when the link
+// is reached through a symlinked directory. After a symlinked component the
+// kernel's reading of `..` and a lexical collapse can name different files, so
+// gig refuses rather than guess which one was meant.
+func TestResolveWritePath_RefusesDotDotAfterASymlinkedDirectory(t *testing.T) {
 	root := t.TempDir()
 	realDir := filepath.Join(root, "deep", "a", "b", "conf")
-	want := filepath.Join(root, "deep", "a", "shared", "settings.json")
+	collapsed := filepath.Join(root, "deep", "a", "shared", "settings.json")
 	if err := os.MkdirAll(realDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Dir(want), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(collapsed), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(want, []byte("{}\n"), 0o644); err != nil {
+	if err := os.WriteFile(collapsed, []byte("{}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	home := filepath.Join(root, "home")
@@ -29,23 +30,24 @@ func TestResolveWritePath_FollowsDotDotAfterASymlinkedDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	// ~/.claude is a directory symlink, and the settings file inside its real
-	// target is a relative symlink whose `..` must be read physically.
+	// target is a relative symlink whose target contains `..`.
 	if err := os.Symlink(realDir, filepath.Join(home, ".claude")); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink("../../shared/settings.json", filepath.Join(realDir, "settings.json")); err != nil {
 		t.Fatal(err)
 	}
+	configured := filepath.Join(home, ".claude", "settings.json")
 
-	got, err := resolveWritePath(filepath.Join(home, ".claude", "settings.json"))
-	if err != nil {
-		t.Fatal(err)
+	got, err := resolveWritePath(configured)
+	if err == nil {
+		t.Fatalf("resolved to %q, want a `..`-in-a-symlink-target refusal", got)
 	}
-	if got != want {
-		t.Errorf("resolved to %q, want %q (a `..` after a symlinked directory must follow the link)", got, want)
+	if !strings.Contains(err.Error(), configured) || !strings.Contains(err.Error(), "symlink target") {
+		t.Errorf("the refusal %q must name the configured path and its symlink target", err)
 	}
-	if lexical := filepath.Join(root, "shared", "settings.json"); got == lexical {
-		t.Errorf("resolved to the lexically collapsed path %q", lexical)
+	if body, rerr := os.ReadFile(collapsed); rerr != nil || string(body) != "{}\n" {
+		t.Errorf("resolution touched the collapsed target file: %q, %v", body, rerr)
 	}
 }
 

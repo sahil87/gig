@@ -21,11 +21,12 @@ func replaceEnv(env []string, key, value string) []string {
 	return append(out, key+"="+value)
 }
 
-// TestEventsClaude_WritesThroughADotDotSymlinkedTarget: the config is reached
-// through a directory symlink and the settings file is a relative symlink whose
-// `..` must be read from the link's physical directory. The install must update
-// the file the kernel reads, not a lexically collapsed path.
-func TestEventsClaude_WritesThroughADotDotSymlinkedTarget(t *testing.T) {
+// TestEventsClaude_RefusesADotDotSymlinkedTarget: the config is reached through
+// a directory symlink and the settings file is a relative symlink whose target
+// contains `..`. Round 9 refuses any `..` met in a symlink target, so the
+// install exits 1 and changes neither the link's target nor the lexically
+// collapsed path.
+func TestEventsClaude_RefusesADotDotSymlinkedTarget(t *testing.T) {
 	root := t.TempDir()
 	realDir := filepath.Join(root, "deep", "a", "b", "conf")
 	want := filepath.Join(root, "deep", "a", "shared", "settings.json")
@@ -43,14 +44,19 @@ func TestEventsClaude_WritesThroughADotDotSymlinkedTarget(t *testing.T) {
 	f, o := eventsRig(t, "claude")
 	o.home = home
 	o.env = replaceEnv(o.env, "CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
-	if r := runEnv(t, o, installArgs("--cli", "claude")...); r.exit != 0 {
-		t.Fatalf("exit %d: %s%s", r.exit, r.stdout, r.stderr)
+	configured := filepath.Join(home, ".claude", "settings.json")
+	r := runEnv(t, o, installArgs("--cli", "claude")...)
+	if r.exit != 1 {
+		t.Fatalf("exit %d, want 1 (a `..` in a symlink target must be refused): %s%s", r.exit, r.stdout, r.stderr)
 	}
-	if body := readFile(t, want); !strings.Contains(body, "gig-events:hexokit") {
-		t.Errorf("the file the kernel reads was not updated:\n%s", body)
+	if !strings.Contains(r.stderr, configured) || !strings.Contains(r.stderr, "not allowed in an events path") || !strings.Contains(r.stderr, "symlink target") {
+		t.Errorf("the refusal must name %q and say `..` is not allowed in a symlink target: %q", configured, r.stderr)
+	}
+	if body := readFile(t, want); body != "{}\n" {
+		t.Errorf("a refused install updated the link target:\n%s", body)
 	}
 	if _, err := os.Stat(filepath.Join(root, "shared", "settings.json")); !os.IsNotExist(err) {
-		t.Error("the install wrote to the lexically collapsed path instead of the link target")
+		t.Error("a refused install wrote to the lexically collapsed path")
 	}
 	_ = f
 }

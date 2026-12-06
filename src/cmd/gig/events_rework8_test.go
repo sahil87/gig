@@ -53,12 +53,15 @@ func TestEvents_InstallRefusesDotDotPath(t *testing.T) {
 }
 
 // TestEvents_RmRefusesDotDotPath: rm refuses a `..` events path with exit 1 and
-// touches nothing.
+// touches nothing. The managed file sits under the hooks directory the
+// configured path would reach, so a collapse would find it; refusal must leave
+// both it and its parent alone.
 func TestEvents_RmRefusesDotDotPath(t *testing.T) {
 	f, o := eventsRig(t, "copilot")
-	collapsed := filepath.Join(f.home, ".copilot", "gig-hexokit.json")
+	hooksDir := filepath.Join(f.home, ".copilot", "hooks")
+	managed := filepath.Join(hooksDir, "gig-hexokit.json")
 	const personal = `{"version": "1", "hooks": {}}` + "\n"
-	writeFile(t, collapsed, personal)
+	writeFile(t, managed, personal)
 	writeCLI(t, f.home, "mycopilot", "extends: copilot\nstart: [copilot]\nevents:\n  path: \"~/.copilot/x/../hooks\"\n")
 
 	r := runEnv(t, o, "events", "rm", "--by", "hexokit", "--cli", "mycopilot")
@@ -68,8 +71,11 @@ func TestEvents_RmRefusesDotDotPath(t *testing.T) {
 	if !strings.Contains(r.stderr, "not allowed in an events path") {
 		t.Errorf("the refusal must say `..` is not allowed: %q", r.stderr)
 	}
-	if after := readFile(t, collapsed); after != personal {
-		t.Errorf("a refused rm touched a file:\n%s", after)
+	if after := readFile(t, managed); after != personal {
+		t.Errorf("a refused rm touched the managed file:\n%s", after)
+	}
+	if _, err := os.Stat(hooksDir); err != nil {
+		t.Errorf("a refused rm removed the hooks directory: %v", err)
 	}
 }
 
