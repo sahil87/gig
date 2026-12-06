@@ -16,11 +16,13 @@ import (
 )
 
 // Entry is one installed hook: the moment it reports, the CLI's native event
-// and matcher, and the exact command gig writes. Type, Timeout, TimeoutKind and
-// MatcherPresent are carried only on the entries status compares (they never
-// appear in command output); TimeoutKind keeps the JSON type so the number 30
-// and the string "30" never compare equal, and MatcherPresent keeps a matcher
-// of any type distinct from no matcher at all.
+// and matcher, and the exact command gig writes. Type, Timeout, TimeoutKind,
+// MatcherPresent and RawHandler are carried only on the entries status compares
+// (they never appear in command output); TimeoutKind keeps the JSON type so the
+// number 30 and the string "30" never compare equal, MatcherPresent keeps a
+// matcher of any type distinct from no matcher at all, and RawHandler is the
+// whole handler object's canonical form so any extra or missing key is a
+// difference too.
 type Entry struct {
 	Moment         string `json:"moment,omitempty"`
 	Event          string `json:"event"`
@@ -30,6 +32,7 @@ type Entry struct {
 	Timeout        string `json:"-"`
 	TimeoutKind    string `json:"-"`
 	MatcherPresent bool   `json:"-"`
+	RawHandler     string `json:"-"`
 }
 
 // shPrefix is the interpreter line every installed entry starts with.

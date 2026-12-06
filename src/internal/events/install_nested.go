@@ -99,7 +99,7 @@ func (nestedJSON) Install(def *clis.Definition, tool string, argv []string, dryR
 		// tool's position beside another tool's) untouched.
 		hooks := root.get("hooks")
 		if hooks != nil && hooks.kind == jObject &&
-			sameEntries(presentNestedEntries(hooks, tool), withType(desired, "command")) {
+			sameEntries(presentNestedEntries(hooks, tool), nestedEntryShape(desired)) {
 			return cur, nil
 		}
 		if hooks == nil {
@@ -231,13 +231,18 @@ func appendNested(hooks *jnode, e Entry) error {
 		g.set("matcher", strNode(e.Matcher))
 	}
 	hs := arrNode()
-	h := objNode()
-	h.set("type", strNode("command"))
-	h.set("command", strNode(e.Command))
-	hs.elems = append(hs.elems, h)
+	hs.elems = append(hs.elems, nestedHandlerNode(e))
 	g.set("hooks", hs)
 	arr.elems = append(arr.elems, g)
 	return nil
+}
+
+// nestedHandlerNode is the handler object install writes for one entry.
+func nestedHandlerNode(e Entry) *jnode {
+	h := objNode()
+	h.set("type", strNode("command"))
+	h.set("command", strNode(e.Command))
+	return h
 }
 
 func (nestedJSON) Remove(def *clis.Definition, tool string, dryRun bool) (RemoveResult, error) {
@@ -326,11 +331,12 @@ func allMarkedTools(hooks *jnode) map[string]bool {
 }
 
 func (nestedJSON) CurrentFrom(snap Snapshot, def *clis.Definition, tool string, argv []string) bool {
-	return sameEntries(snap.Entries[tool], withType(BuildEntries(def, tool, argv), "command"))
+	return sameEntries(snap.Entries[tool], nestedEntryShape(BuildEntries(def, tool, argv)))
 }
 
 // presentNestedEntries lists the entries a tool owns under a hooks object,
-// carrying the handler type so a hand-edit reads as stale.
+// carrying the handler type and the whole handler object so any altered field —
+// missing or extra, whichever JSON type — reads as stale.
 func presentNestedEntries(hooks *jnode, tool string) []Entry {
 	var out []Entry
 	for _, ev := range hooks.members {
@@ -355,6 +361,7 @@ func presentNestedEntries(hooks *jnode, tool string) []Entry {
 						MatcherPresent: matcherNode != nil,
 						Command:        cmd,
 						Type:           handlerType(h.get("type")),
+						RawHandler:     canonicalNode(h),
 					})
 				}
 			}
@@ -381,23 +388,24 @@ func sortedKeys(m map[string]bool) []string {
 	return out
 }
 
-// withType returns a copy of entries with every Type set (the handler type the
-// installers write), for comparison against what is present.
-func withType(entries []Entry, typ string) []Entry {
+// nestedEntryShape returns the entries as status compares them: the handler type
+// install writes and the whole handler object.
+func nestedEntryShape(entries []Entry) []Entry {
 	out := make([]Entry, len(entries))
 	for i, e := range entries {
-		e.Type = typ
+		e.Type = "command"
+		e.RawHandler = canonicalNode(nestedHandlerNode(e))
 		out[i] = e
 	}
 	return out
 }
 
 // sameEntries compares two entry lists as multisets on event, matcher presence
-// and value, command, handler type and timeout (the moment is not recoverable
-// from an installed entry).
+// and value, command, handler type and timeout, and the whole handler object
+// (the moment is not recoverable from an installed entry).
 func sameEntries(a, b []Entry) bool {
 	key := func(e Entry) string {
-		return e.Event + "\x00" + boolMark(e.MatcherPresent) + e.Matcher + "\x00" + e.Command + "\x00" + e.Type + "\x00" + e.Timeout + "\x00" + e.TimeoutKind
+		return e.Event + "\x00" + boolMark(e.MatcherPresent) + e.Matcher + "\x00" + e.Command + "\x00" + e.Type + "\x00" + e.Timeout + "\x00" + e.TimeoutKind + "\x00" + e.RawHandler
 	}
 	as := make([]string, len(a))
 	bs := make([]string, len(b))

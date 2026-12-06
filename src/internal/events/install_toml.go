@@ -16,10 +16,12 @@ type tomlBlock struct{}
 func tomlBegin(tool string) string { return "# >>> gig events: " + tool + " >>>" }
 func tomlEnd(tool string) string   { return "# <<< gig events: " + tool + " <<<" }
 
-// The marker line prefixes, for any tool.
+// The marker line prefixes, for any tool. The tool name and its delimiters are
+// validated separately, so a line that only starts like a marker — a missing or
+// invalid tool name included — is malformed rather than ordinary text.
 const (
-	tomlBeginPrefix = "# >>> gig events: "
-	tomlEndPrefix   = "# <<< gig events: "
+	tomlBeginPrefix = "# >>> gig events:"
+	tomlEndPrefix   = "# <<< gig events:"
 )
 
 // tomlBasicString renders s as a TOML basic string.
@@ -51,16 +53,15 @@ func tomlBlockText(tool string, entries []Entry) string {
 // over all tools, with at most one block per tool. Anything else — a begin
 // inside another block, an end without a begin, an end closing the wrong block,
 // a begin without an end, a second block for one tool, or a marker whose tool
-// name is not a valid name — leaves the extent of some region unknowable, so
-// the whole file is refused. Errors identify a malformed marker by line and, for
-// a valid name, by name; the arbitrary text between the delimiters is never
-// quoted.
+// name is missing or not a valid name — leaves the extent of some region
+// unknowable, so the whole file is refused. Errors identify a malformed marker
+// by line only: neither the tool name nor any other marker text is ever quoted.
 func validateMarkerSequence(lines []string) error {
 	type openBlock struct {
 		tool string
 		line int
 	}
-	var open []openBlock
+	var open *openBlock
 	began := map[string]int{}
 	for i, line := range lines {
 		t := strings.TrimSpace(line)
@@ -70,41 +71,45 @@ func validateMarkerSequence(lines []string) error {
 			if !ok {
 				return fmt.Errorf("line %d: a gig events begin marker is malformed", i+1)
 			}
-			if len(open) > 0 {
-				return fmt.Errorf("line %d: the gig events block for %q begins inside the block begun on line %d — the blocks are malformed", i+1, tool, open[len(open)-1].line)
+			if open != nil {
+				return fmt.Errorf("line %d: a gig events begin marker appears inside the block begun on line %d — the blocks are malformed", i+1, open.line)
 			}
 			if first, dup := began[tool]; dup {
-				return fmt.Errorf("line %d: a second gig events block for %q (the first began on line %d) — ambiguous", i+1, tool, first)
+				return fmt.Errorf("line %d: a second gig events block (the first began on line %d) — ambiguous", i+1, first)
 			}
-			open = append(open, openBlock{tool: tool, line: i + 1})
+			open = &openBlock{tool: tool, line: i + 1}
 		case strings.HasPrefix(t, tomlEndPrefix):
 			tool, ok := markerTool(t, tomlEndPrefix, " <<<")
 			if !ok {
 				return fmt.Errorf("line %d: a gig events end marker is malformed", i+1)
 			}
-			if len(open) == 0 {
+			if open == nil {
 				return fmt.Errorf("line %d: a gig events end marker has no begin — the blocks are malformed", i+1)
 			}
-			inner := open[len(open)-1]
-			open = open[:len(open)-1]
+			inner := *open
+			open = nil
 			if tool != inner.tool {
 				return fmt.Errorf("line %d: a gig events end marker closes a different block — the blocks are malformed", i+1)
 			}
 			began[tool] = inner.line
 		}
 	}
-	if len(open) > 0 {
-		inner := open[len(open)-1]
-		return fmt.Errorf("line %d: the gig events block for %q has no end marker — the blocks are malformed", inner.line, inner.tool)
+	if open != nil {
+		return fmt.Errorf("line %d: a gig events block has no end marker — the blocks are malformed", open.line)
 	}
 	return nil
 }
 
 // markerTool splits one marker line into its tool name, accepting it only when
-// the line is exactly the marker shape and the name is a valid tool name. Any
-// other text after the prefix is malformed and is never echoed.
+// the line is exactly the marker shape (`<prefix> <name><suffix>`) and the name
+// is a valid tool name. Any other text after the prefix, including nothing at
+// all, is malformed and is never echoed.
 func markerTool(line, prefix, suffix string) (string, bool) {
 	rest, ok := strings.CutPrefix(line, prefix)
+	if !ok {
+		return "", false
+	}
+	rest, ok = strings.CutPrefix(rest, " ")
 	if !ok {
 		return "", false
 	}
@@ -199,9 +204,8 @@ func (tomlBlock) Present(def *clis.Definition) (Snapshot, error) {
 	tools := map[string]bool{}
 	if exists {
 		for _, line := range strings.Split(content, "\n") {
-			t := strings.TrimSpace(line)
-			if strings.HasPrefix(t, tomlBeginPrefix) && strings.HasSuffix(t, " >>>") {
-				tools[strings.TrimSuffix(strings.TrimPrefix(t, tomlBeginPrefix), " >>>")] = true
+			if tool, ok := markerTool(strings.TrimSpace(line), tomlBeginPrefix, " >>>"); ok {
+				tools[tool] = true
 			}
 		}
 	}
@@ -237,7 +241,7 @@ func markerBlockBounds(lines []string, tool string) (start, stop int, found bool
 				return i, j, true, nil
 			}
 		}
-		return 0, 0, false, fmt.Errorf("the marker block for %q has no end marker — the block is malformed", tool)
+		return 0, 0, false, fmt.Errorf("a marker block has no end marker — the block is malformed")
 	}
 	return 0, 0, false, nil
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -393,4 +394,46 @@ func parseEmptyObject(body string) (*jnode, error) {
 		return nil, errors.New("the top-level JSON value is not an object")
 	}
 	return n, nil
+}
+
+// canonicalNode renders a node as a key-order-insensitive canonical string that
+// keeps every scalar's exact source text, so two nodes are equal exactly when
+// they hold the same keys carrying the same typed values (the number 30 and the
+// string "30" differ; so does each extra or missing key).
+func canonicalNode(n *jnode) string {
+	var b strings.Builder
+	writeCanonical(&b, n)
+	return b.String()
+}
+
+func writeCanonical(b *strings.Builder, n *jnode) {
+	if n == nil {
+		return
+	}
+	switch n.kind {
+	case jScalar:
+		b.WriteString(n.raw)
+	case jObject:
+		members := append([]jmember(nil), n.members...)
+		sort.SliceStable(members, func(i, j int) bool { return members[i].key < members[j].key })
+		b.WriteByte('{')
+		for i, m := range members {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			b.WriteString(m.keyRaw)
+			b.WriteByte(':')
+			writeCanonical(b, m.val)
+		}
+		b.WriteByte('}')
+	case jArray:
+		b.WriteByte('[')
+		for i, e := range n.elems {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			writeCanonical(b, e)
+		}
+		b.WriteByte(']')
+	}
 }

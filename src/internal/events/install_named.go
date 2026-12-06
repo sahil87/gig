@@ -47,16 +47,35 @@ func namedHookValue(entries []Entry) *jnode {
 			arr = arrNode()
 			val.set(e.Event, arr)
 		}
-		h := objNode()
-		h.set("type", strNode("command"))
-		h.set("command", strNode(e.Command))
-		h.set("timeout", rawNode(hookTimeout))
-		if e.Matcher != "" {
-			h.set("matcher", strNode(e.Matcher))
-		}
-		arr.elems = append(arr.elems, h)
+		arr.elems = append(arr.elems, namedHandlerNode(e))
 	}
 	return val
+}
+
+// namedHandlerNode is the handler object install writes for one entry.
+func namedHandlerNode(e Entry) *jnode {
+	h := objNode()
+	h.set("type", strNode("command"))
+	h.set("command", strNode(e.Command))
+	h.set("timeout", rawNode(hookTimeout))
+	if e.Matcher != "" {
+		h.set("matcher", strNode(e.Matcher))
+	}
+	return h
+}
+
+// namedEntryShape returns the entries as status compares them: the handler type,
+// the timeout with its JSON type, and the whole handler object.
+func namedEntryShape(entries []Entry) []Entry {
+	out := make([]Entry, len(entries))
+	for i, e := range entries {
+		e.Type = "command"
+		e.Timeout = hookTimeout
+		e.TimeoutKind = hookTimeoutKind
+		e.RawHandler = canonicalNode(namedHandlerNode(e))
+		out[i] = e
+	}
+	return out
 }
 
 func (namedJSON) Remove(def *clis.Definition, tool string, dryRun bool) (RemoveResult, error) {
@@ -128,17 +147,12 @@ func (namedJSON) Present(def *clis.Definition) (Snapshot, error) {
 }
 
 func (namedJSON) CurrentFrom(snap Snapshot, def *clis.Definition, tool string, argv []string) bool {
-	desired := withType(BuildEntries(def, tool, argv), "command")
-	for i := range desired {
-		desired[i].Timeout = hookTimeout
-		desired[i].TimeoutKind = hookTimeoutKind
-	}
-	return sameEntries(snap.Entries[tool], desired)
+	return sameEntries(snap.Entries[tool], namedEntryShape(BuildEntries(def, tool, argv)))
 }
 
 // presentNamedEntries lists the flat handlers under gig's named key, carrying
-// the handler type and the timeout with its JSON type, so a hand-edit of
-// either reads as stale.
+// the handler type, the timeout with its JSON type and the whole handler object,
+// so any hand-edit — including an extra field — reads as stale.
 func presentNamedEntries(val *jnode) []Entry {
 	var out []Entry
 	if val == nil || val.kind != jObject {
@@ -162,6 +176,7 @@ func presentNamedEntries(val *jnode) []Entry {
 				Type:           handlerType(h.get("type")),
 				Timeout:        timeout,
 				TimeoutKind:    timeoutKind,
+				RawHandler:     canonicalNode(h),
 			})
 		}
 	}

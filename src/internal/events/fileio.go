@@ -154,6 +154,28 @@ func pruneParent(path string) {
 	_ = os.Remove(dir)
 }
 
+// hookDirEntries inspects the directory a whole-file installer keeps its files
+// in. found reports whether the directory exists; problem is set when it is
+// missing (absent, not an error), unreadable, or not a directory at all. The
+// entries are the directory's contents when found.
+func hookDirEntries(dir string) (entries []os.DirEntry, found bool, problem string) {
+	info, err := os.Stat(dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, false, ""
+		}
+		return nil, false, fmt.Sprintf("%s: %v", dir, err)
+	}
+	if !info.IsDir() {
+		return nil, false, fmt.Sprintf("%s is not a directory", dir)
+	}
+	entries, err = os.ReadDir(dir)
+	if err != nil {
+		return nil, false, err.Error()
+	}
+	return entries, true, ""
+}
+
 // removeRegularFile removes the regular file at path. A symlink at path is
 // never unlinked: when path is a symlink the resolved target is removed instead,
 // and only when the caller has already established that the file's content is
@@ -185,7 +207,9 @@ func removeRegularFile(path string) error {
 // its nearest existing ancestor (symlinks resolved) joined with the components
 // that do not exist yet. Two routes to one file — a real directory and a
 // symlinked one — therefore yield one identity even while the file itself is
-// missing, so the shared-path conflict check and the advisory lock agree.
+// missing, so the shared-path conflict check and the advisory lock agree. A
+// dangling symlink is followed to its target, recursively within the hop bound,
+// so a link and the target it is waiting for are one identity too.
 func configIdentity(path string) (string, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -193,6 +217,7 @@ func configIdentity(path string) (string, error) {
 	}
 	cur := abs
 	var rest []string
+	hops := 0
 	for {
 		resolved, err := filepath.EvalSymlinks(cur)
 		if err == nil {
@@ -201,10 +226,30 @@ func configIdentity(path string) (string, error) {
 			}
 			return resolved, nil
 		}
+		if !errors.Is(err, os.ErrNotExist) {
+			// Nothing on the route resolves (or it is unreadable or cyclic):
+			// fall back to the lexical path rather than guessing at a target.
+			return abs, nil
+		}
+		// cur is missing as a whole, but the component may itself be a dangling
+		// symlink: follow it so the link and its future target share one identity.
+		if info, lerr := os.Lstat(cur); lerr == nil && info.Mode()&os.ModeSymlink != 0 {
+			hops++
+			if hops > maxSymlinkHops {
+				return abs, nil
+			}
+			link, lerr := os.Readlink(cur)
+			if lerr != nil {
+				return abs, nil
+			}
+			if !filepath.IsAbs(link) {
+				link = filepath.Join(filepath.Dir(cur), link)
+			}
+			cur = link
+			continue
+		}
 		parent := filepath.Dir(cur)
-		if parent == cur || !errors.Is(err, os.ErrNotExist) {
-			// Nothing on the route resolves (or it is unreadable): fall back to
-			// the lexical path rather than guessing at a target.
+		if parent == cur {
 			return abs, nil
 		}
 		rest = append(rest, filepath.Base(cur))
@@ -285,12 +330,19 @@ func withConfig(path string, dryRun bool, defaultMode os.FileMode, edit func(cur
 			}
 			return removeRegularFile(path)
 		}
-		if exists && string(next) == cur {
+		// An unchanged result is a no-op: bytes equal to the original, and a
+		// missing file that stays missing (an empty body) is never created.
+		if string(next) == cur && (exists || len(next) == 0) {
 			changed = false
 			return nil
 		}
 		changed = true
 		if err := refuseOversize(path, next); err != nil {
+			return err
+		}
+		// The hop bound is a deterministic path check, so a preview refuses the
+		// same unresolvable chain a real write would.
+		if _, err := resolveWritePath(path); err != nil {
 			return err
 		}
 		if dryRun {

@@ -1,9 +1,7 @@
 package events
 
 import (
-	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -121,33 +119,32 @@ func (hookFile) Present(def *clis.Definition) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	snap := Snapshot{Path: dir, Found: false, Bodies: map[string]string{}, Problems: map[string]string{}}
-	info, err := os.Stat(dir)
-	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			snap.Problems[problemAll] = fmt.Sprintf("%s: %v", dir, err)
-		}
+	entries, found, problem := hookDirEntries(dir)
+	if problem != "" {
+		snap.Problems[problemAll] = problem
 		return snap, nil
 	}
-	if !info.IsDir() {
-		snap.Problems[problemAll] = fmt.Sprintf("%s is not a directory", dir)
+	if !found {
 		return snap, nil
 	}
 	snap.Found = true
 	tools := map[string]bool{}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		snap.Problems[problemAll] = err.Error()
-		return snap, nil
-	}
 	for _, f := range entries {
 		name := f.Name()
-		if f.IsDir() || !strings.HasPrefix(name, "gig-") || !strings.HasSuffix(name, ".json") {
+		if !strings.HasPrefix(name, "gig-") || !strings.HasSuffix(name, ".json") {
 			continue
 		}
 		tool := strings.TrimSuffix(strings.TrimPrefix(name, "gig-"), ".json")
+		if !ValidTool(tool) {
+			continue // not a name gig writes: not gig's file
+		}
 		// A problem with one tool's own file is that tool's problem: a healthy
 		// sibling in the same directory is never blamed for it.
 		file := filepath.Join(dir, name)
+		if f.IsDir() {
+			snap.Problems[tool] = fmt.Sprintf("%s is not a regular file", file)
+			continue
+		}
 		body, exists, err := readConfig(file)
 		if err != nil {
 			snap.Problems[tool] = fmt.Sprintf("%s: %v", file, err)
