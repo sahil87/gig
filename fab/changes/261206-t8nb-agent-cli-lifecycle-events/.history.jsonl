@@ -98,3 +98,4 @@
 {"action":"done","event":"task","task":"T010","ts":"2026-12-06T12:34:34Z"}
 {"action":"done","event":"task","task":"T012","ts":"2026-12-06T12:34:34Z"}
 {"action":"done","event":"task","task":"T014","ts":"2026-12-06T12:34:34Z"}
+{"action":"end","cli":"claude","duration_s":764,"effort":"high","event":"dispatch","kind":"fresh","model":"auto[1m]","run":"64fcd622","rung":"pane","stage":"apply","state":"done","ts":"2026-12-06T12:34:43Z"}
