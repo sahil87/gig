@@ -10,27 +10,87 @@ import (
 
 func TestParseJSON_RejectsInvalidJSON(t *testing.T) {
 	bad := []string{
-		"{\"a\": True}",          // bare capital literal
-		"{\"a\": nul}",           // truncated null
-		"{\"a\": 01}",            // leading zero
-		"{\"a\": 1.}",            // bare fraction
-		"{\"a\": \"x\\q\"}",      // invalid escape
-		"{\"a\": \"x\\u12g4\"}",  // bad unicode escape
-		"{\"a\": 'x'}",           // single quotes
-		"{\"a\": \"unterminated", // unterminated string
-		"[1, 2,",                 // unterminated array
-		"{\"a\": 1} trailing",    // trailing data
+		"{\"a\": True}",           // bare capital literal
+		"{\"a\": nul}",            // truncated null
+		"{\"a\": 01}",             // leading zero
+		"{\"a\": 1.}",             // bare fraction
+		"{\"a\": \"x\\q\"}",       // invalid escape
+		"{\"a\": \"x\\u12g4\"}",   // bad unicode escape
+		"{\"a\": \"x\ny\"}",       // raw control character (RFC 8259)
+		"{\"a\": \"x\x01y\"}",     // raw control character
+		"{\"a\": 'x'}",            // single quotes
+		"{\"a\": \"unterminated",  // unterminated string
+		"[1, 2,",                  // unterminated array
+		"{\"a\": 1} trailing",     // trailing data
 	}
 	for _, body := range bad {
 		if _, err := parseEmptyObject(body); err == nil {
 			t.Errorf("parseEmptyObject(%q) accepted invalid JSON", body)
 		}
 	}
-	good := []string{`{"a": true}`, `{"a": null}`, `{"a": 0}`, `{"a": -12.5e+10}`, `{"a": "x\"q\\"}`, `{"a": "é"}`}
+	good := []string{`{"a": true}`, `{"a": null}`, `{"a": 0}`, `{"a": -12.5e+10}`, `{"a": "x\"q\\"}`, `{"a": "é"}`, `{"a": "x\ny"}`}
 	for _, body := range good {
 		if _, err := parseEmptyObject(body); err != nil {
 			t.Errorf("parseEmptyObject(%q) rejected valid JSON: %v", body, err)
 		}
+	}
+}
+
+// TestParseJSON_ErrorsNeverQuoteTheFile: a parse error names a byte offset, so
+// a personal value can never leak into a diagnostic.
+func TestParseJSON_ErrorsNeverQuoteTheFile(t *testing.T) {
+	body := "{\"secret\": \"SECRET-XYZ\", \"x\": True}"
+	_, err := parseEmptyObject(body)
+	if err == nil {
+		t.Fatal("accepted invalid JSON")
+	}
+	if strings.Contains(err.Error(), "SECRET-XYZ") {
+		t.Errorf("the parse error quotes the file's content: %v", err)
+	}
+	if !strings.Contains(err.Error(), "byte") {
+		t.Errorf("the parse error must name a byte offset: %v", err)
+	}
+}
+
+func TestValidateMarkerSequence(t *testing.T) {
+	good := [][]string{
+		{"x = 1"},
+		{"# >>> gig events: alpha >>>", "[[hooks]]", "# <<< gig events: alpha <<<"},
+		{"# >>> gig events: alpha >>>", "# <<< gig events: alpha <<<", "# >>> gig events: beta >>>", "# <<< gig events: beta <<<"},
+	}
+	for _, lines := range good {
+		if err := validateMarkerSequence(lines); err != nil {
+			t.Errorf("validateMarkerSequence(%q) = %v, want nil", lines, err)
+		}
+	}
+	bad := []struct {
+		name  string
+		lines []string
+	}{
+		{"nested", []string{"# >>> gig events: beta >>>", "# >>> gig events: alpha >>>", "# <<< gig events: alpha <<<", "# <<< gig events: beta <<<"}},
+		{"orphan end", []string{"# <<< gig events: alpha <<<"}},
+		{"mismatched end", []string{"# >>> gig events: alpha >>>", "# <<< gig events: beta <<<"}},
+		{"unterminated", []string{"# >>> gig events: alpha >>>"}},
+		{"duplicate begin", []string{"# >>> gig events: alpha >>>", "# >>> gig events: alpha >>>", "# <<< gig events: alpha <<<", "# <<< gig events: alpha <<<"}},
+	}
+	for _, c := range bad {
+		if err := validateMarkerSequence(c.lines); err == nil {
+			t.Errorf("%s: validateMarkerSequence accepted %q", c.name, c.lines)
+		}
+	}
+}
+
+func TestScalarTyped_KeepsTheJSONType(t *testing.T) {
+	number := rawNode("30")
+	str := strNode("30")
+	if k, v := scalarTyped(number); k != "number" || v != "30" {
+		t.Errorf("number = %q %q", k, v)
+	}
+	if k, v := scalarTyped(str); k != "string" || v != "30" {
+		t.Errorf("string = %q %q", k, v)
+	}
+	if sameEntries([]Entry{{Timeout: "30", TimeoutKind: "number"}}, []Entry{{Timeout: "30", TimeoutKind: "string"}}) {
+		t.Error("the number 30 and the string \"30\" must not compare equal")
 	}
 }
 

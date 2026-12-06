@@ -77,6 +77,8 @@ func TestMarkedTool(t *testing.T) {
 		`/bin/sh -c 'echo gig-events:hexokit'`,        // mark inside the body, not $0
 		`/bin/sh -c 'echo hi' other-mark`,              // bare word, no mark
 		`/bin/sh -c 'true' extra gig-events:hexokit`,   // an extra argument between body and mark
+		`/bin/sh -c 'true' gig-events:hexokit extra`,   // an extra argument after a valid mark
+		`/bin/sh -c 'true' gig-events:bad name`,        // the suffix is not one valid tool name
 		`sudo /bin/sh -c 'echo hi' gig-events:hexokit`, // prefix, not the whole command
 	} {
 		if got := MarkedTool(cmd); got != "" {
