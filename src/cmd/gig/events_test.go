@@ -29,7 +29,9 @@ func eventsRig(t *testing.T, agents ...string) (*fakeEnv, opts) {
 		f.agent(a)
 	}
 	o := f.opts(agentHomeEnv()...)
-	o.env = append(o.env, "PATH="+f.bin)
+	// A temp state home keeps the advisory locks inside the test's own tree, never
+	// in the caller's ~/.local/state.
+	o.env = append(o.env, "PATH="+f.bin, "XDG_STATE_HOME="+t.TempDir())
 	return f, o
 }
 

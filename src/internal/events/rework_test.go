@@ -44,6 +44,7 @@ func TestConfigIdentity_DanglingLeafSymlink(t *testing.T) {
 // empty wrote nothing, so no file is created and changed is false.
 func TestWithConfig_MissingStaysMissing(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	path := filepath.Join(t.TempDir(), "hooks.json")
 	for _, dryRun := range []bool{true, false} {
 		changed, err := withConfig(path, dryRun, 0o600, func(cur []byte, exists bool) ([]byte, error) {
@@ -69,6 +70,7 @@ func TestWithConfig_MissingStaysMissing(t *testing.T) {
 // real write does instead of promising a write that would then fail.
 func TestWithConfig_DryRunRefusesAnUnresolvableChain(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	dir := t.TempDir()
 	first := filepath.Join(dir, "link-0")
 	cur := first

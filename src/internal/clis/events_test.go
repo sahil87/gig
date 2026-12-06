@@ -128,6 +128,72 @@ func TestFullCarriesEvents(t *testing.T) {
 	}
 }
 
+// TestEventsExtendsExplicitEmptyPathIsInvalid: a child that sets its own empty
+// path does not silently inherit the parent's; the empty path is a validation
+// error, so that definition is skipped and the parent stays installable.
+func TestEventsExtendsExplicitEmptyPathIsInvalid(t *testing.T) {
+	root := t.TempDir()
+	writeUser(t, root, "child", `extends: claude
+start: [a]
+events:
+  path: ""
+  note: child note
+`)
+	s, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var warned bool
+	for _, w := range s.Warnings {
+		if strings.Contains(w, "events.path") {
+			warned = true
+		}
+	}
+	if !warned {
+		t.Fatalf("warnings = %v, want one naming events.path", s.Warnings)
+	}
+	if _, err := s.Lookup("child"); err == nil {
+		t.Error("a child with an explicitly empty path must be skipped, not inherit the parent's path")
+	}
+	if _, err := s.Lookup("claude"); err != nil {
+		t.Errorf("the parent must stay valid: %v", err)
+	}
+}
+
+// TestEventsPayloadControlCharacterIsInvalid: a substituted placeholder value is
+// held to the same control-character rule as the argv, so a block scalar can
+// never write a broken TOML basic string (or any other format) at install time.
+func TestEventsPayloadControlCharacterIsInvalid(t *testing.T) {
+	root := t.TempDir()
+	writeUser(t, root, "child", `start: [a]
+events:
+  installer: {reader: toml-block}
+  path: "~/child/config.toml"
+  moments:
+    idle: [{event: Stop}]
+  payload:
+    chat_field: |
+      session
+      id
+`)
+	s, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var warned bool
+	for _, w := range s.Warnings {
+		if strings.Contains(w, "control character") {
+			warned = true
+		}
+	}
+	if !warned {
+		t.Fatalf("warnings = %v, want one naming a control character", s.Warnings)
+	}
+	if _, err := s.Lookup("child"); err == nil {
+		t.Error("a definition whose payload holds a control character must be skipped")
+	}
+}
+
 func TestEventsExtendsChildCanClearScalars(t *testing.T) {
 	root := t.TempDir()
 	writeUser(t, root, "child", `extends: agy

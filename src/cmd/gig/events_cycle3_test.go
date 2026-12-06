@@ -268,6 +268,7 @@ func TestEvents_RmReportsOneRowPerCLI(t *testing.T) {
 	o.env = []string{
 		"PATH=" + t.TempDir(),
 		"CLAUDE_CONFIG_DIR=", "CODEX_HOME=", "COPILOT_HOME=", "KIMI_CODE_HOME=", "XDG_CONFIG_HOME=",
+		"XDG_STATE_HOME=" + t.TempDir(),
 		"GIG_FAKE_REC=" + f.rec,
 	}
 	r := runEnv(t, o, "events", "rm", "--by", "hexokit", "--json")

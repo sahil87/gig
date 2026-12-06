@@ -73,6 +73,9 @@ func TestEvents_StatusMatrix(t *testing.T) {
 		config func(home string) string
 	}{
 		{"gemini", geminiSettings},
+		{"codex", codexHooks},
+		{"agy", agyHooks},
+		{"kimi", kimiConfig},
 		{"copilot", func(home string) string { return copilotHookFile(home, "hexokit") }},
 		{"opencode", func(home string) string { return opencodePluginFile(home, "hexokit") }},
 	}

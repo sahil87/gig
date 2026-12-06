@@ -161,7 +161,11 @@ func TestParseJSON_RoundTripsScalarsExactly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := string(encodeJSON(root, "  ", true)); got != body {
+	encoded, err := encodeJSON(root, "  ", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(encoded); got != body {
 		t.Errorf("round trip =\n%s\nwant\n%s", got, body)
 	}
 }
