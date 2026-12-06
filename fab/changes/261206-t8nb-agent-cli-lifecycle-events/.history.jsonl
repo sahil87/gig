@@ -42,3 +42,4 @@
 {"action":"done","event":"task","task":"T012","ts":"2026-12-06T10:12:28Z"}
 {"action":"done","event":"task","task":"T014","ts":"2026-12-06T10:12:28Z"}
 {"action":"done","event":"task","task":"T016","ts":"2026-12-06T10:12:28Z"}
+{"action":"end","cli":"claude","duration_s":1715,"effort":"high","event":"dispatch","kind":"continuation","model":"auto[1m]","run":"0f8ed21d","rung":"pane","stage":"apply","state":"done","ts":"2026-12-06T10:13:57Z"}
