@@ -51,9 +51,54 @@
       "installed": false
     },
     {
+      "name": "copilot",
+      "source": "shipped",
+      "description": "GitHub Copilot CLI; uses its default model unless a preset names one",
+      "can": {
+        "run": true,
+        "effort": [
+          "none",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "resume": true,
+        "fork": false,
+        "native": false
+      },
+      "installed": false
+    },
+    {
+      "name": "gemini",
+      "source": "shipped",
+      "description": "Gemini CLI; uses its default model unless a preset names one",
+      "can": {
+        "run": true,
+        "resume": false,
+        "fork": false,
+        "native": false
+      },
+      "installed": false
+    },
+    {
       "name": "kimi",
       "source": "shipped",
       "description": "Kimi CLI; uses your default_model unless a preset names a model",
+      "can": {
+        "run": true,
+        "resume": true,
+        "fork": false,
+        "native": false
+      },
+      "installed": false
+    },
+    {
+      "name": "opencode",
+      "source": "shipped",
+      "description": "OpenCode; uses its default model unless a preset names one",
       "can": {
         "run": true,
         "resume": true,

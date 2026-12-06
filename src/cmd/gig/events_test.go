@@ -18,15 +18,19 @@ type eventsEnvelope struct {
 	Error    *envelopeErr    `json:"error"`
 }
 
-// eventsRig installs fake agent binaries on a temp PATH and clears every agent
-// home variable so the definitions resolve under the temp HOME.
+// eventsRig installs fake agent binaries on a PATH that holds nothing else (the
+// caller's PATH is not inherited, so a host CLI can never look installed) and
+// clears every agent home variable so the definitions resolve under the temp
+// HOME.
 func eventsRig(t *testing.T, agents ...string) (*fakeEnv, opts) {
 	t.Helper()
 	f := newFake(t)
 	for _, a := range agents {
 		f.agent(a)
 	}
-	return f, f.opts(agentHomeEnv()...)
+	o := f.opts(agentHomeEnv()...)
+	o.env = append(o.env, "PATH="+f.bin)
+	return f, o
 }
 
 // agentHomeEnv clears the CLI home variables an inherited environment might set.
@@ -377,17 +381,27 @@ func TestEventsClaude_SymlinkSurvives(t *testing.T) {
 
 func TestEvents_UsageErrors(t *testing.T) {
 	_, o := eventsRig(t, "claude")
+	long := strings.Repeat("a", 65)
 	cases := [][]string{
-		{"events", "install", "--", "hook"},                              // --by missing
-		{"events", "install", "--by", "Bad_Name", "--", "hook"},          // invalid --by
-		{"events", "install", "--by", "hexokit"},                         // no -- argv
+		{"events", "install", "--", "hook"},                       // --by missing
+		{"events", "install", "--by", long, "--", "hook"},          // 65 characters
+		{"events", "install", "--by", "-tool", "--", "hook"},       // leading dash
+		{"events", "install", "--by", "hexokit"},                   // no -- argv
 		{"events", "install", "--by", "hexokit", "--", "hook", "{nope}"}, // unknown placeholder
 		{"events", "install", "--by", "hexokit", "--", "hook", "a\x01b"}, // control char
+		{"events", "install", "--by", "hexokit", "claude", "--", "hook"}, // positional before --
 	}
 	for _, args := range cases {
 		r := runEnv(t, o, args...)
 		if r.exit != 2 {
 			t.Errorf("%v exit = %d, want 2 (stderr %q)", args, r.exit, r.stderr)
+		}
+	}
+	// A 64-character tool name, and one with an underscore, are fine.
+	for _, tool := range []string{strings.Repeat("a", 64), "Bad_Name"} {
+		r := runEnv(t, o, "events", "rm", "--by", tool, "--dry-run")
+		if r.exit != 0 {
+			t.Errorf("--by %q: exit %d, want 0", tool, r.exit)
 		}
 	}
 }

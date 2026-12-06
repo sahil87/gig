@@ -41,8 +41,8 @@ func TestEvents_OneCLIRefusedOthersProceed(t *testing.T) {
 	if r.exit != 1 {
 		t.Fatalf("exit = %d, want 1", r.exit)
 	}
-	if !strings.Contains(r.stdout, "claude: failed") {
-		t.Errorf("claude's refusal not reported: %s", r.stdout)
+	if !strings.Contains(r.stderr, "claude: failed") || !strings.Contains(r.stderr, claudeSettings(f.home)) {
+		t.Errorf("claude's refusal must reach stderr with the path: %q", r.stderr)
 	}
 	entries := nestedEntries(t, codexHooks(f.home))
 	if len(gigCommands(entries, "hexokit")) == 0 {

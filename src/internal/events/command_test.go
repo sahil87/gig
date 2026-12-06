@@ -67,13 +67,54 @@ func TestMarkedTool(t *testing.T) {
 	if got := MarkedTool(owned); got != "hexokit" {
 		t.Errorf("MarkedTool(owned) = %q, want hexokit", got)
 	}
+	// A quoted argv element that itself ends with the mark is still inside the
+	// body: the mark must be the single argument after it.
+	inside := BuildCommand([]string{"echo", "gig-events:hexokit"}, "fab", "")
+	if got := MarkedTool(inside); got != "fab" {
+		t.Errorf("MarkedTool(inside) = %q, want fab (the body's own text must not shadow the real mark)", got)
+	}
 	for _, cmd := range []string{
-		`/bin/sh -c 'echo gig-events:hexokit'`,       // mark inside the body, not $0
-		`/bin/sh -c 'echo hi' other-mark`,             // bare word, no mark
+		`/bin/sh -c 'echo gig-events:hexokit'`,        // mark inside the body, not $0
+		`/bin/sh -c 'echo hi' other-mark`,              // bare word, no mark
+		`/bin/sh -c 'true' extra gig-events:hexokit`,   // an extra argument between body and mark
 		`sudo /bin/sh -c 'echo hi' gig-events:hexokit`, // prefix, not the whole command
 	} {
 		if got := MarkedTool(cmd); got != "" {
 			t.Errorf("MarkedTool(%q) = %q, want none", cmd, got)
+		}
+	}
+}
+
+func TestBuildCommand_TheExitBuiltinCannotBypassTheTail(t *testing.T) {
+	// A caller argv beginning with the shell's own exit builtin must not be able
+	// to skip the success tail: the argv runs in a subshell.
+	for _, reply := range []string{"", "{}"} {
+		cmd := BuildCommand([]string{"exit", "7"}, "tool", reply)
+		out, err := exec.Command("/bin/sh", "-c", cmd).CombinedOutput()
+		if err != nil {
+			t.Fatalf("reply %q: the installed entry must exit 0: %v", reply, err)
+		}
+		want := ""
+		if reply != "" {
+			want = reply + "\n"
+		}
+		if string(out) != want {
+			t.Errorf("reply %q: output = %q, want %q", reply, out, want)
+		}
+	}
+}
+
+func TestValidTool_UsesTheRoleNameGrammar(t *testing.T) {
+	valid := []string{"hexokit", "fab", "Bad_Name", "tool-2", strings.Repeat("a", 64)}
+	invalid := []string{"", "-tool", ".tool", "tool name", strings.Repeat("a", 65)}
+	for _, name := range valid {
+		if !ValidTool(name) {
+			t.Errorf("ValidTool(%q) = false, want true", name)
+		}
+	}
+	for _, name := range invalid {
+		if ValidTool(name) {
+			t.Errorf("ValidTool(%q) = true, want false", name)
 		}
 	}
 }

@@ -127,3 +127,31 @@ func TestFullCarriesEvents(t *testing.T) {
 		t.Error("YAMLView().Events is nil")
 	}
 }
+
+func TestEventsExtendsChildCanClearScalars(t *testing.T) {
+	root := t.TempDir()
+	writeUser(t, root, "child", `extends: agy
+start: [a]
+events:
+  reply: ""
+  note: ""
+  payload:
+    chat_field: ""
+    idle_field: ""
+    mid_turn_sources: []
+`)
+	s, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	def, err := s.Lookup("child")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if def.Events.Reply != "" || def.Events.Note != "" {
+		t.Errorf("reply = %q, note = %q; an explicit empty child value must clear the parent's", def.Events.Reply, def.Events.Note)
+	}
+	if def.Events.Payload.ChatField != "" || def.Events.Payload.IdleField != "" || len(def.Events.Payload.MidTurnSources) != 0 {
+		t.Errorf("payload = %+v; explicit empty child values must clear the parent's fields", def.Events.Payload)
+	}
+}

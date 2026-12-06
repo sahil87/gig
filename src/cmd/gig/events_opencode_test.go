@@ -27,7 +27,7 @@ func TestEventsOpenCode_PluginShape(t *testing.T) {
 	if !strings.HasPrefix(first, "// managed-by: gig events --by hexokit") {
 		t.Errorf("first line = %q", first)
 	}
-	for _, want := range []string{"export default", "setup(ctx)", "ctx.event.subscribe", "session.created", "session.status", `"busy"`, "node:child_process", "session_id"} {
+	for _, want := range []string{"export default", "setup(ctx)", "ctx.event.subscribe", "for await", "sess.get({ sessionID })", "session.created", "session.status", `"busy"`, "node:child_process", "session_id"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("plugin lacks %q", want)
 		}
@@ -52,7 +52,10 @@ cat > "$out/stdin"
 `
 
 // runNodePlugin installs the plugin, copies it to an .mjs, and drives it under
-// plain node with a fake ctx, returning the recording directory.
+// plain node with a fake ctx, returning the recording directory. The fake ctx
+// implements the SDK signatures read from the installed 2.4.4 binary:
+// `subscribe({types})` returns an async iterable, and `session.get` takes
+// `{sessionID}`.
 func runNodePlugin(t *testing.T, o opts, pluginPath, harness string) (rec string, ok bool) {
 	t.Helper()
 	node, err := exec.LookPath("node")
@@ -82,22 +85,51 @@ func runNodePlugin(t *testing.T, o opts, pluginPath, harness string) (rec string
 	if err := os.WriteFile(hpath, []byte(h), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command(node, hpath).CombinedOutput()
+	// The harness runs in its own environment: no inherited HOME or PATH.
+	cmd := exec.Command(node, hpath)
+	cmd.Env = []string{"HOME=" + dir, "PATH=/usr/bin:/bin"}
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("node harness: %v\n%s", err, out)
 	}
 	return rec, true
 }
 
+// nodeFakeCtx is the fake SDK context shared by the node harnesses: an event
+// stream the harness emits into, and a session store keyed by sessionID.
+const nodeFakeCtx = `
+const queue = [];
+let wake = null;
+function emit(event) {
+  queue.push(event);
+  if (wake) wake();
+}
+const sessions = {};
+const stream = {
+  [Symbol.asyncIterator]() {
+    let i = 0;
+    return {
+      async next() {
+        while (i >= queue.length) await new Promise((r) => { wake = r; });
+        return { value: queue[i++], done: false };
+      },
+    };
+  },
+};
+const ctx = {
+  event: { subscribe(_options) { return stream; } },
+  session: { async get({ sessionID }) { return sessions[sessionID]; } },
+};
+`
+
 func TestEventsOpenCode_NodeRootSessionFires(t *testing.T) {
 	f, o := eventsRig(t, "opencode")
 	harness := `import plugin from "file://PLUGIN";
-let handler;
-const ctx = { event: { subscribe(_q, h) { handler = h; } }, session: { async get() { return { data: {} }; } } };
+` + nodeFakeCtx + `
 await plugin.setup(ctx);
-if (!handler) process.exit(3);
-await handler({ type: "session.created", data: { sessionID: "root1" } });
-await handler({ type: "session.status", data: { sessionID: "root1", status: { type: "busy" } } });
+await new Promise((r) => setTimeout(r, 50));
+sessions.root1 = { parentID: undefined }; // a resumed root, resolved through session.get
+await emit({ type: "session.status", data: { sessionID: "root1", status: { type: "busy" } } });
 await new Promise((r) => setTimeout(r, 1000));
 `
 	rec, _ := runNodePlugin(t, o, opencodePluginFile(f.home, "hexokit"), harness)
@@ -117,13 +149,15 @@ await new Promise((r) => setTimeout(r, 1000));
 func TestEventsOpenCode_NodeChildSessionIgnored(t *testing.T) {
 	f, o := eventsRig(t, "opencode")
 	harness := `import plugin from "file://PLUGIN";
-let handler;
-const ctx = { event: { subscribe(_q, h) { handler = h; } }, session: { async get() { return { data: { parentID: "p" } }; } } };
+` + nodeFakeCtx + `
 await plugin.setup(ctx);
-if (!handler) process.exit(3);
-await handler({ type: "session.created", data: { sessionID: "child1", parentID: "p" } });
-await handler({ type: "session.status", data: { sessionID: "child1", status: { type: "busy" } } });
-await new Promise((r) => setTimeout(r, 600));
+await new Promise((r) => setTimeout(r, 50));
+// session.created records parentage directly; a child session must never fire.
+await emit({ type: "session.created", data: { sessionID: "child1", parentID: "p" } });
+await emit({ type: "session.status", data: { sessionID: "child1", status: { type: "busy" } } });
+// A session that cannot be resolved (no record, no session.get answer) is ignored.
+await emit({ type: "session.idle", data: { sessionID: "unknown1" } });
+await new Promise((r) => setTimeout(r, 800));
 `
 	rec, _ := runNodePlugin(t, o, opencodePluginFile(f.home, "hexokit"), harness)
 	if _, err := os.Stat(filepath.Join(rec, "argv")); !os.IsNotExist(err) {

@@ -366,34 +366,24 @@ func TestClisFull_RequiresJSON(t *testing.T) {
 	}
 }
 
-// The four rows that existed before the change stay byte-identical to the
-// build captured in testdata/clis-before.json.
+// The whole seven-row output stays byte-identical to the build captured at the
+// change's merge base in testdata/clis-before.json: adding definition keys must
+// never reshape the list contract other tools parse.
 func TestClis_ExistingRowsAreByteIdenticalToTheGolden(t *testing.T) {
 	r := runEnv(t, opts{env: []string{"PATH=" + t.TempDir()}}, "clis", "--json")
 	if r.exit != 0 || r.stderr != "" {
 		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
 	}
-	rows := func(doc string) map[string]string {
-		var env struct{ Result []json.RawMessage }
-		if err := json.Unmarshal([]byte(doc), &env); err != nil {
-			t.Fatalf("stdout is not JSON: %v\n%s", err, doc)
-		}
-		out := map[string]string{}
-		for _, raw := range env.Result {
-			var head struct{ Name string }
-			if err := json.Unmarshal(raw, &head); err != nil {
-				t.Fatal(err)
-			}
-			out[head.Name] = string(raw)
-		}
-		return out
+	before := readFile(t, filepath.Join("testdata", "clis-before.json"))
+	if r.stdout != before {
+		t.Errorf("gig clis --json changed:\nafter  %s\nbefore %s", r.stdout, before)
 	}
-	before := rows(readFile(t, filepath.Join("testdata", "clis-before.json")))
-	after := rows(r.stdout)
-	for _, name := range []string{"agy", "claude", "codex", "kimi"} {
-		if after[name] != before[name] {
-			t.Errorf("%s row changed:\nafter  %s\nbefore %s", name, after[name], before[name])
-		}
+	var env struct{ Result []struct{ Name string } }
+	if err := json.Unmarshal([]byte(r.stdout), &env); err != nil {
+		t.Fatal(err)
+	}
+	if len(env.Result) != 7 {
+		t.Errorf("rows = %d, want the seven shipped CLIs", len(env.Result))
 	}
 }
 
