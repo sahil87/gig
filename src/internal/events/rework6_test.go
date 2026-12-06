@@ -9,45 +9,21 @@ import (
 	"github.com/sahil87/gig/internal/clis"
 )
 
-// TestResolveWritePath_RefusesDotDotAfterAMissingComponent: when a component
-// that does not exist is followed by `..`, the path the kernel reads and the
-// path a lexical collapse names are different files. Resolution must refuse
-// rather than pick one.
-func TestResolveWritePath_RefusesDotDotAfterAMissingComponent(t *testing.T) {
-	root := t.TempDir()
-	existing := filepath.Join(root, "settings.json")
-	if err := os.WriteFile(existing, []byte("{\"hooks\": {}}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	// Built by concatenation: filepath.Join would clean the `..` away first.
-	ambiguous := root + "/missing/../settings.json"
-	if _, err := resolveWritePath(ambiguous); err == nil {
-		t.Fatal("a missing component followed by `..` must be refused, not lexically collapsed")
-	}
-}
-
-// TestWithConfig_RefusesAnAmbiguousPath: the read sees a missing file but a
-// lexical collapse names an existing one, so an edit could replace a file gig
-// never read. The edit must be refused and the existing file left untouched.
-func TestWithConfig_RefusesAnAmbiguousPath(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
+// TestNestedInstall_RefusesDotDotPath: an events path that contains `..` is
+// refused before the installer reads or writes anything, so a file at the
+// lexically collapsed path is never touched.
+func TestNestedInstall_RefusesDotDotPath(t *testing.T) {
 	root := t.TempDir()
 	existing := filepath.Join(root, "settings.json")
 	const personal = `{"hooks": {}}` + "\n"
 	if err := os.WriteFile(existing, []byte(personal), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ambiguous := root + "/missing/../settings.json"
+	def := eventDef("claude", root+"/missing/../settings.json", clis.InstallerNestedJSON)
 	for _, dryRun := range []bool{true, false} {
-		_, err := withConfig(ambiguous, dryRun, 0o600, func(cur []byte, exists bool) ([]byte, error) {
-			if exists {
-				t.Error("the edit was told the ambiguous path exists")
-			}
-			return []byte(`{"hooks": {"Stop": []}}`), nil
-		})
+		_, err := nestedJSON{}.Install(def, "hexokit", []string{"hook", "{moment}"}, dryRun)
 		if err == nil {
-			t.Errorf("dry-run=%v: an ambiguous path must be refused", dryRun)
+			t.Errorf("dry-run=%v: a `..` events path must be refused", dryRun)
 		}
 	}
 	if got, _ := os.ReadFile(existing); string(got) != personal {
@@ -128,11 +104,10 @@ func TestValidateMarkerSequence_RefusesMarkersInsideMultilineStrings(t *testing.
 	}
 }
 
-// TestEventFilePaths_UseThePhysicallyResolvedDirectory: the file path a
-// whole-file installer builds must come from the directory the kernel resolves,
-// so install, rm, conflict detection and status agree on one identity even when
-// the path climbs `..` after a symlinked component.
-func TestEventFilePaths_UseThePhysicallyResolvedDirectory(t *testing.T) {
+// TestEventFilePaths_RefuseDotDot: a whole-file installer's events path that
+// climbs `..` after a symlinked directory is refused, so its file path is never
+// built from a lexically collapsed directory.
+func TestEventFilePaths_RefuseDotDot(t *testing.T) {
 	root := t.TempDir()
 	target := filepath.Join(root, "deep", "a", "b")
 	if err := os.MkdirAll(target, 0o755); err != nil {
@@ -142,24 +117,14 @@ func TestEventFilePaths_UseThePhysicallyResolvedDirectory(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	// Physical: deep/a/b/.. == deep/a, so deep/a/hooks. Lexical: deep/hooks.
 	dir := link + "/../hooks"
 	def := &clis.Definition{Name: "copilot", Events: &clis.Events{Path: dir}}
-	wantDir := filepath.Join(root, "deep", "a", "hooks")
 
-	got, err := hookFilePath(def, "hexokit")
-	if err != nil {
-		t.Fatal(err)
+	if _, err := hookFilePath(def, "hexokit"); err == nil {
+		t.Error("hook file path from a `..` directory must be refused")
 	}
-	if got != filepath.Join(wantDir, "gig-hexokit.json") {
-		t.Errorf("hook file path = %q, want %q", got, filepath.Join(wantDir, "gig-hexokit.json"))
-	}
-	gotJS, err := openCodePath(def, "hexokit")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if gotJS != filepath.Join(wantDir, "gig-hexokit.js") {
-		t.Errorf("plugin path = %q, want %q", gotJS, filepath.Join(wantDir, "gig-hexokit.js"))
+	if _, err := openCodePath(def, "hexokit"); err == nil {
+		t.Error("plugin path from a `..` directory must be refused")
 	}
 }
 

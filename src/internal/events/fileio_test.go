@@ -222,7 +222,7 @@ func TestPruneParent_NeverUnlinksASymlinkedDirectory(t *testing.T) {
 	os.Symlink(realDir, linkDir)
 	// gig's file sits inside the symlinked directory; pruning "its" parent must
 	// leave the person's directory reachable through the symlink.
-	pruneParent(filepath.Join(linkDir, "gig-hexokit.json"))
+	pruneParent(realDir, linkDir)
 	if _, err := os.Lstat(linkDir); err != nil {
 		t.Fatalf("the symlinked directory was unlinked: %v", err)
 	}

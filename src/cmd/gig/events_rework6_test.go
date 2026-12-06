@@ -7,11 +7,10 @@ import (
 	"testing"
 )
 
-// TestEventsClaude_RefusesDotDotAfterAMissingComponent: when the events path
-// climbs `..` after a component that does not exist, the kernel reads one path
-// and a lexical collapse names another. install must refuse the ambiguous path
-// instead of replacing a file it never read.
-func TestEventsClaude_RefusesDotDotAfterAMissingComponent(t *testing.T) {
+// TestEventsClaude_RefusesDotDotPath: an events path with a `..` component is
+// refused before anything is written; the refusal names the expanded path and
+// leaves a file at the lexically collapsed location untouched.
+func TestEventsClaude_RefusesDotDotPath(t *testing.T) {
 	f, o := eventsRig(t, "claude")
 	collapsed := filepath.Join(f.home, "claude-settings.json")
 	const personal = `{"hooks": {}}` + "\n"
@@ -20,10 +19,17 @@ func TestEventsClaude_RefusesDotDotAfterAMissingComponent(t *testing.T) {
 
 	r := runEnv(t, o, installArgs("--cli", "myclaude")...)
 	if r.exit != 1 {
-		t.Fatalf("exit = %d, want 1 (the ambiguous path must be refused): %s%s", r.exit, r.stdout, r.stderr)
+		t.Fatalf("exit = %d, want 1 (a `..` path must be refused): %s%s", r.exit, r.stdout, r.stderr)
+	}
+	wantPath := f.home + "/missing/../claude-settings.json"
+	if !strings.Contains(r.stderr, wantPath) {
+		t.Errorf("the refusal must name the expanded path %q: %q", wantPath, r.stderr)
+	}
+	if !strings.Contains(r.stderr, "not allowed in an events path") {
+		t.Errorf("the refusal must say `..` is not allowed in an events path: %q", r.stderr)
 	}
 	if after := readFile(t, collapsed); after != personal {
-		t.Errorf("the write replaced a file the read never saw:\n%s", after)
+		t.Errorf("the write replaced a file the install should never have reached:\n%s", after)
 	}
 }
 
@@ -86,39 +92,29 @@ func TestEventsKimi_RefusesMarkersInsideAMultilineString(t *testing.T) {
 	}
 }
 
-// TestEventsCopilot_ResolvesItsDirectoryBeforeBuildingTheFilePath: the file gig
-// installs into a whole-file CLI is built from the physically resolved
-// directory, so install, rm and the snapshot reader all see one identity even
-// when the path climbs `..` after a symlinked component.
-func TestEventsCopilot_ResolvesItsDirectoryBeforeBuildingTheFilePath(t *testing.T) {
+// TestEventsCopilot_RefusesDotDotInItsDirectoryPath: a whole-file CLI's events
+// directory that climbs `..` after a symlinked component is refused, and no
+// directory is created at either the physical or the lexically collapsed path.
+func TestEventsCopilot_RefusesDotDotInItsDirectoryPath(t *testing.T) {
 	f, o := eventsRig(t, "copilot")
-	physical := filepath.Join(f.home, ".copilot", "deep", "a", "hooks")
 	mkdir(t, filepath.Join(f.home, ".copilot", "deep", "a", "b"))
 	if err := os.Symlink(filepath.Join(f.home, ".copilot", "deep", "a", "b"), filepath.Join(f.home, ".copilot", "link")); err != nil {
 		t.Fatal(err)
 	}
 	writeCLI(t, f.home, "mycopilot", "extends: copilot\nstart: [copilot]\nevents:\n  path: \"~/.copilot/link/../hooks\"\n")
 
-	if r := runEnv(t, o, installArgs("--cli", "mycopilot")...); r.exit != 0 {
-		t.Fatalf("install exit = %d: %s%s", r.exit, r.stdout, r.stderr)
+	r := runEnv(t, o, installArgs("--cli", "mycopilot")...)
+	if r.exit != 1 {
+		t.Fatalf("install exit = %d, want 1 (a `..` path must be refused): %s%s", r.exit, r.stdout, r.stderr)
 	}
-	if _, err := os.Stat(filepath.Join(physical, "gig-hexokit.json")); err != nil {
-		t.Errorf("the file must be written in the physically resolved directory: %v", err)
+	if !strings.Contains(r.stderr, "not allowed in an events path") {
+		t.Errorf("the refusal must say `..` is not allowed: %q", r.stderr)
+	}
+	if _, err := os.Stat(filepath.Join(f.home, ".copilot", "deep", "a", "hooks")); !os.IsNotExist(err) {
+		t.Error("the refused install created a directory at the physically resolved path")
 	}
 	if _, err := os.Stat(filepath.Join(f.home, ".copilot", "hooks")); !os.IsNotExist(err) {
-		t.Error("the lexically collapsed directory must not be used")
-	}
-
-	lr := runEnv(t, o, "events", "ls", "mycopilot", "--json")
-	if lr.exit != 0 {
-		t.Fatalf("ls exit = %d: %s", lr.exit, lr.stderr)
-	}
-	rows := eventsRows(t, lr)
-	if len(rows) != 1 || rows[0]["found"] != true {
-		t.Fatalf("ls must find the file in the resolved directory: %v", rows)
-	}
-	if tools, _ := rows[0]["tools"].([]any); len(tools) != 1 || tools[0] != "hexokit" {
-		t.Errorf("ls tools = %v, want [hexokit]", tools)
+		t.Error("the refused install created a directory at the lexically collapsed path")
 	}
 }
 
