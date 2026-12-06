@@ -21,6 +21,10 @@ var gigBinary string
 const runUsage = "gig run [role] [prompt] [-- args...] [flags]"
 
 func TestMain(m *testing.M) {
+	// Nothing in this process may send a usage ping outside a test that has
+	// pointed the sender at a local collector (telemetrytest.Isolate clears
+	// this for its own duration).
+	os.Setenv("DO_NOT_TRACK", "1")
 	if os.Getenv(helperEndpointEnv) != "" {
 		// The start helper of telemetry_test.go runs gig in this process and
 		// needs no binary.

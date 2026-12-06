@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -41,6 +43,13 @@ const (
 	// read. It leaves room for process startup and scheduling around the
 	// 300 ms wait and is shorter than the sender's 5 s request timeout.
 	silentCollectorLimit = 3 * time.Second
+
+	// senderSettleLimit is how long a test waits for a sender it started to
+	// finish. In this process nothing stalls, so one finishes in milliseconds.
+	senderSettleLimit = 10 * time.Second
+
+	// senderPackage prefixes every function of the sender in a stack trace.
+	senderPackage = "github.com/sahil87/shll/src/telemetry."
 )
 
 // collector is a local stand-in for the telemetry endpoint. It counts and
@@ -142,6 +151,9 @@ func newPingRig(t *testing.T, build string) *pingRig {
 	rig := &pingRig{fakeEnv: newFake(t), collector: newCollector(t, false), now: time.Now()}
 	telemetrytest.SetNow(t, func() time.Time { return rig.now })
 	rig.home = telemetrytest.Isolate(t, rig.collector.server.URL)
+	// Registered after Isolate, so it runs before Isolate hands back the real
+	// HOME and endpoint.
+	t.Cleanup(waitForSender)
 	rig.agent("claude")
 	t.Setenv("PATH", rig.bin+string(os.PathListSeparator)+"/usr/bin:/bin")
 	t.Setenv("GIG_FAKE_REC", rig.rec)
@@ -149,6 +161,38 @@ func newPingRig(t *testing.T, build string) *pingRig {
 	t.Chdir(rig.dir)
 	stampVersion(t, build)
 	return rig
+}
+
+// waitForSender returns once no goroutine is inside gig's startPing or the
+// sender. gig stops waiting for a ping after 300 ms, but the sender it started
+// may still be running, and it reads HOME and the endpoint when it starts. A
+// test must not restore the real ones while a sender is alive: if one outlives
+// the limit, the process stops instead, so it can never reach the real
+// collector.
+func waitForSender() {
+	deadline := time.Now().Add(senderSettleLimit)
+	for senderRunning() {
+		if time.Now().After(deadline) {
+			fmt.Fprintln(os.Stderr, "a telemetry sender outlived its test; stopping before the real HOME and endpoint are restored")
+			os.Exit(1)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// senderRunning reports whether any goroutine's stack is in startPing or in
+// the sender.
+func senderRunning() bool {
+	stacks := make([]byte, 1<<16)
+	for {
+		n := runtime.Stack(stacks, true)
+		if n < len(stacks) {
+			stacks = stacks[:n]
+			break
+		}
+		stacks = make([]byte, 2*len(stacks))
+	}
+	return bytes.Contains(stacks, []byte("main.startPing")) || bytes.Contains(stacks, []byte(senderPackage))
 }
 
 // stampVersion sets the version the linker would have stamped.
@@ -169,7 +213,9 @@ func (rig *pingRig) gig(t *testing.T, args ...string) result {
 	root.SetOut(&stdout)
 	root.SetErr(&stderr)
 	exit := 0
-	if _, err := root.ExecuteC(); err != nil {
+	_, err := root.ExecuteC()
+	waitForSender() // the ping's outcome is final before the test reads it or moves the clock
+	if err != nil {
 		var status *exitCodeError
 		if !errors.As(err, &status) {
 			t.Fatalf("gig %v: %v", args, err)
@@ -276,7 +322,9 @@ func TestTelemetry_QuestionsNeverPing(t *testing.T) {
 		root.SetIn(strings.NewReader(""))
 		root.SetOut(io.Discard)
 		root.SetErr(io.Discard)
-		if _, err := root.ExecuteC(); err == nil {
+		_, err := root.ExecuteC()
+		waitForSender()
+		if err == nil {
 			t.Errorf("%s succeeded, want it to fail before the agent starts", name)
 		}
 		rig.collector.wantUntouched(t, rig.home, name)
