@@ -57,18 +57,31 @@ func readConfig(path string) (body string, exists bool, err error) {
 // that cannot be resolved (a loop, or one past the hop bound) is not found, and
 // the resolution error is returned so the caller can report it.
 func configExists(path string) (bool, error) {
-	target, err := resolveWritePath(path)
+	_, found, err := resolveConfig(path)
+	return found, err
+}
+
+// resolveConfig resolves a configured events path to its physical target before
+// anything reads it, so R9a's refusal — a `..` in the configured path or in a
+// symlink target met while resolving it — happens before the file is opened or
+// read (a refused config is never even touched, so its access time never
+// moves). found reports whether the resolved target exists; a resolution error
+// is returned for the caller to report instead of reading. Read-only snapshots
+// resolve once and then read the returned target, so the report describes the
+// same file a write would edit.
+func resolveConfig(path string) (target string, found bool, err error) {
+	target, err = resolveWritePath(path)
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	_, statErr := os.Lstat(target)
 	switch {
 	case statErr == nil:
-		return true, nil
+		return target, true, nil
 	case errors.Is(statErr, os.ErrNotExist):
-		return false, nil
+		return target, false, nil
 	default:
-		return false, statErr
+		return "", false, statErr
 	}
 }
 

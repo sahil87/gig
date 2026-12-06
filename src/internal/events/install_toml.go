@@ -373,13 +373,14 @@ func (tomlBlock) Present(def *clis.Definition) (Snapshot, error) {
 	if err != nil {
 		return problemSnapshot(def, err), nil
 	}
-	content, exists, err := readConfig(path)
-	found, exErr := configExists(path)
-	snap := Snapshot{Path: path, Found: found, Problems: map[string]string{}}
-	if exErr != nil {
-		snap.Problems[problemAll] = exErr.Error()
-		return snap, nil
+	// Resolve before reading: R9a refuses a `..` path or link target before the
+	// config is opened, so a refused settings file is never read.
+	target, found, err := resolveConfig(path)
+	if err != nil {
+		return problemSnapshot(def, err), nil
 	}
+	content, exists, err := readConfig(target)
+	snap := Snapshot{Path: path, Found: found, Problems: map[string]string{}}
 	if err != nil {
 		// Found reports existence independent of reading.
 		snap.Problems[problemAll] = err.Error()

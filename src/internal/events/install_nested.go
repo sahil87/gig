@@ -339,15 +339,18 @@ func (nestedJSON) Present(def *clis.Definition) (Snapshot, error) {
 		// problem for this CLI only, so status and doctor keep reporting the rest.
 		return problemSnapshot(def, err), nil
 	}
-	root, body, exists, err := readSettings(path)
-	found, exErr := configExists(path)
-	snap := Snapshot{Path: path, Found: found, Entries: map[string][]Entry{}, Problems: map[string]string{}}
-	if exErr != nil {
-		// The configured path cannot be followed (a loop or an over-limit chain):
-		// existence is false, with the resolution error in detail.
-		snap.Problems[problemAll] = exErr.Error()
-		return snap, nil
+	// Resolve before reading: a `..` in the configured path or in a symlink
+	// target is refused here, so the settings file is never opened or read. The
+	// snapshot then reads the resolved target, the same file a write would edit.
+	target, found, err := resolveConfig(path)
+	if err != nil {
+		// The configured path cannot be followed (a `..` refusal, a loop or an
+		// over-limit chain): existence is false, with the resolution error in
+		// detail.
+		return problemSnapshot(def, err), nil
 	}
+	root, body, exists, err := readSettings(target)
+	snap := Snapshot{Path: path, Found: found, Entries: map[string][]Entry{}, Problems: map[string]string{}}
 	if err != nil {
 		// Found reports existence independent of reading: an over-cap or
 		// unreadable config is still found, with its problem in detail.
