@@ -21,6 +21,11 @@ var gigBinary string
 const runUsage = "gig run [role] [prompt] [-- args...] [flags]"
 
 func TestMain(m *testing.M) {
+	if os.Getenv(helperEndpointEnv) != "" {
+		// The start helper of telemetry_test.go runs gig in this process and
+		// needs no binary.
+		os.Exit(m.Run())
+	}
 	tmpDir, err := os.MkdirTemp("", "gig-test-bin-*")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "cannot create temp dir: %v\n", err)
