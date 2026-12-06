@@ -15,7 +15,7 @@ plan:
     generated: true
     task_count: 19
     acceptance_count: 24
-    acceptance_completed: 8
+    acceptance_completed: 14
 confidence:
     certain: 9
     confident: 13
@@ -30,25 +30,25 @@ confidence:
         disambiguation: 73.2
 stage_metrics:
     intake: {started_at: "2026-12-06T08:43:58Z", driver: fab-new, iterations: 1, completed_at: "2026-12-06T09:06:46Z", first_started_at: "2026-12-06T08:43:58Z", active_s: 1271}
-    apply: {started_at: "2026-12-06T09:44:54Z", driver: fab-fff, iterations: 2, first_started_at: "2026-12-06T09:06:46Z", active_s: 1886}
-    review: {iterations: 1, first_started_at: "2026-12-06T09:38:12Z", active_s: 402}
+    apply: {started_at: "2026-12-06T10:21:13Z", driver: fab-fff, iterations: 3, first_started_at: "2026-12-06T09:06:46Z", active_s: 3728}
+    review: {iterations: 2, first_started_at: "2026-12-06T09:38:12Z", active_s: 739}
 prs: []
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 5331
-    deleted: 21
-    net: 5310
+    added: 6577
+    deleted: 47
+    net: 6530
     excluding:
-        added: 4473
-        deleted: 13
-        net: 4460
+        added: 5648
+        deleted: 39
+        net: 5609
     tests:
-        added: 1233
-        deleted: 1
-        net: 1232
-    computed_at: "2026-12-06T09:38:12Z"
+        added: 1916
+        deleted: 23
+        net: 1893
+    computed_at: "2026-12-06T10:15:36Z"
     computed_at_stage: apply
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-06T09:44:54Z
+last_updated: 2026-12-06T10:21:13Z

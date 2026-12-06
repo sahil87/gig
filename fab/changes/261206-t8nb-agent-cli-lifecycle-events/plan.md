@@ -89,8 +89,8 @@
 - [x] T001 [docs] Write the failing round-trip and unit tests for the moment vocabulary, `events:` parsing/validation/`extends` merge, the installed-command builder and placeholder substitution in `src/internal/clis/events_test.go` and `src/internal/events/command_test.go`; commit them with a `test:` message. <!-- R1,R2,R3,R5,R6,R7 -->
 - [x] T002 [docs] Write the failing black-box tests for `gig events ls|install|rm|status` against fake `claude` (empty config, person's hooks, re-install, `rm` restore, `--dry-run`, two tools, malformed/FIFO/symlink, status stale/dangling, `clis --json` byte-identical) in `src/cmd/gig/events_test.go`; commit them with a `test:` message. <!-- R4,R8,R9,R10,R11,R12,R13,R14 -->
 - [x] T003 Add `Events`, `EventHook`, `EventPayload` and the moment vocabulary to `src/internal/clis/definition.go`, the raw/merge/validation logic to `raw.go` and `flatten.go`, and wire `events` into `Full`/`YAMLView`; commit with a `feat:` message. <!-- R1,R2,R3,R4 -->
-- [ ] T004 Implement `src/internal/events/` (command builder, order-preserving JSON editor, safe read/write, `nested-json` installer, record, list, install, rm, status); commit with a `feat:` message. <!-- R5,R6,R7,R8,R9,R10,R14,R14a --> <!-- rework: review cycle 2 must-fix findings -->
-- [ ] T005 Add `src/cmd/gig/events.go` (thin cobra constructors, `--json`/`--dry-run`/`--cli`/`--by`, text rendering in `src/internal/render`) and register the command in `main.go`; commit with a `feat:` message. <!-- R11,R12,R13,R14a --> <!-- rework: review cycle 2 must-fix findings -->
+- [x] T004 Implement `src/internal/events/` (command builder, order-preserving JSON editor, safe read/write, `nested-json` installer, record, list, install, rm, status); commit with a `feat:` message. <!-- R5,R6,R7,R8,R9,R10,R14,R14a -->
+- [x] T005 Add `src/cmd/gig/events.go` (thin cobra constructors, `--json`/`--dry-run`/`--cli`/`--by`, text rendering in `src/internal/render`) and register the command in `main.go`; commit with a `feat:` message. <!-- R11,R12,R13,R14a -->
 - [x] T006 Add the `events:` block to `src/internal/clis/shipped/claude.yaml`; commit with a `feat:` message. <!-- R8 -->
 
 ### Phase 2: Codex, Gemini (parts 2–3)
@@ -106,17 +106,17 @@
 ### Phase 4: Copilot (part 5)
 
 - [x] T011 Write failing tests for the `hook-file` installer and Copilot's definition; commit with a `test:` message. <!-- R8,R9 -->
-- [ ] T012 Implement the `hook-file` installer in `src/internal/events/install_hookfile.go` and add `events:` to `copilot.yaml`; commit with a `feat:` message. <!-- R8,R9 --> <!-- rework: review cycle 2 must-fix findings -->
+- [x] T012 Implement the `hook-file` installer in `src/internal/events/install_hookfile.go` and add `events:` to `copilot.yaml`; commit with a `feat:` message. <!-- R8,R9 -->
 
 ### Phase 5: Kimi (part 6)
 
 - [x] T013 Write failing tests for the `toml-block` installer and Kimi's definition (block upsert/remove byte-exact, malformed block refusal); commit with a `test:` message. <!-- R8,R9 -->
-- [ ] T014 Implement the `toml-block` installer in `src/internal/events/install_toml.go` and add `events:` to `kimi.yaml`; commit with a `feat:` message. <!-- R8,R9 --> <!-- rework: review cycle 2 must-fix findings -->
+- [x] T014 Implement the `toml-block` installer in `src/internal/events/install_toml.go` and add `events:` to `kimi.yaml`; commit with a `feat:` message. <!-- R8,R9 -->
 
 ### Phase 6: OpenCode (part 7)
 
 - [x] T015 Write failing tests for the `opencode-plugin` installer and the node-run plugin (root-session rule, payload on stdin); commit with a `test:` message. <!-- R8,R9 -->
-- [ ] T016 Implement the `opencode-plugin` installer in `src/internal/events/install_opencode.go` and add `events:` to `opencode.yaml`; commit with a `feat:` message. <!-- R8,R9 --> <!-- rework: review cycle 2 must-fix findings -->
+- [x] T016 Implement the `opencode-plugin` installer in `src/internal/events/install_opencode.go` and add `events:` to `opencode.yaml`; commit with a `feat:` message. <!-- R8,R9 -->
 
 ### Phase 7: Docs and doctor (part 8)
 
