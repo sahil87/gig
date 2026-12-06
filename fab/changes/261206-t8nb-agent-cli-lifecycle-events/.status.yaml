@@ -1,0 +1,39 @@
+id: t8nb
+name: 261206-t8nb-agent-cli-lifecycle-events
+created: 2026-12-06T08:43:58Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: active
+    review: pending
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: false
+    task_count: 0
+    acceptance_count: 0
+    acceptance_completed: 0
+confidence:
+    certain: 9
+    confident: 13
+    tentative: 0
+    unresolved: 0
+    score: 3.3
+    fuzzy: true
+    dimensions:
+        signal: 70.9
+        reversibility: 81.8
+        competence: 79.8
+        disambiguation: 73.2
+stage_metrics:
+    intake: {started_at: "2026-12-06T08:43:58Z", driver: fab-new, iterations: 1, completed_at: "2026-12-06T09:06:46Z", first_started_at: "2026-12-06T08:43:58Z", active_s: 1271}
+    apply: {started_at: "2026-12-06T09:06:46Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-06T09:06:46Z"}
+prs: []
+base_branch: main
+change_type_source: explicit
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-06T09:06:46Z
