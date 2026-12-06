@@ -80,6 +80,67 @@ func TestValidateMarkerSequence(t *testing.T) {
 	}
 }
 
+// TestConfigIdentity_ResolvesThroughSymlinks: a real route and a symlinked
+// route to one file have one identity, including while the leaf does not exist
+// yet, so the conflict check and the lock key agree.
+func TestConfigIdentity_ResolvesThroughSymlinks(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "real")
+	if err := os.MkdirAll(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	missingReal := filepath.Join(real, "settings.json")
+	missingLink := filepath.Join(link, "settings.json")
+	a, err := configIdentity(missingReal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := configIdentity(missingLink)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a != b {
+		t.Errorf("identities differ for one missing file: %q != %q", a, b)
+	}
+	if _, err := os.Stat(missingReal); !os.IsNotExist(err) {
+		t.Error("computing an identity must not create the file")
+	}
+	if other, _ := configIdentity(filepath.Join(dir, "elsewhere", "settings.json")); other == a {
+		t.Error("distinct files must not share an identity")
+	}
+}
+
+// TestValidateMarkerSequence_RejectsTwoBlocksForOneTool: two complete,
+// sequential blocks for one tool leave the tool's extent ambiguous.
+func TestValidateMarkerSequence_RejectsTwoBlocksForOneTool(t *testing.T) {
+	lines := []string{
+		"# >>> gig events: alpha >>>", "# <<< gig events: alpha <<<",
+		"# >>> gig events: alpha >>>", "# <<< gig events: alpha <<<",
+	}
+	if err := validateMarkerSequence(lines); err == nil {
+		t.Fatal("two complete blocks for one tool must be refused")
+	}
+}
+
+// TestValidateMarkerSequence_NeverQuotesTheName: an invalid marker name is
+// reported by line only, so personal text can never reach a diagnostic.
+func TestValidateMarkerSequence_NeverQuotesTheName(t *testing.T) {
+	err := validateMarkerSequence([]string{"# >>> gig events: SECRET TOKEN >>>"})
+	if err == nil {
+		t.Fatal("an invalid marker name must be refused")
+	}
+	if strings.Contains(err.Error(), "SECRET") {
+		t.Errorf("the marker's text leaked into the error: %v", err)
+	}
+	if !strings.Contains(err.Error(), "line 1") {
+		t.Errorf("the error must identify the line: %v", err)
+	}
+}
+
 func TestScalarTyped_KeepsTheJSONType(t *testing.T) {
 	number := rawNode("30")
 	str := strNode("30")
