@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"flag"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -22,12 +23,18 @@ import (
 	"github.com/sahil87/shll/src/telemetry/telemetrytest"
 )
 
-// The toolkit's usage ping, through gig's own wiring. gig pings only where it
-// launches an agent (start, run, the gig <role> shorthand) and never where it
-// answers a question (Constitution III). Every case that can send runs gig in
-// a child copy of the test binary. Its local endpoint and temporary HOME stay
-// in place for the child's whole life, including if a sender outlives gig's
-// wait. The built-binary tests check that nothing tries to send.
+// The toolkit's usage telemetry, through gig's own wiring. gig records a use
+// only where it launches an agent (start, run, the gig <role> shorthand) and
+// never where it answers a question (Constitution III). gig itself makes no
+// request: it writes the use to a local file and starts `shll telemetry
+// flush`, which sends it.
+//
+// Two rigs cover that. The helper tests run gig in a child copy of the test
+// binary under telemetrytest, where the upload runs inside the child and a
+// local collector counts the pings. The child's endpoint and temporary HOME
+// stay in place for its whole life, including if an upload outlives gig's
+// wait. The built-binary tests run the real binary with a fake shll on PATH
+// and check what it records, what it starts and that it opens no connection.
 
 const (
 	// releaseBuild is stamped the way release.yml stamps a tag; the sender
@@ -35,10 +42,15 @@ const (
 	releaseBuild   = "v1.2.3"
 	releaseVersion = "1.2.3"
 
-	// silentCollectorLimit bounds a launch with a stalled collector or file
-	// read. It leaves room for process startup and scheduling around the
-	// 300 ms wait and is shorter than the sender's 5 s request timeout.
+	// silentCollectorLimit bounds a launch whose telemetry stalls: a file
+	// read that never returns, or in the helper rig a collector that never
+	// answers. It leaves room for process startup and scheduling around the
+	// 300 ms limit and is shorter than the uploader's 5 s request timeout.
 	silentCollectorLimit = 3 * time.Second
+
+	// uploaderStartLimit is how long a test waits for the detached uploader
+	// gig started to record that it ran.
+	uploaderStartLimit = 5 * time.Second
 )
 
 // collector is a local stand-in for the telemetry endpoint. It counts and
@@ -104,8 +116,8 @@ func (c *collector) wantPings(t *testing.T, want int64, when string) {
 	}
 }
 
-// wantUntouched checks that nothing reached the collector and that the sender
-// recorded no attempt and created no install ID under home.
+// wantUntouched checks that nothing reached the collector and that no use, no
+// attempt and no install ID were written under home.
 func (c *collector) wantUntouched(t *testing.T, home, when string) {
 	t.Helper()
 	if conns := c.conns.Load(); conns != 0 {
@@ -121,7 +133,7 @@ func wantNoTelemetryFiles(t *testing.T, home, when string) {
 		filepath.Join(home, ".local", "state", "shll", "telemetry", "gig.json"),
 	} {
 		if _, err := os.Stat(path); err == nil {
-			t.Errorf("%s: %s exists, want the sender to have made no attempt", when, path)
+			t.Errorf("%s: %s exists, want no use recorded and no attempt made", when, path)
 		}
 	}
 }
@@ -181,40 +193,50 @@ func TestTelemetry_DevelopmentBuildSendsNothing(t *testing.T) {
 	}
 }
 
-// Constitution III: the commands that answer a question never ping and never
-// open a connection, on a release build with a ping due. The run at the end
-// shows the rig would have sent.
+// questionCommands are the commands that answer a question. None of them is a
+// use.
+var questionCommands = [][]string{
+	{"who"},
+	{"who", "fast"},
+	{"who", "worker", "--json"},
+	{"who", "--all"},
+	{}, // bare gig off a terminal prints the roster
+	{"clis"},
+	{"clis", "show", "claude"},
+	{"models", "--cached"},
+	{"skills", "dirs"},
+	{"preset", "ls"},
+	{"preset", "show", "claude"},
+	{"role", "ls"},
+	{"role", "add", "triage", "--by", "fab"},
+	{"alias", "ls"},
+	{"hook", "ls"},
+	{"hook", "add", "here", "--", "true"},
+	{"chat", "ls"},
+	{"events", "ls"},
+	{"doctor"},
+	{"skill"},
+	{"help-dump"},
+	{"--version"},
+	{"start", "--help"},
+	{"run", "--help"},
+}
+
+// failedLaunches fail before the agent starts, so they are not a use either.
+var failedLaunches = [][]string{
+	{"run", "fast", "summarise", "--preset", "no-such-preset"},
+	{"start", "fast", "--cli", "codex"}, // codex is not on PATH
+}
+
+// Constitution III: the commands that answer a question never record a use
+// and never open a connection, on a release build with a ping due. The run at
+// the end shows the rig would have sent.
 func TestTelemetry_QuestionsNeverPing(t *testing.T) {
 	f := newFake(t)
 	f.agent("claude")
 	c := newCollector(t, false)
 	o := telemetryHelperOptions{now: time.Now().UTC(), build: releaseBuild}
-	for _, args := range [][]string{
-		{"who"},
-		{"who", "fast"},
-		{"who", "worker", "--json"},
-		{"who", "--all"},
-		{}, // bare gig off a terminal prints the roster
-		{"clis"},
-		{"clis", "show", "claude"},
-		{"models", "--cached"},
-		{"skills", "dirs"},
-		{"preset", "ls"},
-		{"preset", "show", "claude"},
-		{"role", "ls"},
-		{"role", "add", "triage", "--by", "fab"},
-		{"alias", "ls"},
-		{"hook", "ls"},
-		{"hook", "add", "here", "--", "true"},
-		{"chat", "ls"},
-		{"events", "ls"},
-		{"doctor"},
-		{"skill"},
-		{"help-dump"},
-		{"--version"},
-		{"start", "--help"},
-		{"run", "--help"},
-	} {
+	for _, args := range questionCommands {
 		name := "gig " + strings.Join(args, " ")
 		if r := startTelemetryHelper(t, f, c, o, args...).wait(); r.exit == 2 {
 			t.Errorf("%s: usage error %q, want the command to run", name, r.stderr)
@@ -222,10 +244,7 @@ func TestTelemetry_QuestionsNeverPing(t *testing.T) {
 		c.wantUntouched(t, f.home, name)
 	}
 	// A launch that fails before the agent starts is not a use either.
-	for _, args := range [][]string{
-		{"run", "fast", "summarise", "--preset", "no-such-preset"},
-		{"start", "fast", "--cli", "codex"}, // codex is not on PATH
-	} {
+	for _, args := range failedLaunches {
 		name := "gig " + strings.Join(args, " ")
 		if r := startTelemetryHelper(t, f, c, o, args...).wait(); r.exit != 1 {
 			t.Errorf("%s: exit %d, stderr %q, want a launch failure (exit 1)", name, r.exit, r.stderr)
@@ -246,7 +265,8 @@ const (
 )
 
 // TestTelemetryHelper runs gig in the child with the arguments after "--"
-// and the sender settings supplied by the parent.
+// and the telemetry settings supplied by the parent. Under telemetrytest the
+// upload runs in this process, so the child starts no shll.
 func TestTelemetryHelper(t *testing.T) {
 	endpoint := os.Getenv(helperEndpointEnv)
 	if endpoint == "" {
@@ -268,7 +288,7 @@ func TestTelemetryHelper(t *testing.T) {
 	}
 	version = os.Getenv(helperBuildEnv)
 	os.Args = append([]string{os.Args[0]}, flag.Args()...)
-	// Keep isolation in force until exit, even if gig panics. A sender can
+	// Keep isolation in force until exit, even if gig panics. An upload can
 	// still be running when gig stops waiting, so skip the testing cleanups.
 	go func() {
 		main()
@@ -334,8 +354,10 @@ func TestTelemetry_StartPingsOnceThenHandsOver(t *testing.T) {
 	}
 }
 
-// Constitution III: a collector that accepts the connection and never answers
-// cannot stop the agent from starting, or hold it past the sender's wait.
+// Constitution III: the limit on gig's wait holds. A released gig makes no
+// request, so this needs the helper rig, where the upload runs inside gig's
+// process: a collector that accepts the connection and never answers cannot
+// stop the agent from starting, or hold it past the limit.
 func TestTelemetry_StartIsNotHeldByASilentCollector(t *testing.T) {
 	f := newFake(t)
 	f.agent("claude")
@@ -360,8 +382,9 @@ func TestTelemetry_StartIsNotHeldByASilentCollector(t *testing.T) {
 	}
 }
 
-// Constitution III: a read of the sender's state that never returns cannot
+// Constitution III: a read of the telemetry state that never returns cannot
 // stop start or run from launching the agent, or hold either past the limit.
+// This is what the goroutine in startPing is for.
 func TestTelemetry_LaunchIsNotHeldByAStalledRead(t *testing.T) {
 	for _, args := range [][]string{{"start", "fast"}, {"run", "fast", "summarise"}} {
 		t.Run(args[0], func(t *testing.T) {
@@ -423,7 +446,7 @@ func tripwire(t *testing.T) (env []string, attempts *atomic.Int64) {
 }
 
 // noticeShownLongAgo records the notice under home, so only the build and the
-// environment decide whether a gig process run there sends.
+// environment decide whether a gig process run there records a use.
 func noticeShownLongAgo(t *testing.T, home string) {
 	t.Helper()
 	t.Setenv("HOME", home)
@@ -433,12 +456,139 @@ func noticeShownLongAgo(t *testing.T, home string) {
 	}
 }
 
+// fakeUploader stands in for the toolkit's shll. It appends its arguments to
+// the record directory each time it is started, and prints to both streams so
+// a test notices if any of it reaches gig's output.
+const fakeUploader = `#!/bin/sh
+printf '%s\n' "$*" >> "$GIG_FAKE_REC/shll"
+echo "shll stdout"
+echo "shll stderr" >&2
+exit "${GIG_FAKE_SHLL_EXIT:-0}"
+`
+
+// uploader installs the fake shll in bin/, where it hides any real one.
+func (f *fakeEnv) uploader() {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.bin, "shll"), []byte(fakeUploader), 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// uploaderStarts is the argument list of each start of the fake shll so far.
+func (f *fakeEnv) uploaderStarts() []string {
+	f.t.Helper()
+	data, err := os.ReadFile(filepath.Join(f.rec, "shll"))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+}
+
+// wantUploaderStartedOnce waits for the detached uploader to record its start
+// and checks gig started it once, as `shll telemetry flush`.
+func (f *fakeEnv) wantUploaderStartedOnce(when string) {
+	f.t.Helper()
+	deadline := time.Now().Add(uploaderStartLimit)
+	for len(f.uploaderStarts()) == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := f.uploaderStarts(); len(got) != 1 || got[0] != "telemetry flush" {
+		f.t.Fatalf("%s: shll was started with %q, want one start of `shll telemetry flush`", when, got)
+	}
+}
+
+// wantNoUploader checks gig has started no shll.
+func (f *fakeEnv) wantNoUploader(when string) {
+	f.t.Helper()
+	if got := f.uploaderStarts(); len(got) != 0 {
+		f.t.Errorf("%s: shll was started with %q, want no process started", when, got)
+	}
+}
+
+// hermeticPath is a PATH of bin/ and the one program the fake agent needs.
+// Nothing else can be found on it, so no shll can.
+func (f *fakeEnv) hermeticPath() string {
+	f.t.Helper()
+	cat, err := exec.LookPath("cat")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	tools := f.t.TempDir()
+	if err := os.Symlink(cat, filepath.Join(tools, "cat")); err != nil {
+		f.t.Fatal(err)
+	}
+	return "PATH=" + f.bin + string(os.PathListSeparator) + tools
+}
+
+// recordedUse is a use gig left in its state file for the uploader.
+type recordedUse struct {
+	Day     string `json:"day"`
+	Version string `json:"version"`
+	Channel string `json:"channel"`
+	Kicked  string `json:"kicked"` // when the uploader was last started for it
+}
+
+// readRecordedUse returns the use recorded under home and the state file's
+// text. The use is nil when none is recorded.
+func readRecordedUse(t *testing.T, home string) (*recordedUse, string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(home, ".local", "state", "shll", "telemetry", "gig.json"))
+	if os.IsNotExist(err) {
+		return nil, ""
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var state struct {
+		Pending *recordedUse `json:"pending"`
+	}
+	if err := json.Unmarshal(data, &state); err != nil {
+		t.Fatalf("the telemetry state file is not JSON: %v\n%s", err, data)
+	}
+	return state.Pending, string(data)
+}
+
+func utcDay() string { return time.Now().UTC().Format("2006-01-02") }
+
+var (
+	releaseBinaryOnce sync.Once
+	releaseBinaryPath string
+	releaseBinaryErr  error
+)
+
+// releaseBinary is gig built and stamped as a release, once for the suite. A
+// release build records a use wherever a ping is due, so every test that runs
+// it uses a temporary HOME and either DO_NOT_TRACK=1 or a PATH whose only
+// shll is the fake.
+func releaseBinary(t *testing.T) string {
+	t.Helper()
+	releaseBinaryOnce.Do(func() {
+		releaseBinaryPath = filepath.Join(filepath.Dir(gigBinary), "gig-release")
+		build := exec.Command("go", "build", "-ldflags", "-X main.version="+releaseBuild, "-o", releaseBinaryPath, ".")
+		if out, err := build.CombinedOutput(); err != nil {
+			releaseBinaryErr = fmt.Errorf("cannot build a release-stamped gig: %v\n%s", err, out)
+		}
+	})
+	if releaseBinaryErr != nil {
+		t.Fatal(releaseBinaryErr)
+	}
+	if r := startBinaryEnv(t, opts{env: []string{"DO_NOT_TRACK=1"}}, releaseBinaryPath, "--version").wait(); !strings.Contains(r.stdout, releaseBuild) {
+		t.Fatalf("gig --version = %q, want the stamped %s", r.stdout, releaseBuild)
+	}
+	return releaseBinaryPath
+}
+
 // wantBinarySendsNothing runs who, run and start on binary and checks each
-// behaves as before and makes no attempt to send.
+// behaves as before, records no use, starts no uploader and opens no
+// connection.
 func wantBinarySendsNothing(t *testing.T, binary string, env ...string) {
 	t.Helper()
 	f := newFake(t)
 	f.agent("claude")
+	f.uploader()
 	noticeShownLongAgo(t, f.home)
 	proxy, attempts := tripwire(t)
 	o := f.opts(append(proxy, env...)...)
@@ -463,24 +613,180 @@ func wantBinarySendsNothing(t *testing.T, binary string, env ...string) {
 			t.Errorf("%s: %d connection attempts, want none", name, n)
 		}
 		wantNoTelemetryFiles(t, f.home, name)
+		f.wantNoUploader(name)
 	}
 }
 
 // The binary the suite builds is a development build: with a ping otherwise
-// due, no command sends.
+// due, no command records a use or starts the uploader.
 func TestTelemetry_Binary_DevelopmentBuildSendsNothing(t *testing.T) {
 	wantBinarySendsNothing(t, gigBinary)
 }
 
-// A binary stamped as a release sends nothing under DO_NOT_TRACK=1.
+// A binary stamped as a release records nothing under DO_NOT_TRACK=1.
 func TestTelemetry_Binary_DoNotTrackSendsNothing(t *testing.T) {
-	release := filepath.Join(t.TempDir(), "gig")
-	build := exec.Command("go", "build", "-ldflags", "-X main.version="+releaseBuild, "-o", release, ".")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("cannot build a release-stamped gig: %v\n%s", err, out)
+	wantBinarySendsNothing(t, releaseBinary(t), "DO_NOT_TRACK=1")
+}
+
+// gig makes no network request for telemetry, so it links no HTTP or TLS
+// client. This fails if a dependency brings one back into the binary.
+func TestTelemetry_BinaryLinksNoNetworkCode(t *testing.T) {
+	out, err := exec.Command("go", "list", "-deps", ".").Output()
+	if err != nil {
+		t.Fatalf("go list -deps: %v", err)
 	}
-	if r := startBinaryEnv(t, opts{}, release, "--version").wait(); !strings.Contains(r.stdout, releaseBuild) {
-		t.Fatalf("gig --version = %q, want the stamped %s", r.stdout, releaseBuild)
+	for _, pkg := range strings.Fields(string(out)) {
+		if pkg == "net/http" || pkg == "crypto/tls" {
+			t.Errorf("the gig binary links %s, want no network client in it", pkg)
+		}
 	}
-	wantBinarySendsNothing(t, release, "DO_NOT_TRACK=1")
+}
+
+// A released gig with a ping due: every way of launching an agent records the
+// use in the state file and starts `shll telemetry flush` once, detached, and
+// opens no connection itself. The agent's output and exit code are its own,
+// whatever the uploader prints. A second launch that day changes nothing.
+func TestTelemetry_Binary_LaunchRecordsTheUseAndStartsTheUploader(t *testing.T) {
+	binary := releaseBinary(t)
+	for _, args := range [][]string{{"run", "fast", "summarise"}, {"start", "fast"}, {"fast"}, {"quick"}, {"start"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			f := newFake(t)
+			f.agent("claude")
+			f.uploader()
+			noticeShownLongAgo(t, f.home)
+			proxy, attempts := tripwire(t)
+			const agentExit = 37
+			o := f.opts(append(proxy, "GIG_FAKE_EXIT="+strconv.Itoa(agentExit), "PATH="+f.bin+string(os.PathListSeparator)+"/usr/bin:/bin")...)
+			day := utcDay()
+
+			launch := func(when string) {
+				t.Helper()
+				if err := os.RemoveAll(filepath.Join(f.rec, "argv")); err != nil {
+					t.Fatal(err)
+				}
+				r := startBinaryEnv(t, o, binary, args...).wait()
+				if r.exit != agentExit || r.stdout != "out" || r.stderr != "err" {
+					t.Fatalf("%s: %+v, want the agent's own output and exit %d", when, r, agentExit)
+				}
+				if !f.ran() {
+					t.Fatalf("%s: the agent did not run", when)
+				}
+				f.wantUploaderStartedOnce(when)
+				if n := attempts.Load(); n != 0 {
+					t.Errorf("%s: %d connection attempts, want gig to open none", when, n)
+				}
+			}
+
+			launch("first launch of the day")
+			use, first := readRecordedUse(t, f.home)
+			if utcDay() != day {
+				t.Skip("the UTC day changed during the test")
+			}
+			if use == nil || use.Day != day || use.Version != releaseVersion || use.Channel != "other" || use.Kicked == "" {
+				t.Fatalf("recorded use = %+v, want day %s, version %s, channel other and the time the uploader was started\n%s", use, day, releaseVersion, first)
+			}
+			if _, err := os.Stat(filepath.Join(f.home, ".config", "shll", "telemetry.json")); err == nil {
+				t.Error("gig created the install ID file, want that left to the uploader")
+			}
+
+			launch("second launch the same day")
+			if _, second := readRecordedUse(t, f.home); second != first && utcDay() == day {
+				t.Errorf("the second launch rewrote the state file:\n%s\nwant it unchanged:\n%s", second, first)
+			}
+		})
+	}
+}
+
+// Constitution III: on a released gig with a ping due, the commands that
+// answer a question record no use, start no process for telemetry and open
+// no connection. Neither does a launch that fails before the agent starts.
+// The launch at the end shows the rig would have started the uploader.
+func TestTelemetry_Binary_QuestionsRecordNothingAndStartNoUploader(t *testing.T) {
+	binary := releaseBinary(t)
+	f := newFake(t)
+	f.agent("claude")
+	f.uploader()
+	noticeShownLongAgo(t, f.home)
+	proxy, attempts := tripwire(t)
+	o := f.opts(append(proxy, "PATH="+f.bin+string(os.PathListSeparator)+"/usr/bin:/bin")...)
+	untouched := func(name string) {
+		t.Helper()
+		wantNoTelemetryFiles(t, f.home, name)
+		f.wantNoUploader(name)
+		if n := attempts.Load(); n != 0 {
+			t.Errorf("%s: %d connection attempts, want none", name, n)
+		}
+	}
+	for _, args := range questionCommands {
+		name := "gig " + strings.Join(args, " ")
+		if r := startBinaryEnv(t, o, binary, args...).wait(); r.exit == 2 {
+			t.Errorf("%s: usage error %q, want the command to run", name, r.stderr)
+		}
+		untouched(name)
+	}
+	for _, args := range failedLaunches {
+		name := "gig " + strings.Join(args, " ")
+		if r := startBinaryEnv(t, o, binary, args...).wait(); r.exit != 1 {
+			t.Errorf("%s: exit %d, stderr %q, want a launch failure (exit 1)", name, r.exit, r.stderr)
+		}
+		f.wantNotRun()
+		untouched(name)
+	}
+	if r := startBinaryEnv(t, o, binary, "run", "fast", "summarise").wait(); r.exit != 0 || r.stdout != "out" || r.stderr != "err" {
+		t.Fatalf("gig run fast = %+v, want the agent's own output and exit 0", r)
+	}
+	f.wantUploaderStartedOnce("the first launch after the questions")
+}
+
+// Constitution III: a machine with no shll, or one too old to know the
+// command, costs a launch nothing and fails nothing. The agent starts, its
+// output and exit code are its own, and the use stays recorded and unsent.
+func TestTelemetry_Binary_MissingOrOldUploaderFailsNothing(t *testing.T) {
+	binary := releaseBinary(t)
+	for _, tc := range []struct {
+		name string
+		old  bool
+	}{
+		{"no shll on PATH", false},
+		{"an shll that rejects the command", true},
+	} {
+		for _, args := range [][]string{{"run", "fast", "summarise"}, {"start", "fast"}} {
+			t.Run(tc.name+"/"+args[0], func(t *testing.T) {
+				f := newFake(t)
+				f.agent("claude")
+				noticeShownLongAgo(t, f.home)
+				proxy, attempts := tripwire(t)
+				const agentExit = 37
+				env := append(proxy, "GIG_FAKE_EXIT="+strconv.Itoa(agentExit), f.hermeticPath())
+				if tc.old {
+					f.uploader()
+					env = append(env, "GIG_FAKE_SHLL_EXIT=2")
+				}
+				day := utcDay()
+				began := time.Now()
+				r := startBinaryEnv(t, f.opts(env...), binary, args...).wait()
+				if elapsed := time.Since(began); elapsed > silentCollectorLimit {
+					t.Errorf("gig %v took %v, want under %v", args, elapsed, silentCollectorLimit)
+				}
+				if r.exit != agentExit || r.stdout != "out" || r.stderr != "err" {
+					t.Fatalf("gig %v = %+v, want the agent's own output and exit %d", args, r, agentExit)
+				}
+				if tc.old {
+					f.wantUploaderStartedOnce(tc.name)
+				} else {
+					f.wantNoUploader(tc.name)
+				}
+				use, raw := readRecordedUse(t, f.home)
+				if utcDay() != day {
+					t.Skip("the UTC day changed during the test")
+				}
+				if use == nil || use.Day != day || use.Version != releaseVersion {
+					t.Errorf("recorded use = %+v, want today's use left for a later upload\n%s", use, raw)
+				}
+				if n := attempts.Load(); n != 0 {
+					t.Errorf("%d connection attempts, want gig to open none", n)
+				}
+			})
+		}
+	}
 }
