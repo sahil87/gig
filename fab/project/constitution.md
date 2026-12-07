@@ -59,15 +59,17 @@ The rig MUST use a temporary `HOME` and fake agent CLIs on a temporary `PATH`, a
 
 ### Usage Telemetry
 
-`gig` sends the toolkit's usage ping through the shared sender (`github.com/sahil87/shll/src/telemetry`). The sender owns every rule: what is sent, how often, the notice, and the switches (`shll telemetry disable`, `DO_NOT_TRACK`, `CI`). `gig` MUST NOT add a field, a switch or a rule of its own, and MUST NOT print or log a payload.
+`gig` reports its use through the toolkit's shared telemetry library (`github.com/sahil87/shll/src/telemetry`). `gig` MUST NOT make a network request for telemetry, and its binary MUST NOT link a network client for it. Where it launches an agent, the library records the use in a local file and starts the toolkit's uploader, `shll telemetry flush`, as a detached background process, which sends the ping. On a machine with no shll (or one too old to know the command) and no running HexoKit daemon, the use is recorded and never sent. The library owns every rule: what is recorded and sent, how often, the notice, and the switches (`shll telemetry disable`, `DO_NOT_TRACK`, `CI`). `gig` MUST NOT add a field, a switch or a rule of its own, and MUST NOT print or log a payload.
 
-`gig` MUST ping only where it launches an agent (`start`, `run`, the `gig <role>` shorthand, a choice in the role menu), and only after the role has resolved and the launch has passed its checks. A command that answers a question MUST NOT ping (Principle III). The ping MUST NOT be able to fail a launch, and MUST NOT hold one longer than the sender's own wait of 300 ms.
+`gig` MUST record a use only where it launches an agent (`start`, `run`, the `gig <role>` shorthand, a choice in the role menu), and only after the role has resolved and the launch has passed its checks. A command that answers a question MUST NOT record a use or start the uploader (Principle III). Recording a use MUST NOT be able to fail a launch or change its output or exit code (Principle II), and MUST NOT hold one longer than 300 ms. A missing, old or failing uploader MUST cost a launch nothing and fail nothing (Principle III).
 
-The sender's files (`~/.config/shll/telemetry.json` and `$XDG_STATE_HOME/shll/telemetry/`) belong to the toolkit. They are files on disk, not state in memory (Principle I). They hold a random install ID, which is not a credential (Principle VII), and nothing about a caller (Principle IV). They are the one exception to the last sentence of Principle XI. The switches are the toolkit's, not `gig` preferences (Principle VI).
+The uploader belongs to the toolkit. It is not part of `gig` and not one of its callers (Principle IV): `gig` starts it by name if it is on `PATH`, passes it nothing about the launch, and does not wait for it or read its output. It is one short-lived process that exits once it has sent what was recorded. `gig` does not keep it running and holds no state in it, so it is not a daemon of `gig`'s (Principle I).
+
+The telemetry files (`~/.config/shll/telemetry.json` and `$XDG_STATE_HOME/shll/telemetry/`) belong to the toolkit. They are files on disk, not state in memory (Principle I). `gig` writes its recorded use there: the UTC day, its version and how it was installed. The uploader adds the random install ID, which is not a credential (Principle VII). They hold nothing about a caller (Principle IV). They are the one exception to the last sentence of Principle XI. The switches are the toolkit's, not `gig` preferences (Principle VI).
 
 ## Governance
 
-**Version**: 1.6.0 | **Ratified**: 2026-12-01 | **Last Amended**: 2026-12-06
+**Version**: 1.7.0 | **Ratified**: 2026-12-01 | **Last Amended**: 2026-12-07
 
 <!-- 2026-12-05 (261205-ekv0): Trimmed Additional Constraints § PR Evidence to the rules
      specific to gig. The toolkit's `pr-evidence` standard (shll PR #126) now owns the
@@ -85,3 +87,12 @@ The sender's files (`~/.config/shll/telemetry.json` and `$XDG_STATE_HOME/shll/te
      after the role has resolved, and never on a command that answers a question. Principle XI
      gains the matching exception for the toolkit's telemetry files, which sit outside gig's
      own config and state homes. Minor version bump from 1.5.0 to 1.6.0. -->
+
+<!-- 2026-12-07 (telemetry library v0.2.0): Rewrote Additional Constraints § Usage Telemetry for
+     a library that no longer talks to the network. gig MUST NOT make a network request for
+     telemetry or link a network client for it; where it launches an agent it records the use
+     in a local file and starts the toolkit's uploader, `shll telemetry flush`, as a detached
+     background process. New rules: a command that answers a question starts no uploader, a
+     missing or old uploader costs a launch nothing, and the uploader is the toolkit's, neither
+     a caller (Principle IV) nor a daemon of gig's (Principle I). The 300 ms limit stays as an
+     upper bound. No principle's text changed. Minor version bump from 1.6.0 to 1.7.0. -->
