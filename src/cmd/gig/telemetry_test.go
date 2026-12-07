@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -487,17 +488,31 @@ func (f *fakeEnv) uploaderStarts() []string {
 	return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 }
 
-// wantUploaderStartedOnce waits for the detached uploader to record its start
-// and checks gig started it once, as `shll telemetry flush`.
-func (f *fakeEnv) wantUploaderStartedOnce(when string) {
+// The two ways gig starts shll. It first asks shll to detach itself, which
+// leaves gig (and the agent that replaces it) no child to collect. Only an
+// shll that refuses the flag is then started on the upload directly.
+const (
+	detachStart = "telemetry flush --detach"
+	directStart = "telemetry flush"
+)
+
+// wantUploaderStarts waits for the fake shll to record its starts and checks
+// they are exactly want, in order.
+func (f *fakeEnv) wantUploaderStarts(when string, want ...string) {
 	f.t.Helper()
 	deadline := time.Now().Add(uploaderStartLimit)
-	for len(f.uploaderStarts()) == 0 && time.Now().Before(deadline) {
+	for len(f.uploaderStarts()) < len(want) && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if got := f.uploaderStarts(); len(got) != 1 || got[0] != "telemetry flush" {
-		f.t.Fatalf("%s: shll was started with %q, want one start of `shll telemetry flush`", when, got)
+	if got := f.uploaderStarts(); !slices.Equal(got, want) {
+		f.t.Fatalf("%s: shll was started with %q, want %q", when, got, want)
 	}
+}
+
+// wantUploaderStartedOnce checks gig started shll once, asking it to detach.
+func (f *fakeEnv) wantUploaderStartedOnce(when string) {
+	f.t.Helper()
+	f.wantUploaderStarts(when, detachStart)
 }
 
 // wantNoUploader checks gig has started no shll.
@@ -772,7 +787,8 @@ func TestTelemetry_Binary_MissingOrOldUploaderFailsNothing(t *testing.T) {
 					t.Fatalf("gig %v = %+v, want the agent's own output and exit %d", args, r, agentExit)
 				}
 				if tc.old {
-					f.wantUploaderStartedOnce(tc.name)
+					// Refused the flag: gig falls back to starting the upload itself.
+					f.wantUploaderStarts(tc.name, detachStart, directStart)
 				} else {
 					f.wantNoUploader(tc.name)
 				}
