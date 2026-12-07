@@ -8,7 +8,7 @@ require (
 	github.com/charmbracelet/x/vt v0.1.1
 	github.com/creack/pty v1.1.24
 	github.com/mattn/go-runewidth v0.0.30
-	github.com/sahil87/shll/src/telemetry v0.1.0
+	github.com/sahil87/shll/src/telemetry v0.2.0
 	github.com/spf13/cobra v1.8.1
 	golang.org/x/term v0.35.0
 	gopkg.in/yaml.v3 v3.0.1

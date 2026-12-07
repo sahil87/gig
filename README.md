@@ -200,27 +200,35 @@ flag, as does the generated
 
 ## Telemetry
 
-On a day it launches an agent, a released `gig` reports once that it was used:
-its name and version, the machine's OS and CPU type, how it was installed, and
-a random ID shared by the HexoKit tools on that machine. It sends no names,
-paths, commands, prompts or content. A build that is not a release never sends,
-and nothing is sent when `CI` is set.
+`gig` makes no network request for telemetry. On a day it launches an agent, a
+released `gig` records once, in a local file, that it was used, and starts
+`shll telemetry flush` in the background. That command sends one ping: gig's
+name and version, the machine's OS and CPU type, how gig was installed, and a
+random ID shared by the HexoKit tools on that machine. No names, paths,
+commands, prompts or content are recorded or sent. On a machine with no `shll`
+(or one too old to know the command) and no running HexoKit daemon, the use is
+recorded and never sent. A build that is not a release records nothing, and
+nothing is recorded when `CI` is set.
 
-`gig` pings only where it launches an agent: `gig start`, `gig run`, the
-`gig <role>` shorthand and a choice in the role menu, and only after the role
-has resolved and the launch has passed its checks. `gig who` and every other
-command that answers a question never ping, so a tool that asks gig who plays
-a role is never slowed by telemetry. `gig run` sends the ping while the agent
-runs. `gig start` gives telemetry at most 300 ms before the agent replaces gig.
-A ping is due on the first launch of a UTC day, and again after 15 minutes if
-the last attempt got no answer. The agent launches even when the ping fails.
+`gig` records a use only where it launches an agent: `gig start`, `gig run`,
+the `gig <role>` shorthand and a choice in the role menu, and only after the
+role has resolved and the launch has passed its checks. `gig who` and every
+other command that answers a question record nothing and start nothing for
+telemetry, so a tool that asks gig who plays a role is never slowed by it.
+Recording is a small write to `~/.local/state/shll/telemetry/gig.json` (under
+`$XDG_STATE_HOME` when that is set). It cannot fail a launch or hold one longer
+than 300 ms, and the agent starts the same with or without `shll`. The uploader
+is started on the first launch of a UTC day, and again after 15 minutes while
+that day's use is still unsent. A use that is not sent on its own UTC day is
+dropped.
 
 The first launch from a terminal on a machine prints a notice on stderr instead
-of sending, and nothing is sent until 24 hours after that notice. `shll telemetry disable` turns the ping
-off for every HexoKit tool on the machine, and so does `DO_NOT_TRACK=1`. The
-public numbers are at [telemetry.hexokit.com](https://telemetry.hexokit.com),
-and the [telemetry contract](https://github.com/sahil87/shll/blob/main/src/telemetry/contract-v1.md)
-lists every field.
+of recording, and nothing is recorded or sent until 24 hours after that notice.
+`shll telemetry disable` turns telemetry off for every HexoKit tool on the
+machine, and so does `DO_NOT_TRACK=1`. The public numbers are at
+[telemetry.hexokit.com](https://telemetry.hexokit.com), and the
+[telemetry contract](https://github.com/sahil87/shll/blob/main/src/telemetry/contract-v1.md)
+lists every field of the ping.
 
 ## Development
 

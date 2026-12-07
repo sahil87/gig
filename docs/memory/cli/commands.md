@@ -130,7 +130,7 @@ Without a prompt argument, `run` prints `reading the prompt from stdin; end with
 
 Pre-launch checks in `launch.Prepare` run before the hint, stdin reads or prompt delivery. In order, they report a missing `run` command for `run` (`CLI "<cli>" cannot run headless (its definition has no run command)`), an unset `env` reference, or `argv[0]` missing from `PATH` (`CLI "<cli>" runs "<bin>", which is not on PATH; install it, or point ~/.config/gig/clis/<cli>.yaml at it`). These failures are exit 1 with a message on stderr.
 
-Both commands invoke the toolkit's usage sender after role resolution and successful launch preparation. `start` waits up to 300 ms before replacing gig. `run` starts the sender before attempting to start the child and waits up to 300 ms after the run returns. The sender controls whether a ping is due. See [Usage Telemetry](/cli/telemetry.md).
+Both commands call the toolkit's telemetry library after role resolution and successful launch preparation. It records the use in a local file and starts `shll telemetry flush` in the background; gig makes no network request. `start` waits at most 300 ms for the record before replacing gig. `run` records beside the child and waits at most 300 ms after the run returns. The library controls whether a use is due. See [Usage Telemetry](/cli/telemetry.md).
 
 With `--json` before `--`, a gig failure before the agent starts (usage error, unknown preset or CLI, no headless form, binary not on `PATH`, unset env reference, no `$HOME`) prints the schema-1 error envelope on stdout as well as `gig: <message>` on stderr. A successful launch prints nothing from gig on stdout, `--json` or not. The definition side (`prompt`, `env`) is in [agent-cli-definitions](/resolution/agent-cli-definitions.md).
 
