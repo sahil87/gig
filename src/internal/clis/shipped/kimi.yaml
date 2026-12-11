@@ -17,6 +17,8 @@ skills:
 # hexokit's pattern (kimi 2.3.2), rendering [paste #1 1426 chars].
 screen:
   composer: [">"]
+  layouts:
+    - { frame: box, glyph: ">", indent: 3, wrap_margin: 5, dim_border_keeps_text: true }
   paste_chips: ['\[paste#\d+chars?\]']
 discover: { reader: kimi }
 chat:

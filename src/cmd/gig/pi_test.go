@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -88,6 +89,65 @@ func TestPi_ProcessFacts(t *testing.T) {
 	want := processView{Binary: "pi", Comm: []string{"pi"}, Version: []string{"pi", "--version"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("process = %+v, want %+v", got, want)
+	}
+}
+
+func TestPi_ScreenFactsAndShippedLayouts(t *testing.T) {
+	var show struct {
+		Result struct {
+			Screen struct {
+				Layouts []struct {
+					Frame         string `json:"frame"`
+					Glyph         string `json:"glyph"`
+					Indent        int    `json:"indent"`
+					WrapMargin    int    `json:"wrap_margin"`
+					StatusTop     bool   `json:"status_top"`
+					ScrollBorders bool   `json:"scroll_borders"`
+				} `json:"layouts"`
+				PasteChips []string `json:"paste_chips"`
+			} `json:"screen"`
+		} `json:"result"`
+	}
+	r := runEnv(t, opts{}, "clis", "show", "pi", "--json")
+	if r.exit != 0 {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &show); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{`\[paste#\d+(?:\+\d+lines?|chars?)\]`}; !reflect.DeepEqual(show.Result.Screen.PasteChips, want) {
+		t.Errorf("pi paste_chips = %v, want %v", show.Result.Screen.PasteChips, want)
+	}
+	if len(show.Result.Screen.Layouts) != 1 ||
+		show.Result.Screen.Layouts[0].Frame != "divider" ||
+		show.Result.Screen.Layouts[0].Glyph != "" ||
+		show.Result.Screen.Layouts[0].WrapMargin != 1 ||
+		!show.Result.Screen.Layouts[0].StatusTop ||
+		!show.Result.Screen.Layouts[0].ScrollBorders {
+		t.Errorf("pi layouts = %+v, want single divider layout with wrap_margin=1, status_top=true, scroll_borders=true", show.Result.Screen.Layouts)
+	}
+
+	var full struct {
+		Result []struct {
+			Name   string `json:"name"`
+			Screen struct {
+				Layouts []struct {
+					Frame string `json:"frame"`
+				} `json:"layouts"`
+			} `json:"screen"`
+		} `json:"result"`
+	}
+	rf := runEnv(t, opts{}, "clis", "--json", "--full")
+	if rf.exit != 0 {
+		t.Fatalf("exit %d, stderr %q", rf.exit, rf.stderr)
+	}
+	if err := json.Unmarshal([]byte(rf.stdout), &full); err != nil {
+		t.Fatal(err)
+	}
+	for _, cli := range full.Result {
+		if len(cli.Screen.Layouts) == 0 {
+			t.Errorf("shipped CLI %q has no screen.layouts", cli.Name)
+		}
 	}
 }
 

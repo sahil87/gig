@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -291,6 +292,9 @@ func validSkillProject(entry string) bool {
 	return true
 }
 
+// The valid screen.layouts[].frame values.
+var validScreenFrames = []string{"divider", "box", "opencode", "codex", "side-border", "glyph"}
+
 // checkScreen validates the screen patterns. Chip patterns must compile as
 // RE2 regular expressions; an error names the field and its index.
 func checkScreen(s *Screen) error {
@@ -300,8 +304,16 @@ func checkScreen(s *Screen) error {
 	if err := checkNonEmpty("screen.composer", s.Composer); err != nil {
 		return err
 	}
+	if err := checkNonEmpty("screen.dialogs", s.Dialogs); err != nil {
+		return err
+	}
 	if err := checkNonEmpty("screen.popups", s.Popups); err != nil {
 		return err
+	}
+	for i, l := range s.Layouts {
+		if err := checkScreenLayout(i, l); err != nil {
+			return err
+		}
 	}
 	for i, w := range s.Walls {
 		if w.Kind == "" || w.Text == "" {
@@ -321,6 +333,38 @@ func checkScreen(s *Screen) error {
 		for i, pattern := range group.chips {
 			if _, err := regexp.Compile(pattern); err != nil {
 				return fmt.Errorf("%s[%d]: %v", group.field, i, err)
+			}
+		}
+	}
+	return nil
+}
+
+func checkScreenLayout(i int, l ScreenLayout) error {
+	if !slices.Contains(validScreenFrames, l.Frame) {
+		return fmt.Errorf("screen.layouts[%d].frame: %q is not a valid frame (%s)", i, l.Frame, strings.Join(validScreenFrames, ", "))
+	}
+	if l.Glyph != "" && utf8.RuneCountInString(l.Glyph) != 1 {
+		return fmt.Errorf("screen.layouts[%d].glyph: must be a single character", i)
+	}
+	switch l.Frame {
+	case "codex", "side-border", "glyph":
+		if l.Glyph == "" {
+			return fmt.Errorf("screen.layouts[%d].glyph: required for frame %q", i, l.Frame)
+		}
+	}
+	if l.Indent < 0 {
+		return fmt.Errorf("screen.layouts[%d].indent: must not be negative", i)
+	}
+	if l.WrapMargin < 0 {
+		return fmt.Errorf("screen.layouts[%d].wrap_margin: must not be negative", i)
+	}
+	if len(l.PlaceholderRGB) != 0 {
+		if len(l.PlaceholderRGB) != 3 {
+			return fmt.Errorf("screen.layouts[%d].placeholder_rgb: must have 3 elements", i)
+		}
+		for _, c := range l.PlaceholderRGB {
+			if c < 0 || c > 255 {
+				return fmt.Errorf("screen.layouts[%d].placeholder_rgb: channel %d out of range 0..255", i, c)
 			}
 		}
 	}

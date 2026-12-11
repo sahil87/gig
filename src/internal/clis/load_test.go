@@ -371,9 +371,19 @@ func TestValidate_Screen(t *testing.T) {
 	cases := []struct {
 		name, body, wantErr string
 	}{
-		{"full", "start: [a]\nscreen: { composer: ['>'], walls: [{kind: login, text: 'not logged in'}], paste_chips: ['\\[Pasted #\\d+\\]'], image_chips: ['\\[Image #\\d+\\]'], popups: ['Press enter to insert'] }\n", ""},
+		{"full", "start: [a]\nscreen: { composer: ['>'], layouts: [{frame: divider, glyph: '>', indent: 2, wrap_margin: 2}, {frame: opencode, indent: 2, wrap_margin: 5, placeholder_rgb: [128, 128, 128]}, {frame: divider, wrap_margin: 1, status_top: true, scroll_borders: true}], dialogs: ['Trust this project?'], walls: [{kind: login, text: 'not logged in'}], paste_chips: ['\\[Pasted #\\d+\\]'], image_chips: ['\\[Image #\\d+\\]'], popups: ['Press enter to insert'] }\n", ""},
 		{"empty composer", "start: [a]\nscreen: { composer: [''] }\n", "screen.composer"},
+		{"empty dialog", "start: [a]\nscreen: { dialogs: [''] }\n", "screen.dialogs[0]"},
 		{"empty popup", "start: [a]\nscreen: { popups: [''] }\n", "screen.popups"},
+		{"layout bad frame", "start: [a]\nscreen: { layouts: [{frame: unknown}] }\n", "screen.layouts[0].frame"},
+		{"layout multi-rune glyph", "start: [a]\nscreen: { layouts: [{frame: divider, glyph: '>>'}] }\n", "screen.layouts[0].glyph"},
+		{"layout glyph required on glyph frame", "start: [a]\nscreen: { layouts: [{frame: glyph}] }\n", "screen.layouts[0].glyph"},
+		{"layout glyph required on codex frame", "start: [a]\nscreen: { layouts: [{frame: codex}] }\n", "screen.layouts[0].glyph"},
+		{"layout glyph required on side-border frame", "start: [a]\nscreen: { layouts: [{frame: side-border}] }\n", "screen.layouts[0].glyph"},
+		{"layout negative indent", "start: [a]\nscreen: { layouts: [{frame: divider, indent: -1}] }\n", "screen.layouts[0].indent"},
+		{"layout negative wrap_margin", "start: [a]\nscreen: { layouts: [{frame: divider, wrap_margin: -1}] }\n", "screen.layouts[0].wrap_margin"},
+		{"layout bad placeholder_rgb length", "start: [a]\nscreen: { layouts: [{frame: opencode, placeholder_rgb: [1, 2]}] }\n", "screen.layouts[0].placeholder_rgb"},
+		{"layout bad placeholder_rgb range", "start: [a]\nscreen: { layouts: [{frame: opencode, placeholder_rgb: [0, 256, 0]}] }\n", "screen.layouts[0].placeholder_rgb"},
 		{"wall kind", "start: [a]\nscreen: { walls: [{kind: 'bad kind', text: x}] }\n", "screen.walls"},
 		{"wall text", "start: [a]\nscreen: { walls: [{kind: login, text: ''}] }\n", "screen.walls"},
 		{"paste regex", "start: [a]\nscreen: { paste_chips: ['['] }\n", "screen.paste_chips[0]"},

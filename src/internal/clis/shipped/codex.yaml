@@ -21,6 +21,10 @@ skills:
 # hexokit's pattern (codex 0.164.0) and renders [Pasted Content 1433 chars].
 screen:
   composer: ["›"]
+  layouts:
+    - { frame: divider, glyph: "›", indent: 2, wrap_margin: 3 }
+    - { frame: codex, glyph: "›", indent: 2, wrap_margin: 2 }
+  dialogs: ["Confirm folder trust"]
   paste_chips: ['\[PastedContent\d+chars?\](?:#\d+)?']
   popups: ["Press enter to insert"]
 discover: { reader: codex }

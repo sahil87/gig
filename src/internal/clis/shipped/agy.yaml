@@ -35,6 +35,10 @@ skills:
 # screens, not walls over a drawn composer, so no wall is set.
 screen:
   composer: [">"]
+  layouts:
+    - { frame: divider, glyph: ">", indent: 2, wrap_margin: 2 }
+    - { frame: side-border, glyph: ">" }
+  dialogs: ["Trust this project?"]
   paste_chips: ['\[Pastedtext#\d+(?:\+\d+lines?|\d+chars?)?\]']
 chat:
   id: '(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'

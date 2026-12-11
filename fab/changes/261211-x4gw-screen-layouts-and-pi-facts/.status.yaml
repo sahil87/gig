@@ -1,0 +1,57 @@
+id: x4gw
+name: 261211-x4gw-screen-layouts-and-pi-facts
+created: 2026-12-11T16:29:12Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 3
+    acceptance_count: 10
+    acceptance_completed: 10
+confidence:
+    certain: 3
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 90.0
+        reversibility: 88.3
+        competence: 93.3
+        disambiguation: 90.0
+stage_metrics:
+    intake: {started_at: "2026-12-11T16:29:12Z", driver: fab-draft, iterations: 1, completed_at: "2026-12-11T17:15:40Z", first_started_at: "2026-12-11T16:29:12Z", active_s: 62}
+    apply: {started_at: "2026-12-11T17:15:40Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T17:22:44Z", first_started_at: "2026-12-11T17:15:40Z", active_s: 424}
+    review: {started_at: "2026-12-11T17:22:44Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T17:28:15Z", first_started_at: "2026-12-11T17:22:44Z", active_s: 331}
+    hydrate: {started_at: "2026-12-11T17:28:15Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T17:30:04Z", first_started_at: "2026-12-11T17:28:15Z", active_s: 109}
+    ship: {started_at: "2026-12-11T17:30:04Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T17:30:48Z", first_started_at: "2026-12-11T17:30:04Z", active_s: 44}
+prs:
+    - https://github.com/sahil87/gig/pull/53
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 495
+    deleted: 23
+    net: 472
+    excluding:
+        added: 171
+        deleted: 6
+        net: 165
+    tests:
+        added: 74
+        deleted: 1
+        net: 73
+    computed_at: "2026-12-11T17:30:48Z"
+    computed_at_stage: ship
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-11T17:30:48Z
