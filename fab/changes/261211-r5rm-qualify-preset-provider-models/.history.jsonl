@@ -1,0 +1,7 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-11T14:50:07Z"}
+{"args":"Qualify model IDs in pi-gemini and opencode-muse presets with provider/model (google-vertex/* and openrouter/meta/*)","cmd":"fab-new","event":"command","ts":"2026-12-11T14:50:07Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-11T14:50:50Z"}
+{"action":"exit","duration_s":43,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-11T14:50:50Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-11T14:51:01Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-11T14:51:01Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-11T14:51:43Z"}

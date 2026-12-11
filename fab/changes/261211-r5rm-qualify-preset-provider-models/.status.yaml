@@ -1,0 +1,39 @@
+id: r5rm
+name: 261211-r5rm-qualify-preset-provider-models
+created: 2026-12-11T14:50:07Z
+created_by: sahil-noon
+change_type: fix
+issues: []
+progress:
+    intake: done
+    apply: active
+    review: pending
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: false
+    task_count: 0
+    acceptance_count: 0
+    acceptance_completed: 0
+confidence:
+    certain: 2
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 92.5
+        reversibility: 95.0
+        competence: 92.5
+        disambiguation: 92.5
+stage_metrics:
+    intake: {started_at: "2026-12-11T14:50:07Z", driver: fab-new, iterations: 1, completed_at: "2026-12-11T14:51:01Z", first_started_at: "2026-12-11T14:50:07Z", active_s: 43}
+    apply: {started_at: "2026-12-11T14:51:01Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-11T14:51:01Z"}
+prs: []
+change_type_source: explicit
+base_branch: main
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-11T14:51:01Z

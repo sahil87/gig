@@ -49,14 +49,14 @@ func TestPresets_ShippedTable(t *testing.T) {
 			"review": {"codex", "gpt-5.6-sol", "xhigh"}, "fast": {"kimi", "", ""},
 		},
 		"pi-gemini": {
-			"orchestrator": {"pi", "gemini-4-argon", "medium"},
-			"session":      {"pi", "gemini-4-argon", "high"}, "worker": {"pi", "gemini-4-argon", "high"},
-			"review": {"pi", "gemini-4-argon", "xhigh"}, "fast": {"pi", "gemini-4-hydrogen", "low"},
+			"orchestrator": {"pi", "google-vertex/gemini-4-argon", "medium"},
+			"session":      {"pi", "google-vertex/gemini-4-argon", "high"}, "worker": {"pi", "google-vertex/gemini-4-argon", "high"},
+			"review": {"pi", "google-vertex/gemini-4-argon", "xhigh"}, "fast": {"pi", "google-vertex/gemini-4-hydrogen", "low"},
 		},
 		"opencode-muse": {
-			"orchestrator": {"opencode", "muse-spark-1.3", ""},
-			"session":      {"opencode", "muse-spark-1.3", ""}, "worker": {"opencode", "muse-spark-1.3", ""},
-			"review": {"opencode", "muse-spark-1.3", ""}, "fast": {"opencode", "muse-glimmer-30b", ""},
+			"orchestrator": {"opencode", "openrouter/meta/muse-spark-1.3", ""},
+			"session":      {"opencode", "openrouter/meta/muse-spark-1.3", ""}, "worker": {"opencode", "openrouter/meta/muse-spark-1.3", ""},
+			"review": {"opencode", "openrouter/meta/muse-spark-1.3", ""}, "fast": {"opencode", "openrouter/meta/muse-glimmer-30b", ""},
 		},
 	}
 	for name, roles := range table {

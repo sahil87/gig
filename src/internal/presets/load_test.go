@@ -56,21 +56,21 @@ func TestLoad_ShippedPresets(t *testing.T) {
 		"pi-gemini": {
 			"",
 			map[string]RolePick{
-				"session":      {CLI: "pi", Model: "gemini-4-argon", Effort: "high"},
-				"orchestrator": {CLI: "pi", Model: "gemini-4-argon", Effort: "medium"},
-				"worker":       {CLI: "pi", Model: "gemini-4-argon", Effort: "high"},
-				"review":       {CLI: "pi", Model: "gemini-4-argon", Effort: "xhigh"},
-				"fast":         {CLI: "pi", Model: "gemini-4-hydrogen", Effort: "low"},
+				"session":      {CLI: "pi", Model: "google-vertex/gemini-4-argon", Effort: "high"},
+				"orchestrator": {CLI: "pi", Model: "google-vertex/gemini-4-argon", Effort: "medium"},
+				"worker":       {CLI: "pi", Model: "google-vertex/gemini-4-argon", Effort: "high"},
+				"review":       {CLI: "pi", Model: "google-vertex/gemini-4-argon", Effort: "xhigh"},
+				"fast":         {CLI: "pi", Model: "google-vertex/gemini-4-hydrogen", Effort: "low"},
 			},
 		},
 		"opencode-muse": {
 			"",
 			map[string]RolePick{
-				"session":      {CLI: "opencode", Model: "muse-spark-1.3"},
-				"orchestrator": {CLI: "opencode", Model: "muse-spark-1.3"},
-				"worker":       {CLI: "opencode", Model: "muse-spark-1.3"},
-				"review":       {CLI: "opencode", Model: "muse-spark-1.3"},
-				"fast":         {CLI: "opencode", Model: "muse-glimmer-30b"},
+				"session":      {CLI: "opencode", Model: "openrouter/meta/muse-spark-1.3"},
+				"orchestrator": {CLI: "opencode", Model: "openrouter/meta/muse-spark-1.3"},
+				"worker":       {CLI: "opencode", Model: "openrouter/meta/muse-spark-1.3"},
+				"review":       {CLI: "opencode", Model: "openrouter/meta/muse-spark-1.3"},
+				"fast":         {CLI: "opencode", Model: "openrouter/meta/muse-glimmer-30b"},
 			},
 		},
 	}
