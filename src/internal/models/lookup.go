@@ -54,7 +54,7 @@ type Answer struct {
 }
 
 // Lookup answers for each definition, in order. CLIs that need discovery are
-// discovered concurrently, each bounded by DiscoveryTimeout, so one slow or
+// discovered concurrently, each bounded by DiscoveryTimeout (or its reader's own timeout), so one slow or
 // broken CLI never holds up or hides the others; a failure is a warning on
 // that CLI's answer.
 func Lookup(defs []*clis.Definition, opt Options) []Answer {
@@ -132,7 +132,7 @@ func discoverOne(def *clis.Definition, dir string, dirErr error, opt Options) An
 		a.From, a.Models, a.Answered = FromDefinition, Merge(Found{}, def), true
 		return a
 	}
-	env := defaultEnvironment()
+	env := discoveryEnvironment(spec)
 	if opt.Context != nil {
 		env.ctx = opt.Context
 	}

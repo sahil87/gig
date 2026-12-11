@@ -40,7 +40,7 @@ and, when the definition has a `reply`, `printf "%s\n" <quoted reply>` replaces 
 
 The `$0` argument `gig-events:<tool>` is the mark. Ownership is decided by the whole command matching `/bin/sh -c '…' gig-events:<tool>` exactly; a handler whose command merely contains the mark elsewhere is not gig's.
 
-The installed entry keeps the **observer contract**: the CLI's hook payload reaches the command on stdin unchanged; the command's stdout and stderr are discarded; the entry always exits 0, except that agy's `reply` (`{}`, a no-decision) is the only thing printed. An installed entry can therefore never inject context, answer a permission or block a tool.
+The installed entry keeps the **observer contract**: the CLI's hook payload reaches the command on stdin unchanged; the command's stdout and stderr are discarded; the entry always exits 0, except that a definition's `reply`, when it sets one, is the only thing printed. No shipped definition sets a `reply`. An installed entry can therefore never inject context, answer a permission or block a tool.
 
 #### Scenario: Round-trip quoting
 - **GIVEN** an argv containing spaces, quotes, `$`, backticks and backslashes
@@ -59,7 +59,7 @@ Six built-in installers SHALL be selected by `events.installer.reader`:
 | Installer | CLIs | Native shape | gig owns |
 |---|---|---|---|
 | `nested-json` | claude, codex, gemini | `{"hooks": {<Event>: [{"matcher"?, "hooks": [{"type": "command", "command"}]}]}}` | one group per `{event, matcher}`; the handler command ends in the mark |
-| `named-json` | agy | top-level map of named hooks, each `{<Event>: [{type, command, timeout}]}` (flat) | the top-level key `gig-<tool>`; handlers carry `timeout: 30` |
+| `named-json` | agy | top-level map of named hooks, each `{<Event>: [element]}` where an element is a flat handler `{type, command, timeout}` or, for an entry with a matcher, a nested group `{"matcher": m, "hooks": [handler]}` | the top-level key `gig-<tool>`; handlers carry `timeout: 30` and never a `matcher` field of their own |
 | `hook-file` | copilot | one file per source in `<path>/`: `{"version": 1, "hooks": {<event>: [{type, command, matcher?}]}}` (flat) | the whole file `<path>/gig-<tool>.json`, mode 0600; owned only if it parses and every command carries this tool's mark |
 | `toml-block` | kimi | `[[hooks]]` tables with only `event`, `matcher`, `command` | a marker block `# >>> gig events: <tool> >>>` … `# <<< gig events: <tool> <<<`, upserted and removed byte-exactly with no TOML parser |
 | `opencode-plugin` | opencode | an OpenCode 2.4.4 JS plugin | the whole file `<path>/gig-<tool>.js`, mode 0644, first line `// managed-by: gig events --by <tool> — do not edit` |
@@ -67,7 +67,7 @@ Six built-in installers SHALL be selected by `events.installer.reader`:
 
 `opencode-plugin` and `pi-extension` are one installer type that differs only in the body it generates (`jsFileInstaller` in `install_jsfile.go`): ownership by the first-line mark, writing, removal, directory scan and the current-or-stale comparison are shared. A file at `<path>/gig-<tool>.js` without that tool's mark is never overwritten or removed; a gig-named file without the mark is a broken file reported as a problem for that tool.
 
-For `nested-json` a matcher group that mixes gig's handler with the person's keeps the person's handler on install and rm. For `named-json` a top-level key is gig's only when it is `gig-` plus a valid tool name. For `toml-block` the whole file's markers must form a well-formed, non-overlapping, non-nested sequence over all tools; anything else refuses the file untouched, for install, rm and status alike. A `toml-block` file with more than one block for the same tool is ambiguous and refused.
+For `nested-json` a matcher group that mixes gig's handler with the person's keeps the person's handler on install and rm. For `named-json` a top-level key is gig's only when it is `gig-` plus a valid tool name. An entry whose moment has a matcher is written as a nested group and one without stays a flat handler; `Present` reads both shapes back with the group's matcher, so a fresh install is `current`, a hand-edit inside a group (timeout, matcher, an extra field) is `stale`, and a flat handler carrying a `matcher` field (a shape agy never fires for tool events) is `stale`. `rm` counts each handler inside a group. For `toml-block` the whole file's markers must form a well-formed, non-overlapping, non-nested sequence over all tools; anything else refuses the file untouched, for install, rm and status alike. A `toml-block` file with more than one block for the same tool is ambiguous and refused.
 
 The **opencode plugin** is generated from the definition's moments and the caller's argv (embedded as a JSON array per moment). It subscribes with `ctx.event.subscribe({types})` — an async iterable iterated with `for await` — applies the root-session rule (a `session.created` event records `parentID`; a session first seen on another event is resolved once via `ctx.session.get({sessionID})` when that exists, else ignored), and spawns `argv[0]` with `argv[1:]` via `node:child_process`, stdin `{"<chat_field>": "<event.data.sessionID>"}`, output ignored, every error swallowed.
 
@@ -153,3 +153,9 @@ Reading is fail-open: every unreadable or malformed config yields an error row c
 **Why**: Both CLIs take a gig-owned `gig-<tool>.js` from a directory, so the ownership, safe-write and directory-scan rules must not drift between two copies (Constitution V). The OpenCode file's bytes are unchanged, so existing installs stay current.
 **Rejected**: A second installer copied from the OpenCode one, which duplicates about 150 lines of safe-write handling.
 *Introduced by*: 261211-d39m-ship-pi-agent-cli
+
+### Silent agy hook handlers
+**Decision**: agy's installed hook command prints nothing (no `reply`), and its tool moments use `named-json` nested groups with matcher `*`. agy's moments are `session_start` (SessionStart), `turn_start` (PreInvocation), `tool_start` (PreToolUse), `tool_end` (PostToolUse) and `idle` (Stop). It has no permission or session-end event, so it never reports `waiting` or `session_end`; the definition's `note` says so.
+**Why**: Probed on agy 1.5.28: a `PreToolUse` handler that prints `{}` denies the tool call, while printing nothing and exiting 0 is a no-decision for all six events (SessionStart, PreInvocation, PostInvocation, PreToolUse, PostToolUse, Stop). `PreToolUse` and `PostToolUse` fire only for nested `{matcher, hooks}` groups; a flat handler never fires for them, even one with a `matcher` field.
+**Rejected**: Keeping `reply: "{}"` (fatal once tool moments are hooked, and unnecessary for the other events).
+*Introduced by*: 261211-onot-reverify-agy-definition

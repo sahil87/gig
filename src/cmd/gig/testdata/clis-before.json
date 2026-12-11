@@ -7,6 +7,12 @@
       "description": "agy (Gemini)",
       "can": {
         "run": true,
+        "effort": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
         "resume": true,
         "fork": false,
         "native": false

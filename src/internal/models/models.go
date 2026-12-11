@@ -23,6 +23,15 @@ import (
 // DiscoveryTimeout bounds every process-based discovery (fab-kit's value).
 const DiscoveryTimeout = 3 * time.Second
 
+// readerTimeouts holds the readers whose discovery needs longer than
+// DiscoveryTimeout. `agy models` fetches its list over the network and took
+// 4.15 s, so its reader gets 10 s; every other reader and `discover.argv` keeps
+// the shared bound. CLIs are discovered concurrently, so a slow one delays only
+// its own answer.
+var readerTimeouts = map[string]time.Duration{
+	clis.ReaderAgy: 10 * time.Second,
+}
+
 // The source of a model row, in rank order: a model the tool reports beats a
 // built-in alias, which beats one only the CLI definition names.
 const (
@@ -53,6 +62,7 @@ type reader func(environment) ([]Row, string, error)
 
 // readers are the built-in readers, by the name a definition gives them.
 var readers = map[string]reader{
+	clis.ReaderAgy:    discoverAgy,
 	clis.ReaderClaude: discoverClaude,
 	clis.ReaderCodex:  discoverCodex,
 	clis.ReaderKimi:   discoverKimi,
@@ -178,6 +188,16 @@ type environment struct {
 	timeout   time.Duration
 	ctx       context.Context // the lookup's own end, on top of timeout
 	reaper    *proc.Reaper    // counts discovery processes; nil counts none
+}
+
+// discoveryEnvironment is the environment a lookup runs spec's discovery in:
+// the default one, with the reader's own timeout when it has one.
+func discoveryEnvironment(spec clis.Discover) environment {
+	env := defaultEnvironment()
+	if timeout, ok := readerTimeouts[spec.Reader]; ok {
+		env.timeout = timeout
+	}
+	return env
 }
 
 func defaultEnvironment() environment {

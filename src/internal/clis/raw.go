@@ -445,6 +445,7 @@ func checkPrompt(p string) error {
 
 // The built-in discovery readers a definition's `discover.reader` may name.
 const (
+	ReaderAgy    = "agy"
 	ReaderClaude = "claude"
 	ReaderCodex  = "codex"
 	ReaderKimi   = "kimi"
@@ -452,7 +453,7 @@ const (
 )
 
 // Readers lists the known readers, in the order error messages name them.
-var Readers = []string{ReaderClaude, ReaderCodex, ReaderKimi, ReaderPi}
+var Readers = []string{ReaderAgy, ReaderClaude, ReaderCodex, ReaderKimi, ReaderPi}
 
 // checkDiscover validates one `discover` value: exactly one of a known reader
 // or a command, with no placeholders in the command. An empty value (`{}`) is

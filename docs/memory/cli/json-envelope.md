@@ -132,8 +132,8 @@ If any check has `status: "fail"`, doctor prints the complete success envelope a
 ```json
 { "schema": 1,
   "result": [
-    { "cli": "agy", "discovery": "none", "from": "definition",
-      "models": [ { "id": "gemini-3.1-pro-high", "label": "gemini-3.1-pro-high", "efforts": [], "default": false, "source": "definition" } ] },
+    { "cli": "agy", "discovery": "agy", "from": "cache", "fetched_at": "2026-12-11T09:14:03Z",
+      "models": [ { "id": "gemini-4-carbon", "label": "Gemini 4 Carbon", "efforts": ["low","medium","high"], "default": false, "source": "tool" } ] },
     { "cli": "codex", "discovery": "codex", "from": "cache", "fetched_at": "2026-12-02T09:14:03Z",
       "models": [
         { "id": "gpt-6.2-sol", "label": "GPT-6.2-Sol", "efforts": ["low","medium","high","xhigh"], "default": true, "source": "tool" },
@@ -141,7 +141,7 @@ If any check has `status: "fail"`, doctor prints the complete success envelope a
   "warnings": [] }
 ```
 
-- `discovery` is the reader name (`claude`, `codex`, `kimi`), `command` for an `argv` discovery, or `none`.
+- `discovery` is the reader name (`agy`, `claude`, `codex`, `kimi`), `command` for an `argv` discovery, or `none`.
 - `from` is `discovered`, `cache`, `stale-cache` or `definition`. `fetched_at` (RFC3339 UTC) is present for the first three and omitted for `definition`.
 - With `--cached`, `from` is `cache` for a fresh matching entry, `stale-cache` for a matching entry outside the freshness window (including a future timestamp), and `definition` for a cache miss or a CLI without discovery. The first two carry the entry's `fetched_at`.
 - Each model is `{id, label, efforts, default, source}`. `efforts` is an array (`[]` when none), `source` is `tool`, `alias` or `definition`, and `default` is true on at most one model. Order is discovered models in reader order, then definition-only models sorted.

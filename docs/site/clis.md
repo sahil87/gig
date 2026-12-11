@@ -12,7 +12,7 @@ it is newer. The `run` column says whether the CLI has a headless form.
 
 | CLI | Binary | Process names | Headless run | Prompt | Efforts | Skills (user / project) | Chat locate | Chat live | Resume | Fork | Start prompt | Verified |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `agy` | `agy` | `agy`, `antigravity` | yes | `flag:-p` | — | `~/.gemini/config/skills`, `~/.agents/skills` / `.agents/skills` | `agy` | — | `--conversation <id>` | — | `flag:--prompt-interactive` | 1.5.23 |
+| `agy` | `agy` | `agy`, `antigravity` | yes | `flag:-p` | low, medium, high, xhigh | `~/.gemini/config/skills`, `~/.agents/skills` / `.agents/skills` | `agy` | — | `--conversation <id>` | — | `flag:--prompt-interactive` | 1.5.28 |
 | `claude` | `claude` | `claude`, `claude-code` | yes | `stdin` | low, medium, high, xhigh, max | `${CLAUDE_CONFIG_DIR:-~/.claude}/skills` / `.claude/skills` | `claude` | `claude` | `--resume <id>` | `--resume <id> --fork-session` | `argument` | 2.1.332 |
 | `codex` | `codex` | `codex` | yes | `stdin` | low, medium, high, xhigh | `${CODEX_HOME:-~/.codex}/skills`, `~/.agents/skills` / `.agents/skills` | `codex` | — | `resume <id>` | `fork <id>` | `argument` | 0.174.0 |
 | `copilot` | `copilot` | `copilot` | yes | `flag:-p` | none, minimal, low, medium, high, xhigh, max | `${COPILOT_HOME:-~/.copilot}/skills`, `~/.agents/skills` / `.github/skills`, `.agents/skills`, `.claude/skills` | — | — | `--resume=<id>` | — | `flag:--interactive` | 1.0.121 |
@@ -44,7 +44,7 @@ that holds marked entries. An events path may not contain a `..` component.
 
 | CLI | Installer | Config | Moments (native events) | Chat field | Activation |
 |---|---|---|---|---|---|
-| `agy` | `named-json` | `~/.gemini/config/hooks.json` (key `gig-<tool>`) | session_start (`SessionStart`), turn_start (`PreInvocation`), idle (`Stop`, gated on `fullyIdle`) | `conversationId` | restart; prints `{}` so the hook is a no-decision |
+| `agy` | `named-json` | `~/.gemini/config/hooks.json` (key `gig-<tool>`) | session_start (`SessionStart`), turn_start (`PreInvocation`), tool_start (`PreToolUse`), tool_end (`PostToolUse`), idle (`Stop`, gated on `fullyIdle`); no waiting or session_end | `conversationId` | restart; prints nothing (a `PreToolUse` hook that prints `{}` denies the tool call) |
 | `claude` | `nested-json` | `${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json` | session_start (`SessionStart`), turn_start (`UserPromptSubmit`), tool_start (`PreToolUse`), tool_end (`PostToolUse`), waiting (`Notification`: permission_prompt\|elicitation_dialog\|agent_needs_input), idle (`Notification`: idle_prompt, `Stop`, `StopFailure`), session_end (`SessionEnd`) | `session_id` | restart |
 | `codex` | `nested-json` | `${CODEX_HOME:-~/.codex}/hooks.json` | session_start, turn_start, tool_start, tool_end (`PostToolUse`), waiting (`PermissionRequest`), idle (`Interrupt`, `Stop`), session_end | `session_id` | trust under `/hooks`, then restart |
 | `copilot` | `hook-file` | `${COPILOT_HOME:-~/.copilot}/hooks/gig-<tool>.json` | session_start (`sessionStart`), turn_start (`userPromptSubmitted`), tool_start (`preToolUse`), tool_end (`postToolUse`), waiting (`permissionRequest`, `notification`), idle (`notification` agent_idle, `agentStop`), session_end (`sessionEnd`) | `sessionId` | restart |

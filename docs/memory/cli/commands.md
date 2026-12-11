@@ -297,9 +297,9 @@ After the summary the command prints one line on stderr, `gig models <cli> lists
 **JSON** `result` is an array, one entry per CLI, with no `sources` ([json-envelope](/cli/json-envelope.md)).
 
 #### Scenario: The summary
-- **GIVEN** the shipped set, a `codex` that lists one model, no `~/.kimi-code/config.toml`, and a user CLI `x` whose discovery returns `m1` (default) and `m2` and whose definition names one more model
+- **GIVEN** the shipped set, a `codex` that lists one model, an `agy` whose `models` output folds into three rows, no `~/.kimi-code/config.toml`, and a user CLI `x` whose discovery returns `m1` (default) and `m2` and whose definition names one more model
 - **WHEN** `gig models` runs twice
-- **THEN** stdout is the header and the rows `agy`, `claude`, `codex`, `kimi`, `x`; `x` reads `3`, `m1`, `discovered` the first time and `cache` the second; `agy` reads `2`, `-`, `definition`; `kimi` reads `0`, `-`
+- **THEN** stdout is the header and the rows `agy`, `claude`, `codex`, `kimi`, `x`; `x` reads `3`, `m1`, `discovered` the first time and `cache` the second; `agy` reads `3`, `-`, `discovered` the first time and `cache` the second; `kimi` reads `0`, `-`
 - **AND** stderr is exactly the hint line
 
 #### Scenario: A failed CLI in the summary
@@ -309,8 +309,8 @@ After the summary the command prints one line on stderr, `gig models <cli> lists
 
 #### Scenario: A CLI without discovery
 - **GIVEN** the shipped set and no cache
-- **WHEN** `gig models agy --json` runs
-- **THEN** exit 0, one entry with `discovery: "none"` and `from: "definition"`, agy's definition models, and no warnings
+- **WHEN** `gig models gemini --json` runs
+- **THEN** exit 0, one entry with `discovery: "none"` and `from: "definition"`, gemini's definition models, and no warnings
 
 #### Scenario: Nothing answered
 - **GIVEN** user CLI `a` whose discovery exits 1 and no cache entry

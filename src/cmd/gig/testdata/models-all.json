@@ -3,20 +3,40 @@
   "result": [
     {
       "cli": "agy",
-      "discovery": "none",
-      "from": "definition",
+      "discovery": "agy",
+      "from": "cache",
+      "fetched_at": "{{fetched:agy}}",
       "models": [
         {
-          "id": "gemini-3.1-pro-high",
-          "label": "gemini-3.1-pro-high",
-          "efforts": [],
+          "id": "cached-model",
+          "label": "Cached",
+          "efforts": [
+            "high"
+          ],
+          "default": false,
+          "source": "tool"
+        },
+        {
+          "id": "gemini-3.8-flash",
+          "label": "gemini-3.8-flash",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ],
           "default": false,
           "source": "definition"
         },
         {
-          "id": "gemini-3.6-flash-low",
-          "label": "gemini-3.6-flash-low",
-          "efforts": [],
+          "id": "gemini-4-carbon",
+          "label": "gemini-4-carbon",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ],
           "default": false,
           "source": "definition"
         }
