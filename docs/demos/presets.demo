@@ -1,0 +1,7 @@
+# Shipped presets: claude-codex-kimi, pi-gemini and opencode-muse, and opencode start -m.
+gig preset ls
+gig who --all --preset claude-codex-kimi
+gig who --all --preset pi-gemini
+gig who --all --preset opencode-muse
+gig who worker --preset opencode-muse
+gig who --preset claude-codex-kim

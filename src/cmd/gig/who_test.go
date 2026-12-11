@@ -130,8 +130,7 @@ func TestWho_ThreeNewCLIs(t *testing.T) {
 		{
 			cli:   "opencode",
 			start: []string{"opencode", "--auto"}, run: []string{"opencode", "run", "--auto"},
-			// The top-level opencode command takes no model; only run does.
-			modeledStart: []string{"opencode", "--auto"},
+			modeledStart: []string{"opencode", "--auto", "-m", "oc"},
 			modeledRun:   []string{"opencode", "run", "--auto", "-m", "oc"}, model: "oc",
 		},
 	}
@@ -786,14 +785,14 @@ func TestWho_ShortFlagsMatchLongFlags(t *testing.T) {
 			if format == "json" {
 				args = append(args, "--json")
 			}
-			want := runEnv(t, f.opts(), append(args, "--cli", "codex", "--model", "gpt-5.6-sol", "--effort", "xhigh", "--preset", "claude-codex")...)
+			want := runEnv(t, f.opts(), append(args, "--cli", "codex", "--model", "gpt-5.6-sol", "--effort", "xhigh", "--preset", "claude-codex-kimi")...)
 			if want.exit != 0 || want.stdout == "" || want.stderr != "" {
 				t.Fatalf("long flags = %+v, want a successful lookup", want)
 			}
 			for _, flags := range [][]string{
-				{"-c", "codex", "-m", "gpt-5.6-sol", "-e", "xhigh", "-p", "claude-codex"},
-				{"-ccodex", "-mgpt-5.6-sol", "-exhigh", "-pclaude-codex"},
-				{"-c=codex", "-m=gpt-5.6-sol", "-e=xhigh", "-p=claude-codex"},
+				{"-c", "codex", "-m", "gpt-5.6-sol", "-e", "xhigh", "-p", "claude-codex-kimi"},
+				{"-ccodex", "-mgpt-5.6-sol", "-exhigh", "-pclaude-codex-kimi"},
+				{"-c=codex", "-m=gpt-5.6-sol", "-e=xhigh", "-p=claude-codex-kimi"},
 			} {
 				if got := runEnv(t, f.opts(), append(args, flags...)...); got != want {
 					t.Errorf("flags %q: got %+v, want %+v", flags, got, want)
@@ -900,7 +899,7 @@ func TestAlias_RefusalNamesTheRole(t *testing.T) {
 // R6: the alias refusal runs before preset selection and hook execution.
 func TestAlias_RefusalSkipsHooksAndPresets(t *testing.T) {
 	h := newHookFixture(t)
-	h.answering("record", `{"preset":"claude-codex","source":"test"}`)
+	h.answering("record", `{"preset":"claude-codex-kimi","source":"test"}`)
 	assertNameError(t, runEnv(t, h.opts(), "who", "quick"), 2, "",
 		`unknown role "quick"; did you mean "fast"? ("quick" is a gig shorthand)`)
 	if h.ran("record") {

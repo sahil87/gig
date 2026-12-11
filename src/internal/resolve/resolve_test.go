@@ -170,8 +170,8 @@ func writeFile(t *testing.T, path, body string) {
 func TestSelectPreset_OrderAndOrigins(t *testing.T) {
 	root, repo := t.TempDir(), t.TempDir()
 	writeFile(t, filepath.Join(repo, ".git", "HEAD"), "")
-	writeFile(t, filepath.Join(repo, "gig.yaml"), "preset: claude-kimi\n")
-	writeFile(t, filepath.Join(root, "config.yaml"), "preset: claude-codex\n")
+	writeFile(t, filepath.Join(repo, "gig.yaml"), "preset: pi-gemini\n")
+	writeFile(t, filepath.Join(root, "config.yaml"), "preset: claude-codex-kimi\n")
 	ps, err := presets.Load(root, repo)
 	if err != nil {
 		t.Fatal(err)
@@ -180,7 +180,7 @@ func TestSelectPreset_OrderAndOrigins(t *testing.T) {
 		flag, name, origin, path string
 	}{
 		{"codex", "codex", OriginFlag, ""},
-		{"", "claude-codex", OriginConfig, ""},
+		{"", "claude-codex-kimi", OriginConfig, ""},
 	}
 	for _, c := range cases {
 		sel, _, err := selectPreset(c.flag, ps, hooks.Outcome{})
@@ -194,7 +194,7 @@ func TestSelectPreset_OrderAndOrigins(t *testing.T) {
 		t.Fatal(err)
 	}
 	sel, warnings, err := selectPreset("", ps, hooks.Outcome{})
-	if err != nil || sel.name != "claude-kimi" || sel.origin != OriginRepo || sel.path != filepath.Join(repo, "gig.yaml") || len(warnings) != 0 {
+	if err != nil || sel.name != "pi-gemini" || sel.origin != OriginRepo || sel.path != filepath.Join(repo, "gig.yaml") || len(warnings) != 0 {
 		t.Errorf("repo: %+v, %v, %v", sel, warnings, err)
 	}
 	// With nothing named, the shipped claude is built in.
@@ -216,7 +216,7 @@ func TestSelectPreset_UndefinedNamesSkipAndFlagFails(t *testing.T) {
 		warnings[0] != `config.yaml names preset "nope", which is not defined; skipped` {
 		t.Errorf("%+v, %v, %v", sel, warnings, err)
 	}
-	if _, _, err := selectPreset("nope", ps, hooks.Outcome{}); err == nil || err.Error() != `unknown preset "nope" (known: claude, claude-codex, claude-kimi, codex)` {
+	if _, _, err := selectPreset("nope", ps, hooks.Outcome{}); err == nil || err.Error() != `unknown preset "nope" (known: claude, claude-codex-kimi, codex, opencode-muse, pi-gemini)` {
 		t.Errorf("err = %v", err)
 	}
 	if _, _, err := selectPreset("bad/name", ps, hooks.Outcome{}); err == nil || !strings.Contains(err.Error(), "invalid preset name") {
@@ -270,17 +270,17 @@ func layerNames(sources []Source) []string {
 // the cwd and a predicate for usable presets; the hook layer carries the hook.
 func TestResolve_HookWinsOverConfig(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "config.yaml"), "preset: claude-kimi\n")
+	writeFile(t, filepath.Join(root, "config.yaml"), "preset: pi-gemini\n")
 	ps, err := presets.Load(root, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	runner := &fakeRunner{out: hooks.Outcome{Winner: &hooks.Answer{Hook: "hexokit", Preset: "claude-codex", Source: "group g"}}}
+	runner := &fakeRunner{out: hooks.Outcome{Winner: &hooks.Answer{Hook: "hexokit", Preset: "claude-codex-kimi", Source: "group g"}}}
 	out, err := Resolve("review", Flags{}, defs(t), ps, "/x/proj", Deps{Hooks: runner})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Decision.Preset != "claude-codex" || out.Decision.CLI != "codex" {
+	if out.Decision.Preset != "claude-codex-kimi" || out.Decision.CLI != "codex" {
 		t.Errorf("decision = %+v", out.Decision)
 	}
 	o := out.Decision.Origin
@@ -290,7 +290,7 @@ func TestResolve_HookWinsOverConfig(t *testing.T) {
 	if got, want := layerNames(out.Sources), []string{"flag", "hook", "config", "repo", "preset", "cli"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("layers = %v, want %v", got, want)
 	}
-	want := Source{Layer: LayerHook, Name: "hexokit", Detail: "group g", Set: map[string]string{"preset": "claude-codex"}}
+	want := Source{Layer: LayerHook, Name: "hexokit", Detail: "group g", Set: map[string]string{"preset": "claude-codex-kimi"}}
 	if !reflect.DeepEqual(out.Sources[1], want) {
 		t.Errorf("hook layer = %+v, want %+v", out.Sources[1], want)
 	}
@@ -381,7 +381,7 @@ func TestResolve_KnownRolesAreRegistered(t *testing.T) {
 // selectPreset: the hook stage sits between --preset and config.yaml.
 func TestSelectPreset_HookBetweenFlagAndConfig(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "config.yaml"), "preset: claude-kimi\n")
+	writeFile(t, filepath.Join(root, "config.yaml"), "preset: pi-gemini\n")
 	ps, err := presets.Load(root, t.TempDir())
 	if err != nil {
 		t.Fatal(err)

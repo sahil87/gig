@@ -38,8 +38,8 @@ by `use`); `preset:` in the nearest `gig.yaml` (working directory up to the git
 top level; outside a repo, only the working directory); the built-in `claude`. An
 undefined name from a hook, config.yaml or gig.yaml is skipped with a warning.
 
-The read-only presets are `claude`, `codex`, `claude-codex` and `claude-kimi`.
-Both hybrid presets use Claude for `session` and `orchestrator`. gig looks for
+The read-only presets are `claude`, `codex`, `claude-codex-kimi`, `opencode-muse` and `pi-gemini`.
+`claude-codex-kimi` uses Claude for `session` and `orchestrator`, Codex for `worker` and `review`, and Kimi for `fast`. gig looks for
 your `~/.config/gig/presets/<name>.yaml`, then the repo's `gig.yaml` presets,
 then the shipped one. Shipped preset names are reserved.
 

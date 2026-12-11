@@ -1,0 +1,58 @@
+id: t8gn
+name: 261211-t8gn-ship-presets-opencode-model-flag
+created: 2026-12-11T13:15:51Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 4
+    acceptance_count: 12
+    acceptance_completed: 12
+confidence:
+    certain: 4
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 93.8
+        reversibility: 90.0
+        competence: 92.5
+        disambiguation: 92.5
+stage_metrics:
+    intake: {started_at: "2026-12-11T13:15:51Z", driver: fab-new, iterations: 1, completed_at: "2026-12-11T13:17:51Z", first_started_at: "2026-12-11T13:15:51Z", active_s: 76}
+    apply: {started_at: "2026-12-11T13:33:06Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-11T13:36:11Z", first_started_at: "2026-12-11T13:17:51Z", active_s: 783}
+    review: {started_at: "2026-12-11T13:36:11Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-11T13:38:35Z", first_started_at: "2026-12-11T13:27:49Z", active_s: 461}
+    hydrate: {started_at: "2026-12-11T13:38:35Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T13:40:20Z", first_started_at: "2026-12-11T13:38:35Z", active_s: 105}
+    ship: {started_at: "2026-12-11T13:40:20Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T13:41:56Z", first_started_at: "2026-12-11T13:40:20Z", active_s: 96}
+prs:
+    - https://github.com/sahil87/gig/pull/51
+base_branch: main
+true_impact:
+    added: 628
+    deleted: 235
+    net: 393
+    excluding:
+        added: 265
+        deleted: 211
+        net: 54
+    tests:
+        added: 221
+        deleted: 178
+        net: 43
+    computed_at: "2026-12-11T13:41:56Z"
+    computed_at_stage: ship
+change_type_source: explicit
+summary: Ship pi-gemini and opencode-muse presets, combine claude-codex-kimi, and add -m {model} to opencode start
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-11T13:41:56Z

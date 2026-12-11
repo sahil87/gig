@@ -19,7 +19,7 @@ func TestDistance(t *testing.T) {
 		{"a界", "界a", 1},
 		{"sessni", "session", 2},
 		{"completni", "completion", 2},
-		{"claude-coxd", "claude-codex", 2},
+		{"claude-coxd-kimi", "claude-codex-kimi", 2},
 		{"ca", "abc", 2},
 		{"abc", "ca", 2},
 		{"界ø", "øλ界", 2},

@@ -504,7 +504,7 @@ func TestRole_PreexistingOrchestratorRegistration(t *testing.T) {
 	writeRoles(t, home, "fab", "roles:\n  orchestrator: { about: legacy }\n  triage: {}\n")
 	o := opts{home: home}
 	const warn = `roles.d/fab.yaml: "orchestrator" is a shipped role; ignored`
-	env, r := whoJSON(t, o, "orchestrator", "--preset", "claude-codex")
+	env, r := whoJSON(t, o, "orchestrator", "--preset", "claude-codex-kimi")
 	if !env.Result.Registered || picked(env) != (pick{"claude", "sonnet", "medium"}) ||
 		!reflect.DeepEqual(env.Warnings, []string{warn}) || !strings.Contains(r.stderr, warn) {
 		t.Errorf("lookup: stdout %q, stderr %q", r.stdout, r.stderr)

@@ -32,7 +32,7 @@ func TestPresetWriteErrorField(t *testing.T) {
 			[]string{"cp", "claude", "mine", "--description", ""}, 2},
 		{"invalid parent", `{"extends":"bad/name"}`, "extends", `extends "bad/name" is not a valid preset name`,
 			[]string{"put", "mine"}, 2},
-		{"unknown parent", `{"extends":"ghost"}`, "extends", `extends unknown preset "ghost" (known: claude, claude-codex, claude-kimi, codex, from, mine, taken)`,
+		{"unknown parent", `{"extends":"ghost"}`, "extends", `extends unknown preset "ghost" (known: claude, claude-codex-kimi, codex, from, mine, opencode-muse, pi-gemini, taken)`,
 			[]string{"put", "mine"}, 1},
 		{"repo parent", `{"extends":"team"}`, "extends", `preset "team" is defined only in ` + repoFile + `; user presets can extend only user or shipped presets`,
 			[]string{"put", "mine"}, 1},
@@ -65,7 +65,7 @@ func TestPresetWriteErrorField(t *testing.T) {
 func TestPresetWriteErrorWithoutField(t *testing.T) {
 	m := newModelsEnv(t)
 	o := m.opts()
-	const unknown = `unknown preset "missing" (known: claude, claude-codex, claude-kimi, codex)`
+	const unknown = `unknown preset "missing" (known: claude, claude-codex-kimi, codex, opencode-muse, pi-gemini)`
 	assertPresetErrorField(t, opts{noHome: true, path: m.tools}, []string{"show", "claude"}, 1,
 		"$HOME is not set; cannot locate config (~/.config/gig)", "")
 	assertPresetErrorField(t, o, []string{"show", "missing"}, 1, unknown, "")

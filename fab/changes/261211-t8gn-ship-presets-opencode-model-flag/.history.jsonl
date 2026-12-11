@@ -1,0 +1,23 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-11T13:15:51Z"}
+{"args":"Add pi-gemini and opencode-muse shipped presets, combine claude-codex and claude-kimi into claude-codex-kimi, and support -m {model} on opencode start","cmd":"fab-new","event":"command","ts":"2026-12-11T13:15:51Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-11T13:17:07Z"}
+{"action":"exit","duration_s":76,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-11T13:17:07Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-11T13:17:35Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-11T13:17:51Z"}
+{"action":"exit","driver":"fab-fff","duration_s":598,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-11T13:27:49Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-11T13:27:49Z"}
+{"action":"start","cli":"claude","effort":"high","event":"dispatch","kind":"fresh","model":"opus","run":"67cb22ee","rung":"pane","stage":"review","ts":"2026-12-11T13:29:34Z"}
+{"action":"end","cli":"claude","duration_s":193,"effort":"high","event":"dispatch","kind":"fresh","model":"opus","run":"67cb22ee","rung":"pane","stage":"review","state":"done","ts":"2026-12-11T13:32:47Z"}
+{"action":"exit","duration_s":317,"event":"stage-transition","stage":"review","state":"failed","ts":"2026-12-11T13:33:06Z"}
+{"event":"review","result":"failed","ts":"2026-12-11T13:33:06Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-11T13:33:06Z"}
+{"action":"exit","driver":"fab-fff","duration_s":185,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-11T13:36:11Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-11T13:36:11Z"}
+{"action":"start","cli":"claude","effort":"high","event":"dispatch","kind":"continuation","model":"opus","run":"043ece50","rung":"pane","stage":"review","ts":"2026-12-11T13:36:30Z"}
+{"action":"end","cli":"claude","duration_s":108,"effort":"high","event":"dispatch","kind":"continuation","model":"opus","run":"043ece50","rung":"pane","stage":"review","state":"done","ts":"2026-12-11T13:38:18Z"}
+{"action":"exit","driver":"fab-fff","duration_s":144,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-11T13:38:35Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-11T13:38:35Z"}
+{"event":"review","result":"passed","ts":"2026-12-11T13:38:35Z"}
+{"action":"exit","driver":"fab-fff","duration_s":105,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-11T13:40:20Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-11T13:40:20Z"}
+{"action":"exit","driver":"git-pr","duration_s":96,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-11T13:41:56Z"}

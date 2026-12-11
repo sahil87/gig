@@ -30,9 +30,9 @@ func TestWho_ResumeAppendsArgsAndKeepsTheCLIDefaults(t *testing.T) {
 }
 
 func TestWho_ResumeDropsAPresetsModelWhenItNamesAnotherCLI(t *testing.T) {
-	// claude-codex puts codex on every role; resuming a claude chat switches
+	// claude-codex-kimi puts codex on worker; resuming a claude chat switches
 	// the CLI, so that preset's model/effort must not carry over.
-	env, r := whoJSON(t, opts{}, "worker", "--preset", "claude-codex", "--resume", "claude:"+claudeID)
+	env, r := whoJSON(t, opts{}, "worker", "--preset", "claude-codex-kimi", "--resume", "claude:"+claudeID)
 	if r.exit != 0 {
 		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
 	}

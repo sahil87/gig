@@ -49,9 +49,9 @@ Step 2 SHALL pick the first of: `--preset P`; the preset a context hook names ([
 - A name in `config.yaml` or `gig.yaml` that is not a usable preset is skipped with `config.yaml names preset "x", which is not defined; skipped` (for the repo file the path replaces `config.yaml`), and the next source is tried. A hook that names such a preset is skipped the same way (`hook "h" names preset "x", which is not defined; skipped`) and the next hook is tried. Warnings are emitted only for sources actually tried: a `--preset` that wins hides the others, and a hook that wins hides `config.yaml` and `gig.yaml`.
 
 #### Scenario: Lookup order
-- **GIVEN** `--preset codex`, a hook answering `claude`, `config.yaml` naming `claude-codex` and `gig.yaml` naming `claude-kimi`
+- **GIVEN** `--preset codex`, a hook answering `claude`, `config.yaml` naming `claude-codex-kimi` and `gig.yaml` naming `pi-gemini`
 - **WHEN** `gig who worker --json` runs
-- **THEN** the preset is `codex`; without `--preset` it is the hook's `claude`; without the hook it is `claude-codex`; without config it is `claude-kimi`; without the repo's preset it is `claude`
+- **THEN** the preset is `codex`; without `--preset` it is the hook's `claude`; without the hook it is `claude-codex-kimi`; without config it is `pi-gemini`; without the repo's preset it is `claude`
 
 #### Scenario: Undefined name falls through
 - **GIVEN** `config.yaml` naming `nope`

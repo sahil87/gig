@@ -14,7 +14,7 @@ description: "The just demo recipe for gig transcripts and VHS recordings, imple
 
 ### Requirement: Demo inputs select the output type
 
-The script SHALL read `docs/demos/<name>.demo` as one shell command per line, skipping blank lines and comments that start with `#` after optional whitespace. It SHALL read `docs/demos/<name>.tape` as a VHS recording. A name with both files runs the transcripts before the recordings. The bundled `roster.demo` exercises the roster, role lookup, CLI listing, and a usage error. The bundled `menu.tape` opens bare `gig`, moves the role cursor, selects the `claude-codex` preset tab, and quits.
+The script SHALL read `docs/demos/<name>.demo` as one shell command per line, skipping blank lines and comments that start with `#` after optional whitespace. It SHALL read `docs/demos/<name>.tape` as a VHS recording. A name with both files runs the transcripts before the recordings. The bundled `roster.demo` exercises the roster, role lookup, CLI listing, and a usage error. The bundled `menu.tape` opens bare `gig`, moves the role cursor, selects the `claude-codex-kimi` preset tab, and quits.
 
 Invalid arguments SHALL print `Usage:` on stderr and exit 2 with empty stdout. An unknown demo name also lists the available names on stderr.
 

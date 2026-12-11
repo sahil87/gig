@@ -70,12 +70,12 @@ Built so far:
   `fast`); `gig alias` lists and edits the aliases. Other unknown roles warn
   and resolve as a `worker`.
 - **Presets, the only saved choice:** a preset assigns a CLI, model and effort
-  to roles and may `extends` another. Four ship (`claude`, `codex`,
-  `claude-codex`, `claude-kimi`); yours live in `~/.config/gig/presets/`. A scope
-  stores just a preset name: `~/.config/gig/config.yaml` for the machine, and a
-  repo's `gig.yaml` (which may also define presets). The order is `--preset`,
-  then a context hook, then `config.yaml`, then `gig.yaml`, then the built-in
-  `claude`.
+  to roles and may `extends` another. Five ship (`claude`, `codex`,
+  `claude-codex-kimi`, `opencode-muse`, `pi-gemini`); yours live in
+  `~/.config/gig/presets/`. A scope stores just a preset name:
+  `~/.config/gig/config.yaml` for the machine, and a repo's `gig.yaml` (which
+  may also define presets). The order is `--preset`, then a context hook, then
+  `config.yaml`, then `gig.yaml`, then the built-in `claude`.
 - **Context hooks:** `gig hook add <name> -- <command> [args...]` registers a
   command (`~/.config/gig/hooks.d/<name>.yaml`) that `gig who`, `start` and `run`
   run when no `--preset` is given. It reads `{"role", "cwd"}` as JSON on stdin and
@@ -157,12 +157,12 @@ gig                          # role menu on a terminal, plain roster otherwise
 gig who --all                # every known role with its preset and source
 gig who                      # the session role: CLI, model, effort and where each came from
 gig who review -c codex      # one-launch override
-gig who worker --preset claude-codex   # resolve against a preset for this lookup
+gig who worker --preset claude-codex-kimi   # resolve against a preset for this lookup
 gig who worker --json        # schema-1 JSON envelope for tools
 gig start                    # replace gig with the session agent, interactive
 gig review                   # shorthand for gig start review
 gig quick                    # shorthand alias: the same as gig start fast
-gig start worker --preset claude-codex -- --resume   # extra args after -- go to the agent
+gig start worker --preset claude-codex-kimi -- --resume   # extra args after -- go to the agent
 gig run fast "fix the typo"           # headless with a prompt argument
 echo "fix the typo" | gig run fast    # headless: prompt on stdin, the agent's output and exit code out
 gig clis                     # every agent CLI definition with an INSTALLED column
@@ -180,7 +180,7 @@ gig events rm --by hexokit   # remove only that tool's hooks
 gig doctor                   # check the local setup and see which preset applies here
 gig preset ls                # every preset, its source, and the machine default
 gig preset use codex         # make a preset the machine default (use --clear to unset)
-gig preset cp claude-codex mine && gig preset set mine review.cli claude
+gig preset cp claude-codex-kimi mine && gig preset set mine review.cli claude
 gig preset show mine         # one preset as written
 gig preset mv mine team      # also: put, unset, rm
 gig role ls                  # shipped roles, then the ones tools registered

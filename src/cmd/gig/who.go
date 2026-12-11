@@ -47,7 +47,7 @@ Exit codes: 0 success, 1 unknown preset or CLI, or no $HOME, 2 usage error.`,
   gig who --all
   gig who review
   gig who worker -c codex
-  gig who worker --preset claude-codex
+  gig who worker --preset claude-codex-kimi
   gig who fast --model sonnet --effort low --json
   gig who worker --resume claude:6f1c2a9e-0000-4000-8000-000000000001`,
 		Args: usageArgs(cobra.MaximumNArgs(1)),
