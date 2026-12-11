@@ -1,0 +1,51 @@
+# Flags checked against pi 1.9.0 (`pi --help`, docs/cli.md).
+# pi is provider-agnostic: --model takes provider/id and the models it lists
+# depend on the providers the person has signed in to, so this definition ships
+# no model and pi uses its own default (settings.json defaultProvider and
+# defaultModel) unless a preset names one. --thinking is the effort level.
+# Run mode is -p with the prompt piped on stdin (docs/cli.md: piped stdin is
+# prepended to the first prompt); an interactive start takes it as a positional
+# argument. comm observed: pi (pi sets its own process title, though bin/pi is
+# a bash wrapper that execs node), so no host.
+# Chats: one JSONL file per session under <agent-dir>/sessions, the directory
+# and id in its header line; --session resumes and --fork branches a session.
+# pi keeps no per-process session file, so there is no chat.live.
+description: "pi coding agent; uses its default model unless a preset names one"
+start: [pi, --model, "{model}", --thinking, "{effort}"]
+run: [pi, -p, --model, "{model}", --thinking, "{effort}"]
+prompt: stdin
+can: { run: true, effort: [off, minimal, low, medium, high, xhigh, max], native: false }
+# pi invokes a skill as /skill:name (docs/skills.md).
+skill_prefix: "/skill:"
+process: { binary: pi }
+# Skills: docs/skills.md and docs/configuration.md: <agent-dir>/skills and
+# ~/.agents/skills, and .pi/skills and .agents/skills in a project.
+skills:
+  dirs: ["${PI_CODING_AGENT_DIR:-~/.pi/agent}/skills", "~/.agents/skills"]
+  project: [.pi/skills, .agents/skills]
+discover: { reader: pi }
+chat:
+  id: '(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+  locate: { reader: pi }
+  resume: ["--session", "{id}"]
+  fork: ["--fork", "{id}"]
+start_prompt: argument
+verified: "1.9.0"
+# Events: pi has no hooks file; its lifecycle surface is the extension API
+# (docs/extensions.md). gig writes one extension file, gig-<tool>.js, into the
+# auto-discovered extensions directory. agent_end is not a final-idle signal,
+# so idle is agent_settled. ui_prompt_start fires when an extension's prompt
+# blocks on the person; pi has no permission prompts of its own.
+events:
+  installer: { reader: pi-extension }
+  path: "${PI_CODING_AGENT_DIR:-~/.pi/agent}/extensions"
+  moments:
+    session_start: [{ event: session_start }]
+    turn_start:    [{ event: agent_start }]
+    tool_start:    [{ event: tool_execution_start }]
+    tool_end:      [{ event: tool_execution_end }]
+    waiting:       [{ event: ui_prompt_start }]
+    idle:          [{ event: agent_settled }]
+    session_end:   [{ event: session_shutdown }]
+  payload: { chat_field: session_id }
+  note: "pi loads extensions at startup: run /reload or restart running sessions to pick it up."

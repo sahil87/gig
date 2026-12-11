@@ -10,7 +10,7 @@ SYSTEM_PATH="/usr/bin:/bin"
 DEMO_TERM="xterm-256color"
 DEMO_LANG="C.UTF-8"
 COMMAND_LIMIT="10s"
-FAKE_CLIS=(agy claude codex copilot gemini kimi opencode)
+FAKE_CLIS=(agy claude codex copilot gemini kimi opencode pi)
 RECORDING_TOOLS=(vhs ttyd ffmpeg)
 
 usage_error() {
@@ -84,6 +84,13 @@ prepare_rig() {
 #!/bin/sh
 # doctor runs each installed CLI's version command; keep it older than verified.
 if [ "$1" = "--version" ]; then printf 'fake %s 0.0.1\n' "${0##*/}"; exit 0; fi
+# pi's model discovery reads its table: a synthetic one in pi's shape.
+if [ "${0##*/}" = pi ] && [ "$*" = "--offline --list-models" ]; then
+  printf '%s\n' 'provider       model             context  max-out  thinking  images' \
+    'google-vertex  gemini-3.8-flash  1.0M     65.5K    yes       yes' \
+    'google-vertex  gemini-4-carbon   1.0M     65.5K    yes       yes'
+  exit 0
+fi
 printf 'fake %s: %s\n' "${0##*/}" "$*"
 FAKE
     chmod +x "$rig/bin/$cli" || return 1

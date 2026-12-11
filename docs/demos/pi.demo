@@ -1,0 +1,21 @@
+# pi ships as an agent CLI: its definition, models, chats and lifecycle events.
+# The fake pi and the session file are synthetic (structure and ids only) in the
+# rig's throwaway HOME.
+gig clis
+gig clis show pi
+gig who fast --cli pi --effort low
+gig who worker --cli pi --model google-vertex/gemini-4-carbon --effort high --json
+gig models pi
+mkdir -p "$HOME/.pi/agent/sessions/--home-demo-work--"
+printf '%s\n' '{"type":"session","version":3,"id":"01a263d2-6b76-7639-bb06-5646fe3c3a76","timestamp":"2026-12-11T06:37:44.182Z","cwd":"/home/demo/work"}' '{"type":"message","content":"SANITIZED"}' > "$HOME/.pi/agent/sessions/--home-demo-work--/2026-12-11T06-37-44-182Z_01a263d2-6b76-7639-bb06-5646fe3c3a76.jsonl"
+gig chat path pi:01a263d2-6b76-7639-bb06-5646fe3c3a76
+gig chat ls --cli pi
+gig chat ls --cli pi --cwd /home/demo/work --json
+gig who worker --resume pi:01a263d2-6b76-7639-bb06-5646fe3c3a76 --json
+gig who worker --fork pi:01a263d2-6b76-7639-bb06-5646fe3c3a76 --json
+gig chat path pi:not-a-uuid
+gig events ls pi
+gig events install --by hexokit --cli pi -- claude agent hook --agent {cli} {moment}
+gig events status
+gig events rm --by hexokit --cli pi
+gig events status

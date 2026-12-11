@@ -56,6 +56,7 @@ var readers = map[string]reader{
 	clis.ReaderClaude: discoverClaude,
 	clis.ReaderCodex:  discoverCodex,
 	clis.ReaderKimi:   discoverKimi,
+	clis.ReaderPi:     discoverPi,
 }
 
 func discoverWith(spec clis.Discover, env environment) (Found, error) {

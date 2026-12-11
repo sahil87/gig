@@ -36,8 +36,8 @@ Built so far:
   how it takes a model and an effort level, the process it runs as, where it
   loads skills from, what its screen shows and the version those facts were
   checked against, and where its chats live and how to resume or fork one.
-  Seven ship in the binary (`agy`, `claude`, `codex`,
-  `copilot`, `gemini`, `kimi`, `opencode`); files in `~/.config/gig/clis/` add
+  Eight ship in the binary (`agy`, `claude`, `codex`,
+  `copilot`, `gemini`, `kimi`, `opencode`, `pi`); files in `~/.config/gig/clis/` add
   more or replace a shipped one.
 - **Chats:** `gig chat path <cli>:<id>` prints where one conversation lives and
   `gig chat ls` lists recent ones newest first, with the directory each started

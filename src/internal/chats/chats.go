@@ -320,11 +320,13 @@ var fileReaders = map[string]fileReader{
 	clis.ChatReaderCodex:  codexReader{},
 	clis.ChatReaderGemini: geminiReader{},
 	clis.ChatReaderKimi:   kimiReader{},
+	clis.ChatReaderPi:     piReader{},
 }
 
 // readerRoot resolves a reader's root directory to an absolute path. The CLI's
 // own home variable is a fact about that CLI (Constitution VI does not apply);
-// there is no override for gemini or agy, so those derive from $HOME. A
+// there is no override for gemini or agy, so those derive from $HOME. pi has
+// two: its session directory variable, then its agent directory. A
 // relative override resolves against the process's working directory, so the
 // paths gig returns are usable from another directory.
 func readerRoot(name string) string {
@@ -344,6 +346,15 @@ func readerRoot(name string) string {
 		dir = os.Getenv("KIMI_CODE_HOME")
 		if dir == "" {
 			dir = filepath.Join(homeDir(), ".kimi-code")
+		}
+	case clis.ChatReaderPi:
+		dir = os.Getenv("PI_CODING_AGENT_SESSION_DIR")
+		if dir == "" {
+			agent := os.Getenv("PI_CODING_AGENT_DIR")
+			if agent == "" {
+				agent = filepath.Join(homeDir(), ".pi", "agent")
+			}
+			dir = filepath.Join(agent, "sessions")
 		}
 	case clis.ChatReaderGemini:
 		dir = filepath.Join(homeDir(), ".gemini")
