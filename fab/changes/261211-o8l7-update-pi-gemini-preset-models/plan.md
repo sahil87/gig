@@ -60,29 +60,33 @@ The six shipped (and reserved) preset names in sorted order SHALL be `antigravit
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `src/internal/presets/shipped/pi-gemini.yaml` sets `session` (`google-vertex/gemini-4-argon` / `high`), `orchestrator` (`google-vertex/gemini-4-hydrogen` / `medium`), `worker` (`google-vertex/gemini-4-hydrogen` / `high`), `review` (`google-vertex/gemini-4-argon` / `high`), and `fast` (`google-vertex/gemini-3.8-flash` / `low`)
-- [ ] A-002 R2: `src/internal/presets/shipped/antigravity.yaml` sets `description: Antigravity (agy) with Gemini models` and assigns `agy` with `gemini-4-argon` (`high`) for `session`/`review`, `gemini-4-hydrogen` (`medium`/`high`) for `orchestrator`/`worker`, and `gemini-3.8-flash` (`low`) for `fast`
-- [ ] A-003 R3: `src/cmd/gig/preset.go`, `docs/site/skill.md`, `src/cmd/gig/skill.md`, `README.md`, and `fab/project/context.md` list the six shipped presets and `just sync-skill` leaves no diff
+- [x] A-001 R1: `src/internal/presets/shipped/pi-gemini.yaml` sets `session` (`google-vertex/gemini-4-argon` / `high`), `orchestrator` (`google-vertex/gemini-4-hydrogen` / `medium`), `worker` (`google-vertex/gemini-4-hydrogen` / `high`), `review` (`google-vertex/gemini-4-argon` / `high`), and `fast` (`google-vertex/gemini-3.8-flash` / `low`) — verified: `pi-gemini.yaml` matches R1 line for line, `review` now `high`
+- [x] A-002 R2: `src/internal/presets/shipped/antigravity.yaml` sets `description: Antigravity (agy) with Gemini models` and assigns `agy` with `gemini-4-argon` (`high`) for `session`/`review`, `gemini-4-hydrogen` (`medium`/`high`) for `orchestrator`/`worker`, and `gemini-3.8-flash` (`low`) for `fast` — verified: new `antigravity.yaml` matches R2, including the description
+- [x] A-003 R3: `src/cmd/gig/preset.go`, `docs/site/skill.md`, `src/cmd/gig/skill.md`, `README.md`, and `fab/project/context.md` list the six shipped presets and `just sync-skill` leaves no diff — verified: `preset.go` help, both `skill.md` copies (identical, 150 lines), `README.md` and `context.md` list six presets with `antigravity`
 
 ### Behavioral Correctness
 
-- [ ] A-004 R1: `gig who --all --preset pi-gemini` resolves each role to the specified `google-vertex/*` model and effort
-- [ ] A-005 R2: `gig who --all --preset antigravity` resolves each role to `agy` with the specified Gemini family model and effort, and `antigravity` is reserved in user and repo sources
+- [x] A-004 R1: `gig who --all --preset pi-gemini` resolves each role to the specified `google-vertex/*` model and effort — verified: the built binary prints argon/high, hydrogen/medium, hydrogen/high, argon/high, 3.8-flash/low for `--preset pi-gemini`
+- [x] A-005 R2: `gig who --all --preset antigravity` resolves each role to `agy` with the specified Gemini family model and effort, and `antigravity` is reserved in user and repo sources — verified: the built binary resolves all five roles to `agy` with the R2 models and efforts; `TestPresets_ShippedNamesAreReserved` and `TestLoad_PrecedenceReservedNamesAndWarnings` cover the reserved name
 
 ### Scenario Coverage
 
-- [ ] A-006 R2: Unit and binary tests cover `antigravity` and updated `pi-gemini` listing, resolution, and reserved-name protection, committed before the implementation commit (Constitution IX)
+- [x] A-006 R2: Unit and binary tests cover `antigravity` and updated `pi-gemini` listing, resolution, and reserved-name protection, committed before the implementation commit (Constitution IX) — verified: tests in 88310a8, implementation in e25ff03; `go test ./...` passes
 
 ### Code Quality
 
-- [ ] A-007 Pattern consistency: YAML and test files match surrounding style and `gofmt` is clean
-- [ ] A-008 No unnecessary duplication: Existing test tables are updated in place without duplication
+- [x] A-007 Pattern consistency: YAML and test files match surrounding style and `gofmt` is clean — verified: `gofmt -l` and `go vet ./...` are clean; YAML keeps the one-line flow-map style
+- [x] A-008 No unnecessary duplication: Existing test tables are updated in place without duplication — verified: existing tables and name lists are extended in place; the reserved-name test's user-file CLI moved from `agy` to `claude` so it still tells the shipped preset apart
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 
