@@ -16,7 +16,7 @@ import (
 
 // decodeTOMLValueString decodes the single-line TOML string that starts at
 // s[start] and returns it with the index just past it. A multiline string is
-// refused here; decodeTOMLMultilineString handles those across lines.
+// refused here; scanTOMLMultiline handles those across lines.
 func decodeTOMLValueString(s string, start int) (string, int, error) {
 	if start >= len(s) {
 		return "", start, fmt.Errorf("a TOML value is missing")
@@ -121,79 +121,125 @@ func decodeTOMLHexEscape(s string, start, width int) (rune, int, error) {
 	return r, start + width, nil
 }
 
-// decodeTOMLMultilineString decodes the multiline string whose opening delimiter
-// starts at lines[lineIdx][start:] and returns its value and the index of the
-// line that closes it. CRLF is normalized to LF, a newline right after the
-// opening delimiter is trimmed, and a basic string's line-ending backslash trims
-// the whitespace that follows.
-func decodeTOMLMultilineString(lines []string, lineIdx, start int) (string, int, error) {
-	s := strings.Join(lines[lineIdx:], "\n")
-	if start+3 > len(s) {
+// scanTOMLMultiline scans the multiline string whose opening delimiter is at
+// lines[lineIdx][start:], validating it per TOML 1.0: a newline right after the
+// opener is trimmed, CRLF is normalized to LF, only whitespace or a comment may
+// follow the closing delimiter, and no raw control character other than tab is
+// allowed inside. It is linear in the value's own length. capture reports whether
+// to build the value (an unrelated key is scanned and skipped).
+func scanTOMLMultiline(lines []string, lineIdx, start int, capture bool) (string, int, error) {
+	if lineIdx >= len(lines) {
 		return "", 0, fmt.Errorf("a multiline TOML string is truncated")
 	}
-	delim := s[start : start+3]
+	first := strings.TrimSuffix(lines[lineIdx], "\r")
+	if start+3 > len(first) {
+		return "", 0, fmt.Errorf("a multiline TOML string is truncated")
+	}
+	delim := first[start : start+3]
 	basic := delim == `"""`
 	if !basic && delim != "'''" {
 		return "", 0, fmt.Errorf("the value is not a TOML multiline string")
 	}
 	quote := delim[0]
-	i := start + 3
 	var b strings.Builder
-	// A newline immediately after the opening delimiter is not content.
-	switch {
-	case i+1 < len(s) && s[i] == '\r' && s[i+1] == '\n':
-		i += 2
-	case i < len(s) && s[i] == '\n':
-		i++
+	i := start + 3
+	if i == len(first) { // the opener ends the line: that newline is trimmed
+		lineIdx++
+		i = 0
 	}
-	for i < len(s) {
-		switch {
-		case basic && s[i] == '\\':
-			k := i + 1
-			for k < len(s) && (s[k] == ' ' || s[k] == '\t' || s[k] == '\r') {
-				k++
+	trimNext := false
+	for ; lineIdx < len(lines); lineIdx++ {
+		line := strings.TrimSuffix(lines[lineIdx], "\r")
+		if trimNext {
+			trimmed := strings.TrimLeft(line, " \t")
+			if trimmed == "" {
+				continue // a line-ending backslash trims blank lines
 			}
-			if k < len(s) && s[k] == '\n' {
-				i = k + 1
-				for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
-					i++
+			i = len(line) - len(trimmed)
+			trimNext = false
+		}
+		for i < len(line) {
+			c := line[i]
+			if basic && c == '\\' {
+				k := i + 1
+				for k < len(line) && (line[k] == ' ' || line[k] == '\t') {
+					k++
+				}
+				if k == len(line) { // a line-ending backslash
+					trimNext = true
+					break
+				}
+				r, next, err := decodeTOMLBasicEscape(line, i)
+				if err != nil {
+					return "", 0, err
+				}
+				if capture {
+					b.WriteRune(r)
+				}
+				i = next
+				continue
+			}
+			if c == quote {
+				run := 1
+				for i+run < len(line) && line[i+run] == quote {
+					run++
+				}
+				switch {
+				case run >= 6:
+					return "", 0, fmt.Errorf("a TOML multiline string closes with %d quotes; at most five may close it", run)
+				case run >= 3:
+					if capture {
+						for k := 0; k < run-3; k++ {
+							b.WriteByte(quote)
+						}
+					}
+					if err := checkTOMLMultilineTail(line, i+run); err != nil {
+						return "", 0, err
+					}
+					return b.String(), lineIdx, nil
+				default:
+					if capture {
+						for k := 0; k < run; k++ {
+							b.WriteByte(quote)
+						}
+					}
+					i += run
 				}
 				continue
 			}
-			r, next, err := decodeTOMLBasicEscape(s, i)
-			if err != nil {
-				return "", 0, err
+			if isTOMLControlByte(c) {
+				return "", 0, fmt.Errorf("a TOML multiline string holds a control character")
 			}
-			b.WriteRune(r)
-			i = next
-		case s[i] == quote:
-			run := 1
-			for i+run < len(s) && s[i+run] == quote {
-				run++
+			if capture {
+				b.WriteByte(c)
 			}
-			switch {
-			case run >= 6:
-				return "", 0, fmt.Errorf("a TOML multiline string closes with %d quotes; at most five may close it", run)
-			case run >= 3:
-				for k := 0; k < run-3; k++ {
-					b.WriteByte(quote)
-				}
-				end := i + run
-				return b.String(), lineIdx + strings.Count(s[:end], "\n"), nil
-			default:
-				for k := 0; k < run; k++ {
-					b.WriteByte(quote)
-				}
-				i += run
-			}
-		case s[i] == '\r' && i+1 < len(s) && s[i+1] == '\n':
-			i++ // normalize CRLF to LF
-		default:
-			b.WriteByte(s[i])
 			i++
 		}
+		if trimNext {
+			i = 0
+			continue
+		}
+		if capture {
+			b.WriteByte('\n')
+		}
+		i = 0
 	}
 	return "", 0, fmt.Errorf("a TOML multiline string has no end")
+}
+
+// checkTOMLMultilineTail accepts only whitespace or a comment after the closing
+// delimiter.
+func checkTOMLMultilineTail(line string, end int) error {
+	rest := strings.TrimLeft(line[end:], " \t")
+	if rest != "" && rest[0] != '#' {
+		return fmt.Errorf("unexpected text after a multiline TOML string")
+	}
+	return nil
+}
+
+// decodeTOMLMultilineString is scanTOMLMultiline that always builds the value.
+func decodeTOMLMultilineString(lines []string, lineIdx, start int) (string, int, error) {
+	return scanTOMLMultiline(lines, lineIdx, start, true)
 }
 
 // isTOMLControlByte reports a byte a TOML string may not hold raw (tab is the
@@ -256,43 +302,6 @@ func parseTOMLKeySegment(s string) (key, rest string, ok bool, err error) {
 
 func isTOMLBareKeyByte(c byte) bool {
 	return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-'
-}
-
-// parseTOMLKeyValue decodes one single-line `key = value` line. ok is false for
-// a line that is not a key/value line at all. isString reports whether the value
-// was a TOML string (decoded into value); a number, array or inline table is a
-// present key with isString false. A dotted key keeps its dotted path, so it can
-// never equal a bare key. A CRLF terminator is not content.
-func parseTOMLKeyValue(line string) (key, value string, isString, ok bool, err error) {
-	line = strings.TrimSuffix(line, "\r")
-	s := strings.TrimLeft(line, " \t")
-	if s == "" || s[0] == '#' {
-		return "", "", false, false, nil
-	}
-	parts, rest, kok, kerr := parseTOMLKeyParts(s)
-	if !kok {
-		return "", "", false, false, kerr
-	}
-	rest = strings.TrimLeft(rest, " \t")
-	if !strings.HasPrefix(rest, "=") {
-		return "", "", false, false, nil
-	}
-	rest = strings.TrimLeft(rest[1:], " \t")
-	if rest == "" {
-		return "", "", false, false, fmt.Errorf("a TOML key has no value")
-	}
-	key = strings.Join(parts, ".")
-	if rest[0] != '"' && rest[0] != '\'' {
-		return key, "", false, true, nil
-	}
-	val, end, derr := decodeTOMLValueString(rest, 0)
-	if derr != nil {
-		return "", "", false, false, derr
-	}
-	if after := strings.TrimLeft(rest[end:], " \t"); after != "" && after[0] != '#' {
-		return "", "", false, false, fmt.Errorf("unexpected text after a TOML string value")
-	}
-	return key, val, true, true, nil
 }
 
 // parseTOMLTableHeaderParts recognizes a table header line — `[key]` or

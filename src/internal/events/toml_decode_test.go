@@ -95,7 +95,7 @@ func TestParseTOMLKeyValue(t *testing.T) {
 		{"comment", `# note`, "", "", false, false},
 		{"array continuation", `  "a",`, "", "", false, false},
 	} {
-		key, value, isString, ok, err := parseTOMLKeyValue(c.line)
+		key, value, isString, ok, _, err := parseTOMLAssignmentAt([]string{c.line}, 0)
 		if err != nil {
 			t.Errorf("%s: %q refused: %v", c.name, c.line, err)
 			continue
@@ -113,7 +113,7 @@ func TestParseTOMLKeyValue(t *testing.T) {
 	}
 	// A key line with trailing garbage is not valid TOML: refuse it rather than
 	// guess where the value ended.
-	if _, _, _, _, err := parseTOMLKeyValue(`command = "x" y`); err == nil {
+	if _, _, _, _, _, err := parseTOMLAssignmentAt([]string{`command = "x" y`}, 0); err == nil {
 		t.Error(`command = "x" y must be refused`)
 	}
 }
@@ -191,14 +191,14 @@ func TestScanTOMLTables_BuildsSpansAndOwners(t *testing.T) {
 // TestParseTOMLKeyValue_DottedKeysAndCRLF: a dotted key is a key path (so it can
 // never equal event/matcher/command), and a CRLF terminator is not content.
 func TestParseTOMLKeyValue_DottedKeysAndCRLF(t *testing.T) {
-	key, _, isString, ok, err := parseTOMLKeyValue("metadata.timeout = 1")
+	key, _, isString, ok, _, err := parseTOMLAssignmentAt([]string{"metadata.timeout = 1"}, 0)
 	if err != nil || !ok || isString {
 		t.Fatalf("dotted key: (%q, %v, %v, %v)", key, isString, ok, err)
 	}
 	if key != "metadata.timeout" {
 		t.Errorf("dotted key = %q, want metadata.timeout", key)
 	}
-	if _, val, _, ok, err := parseTOMLKeyValue("command = \"x\"\r"); err != nil || !ok || val != "x" {
+	if _, val, _, ok, _, err := parseTOMLAssignmentAt([]string{"command = \"x\"\r"}, 0); err != nil || !ok || val != "x" {
 		t.Errorf("a CRLF terminator must not be trailing garbage: val=%q ok=%v err=%v", val, ok, err)
 	}
 }

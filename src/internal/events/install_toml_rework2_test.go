@@ -141,11 +141,8 @@ func TestTOMLRemoveKeepsTrailingComments(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := readBody(t, path)
-	if !strings.Contains(after, "# person's note") {
-		t.Errorf("a trailing comment after the last key was deleted:\n%s", after)
-	}
-	if !strings.Contains(after, "[settings]\nx = 1") {
-		t.Errorf("the following table was damaged:\n%s", after)
+	if want := "# person's note\n\n[settings]\nx = 1\n"; after != want {
+		t.Errorf("trailing comment/blank before a foreign header =\n%q\nwant\n%q", after, want)
 	}
 }
 
