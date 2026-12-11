@@ -1,0 +1,18 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-11T14:50:07Z"}
+{"args":"Qualify model IDs in pi-gemini and opencode-muse presets with provider/model (google-vertex/* and openrouter/meta/*)","cmd":"fab-new","event":"command","ts":"2026-12-11T14:50:07Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-11T14:50:50Z"}
+{"action":"exit","duration_s":43,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-11T14:50:50Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-11T14:51:01Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-11T14:51:01Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-11T14:51:43Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-11T14:53:29Z"}
+{"action":"exit","driver":"fab-fff","duration_s":148,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-11T14:53:29Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-11T14:53:29Z"}
+{"action":"start","cli":"claude","effort":"high","event":"dispatch","kind":"fresh","model":"opus","run":"36abfaf3","rung":"pane","stage":"review","ts":"2026-12-11T14:54:20Z"}
+{"action":"end","cli":"claude","duration_s":58,"effort":"high","event":"dispatch","kind":"fresh","model":"opus","run":"36abfaf3","rung":"pane","stage":"review","state":"done","ts":"2026-12-11T14:55:18Z"}
+{"action":"exit","driver":"fab-fff","duration_s":129,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-11T14:55:38Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-11T14:55:38Z"}
+{"event":"review","result":"passed","ts":"2026-12-11T14:55:38Z"}
+{"action":"exit","driver":"fab-fff","duration_s":26,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-11T14:56:04Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-11T14:56:04Z"}
+{"action":"exit","driver":"git-pr","duration_s":35,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-11T14:56:39Z"}

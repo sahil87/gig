@@ -1,0 +1,58 @@
+id: r5rm
+name: 261211-r5rm-qualify-preset-provider-models
+created: 2026-12-11T14:50:07Z
+created_by: sahil-noon
+change_type: fix
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 2
+    acceptance_count: 6
+    acceptance_completed: 6
+confidence:
+    certain: 2
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 92.5
+        reversibility: 95.0
+        competence: 92.5
+        disambiguation: 92.5
+stage_metrics:
+    intake: {started_at: "2026-12-11T14:50:07Z", driver: fab-new, iterations: 1, completed_at: "2026-12-11T14:51:01Z", first_started_at: "2026-12-11T14:50:07Z", active_s: 43}
+    apply: {started_at: "2026-12-11T14:51:01Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T14:53:29Z", first_started_at: "2026-12-11T14:51:01Z", active_s: 148}
+    review: {started_at: "2026-12-11T14:53:29Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T14:55:38Z", first_started_at: "2026-12-11T14:53:29Z", active_s: 129}
+    hydrate: {started_at: "2026-12-11T14:55:38Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T14:56:04Z", first_started_at: "2026-12-11T14:55:38Z", active_s: 26}
+    ship: {started_at: "2026-12-11T14:56:04Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T14:56:39Z", first_started_at: "2026-12-11T14:56:04Z", active_s: 35}
+prs:
+    - https://github.com/sahil87/gig/pull/52
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 261
+    deleted: 30
+    net: 231
+    excluding:
+        added: 26
+        deleted: 26
+        net: 0
+    tests:
+        added: 16
+        deleted: 16
+        net: 0
+    computed_at: "2026-12-11T14:56:39Z"
+    computed_at_stage: ship
+summary: Qualify model IDs with provider/model in pi-gemini (google-vertex/*) and opencode-muse (openrouter/meta/*)
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-11T14:56:39Z

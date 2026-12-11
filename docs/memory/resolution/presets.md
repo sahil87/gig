@@ -35,8 +35,8 @@ Five presets SHALL be embedded in the binary (`src/internal/presets/shipped/*.ya
 | `claude` | `roles: { session: { cli: claude }, worker: { cli: claude } }`; the default when nothing names a preset |
 | `codex` | `roles: { session: { cli: codex }, worker: { cli: codex } }` |
 | `claude-codex-kimi` | `extends: claude`, `roles: { worker: { cli: codex }, fast: { cli: kimi } }` |
-| `pi-gemini` | `roles: { session: { cli: pi, model: gemini-4-argon, effort: high }, orchestrator: { cli: pi, model: gemini-4-argon, effort: medium }, worker: { cli: pi, model: gemini-4-argon, effort: high }, review: { cli: pi, model: gemini-4-argon, effort: xhigh }, fast: { cli: pi, model: gemini-4-hydrogen, effort: low } }` |
-| `opencode-muse` | `roles: { session: { cli: opencode, model: muse-spark-1.3 }, orchestrator: { cli: opencode, model: muse-spark-1.3 }, worker: { cli: opencode, model: muse-spark-1.3 }, review: { cli: opencode, model: muse-spark-1.3 }, fast: { cli: opencode, model: muse-glimmer-30b } }` |
+| `pi-gemini` | `roles: { session: { cli: pi, model: google-vertex/gemini-4-argon, effort: high }, orchestrator: { cli: pi, model: google-vertex/gemini-4-argon, effort: medium }, worker: { cli: pi, model: google-vertex/gemini-4-argon, effort: high }, review: { cli: pi, model: google-vertex/gemini-4-argon, effort: xhigh }, fast: { cli: pi, model: google-vertex/gemini-4-hydrogen, effort: low } }` |
+| `opencode-muse` | `roles: { session: { cli: opencode, model: openrouter/meta/muse-spark-1.3 }, orchestrator: { cli: opencode, model: openrouter/meta/muse-spark-1.3 }, worker: { cli: opencode, model: openrouter/meta/muse-spark-1.3 }, review: { cli: opencode, model: openrouter/meta/muse-spark-1.3 }, fast: { cli: opencode, model: openrouter/meta/muse-glimmer-30b } }` |
 
 The descriptions are `Claude Code for session and worker; the built-in default`, `OpenAI Codex for session and worker`, `Session and orchestrator on Claude Code; worker and review on Codex; fast on Kimi`, `pi coding agent with Gemini models` and `OpenCode with Meta Muse models`.
 
@@ -47,8 +47,8 @@ These are the five shipped roles' values with no flags.
 | `claude` | claude opus/high | claude sonnet/medium | claude sonnet/high | claude opus/high | claude sonnet/medium |
 | `codex` | codex gpt-6-astra/high | codex gpt-6-astra/medium | codex gpt-6-astra/high | codex gpt-5.6-sol/xhigh | codex gpt-5.6-luna/low |
 | `claude-codex-kimi` | claude opus/high | claude sonnet/medium | codex gpt-6-astra/high | codex gpt-5.6-sol/xhigh | kimi, no model or effort |
-| `pi-gemini` | pi gemini-4-argon/high | pi gemini-4-argon/medium | pi gemini-4-argon/high | pi gemini-4-argon/xhigh | pi gemini-4-hydrogen/low |
-| `opencode-muse` | opencode muse-spark-1.3, no effort | opencode muse-spark-1.3, no effort | opencode muse-spark-1.3, no effort | opencode muse-spark-1.3, no effort | opencode muse-glimmer-30b, no effort |
+| `pi-gemini` | pi google-vertex/gemini-4-argon/high | pi google-vertex/gemini-4-argon/medium | pi google-vertex/gemini-4-argon/high | pi google-vertex/gemini-4-argon/xhigh | pi google-vertex/gemini-4-hydrogen/low |
+| `opencode-muse` | opencode openrouter/meta/muse-spark-1.3, no effort | opencode openrouter/meta/muse-spark-1.3, no effort | opencode openrouter/meta/muse-spark-1.3, no effort | opencode openrouter/meta/muse-spark-1.3, no effort | opencode openrouter/meta/muse-glimmer-30b, no effort |
 
 `claude`, `codex` and `claude-codex-kimi` assign CLIs to roles and let the CLI definition supply model and effort defaults. `pi-gemini` and `opencode-muse` set explicit role models (and efforts on `pi-gemini`) because `pi` and `opencode` ship no role defaults in their definitions.
 
