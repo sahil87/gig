@@ -638,14 +638,21 @@ func TestPresets_ShippedNamesAreReserved(t *testing.T) {
 
 	// So is a user file.
 	home := t.TempDir()
-	path := writePreset(t, home, "codex", "roles:\n  worker: { cli: agy }\n")
-	env, r := whoJSON(t, opts{home: home}, "worker", "--preset", "codex")
-	if env.Result.CLI != "codex" {
-		t.Errorf("cli = %q, want the shipped codex", env.Result.CLI)
-	}
-	want = `preset "codex" in ` + path + ` ignored: shipped presets cannot be redefined`
-	if !anyWarning(env.Warnings, want) || !strings.Contains(r.stderr, "warning: "+want) {
-		t.Errorf("warnings %v, stderr %q; want %q", env.Warnings, r.stderr, want)
+	for name, wantCLI := range map[string]string{
+		"codex":             "codex",
+		"claude-codex-kimi": "codex",
+		"opencode-muse":     "opencode",
+		"pi-gemini":         "pi",
+	} {
+		path := writePreset(t, home, name, "roles:\n  worker: { cli: agy }\n")
+		env, r := whoJSON(t, opts{home: home}, "worker", "--preset", name)
+		if env.Result.CLI != wantCLI {
+			t.Errorf("%s: cli = %q, want the shipped %s", name, env.Result.CLI, wantCLI)
+		}
+		want := `preset "` + name + `" in ` + path + ` ignored: shipped presets cannot be redefined`
+		if !anyWarning(env.Warnings, want) || !strings.Contains(r.stderr, "warning: "+want) {
+			t.Errorf("%s: warnings %v, stderr %q; want %q", name, env.Warnings, r.stderr, want)
+		}
 	}
 }
 

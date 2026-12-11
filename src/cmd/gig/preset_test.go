@@ -1250,6 +1250,9 @@ func TestPresetCp_DescriptionRefusals(t *testing.T) {
 		{"missing", "mine", "--json", `unknown preset "missing" (known: claude, claude-codex-kimi, codex, opencode-muse, pi-gemini, taken)`, 1},
 		{"claude", "taken", "New", `user preset "taken" already exists`, 1},
 		{"claude", "codex", "New", `"codex" is a shipped preset name and cannot be used`, 1},
+		{"claude", "claude-codex-kimi", "New", `"claude-codex-kimi" is a shipped preset name and cannot be used`, 1},
+		{"claude", "opencode-muse", "New", `"opencode-muse" is a shipped preset name and cannot be used`, 1},
+		{"claude", "pi-gemini", "New", `"pi-gemini" is a shipped preset name and cannot be used`, 1},
 		{"claude", "bad/name", "New", `invalid preset name "bad/name" (letters, digits, _ and -; at most 64 characters, not starting with -)`, 2},
 	} {
 		t.Run(tc.message, func(t *testing.T) {

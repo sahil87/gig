@@ -76,8 +76,8 @@ func TestPut_ValidationClassifiesUsageAndOperationalErrors(t *testing.T) {
 func TestPut_EffortIsCheckedAgainstTheEffectiveCLI(t *testing.T) {
 	ed := editor(t, t.TempDir(), t.TempDir())
 	ok := []Preset{
-		{Roles: map[string]RolePick{"session": {Effort: "max"}}},                           // session defaults to claude
-		{Roles: map[string]RolePick{"worker": {CLI: "kimi", Effort: "whatever"}}},          // kimi lists no efforts
+		{Roles: map[string]RolePick{"session": {Effort: "max"}}},                                // session defaults to claude
+		{Roles: map[string]RolePick{"worker": {CLI: "kimi", Effort: "whatever"}}},               // kimi lists no efforts
 		{Extends: "claude-codex-kimi", Roles: map[string]RolePick{"review": {Effort: "xhigh"}}}, // review follows the worker's codex
 	}
 	for i, p := range ok {

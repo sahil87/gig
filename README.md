@@ -71,11 +71,11 @@ Built so far:
   and resolve as a `worker`.
 - **Presets, the only saved choice:** a preset assigns a CLI, model and effort
   to roles and may `extends` another. Five ship (`claude`, `codex`,
-  `claude-codex-kimi`, `opencode-muse`, `pi-gemini`); yours live in `~/.config/gig/presets/`. A scope
-  stores just a preset name: `~/.config/gig/config.yaml` for the machine, and a
-  repo's `gig.yaml` (which may also define presets). The order is `--preset`,
-  then a context hook, then `config.yaml`, then `gig.yaml`, then the built-in
-  `claude`.
+  `claude-codex-kimi`, `opencode-muse`, `pi-gemini`); yours live in
+  `~/.config/gig/presets/`. A scope stores just a preset name:
+  `~/.config/gig/config.yaml` for the machine, and a repo's `gig.yaml` (which
+  may also define presets). The order is `--preset`, then a context hook, then
+  `config.yaml`, then `gig.yaml`, then the built-in `claude`.
 - **Context hooks:** `gig hook add <name> -- <command> [args...]` registers a
   command (`~/.config/gig/hooks.d/<name>.yaml`) that `gig who`, `start` and `run`
   run when no `--preset` is given. It reads `{"role", "cwd"}` as JSON on stdin and

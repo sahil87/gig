@@ -100,6 +100,7 @@ func TestLoad_PrecedenceReservedNamesAndWarnings(t *testing.T) {
 	writeFile(t, filepath.Join(repo, ".git", "HEAD"), "")
 	userTeam := writeFile(t, filepath.Join(root, "presets", "team.yaml"), "description: user\n")
 	userClaude := writeFile(t, filepath.Join(root, "presets", "claude.yaml"), "description: nope\n")
+	userPiGemini := writeFile(t, filepath.Join(root, "presets", "pi-gemini.yaml"), "description: nope\n")
 	bad := writeFile(t, filepath.Join(root, "presets", "bad.yaml"), "colour: red\n")
 	gig := writeFile(t, filepath.Join(repo, "gig.yaml"), `preset: team
 foo: 1
@@ -107,6 +108,8 @@ presets:
   team: { description: repo }
   solo: { description: repo solo }
   codex: { description: nope }
+  claude-codex-kimi: { description: nope }
+  opencode-muse: { description: nope }
   broken: { colour: red }
 `)
 	s := load(t, root, repo)
@@ -117,8 +120,10 @@ presets:
 	if e, _ := s.Entry("solo"); e.Source != SourceRepo || e.Path != gig {
 		t.Errorf("solo = %+v", e)
 	}
-	if e, _ := s.Entry("claude"); e.Source != SourceShipped {
-		t.Errorf("claude = %+v, want shipped", e)
+	for _, name := range []string{"claude", "claude-codex-kimi", "codex", "opencode-muse", "pi-gemini"} {
+		if e, _ := s.Entry(name); e.Source != SourceShipped {
+			t.Errorf("%s = %+v, want shipped", name, e)
+		}
 	}
 	for _, name := range []string{"bad", "broken"} {
 		if _, ok := s.Entry(name); ok {
@@ -130,7 +135,10 @@ presets:
 	}
 	for _, frags := range [][]string{
 		{`preset "claude" in ` + userClaude + ` ignored: shipped presets cannot be redefined`},
+		{`preset "pi-gemini" in ` + userPiGemini + ` ignored: shipped presets cannot be redefined`},
 		{`preset "codex" in ` + gig + ` ignored: shipped presets cannot be redefined`},
+		{`preset "claude-codex-kimi" in ` + gig + ` ignored: shipped presets cannot be redefined`},
+		{`preset "opencode-muse" in ` + gig + ` ignored: shipped presets cannot be redefined`},
 		{bad, `unknown key "colour"`},
 		{gig + `: key "foo" ignored`},
 		{`skipping preset "broken" in ` + gig},
