@@ -188,45 +188,54 @@ A committed `docs/demos/agy-1-5-28.demo` SHALL show the changed output: `gig cli
 
 ### Functional Completeness
 
-- [ ] A-001 R1: agy.yaml start/run pass `--model "{model}" --effort "{effort}"`, `can.effort` is `[low, medium, high, xhigh]`, `verified` is `1.5.28`
-- [ ] A-002 R2: Roles are carbon high/medium/high/high and gemini-3.8-flash low; `gemini-3.1-pro-high` appears nowhere under `src/`
-- [ ] A-003 R3: `screen.composer` is `[">"]` with a comment citing the 1.5.28 observation
-- [ ] A-004 R4: The `agy` reader exists, is registered and validated, and agy.yaml sets `discover: { reader: agy }`
-- [ ] A-005 R5: The agy reader runs with a 10 s timeout; codex/kimi/claude readers and argv keep 3 s; `DiscoveryTimeout` is unchanged
-- [ ] A-006 R6: named-json writes matcher entries as nested groups and reads them back as current
-- [ ] A-007 R7: agy events include tool_start/tool_end nested with matcher `*`, have no `reply`, and the note names the missing waiting/session_end events
-- [ ] A-008 R8: `docs/demos/agy-1-5-28.demo` exists and `just demo agy-1-5-28 --before` runs
+- [x] A-001 R1: agy.yaml start/run pass `--model "{model}" --effort "{effort}"`, `can.effort` is `[low, medium, high, xhigh]`, `verified` is `1.5.28` — verified: agy.yaml start/run, can.effort, verified 1.5.28; TestClisShow_AgyFacts
+- [x] A-002 R2: Roles are carbon high/medium/high/high and gemini-3.8-flash low; `gemini-3.1-pro-high` appears nowhere under `src/` — verified: roles match; `grep -rn gemini-3.1-pro-high src` is empty
+- [x] A-003 R3: `screen.composer` is `[">"]` with a comment citing the 1.5.28 observation — verified: `gig clis show agy --json` screen.composer [">"]; comment cites 1.5.28
+- [x] A-004 R4: The `agy` reader exists, is registered and validated, and agy.yaml sets `discover: { reader: agy }` — verified: clis.ReaderAgy in Readers, readers map, agy.yaml discover {reader: agy}
+- [x] A-005 R5: The agy reader runs with a 10 s timeout; codex/kimi/claude readers and argv keep 3 s; `DiscoveryTimeout` is unchanged — verified: readerTimeouts + discoveryEnvironment; TestDiscoveryTimeoutPerReader
+- [x] A-006 R6: named-json writes matcher entries as nested groups and reads them back as current — verified: install_named.go nested groups; temp-HOME install reads current in `events status --json`
+- [x] A-007 R7: agy events include tool_start/tool_end nested with matcher `*`, have no `reply`, and the note names the missing waiting/session_end events — verified: agy.yaml events; `gig events ls agy` lists tool_start/tool_end; note names waiting/session_end
+- [x] A-008 R8: `docs/demos/agy-1-5-28.demo` exists and `just demo agy-1-5-28 --before` runs — verified: `just demo agy-1-5-28 --before` produced .demo/agy-1-5-28-{before,after}.md
 
 ### Behavioral Correctness
 
-- [ ] A-009 R1: `gig who worker -c agy --effort high` prints no "takes no effort" warning, and the argv carries `--effort high`
-- [ ] A-010 R7: An installed agy hook command prints nothing (no `{}`), so it cannot deny a tool call
+- [x] A-009 R1: `gig who worker -c agy --effort high` prints no "takes no effort" warning, and the argv carries `--effort high` — verified: built binary prints no warning; argv ends `--effort high`
+- [x] A-010 R7: An installed agy hook command prints nothing (no `{}`), so it cannot deny a tool call — verified: temp-HOME install commands end `exit 0` with no printf; TestEventsAgy_DryRunPrintsNoReply
 
 ### Scenario Coverage
 
-- [ ] A-011 R4: A test parses the committed `agy-models.txt` fixture into the exact 12 rows, efforts and labels listed in R4
-- [ ] A-012 R6: Tests cover nested-group install, status current, stale-on-hand-edit, rm count, and flat-only byte identity
-- [ ] A-013 R2: A real `gig run` through agy with a shipped role default succeeded during apply (recorded in the apply summary)
+- [x] A-011 R4: A test parses the committed `agy-models.txt` fixture into the exact 12 rows, efforts and labels listed in R4 — verified: TestAgyRecordedFixture
+- [x] A-012 R6: Tests cover nested-group install, status current, stale-on-hand-edit, rm count, and flat-only byte identity — verified: named_matcher_test.go covers all five
+- [x] A-013 R2: A real `gig run` through agy with a shipped role default succeeded during apply (recorded in the apply summary) — verified in review: `gig run worker -c agy` and `gig run fast -c agy` printed PONG, exit 0
 
 ### Edge Cases & Error Handling
 
-- [ ] A-014 R4: Blank lines, tab-less lines and the stderr banner never become rows; a non-zero exit or timeout yields an error naming `agy models`
-- [ ] A-015 R4: The bare `gemini-3.5-flash` id merges into its family row without adding `high`
+- [x] A-014 R4: Blank lines, tab-less lines and the stderr banner never become rows; a non-zero exit or timeout yields an error naming `agy models` — verified: TestAgyIgnoresTheBannerBlanksAndTablessLines, TestAgyProcessFailures
+- [x] A-015 R4: The bare `gemini-3.5-flash` id merges into its family row without adding `high` — verified: TestAgyBareIdMergesIntoItsFamily
 
 ### Code Quality
 
-- [ ] A-016 Pattern consistency: The agy reader, its tests and the timeout table follow the codex/kimi reader structure and naming
-- [ ] A-017 No unnecessary duplication: The reader uses `runBounded` and the existing env seams; the named-json change reuses the jnode helpers
-- [ ] A-018 Readability over cleverness: Fold logic is small, named and commented
-- [ ] A-019 No god functions: No new function exceeds ~50 lines without reason
-- [ ] A-020 No magic values: The effort vocabulary, the 10 s timeout and the `*` matcher are named constants or definition data
-- [ ] A-021 Tests first: The failing tests landed in a commit before the implementation commit (Constitution IX)
+- [x] A-016 Pattern consistency: The agy reader, its tests and the timeout table follow the codex/kimi reader structure and naming — verified: mirrors codex/kimi reader shape (discoverX, runBounded, env.run seam tests)
+- [x] A-017 No unnecessary duplication: The reader uses `runBounded` and the existing env seams; the named-json change reuses the jnode helpers — verified: runBounded, env seams and jnode helpers reused
+- [x] A-018 Readability over cleverness: Fold logic is small, named and commented — verified: foldAgy/splitAgyLevel/agyFamilyLabel small and commented
+- [x] A-019 No god functions: No new function exceeds ~50 lines without reason — verified: largest new function foldAgy is ~37 lines
+- [x] A-020 No magic values: The effort vocabulary, the 10 s timeout and the `*` matcher are named constants or definition data — verified: agyEfforts, readerTimeouts, groupMatcherKey/groupHooksKey; `*` is definition data
+- [x] A-021 Tests first: The failing tests landed in a commit before the implementation commit (Constitution IX) — verified: 99b38d4 (tests only) fails in events and cmd/gig; 8cceb16 implements
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `events.reply` support (`src/internal/clis` reply field and the reply-printing branch of the installed command builder in `src/internal/events`) — no shipped definition sets `reply` any more; it stays reachable through user definitions (Constitution V), so keep unless the schema is pruned deliberately
+
+## Deferred Findings
+
+- should-fix — `src/internal/clis/shipped/agy.yaml:25` — the skills comment still cites "agy 1.5.23 strings" while the header says the definition was re-checked against 1.5.28; the skill dirs were not re-checked (the 1.5.28 binary's strings also name `.claude/skills`, `.gemini/skills`, `.cursor/skills`), so either re-check and update the comment or say the skills facts date from 1.5.23
+- scope — `src/internal/clis/shipped/agy.yaml:22` — `can.effort` is a union, so `gig who worker -c agy --effort xhigh` (carbon) and definition rows in `gig models agy --cached` offer xhigh that agy refuses for gemini-4-carbon; a per-role or per-model effort list would need new schema (accepted in plan Assumption 2 / Non-Goals; record in memory at hydrate)
 
 ## Assumptions
 
