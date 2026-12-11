@@ -15,21 +15,24 @@ description: "Configured model discovery, bounded runs, merge order, the 24-hour
 ## Requirements
 
 ### Requirement: Discovery is chosen by the `discover` key
-A definition's flattened `discover` says how its CLI is discovered: `{reader: claude|codex|kimi|pi}` runs a built-in reader, `{argv: [...]}` runs a command. A definition with no `discover` has no discovery and lists only the models its definition names. `lookup.go` treats a `discover` with neither field as no discovery. The reader is looked up by the name the definition gives it, so a CLI that `extends: codex` is discovered like codex and a user CLI can name any reader or its own command.
+A definition's flattened `discover` says how its CLI is discovered: `{reader: agy|claude|codex|kimi|pi}` runs a built-in reader, `{argv: [...]}` runs a command. A definition with no `discover` has no discovery and lists only the models its definition names. `lookup.go` treats a `discover` with neither field as no discovery. The reader is looked up by the name the definition gives it, so a CLI that `extends: codex` is discovered like codex and a user CLI can name any reader or its own command.
 
-The shipped set discovers `claude`, `codex`, `kimi` and `pi` with their own readers; `agy` has no discovery.
+The shipped set discovers `agy`, `claude`, `codex`, `kimi` and `pi` with their own readers.
 
 ### Requirement: Built-in readers
 Each reader returns rows in the tool's order and the id the tool says is its default (empty when it does not say). A reader may return rows together with an error.
 
 | Reader | Reads | Rows | Default |
 |--------|-------|------|---------|
+| `agy` | `agy models` (bounded run, no shell): stdout lines `<id>\t<label>`; its `Fetching available models...` banner is on stderr | folded as below, source `tool`. Blank lines and lines without a tab are skipped | none (`agy models` names none) |
 | `claude` | `$CLAUDE_CONFIG_DIR` else `$HOME/.claude`: `settings.json` overlaid by `settings.local.json` (`model`, `modelPicker`) | aliases `opus`, `sonnet`, `haiku`, `fable` (source `alias`) unless `modelPicker.replaceBuiltInOptions`; then each `modelPicker.options[]` `{model, label}` (source `tool`). A missing file is not an error; a malformed one is | the effective `model` |
 | `codex` | `codex debug models` (bounded run) and `$CODEX_HOME/config.toml` else `$HOME/.codex/config.toml` | each `models[]` entry with `visibility == "list"` and a non-empty `slug`: id `slug`, label `display_name`, efforts `supported_reasoning_levels[].effort` (source `tool`) | top-level `model` of the config; a missing config means none |
 | `pi` | `pi --offline --list-models` (bounded run) and `$PI_CODING_AGENT_DIR/settings.json` else `$HOME/.pi/agent/settings.json` | the table's rows after its `provider model context max-out thinking images` header: id `<provider>/<model>` (the form `--model` takes), empty label, source `tool`. A row whose `thinking` column is `yes` carries no efforts of its own, so the merge gives it the definition's `can.effort`; a row whose `thinking` is `no` carries `["off"]`. A line without a `yes`/`no` fifth column is skipped | `<defaultProvider>/<defaultModel>` when both are strings in `settings.json`; a missing, unreadable or malformed file, or either key absent, means none |
 | `kimi` | `$HOME/.kimi-code/config.toml` | each non-array table `[models.<name>]` (quoted names unquoted): id `<name>`, label `display_name`, efforts `support_efforts` (source `tool`). A missing file means no rows and no error | top-level `default_model` |
 
 Reading `CLAUDE_CONFIG_DIR` and `CODEX_HOME` locates another tool's files; it is not a gig preference (Constitution VI). The pi settings file is read as JSON, bounded to 1 MiB, and only `defaultProvider` and `defaultModel` are taken from it. The codex and kimi configs are read by a minimal TOML reader in `toml.go` (top-level strings, tables, string arrays, multi-line values skipped), so there is no third-party dependency.
+
+The `agy` reader folds effort variants. An id ending in `-<level>`, with `<level>` one of `none, low, medium, high, xhigh, max`, belongs to the family `<prefix>`; each family is one row at the position it is first seen, with id the family, efforts its levels in that vocabulary order, and label the first variant's label minus a trailing ` (<Level>)` that names its own level (`Gemini 4 Carbon (Medium)` becomes `Gemini 4 Carbon`). An id with no level that equals a family name (`gemini-3.5-flash`, agy's default level for it) merges into the family's row and adds no effort. Any other id (`gemini-3.1-pro-low-thinking`, `gemini-pro-orchestrator`) is its own row with its label verbatim and no efforts. The fold exists because agy takes a family id plus a separate `--effort`, and an id that already carries a level conflicts with `--effort`.
 
 Claude's alias rows carry no efforts of their own; they get claude's `can.effort` in the merge, which is where its per-model efforts come from. pi's thinking rows work the same way.
 
@@ -44,7 +47,7 @@ pi runs with `--offline` so discovery never starts pi's startup network work; th
 - **THEN** the rows are `m1` (default) and `m2` (not default)
 
 ### Requirement: Process runs are bounded and concurrent
-Every process discovery (the `codex` and `pi` readers and `argv`) SHALL be limited to `DiscoveryTimeout`, 3 s. The process starts in its own process group (`proc.Isolate`, shared with the hook runner) and the whole group is killed when the limit ends; `WaitDelay` of 100 ms bounds how long its pipes may stay open afterwards. Expiry fails with `timed out after 3s`. CLIs that have discovery are discovered concurrently, one goroutine each, so `gig models` takes about one timeout at worst, not the sum, and one slow or broken CLI never delays or hides the others.
+Every process discovery (the `agy`, `codex` and `pi` readers and `argv`) SHALL be limited to its timeout: `DiscoveryTimeout`, 3 s, unless the reader has its own in the `readerTimeouts` table beside the reader registry. `agy` has 10 s, because `agy models` is a network fetch that took about 4 s. `discoveryEnvironment` builds the environment for a lookup from the definition's `discover` value, so a test that sets `env.timeout` directly still controls a reader call. The process starts in its own process group (`proc.Isolate`, shared with the hook runner) and the whole group is killed when the limit ends; `WaitDelay` of 100 ms bounds how long its pipes may stay open afterwards. Expiry fails with `timed out after <timeout>` (`3s`, or `10s` for agy). CLIs that have discovery are discovered concurrently, one goroutine each, so `gig models` takes about one timeout at worst, not the sum, and one slow or broken CLI never delays or hides the others.
 
 #### Scenario: One slow CLI
 - **GIVEN** CLI `b` whose argv sleeps 10 s, CLI `a` that exits 1 and CLI `c` that answers
@@ -164,3 +167,21 @@ The lookup runs outside the menu event loop. Esc leaves the loading view and mak
 **Why**: The merge treats an empty efforts list as "fill from the definition", so `[]` can never mean "none"; `off` is the one level pi accepts for such a model and is a member of `can.effort`, so no second copy of the level list lives in the reader.
 **Rejected**: Hard-coding the seven levels in the reader, a second copy of a fact the definition holds (Constitution V).
 *Introduced by*: 261211-d39m-ship-pi-agent-cli
+
+### Fold agy effort variants into family rows
+**Decision**: The agy reader folds `<family>-<level>` ids into one `<family>` row whose efforts are the observed levels, matching the definition's separate `--model` and `--effort` arguments.
+**Why**: agy validates efforts per family and names exactly the suffix levels as available; listing variant ids would offer ids that conflict with `--effort` (`--model gemini-4-carbon-medium --effort high` fails).
+**Rejected**: Listing the ids verbatim. It is simpler, but a chosen id plus any effort fails at launch.
+*Introduced by*: 261211-onot-reverify-agy-definition
+
+### Per-reader discovery timeout
+**Decision**: Readers may declare their own timeout in a table beside the reader registry; agy gets 10 s and everything else keeps 3 s.
+**Why**: `agy models` is a network fetch that took 4.15 s; raising the global bound would slow every CLI's failure path, and discovery stays concurrent.
+**Rejected**: Raising `DiscoveryTimeout` globally (it slows every broken CLI); a user-facing `discover.timeout` field (new schema surface for one reader's need); keeping agy under 3 s (it would always time out).
+*Introduced by*: 261211-onot-reverify-agy-definition
+
+### Per-model efforts are not narrower than the CLI union
+**Decision**: `can.effort` is one list per CLI, and `Merge` fills a row that has no efforts of its own from it. For agy that list is the union of the levels its models accept (`low, medium, high, xhigh`). A discovered non-variant row (`gemini-3-flash-preview`, `gemini-pro-orchestrator`) therefore lists those levels although agy refuses `--effort` for it, and a role default such as gemini-4-carbon accepts `--effort xhigh` in gig although agy refuses it for that family. A definition-only row in `gig models agy --cached` lists the union too.
+**Why**: Narrowing per model needs a per-role or per-model effort list in the definition schema and different merge and cache semantics for every CLI; the known limit is cheaper than that and the launch failure names the available levels.
+**Rejected**: Narrowing `can.effort` to the intersection (it would refuse levels the neon and hydrogen families accept); listing agy's full validator vocabulary (`none`, `max` are accepted by no listed model).
+*Introduced by*: 261211-onot-reverify-agy-definition

@@ -66,7 +66,7 @@ A definition is installed when the launch lookup finds the first surviving argum
 ### Requirement: `discover`
 `discover` is an optional map with exactly one of:
 
-- `reader`: one of the built-in readers `claude`, `codex`, `kimi`, `pi`;
+- `reader`: one of the built-in readers `agy`, `claude`, `codex`, `kimi`, `pi`;
 - `argv`: a command, a non-empty list whose first element is not empty, run directly with no shell and printing a JSON array of models ([model-discovery](/resolution/model-discovery.md)).
 
 `discover: {}` is valid and means no discovery. Validation refuses, naming the problem:
@@ -74,7 +74,7 @@ A definition is installed when the launch lookup finds the first surviving argum
 | Case | Message |
 |------|---------|
 | both `reader` and `argv` | `discover must set reader or argv, not both` |
-| unknown reader | `discover.reader "x" is not a known reader (known: claude, codex, kimi, pi)` |
+| unknown reader | `discover.reader "x" is not a known reader (known: agy, claude, codex, kimi, pi)` |
 | empty `argv` or empty first element | `discover.argv must be a command: a non-empty list whose first element is not empty` |
 | a `{…}` token in `argv` | `discover.argv: {x} is not allowed (discover.argv takes no placeholders)` |
 
@@ -162,7 +162,7 @@ The chip patterns are matched against the capture with all whitespace removed. `
 | `path` | The config file, or (for `hook-file`, `opencode-plugin` and `pi-extension`) the directory gig writes its own file into. Uses the call-time `~`, `~/…`, `/…`, `${NAME:-default}…` grammar |
 | `moments` | Map from a moment to a non-empty list of `{event, matcher?}`; `matcher` is the native matcher written verbatim, or for the plugin a filter on `event.status.type` |
 | `payload` | Optional hook-stdin facts: `chat_field`, `mid_turn_sources`, `idle_field` |
-| `reply` | Optional literal the installed entry prints instead of exiting silently (agy `{}`) |
+| `reply` | Optional literal the installed entry prints instead of exiting silently (no shipped definition sets one: a `PreToolUse` handler that prints `{}` denies the tool call in agy) |
 | `note` | Optional one-line activation step the person owns (Codex `/hooks` trust, restart notes) |
 
 The moment names are the closed vocabulary in [lifecycle-events](/resolution/lifecycle-events.md#requirement-moment-vocabulary). Validation refuses, naming the problem: an unknown installer reader, an unknown moment, an empty moment list, a missing `event`, an unknown payload key, a malformed `path`, a control character in `payload`, or an `events` block with no keys. An invalid `events` block skips only that definition with a warning (fail-open), like every other definition error. A user definition can override or add `events` and thereby change what `gig events` writes.
@@ -233,7 +233,7 @@ gig SHALL ship `agy`, `claude`, `codex`, `copilot`, `gemini`, `kimi`, `opencode`
 |-----|---------|--------------|--------|--------|-------|--------|--------------|----------------|
 | claude | opus / high | sonnet / medium | sonnet / high | opus / high | sonnet / medium | stdin | low…max | `/` |
 | codex | gpt-6-astra / high | gpt-6-astra / medium | gpt-6-astra / high | gpt-5.6-sol / xhigh | gpt-5.6-luna / low | stdin | low…xhigh | `$` |
-| agy | gemini-3.1-pro-high | gemini-3.1-pro-high | gemini-3.1-pro-high | gemini-3.1-pro-high | gemini-3.6-flash-low | `flag:-p` | none | `/` |
+| agy | gemini-4-carbon / high | gemini-4-carbon / medium | gemini-4-carbon / high | gemini-4-carbon / high | gemini-3.8-flash / low | `flag:-p` | low…xhigh | `/` |
 | kimi | none | no entry | none | none | none | `flag:-p` | none | `/` |
 | gemini | none | no entry | none | none | none | `flag:-p` | none | `/` |
 | copilot | none | no entry | none | none | none | `flag:-p` | none…max | `/` |
@@ -242,14 +242,14 @@ gig SHALL ship `agy`, `claude`, `codex`, `copilot`, `gemini`, `kimi`, `opencode`
 
 - claude `start` is `claude --permission-mode bypassPermissions -n {dir} --model {model} --effort {effort}`; `run` swaps `-n {dir}` for `-p`. Native is `true`.
 - codex `start` is `codex --dangerously-bypass-approvals-and-sandbox -m {model} -c model_reasoning_effort={effort}`; `run` inserts `exec` after `codex`.
-- agy `start` is `agy --dangerously-skip-permissions --model {model}`; its effort lives in the model id, so it has no `{effort}` placeholder, and `run` adds `--print-timeout 120m`.
+- agy `start` is `agy --dangerously-skip-permissions --model {model} --effort {effort}`; `run` adds `--print-timeout 120m`. Model and effort are separate arguments: the model is a family id (`gemini-4-carbon`) and agy accepts exactly the levels the family lists as `<family>-<level>` ids. An empty effort drops `--effort` with its placeholder. `can.effort` is the union of the levels the listed models accept (see [model-discovery](/resolution/model-discovery.md#per-model-efforts-are-not-narrower-than-the-cli-union)).
 - kimi `start` is `kimi --auto -m {model}` and `run` is `kimi -m {model}`. It ships no model for any role, so `-m` drops and kimi uses the user's own default model; its `run` carries no approval flag because `-p` rejects them.
 - gemini `start` and `run` are `gemini --yolo -m {model}`.
 - copilot `start` is `copilot --yolo --model {model} --reasoning-effort {effort}`; `run` adds `-s` after `--yolo`.
 - opencode `start` is `opencode --auto`. Only `opencode run` takes `-m provider/model#variant`, so `run` is `opencode run --auto -m {model}`, `start` carries no model, effort is the model's `#variant`, and the prompt is a positional argument.
 - pi `start` is `pi --model {model} --thinking {effort}` and `run` is `pi -p --model {model} --thinking {effort}`, with the prompt on stdin for `run` and a positional argument for `start`. `can.effort` is pi's seven thinking levels `off, minimal, low, medium, high, xhigh, max`. It ships no model and no effort for any role, so both placeholders drop with their flag and pi uses its own defaults (`settings.json` `defaultProvider`/`defaultModel`/`defaultThinkingLevel`) unless a preset names them. `skill_prefix` is `/skill:`, a multi-character string the field accepts as written.
 - `can.resume` and `can.fork` follow each CLI's `chat.resume`/`chat.fork`: claude, codex, agy, kimi, opencode, copilot and pi can resume; claude, codex and pi can fork. Except for claude, `native` is `false` for all eight.
-- Discovery: claude, codex, kimi and pi carry `discover: { reader: claude }`, `{ reader: codex }`, `{ reader: kimi }` and `{ reader: pi }`; agy, copilot, gemini and opencode have none.
+- Discovery: agy, claude, codex, kimi and pi carry `discover: { reader: agy }`, `{ reader: claude }`, `{ reader: codex }`, `{ reader: kimi }` and `{ reader: pi }`; copilot, gemini and opencode have none.
 
 **Chat facts**
 
@@ -275,7 +275,7 @@ Every shipped definition carries `events`. Each maps its native events onto the 
 | claude | `nested-json` | `${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json` | `session_start` SessionStart; `turn_start` UserPromptSubmit; `tool_start` PreToolUse; `tool_end` PostToolUse; `waiting` Notification(permission_prompt\|elicitation_dialog\|agent_needs_input); `idle` Notification(idle_prompt), Stop, StopFailure; `session_end` SessionEnd | `chat_field: session_id`, `mid_turn_sources: [compact]` |
 | codex | `nested-json` | `${CODEX_HOME:-~/.codex}/hooks.json` | `session_start` SessionStart; `turn_start` UserPromptSubmit; `tool_start` PreToolUse; `tool_end` PostToolUse; `waiting` PermissionRequest; `idle` Interrupt, Stop; `session_end` SessionEnd | `chat_field: session_id`, `mid_turn_sources: [compact]` |
 | gemini | `nested-json` | `~/.gemini/settings.json` | `session_start` SessionStart; `turn_start` BeforeAgent; `tool_start` BeforeTool; `tool_end` AfterTool; `waiting` Notification(ToolPermission); `idle` AfterAgent; `session_end` SessionEnd | `chat_field: session_id` |
-| agy | `named-json` | `~/.gemini/config/hooks.json` | `session_start` SessionStart; `turn_start` PreInvocation; `idle` Stop | `chat_field: conversationId`, `idle_field: fullyIdle`; `reply: "{}"` |
+| agy | `named-json` | `~/.gemini/config/hooks.json` | `session_start` SessionStart; `turn_start` PreInvocation; `tool_start` PreToolUse (matcher `*`); `tool_end` PostToolUse (matcher `*`); `idle` Stop | `chat_field: conversationId`, `idle_field: fullyIdle`; no `reply` |
 | copilot | `hook-file` | `${COPILOT_HOME:-~/.copilot}/hooks` | `session_start` sessionStart; `turn_start` userPromptSubmitted; `tool_start` preToolUse; `tool_end` postToolUse; `waiting` permissionRequest, notification(permission_prompt\|elicitation_dialog); `idle` notification(agent_idle), agentStop; `session_end` sessionEnd | `chat_field: sessionId` |
 | kimi | `toml-block` | `${KIMI_CODE_HOME:-~/.kimi-code}/config.toml` | `session_start` SessionStart; `turn_start` TurnStarted; `tool_start` PreToolUse; `tool_end` PostToolUse; `waiting` PermissionRequest; `idle` Interrupt, Stop, StopFailure; `session_end` SessionEnd | `chat_field: session_id` |
 | opencode | `opencode-plugin` | `${XDG_CONFIG_HOME:-~/.config}/opencode/plugins` | `session_start` session.created; `turn_start` session.status(busy); `waiting` permission.asked; `idle` session.idle | `chat_field: session_id` |
@@ -315,7 +315,7 @@ Claude Code reads only its own directory, not `.agents/skills`. The opencode nam
 
 **Screen facts**
 
-The composer glyph is observed per CLI: claude `❯`, copilot `❯`, codex `›`, gemini `>`, kimi `>`. opencode draws a bare bordered input and agy could not be observed signed in, so both leave `composer` unset. claude carries a `{kind: login, text: "Not logged in · Run /login"}` wall.
+The composer glyph is observed per CLI: agy `>`, claude `❯`, copilot `❯`, codex `›`, gemini `>`, kimi `>`. agy's is a bare `>` between two horizontal rules, observed in tmux on 1.5.28 signed in. opencode draws a bare bordered input, so it leaves `composer` unset. agy's first-run trust and terms screens are onboarding screens, not walls over a drawn composer, so agy sets no wall. claude carries a `{kind: login, text: "Not logged in · Run /login"}` wall.
 
 | CLI | `paste_chips` | Other |
 |-----|---------------|-------|
@@ -337,7 +337,7 @@ The composer glyph is observed per CLI: claude `❯`, copilot `❯`, codex `›`
 | kimi | `2.9.0` |
 | opencode | `2.4.4` |
 | pi | `1.9.0` |
-| agy | `1.5.23` |
+| agy | `1.5.28` |
 | gemini | `0.65.0` (unverified — not installed) |
 
 The launch flags cite the `clis.<name>` keys in fab 2.31.1 `defaults.yaml` and were re-checked against the versions above. gemini's facts come from hexokit `f39ba09d` and Gemini CLI's documented flags and are marked unverified. Where a flag had changed, the shipped launch behavior was kept and the check reported rather than silently altered.
