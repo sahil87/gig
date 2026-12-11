@@ -143,7 +143,7 @@ An `env` reference error names the variable.
 ## Gotchas
 
 - `~/.config/gig/clis/<name>.yaml` adds a CLI or replaces a shipped one (`agy`,
-  `claude`, `codex`, `copilot`, `gemini`, `kimi`, `opencode`); `start`/`run` take `{model}`, `{effort}`, `{dir}`,
+  `claude`, `codex`, `copilot`, `gemini`, `kimi`, `opencode`, `pi`); `start`/`run` take `{model}`, `{effort}`, `{dir}`,
   `{role}` (an empty one drops its argument and the bare flag before it); a definition also carries `chat` and `start_prompt`.
 - The config root is always `$HOME/.config/gig/` (`$XDG_CONFIG_HOME` ignored; no
   preference read from env; only the model cache and chat exports honor `$XDG_STATE_HOME`). Don't

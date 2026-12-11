@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Locating and listing agent CLI chats: reader roots and env overrides, layered id guards, bounded header reads, Claude live detection, the Kimi index and tree merge, the Codex rollout filename convention, chat ls dedupe and limits, and the OpenCode sanitized-export lifecycle."
+description: "Locating and listing agent CLI chats: reader roots and env overrides, layered id guards, bounded header reads, Claude live detection, the Kimi index and tree merge, the Codex rollout filename convention, the pi session layout and header read, chat ls dedupe and limits, and the OpenCode sanitized-export lifecycle."
 ---
 # Chats
 
@@ -17,7 +17,7 @@ A chat reference SHALL be `<cli>:<id>`, split at the first colon; a missing colo
 
 1. the hard code floor `^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$` — no leading dash, nothing path- or glob-bearing, at most 128 bytes;
 2. the definition's `chat.id` RE2 grammar;
-3. for a file reader, that reader's own ported guard (Claude and Gemini lowercase UUID, Codex and agy any-case UUID, Kimi a safe token).
+3. for a file reader, that reader's own ported guard (Claude and Gemini lowercase UUID, Codex, agy and pi any-case UUID, Kimi a safe token).
 
 `chats.CheckToken` applies the floor alone, before definitions load; `CheckID` applies the floor and `chat.id`; `CheckLocatorID` adds the reader guard. Resolution calls `CheckLocatorID`, so a widened user definition can narrow but never widen what the reader admits. A definition with no `chat` has no grammar to reject.
 
@@ -30,6 +30,7 @@ A built-in reader locates one id's file and, where the CLI's store is enumerable
 | `codex` | `$CODEX_HOME` else `~/.codex` | `sessions/*/*/*/rollout-*-<id>.jsonl` | `payload.cwd` of the first-line `session_meta` record |
 | `gemini` | `~/.gemini` | `tmp/*/chats/session-*-<id[:8]>.jsonl`, confirmed by the full `sessionId` in the first record | null |
 | `kimi` | `$KIMI_CODE_HOME` else `~/.kimi-code` | an index record's `sessionDir`, then the `agents/main/wire.jsonl` tree | the index record's `workDir` |
+| `pi` | `$PI_CODING_AGENT_SESSION_DIR`, else `$PI_CODING_AGENT_DIR/sessions`, else `~/.pi/agent/sessions` | `<root>/*/<timestamp>_<id>.jsonl`, confirmed by the first line | `cwd` of the first-line `type: "session"` header |
 | `agy` | `~/.gemini/antigravity-cli/brain` | `<lower id>/.system_generated/logs/transcript.jsonl` | null |
 
 Claude's `--cwd` filter narrows the scan to `projects/<slug(cwd)>/`, where the slug replaces every byte outside `[A-Za-z0-9]` with `-`; the row's own `cwd` disambiguates a slug collision.
@@ -41,6 +42,11 @@ Kimi's `session_index.jsonl` holds `{sessionId, sessionDir, workDir}` records, r
 
 #### Codex filename convention
 A Codex rollout is `rollout-<timestamp>-<uuid>.jsonl` under `sessions/YYYY/MM/DD/`. The `rollout-` prefix and `.jsonl` extension are literal lowercase; the UUID is matched case-insensitively against the reference, but the guards apply to the UUID as spelled in the filename. Scan and locate share this one convention, so a filename spelling the definition excludes is skipped before it is stat'ed or opened.
+
+#### pi session layout
+A pi session is `<timestamp>_<id>.jsonl` in a directory named `--<cwd with separators replaced>--` under pi's default session store. That directory name is lossy, so the cwd is never decoded from it: it comes from the file's first line, a `{"type":"session","id":…,"cwd":…}` header, which is the only line read (bounded to 1 MiB). The id in the filename must be a UUID (any case) that passes the floor, the reader's grammar and the definition's `chat.id` before a path is built; the first `_` ends the timestamp. A file is the chat only when its header is a `type: "session"` record whose `id` equals the filename's id case-insensitively. A file whose first line is another record type, or whose header id differs from the filename, is not located and yields no `ls` row. `live` is `null`: pi keeps no per-process session file.
+
+The reader scans exactly one level below the root (`<root>/*/*.jsonl`). That is pi's layout under the default store. When `PI_CODING_AGENT_SESSION_DIR` is set, pi writes its session files directly in that directory, with no `--<path>--` level, so the reader finds none of them there; `PI_CODING_AGENT_DIR` moves the default store and is followed correctly. pi's `--session-dir` flag and `settings.json` `sessionDir` are not read. A custom `--session-id` that is not a UUID is not a chat gig locates.
 
 ### Requirement: Claude live detection
 For `chat.live: {reader: claude}`, each `<root>/sessions/*.json` SHALL be read boundedly for `pid` and `sessionId`. A chat is live when a file names it and the pid is alive: `kill(pid, 0)` succeeds or fails with `EPERM`. A file with a dead pid marks the chat not live; a chat with no session file is not live. Every row for a CLI without `chat.live` reports `live: null`.
@@ -72,6 +78,12 @@ gig SHALL locate chats and MUST NOT print, copy or cache their content. A reader
 **Why**: A path is all a caller needs, and the CLI's own sanitizer strips secrets the way its author intends (Constitution VII); Constitution X carries this narrow exception.
 **Rejected**: Reading the CLI's own store directly, which would make gig own the redaction; returning the export argv to the caller, which would have to run it itself.
 *Introduced by*: 261205-xj3j-agent-cli-chats-resume-fork
+
+### The pi reader trusts the header, not the directory name
+**Decision**: The pi reader takes a session's id and cwd from the first-line header and uses the filename only to pick candidates.
+**Why**: The `--<path>--` directory name replaces `/`, `\` and `:` with `-`, so it cannot be decoded back to a cwd; the header is the one place pi records the directory, and reading only that line stays within Constitution X.
+**Rejected**: Decoding the cwd from the directory name, which mislabels any path containing a dash; reading further into the file, which would read conversation content.
+*Introduced by*: 261211-d39m-ship-pi-agent-cli
 
 ### Id guards layer before any path
 **Decision**: The hard code floor, the definition's `chat.id` and the reader's own grammar all run before a path or argv is built; a user definition can narrow what the reader admits but never widen it.

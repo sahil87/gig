@@ -25,7 +25,7 @@ func TestLoad_ShippedSetIsValid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(s.Names(), ","); got != "agy,claude,codex,copilot,gemini,kimi,opencode" {
+	if got := strings.Join(s.Names(), ","); got != "agy,claude,codex,copilot,gemini,kimi,opencode,pi" {
 		t.Errorf("names = %s", got)
 	}
 	if len(s.Warnings) != 0 {
@@ -167,7 +167,7 @@ func TestLookup_Messages(t *testing.T) {
 	p := writeUser(t, root, "broken", "start: []\n")
 	s, _ := Load(root)
 	_, err := s.Lookup("nope")
-	if err == nil || err.Error() != `unknown CLI "nope" (known: agy, claude, codex, copilot, gemini, kimi, opencode)` {
+	if err == nil || err.Error() != `unknown CLI "nope" (known: agy, claude, codex, copilot, gemini, kimi, opencode, pi)` {
 		t.Errorf("err = %v", err)
 	}
 	_, err = s.Lookup("broken")
@@ -185,10 +185,11 @@ func TestValidate_Discover(t *testing.T) {
 		{"reader claude", "start: [a]\ndiscover: { reader: claude }\n", ""},
 		{"reader codex", "start: [a]\ndiscover: { reader: codex }\n", ""},
 		{"reader kimi", "start: [a]\ndiscover: { reader: kimi }\n", ""},
+		{"reader pi", "start: [a]\ndiscover: { reader: pi }\n", ""},
 		{"argv", "start: [a]\ndiscover: { argv: [mycli, models, --json] }\n", ""},
 		{"explicitly none", "start: [a]\ndiscover: {}\n", ""},
 		{"both keys", "start: [a]\ndiscover: { reader: codex, argv: [a] }\n", "discover"},
-		{"unknown reader", "start: [a]\ndiscover: { reader: x }\n", `discover.reader "x" is not a known reader (known: claude, codex, kimi)`},
+		{"unknown reader", "start: [a]\ndiscover: { reader: x }\n", `discover.reader "x" is not a known reader (known: claude, codex, kimi, pi)`},
 		{"empty argv", "start: [a]\ndiscover: { argv: [] }\n", "discover.argv"},
 		{"empty first element", "start: [a]\ndiscover: { argv: ['', b] }\n", "discover.argv"},
 		{"placeholder in argv", "start: [a]\ndiscover: { argv: [a, '{model}'] }\n", "{model}"},
@@ -238,6 +239,7 @@ func TestLoad_ShippedDiscover(t *testing.T) {
 		"claude": {Reader: "claude"},
 		"codex":  {Reader: "codex"},
 		"kimi":   {Reader: "kimi"},
+		"pi":     {Reader: "pi"},
 		"agy":    nil,
 	}
 	for name, w := range want {
@@ -491,5 +493,43 @@ func TestFlatten_DiscoverInheritanceAndReplacement(t *testing.T) {
 	}
 	if d := get("grandchild"); d == nil || strings.Join(d.Argv, " ") != "lister --json" {
 		t.Errorf("grandchild: discover = %+v, want it inherited through two levels", d)
+	}
+}
+
+// pi ships as data: argv shapes, the facts gig reports, and no role models.
+func TestLoad_ShippedPi(t *testing.T) {
+	s, err := Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := s.Lookup("pi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(d.Start, " "); got != "pi --model {model} --thinking {effort}" {
+		t.Errorf("start = %q", got)
+	}
+	if got := strings.Join(d.Run, " "); got != "pi -p --model {model} --thinking {effort}" {
+		t.Errorf("run = %q", got)
+	}
+	if d.Prompt != "stdin" || d.StartPrompt != "argument" || !d.Can.Run || d.Can.Native {
+		t.Errorf("prompt %q start_prompt %q can %+v", d.Prompt, d.StartPrompt, d.Can)
+	}
+	if got := strings.Join(d.Can.Effort, ","); got != "off,minimal,low,medium,high,xhigh,max" {
+		t.Errorf("effort = %s", got)
+	}
+	if d.SkillPrefix != "/skill:" || d.Verified != "1.9.0" {
+		t.Errorf("skill_prefix %q verified %q", d.SkillPrefix, d.Verified)
+	}
+	if d.Process == nil || d.Process.Binary != "pi" || d.Process.Host != "" {
+		t.Errorf("process = %+v", d.Process)
+	}
+	for role, entry := range d.Roles {
+		if entry.Model != "" {
+			t.Errorf("role %s ships model %q; pi ships none", role, entry.Model)
+		}
+	}
+	if d.Description != "pi coding agent; uses its default model unless a preset names one" {
+		t.Errorf("description = %q", d.Description)
 	}
 }

@@ -123,8 +123,8 @@ func TestEventFilePaths_RefuseDotDot(t *testing.T) {
 	if _, err := hookFilePath(def, "hexokit"); err == nil {
 		t.Error("hook file path from a `..` directory must be refused")
 	}
-	if _, err := openCodePath(def, "hexokit"); err == nil {
-		t.Error("plugin path from a `..` directory must be refused")
+	if _, err := jsFilePath(def, "hexokit"); err == nil {
+		t.Error("JS file path from a `..` directory must be refused")
 	}
 }
 

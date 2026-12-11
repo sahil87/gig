@@ -19,6 +19,7 @@ it is newer. The `run` column says whether the CLI has a headless form.
 | `gemini` | `gemini` | `gemini` (under `node`) | yes | `flag:-p` | — | `~/.gemini/skills`, `~/.agents/skills` / `.gemini/skills`, `.agents/skills` | `gemini` | — | — | — | — | 0.65.0 |
 | `kimi` | `kimi` | `kimi`, `kimi-code` | yes | `flag:-p` | — | `${KIMI_CODE_HOME:-~/.kimi-code}/skills`, `~/.agents/skills` / `.kimi-code/skills`, `.agents/skills` | `kimi` | — | `--session <id>` | — | — | 2.9.0 |
 | `opencode` | `opencode` | `opencode` | yes | `argument` | — | `${XDG_CONFIG_HOME:-~/.config}/opencode/skills`, `~/.claude/skills`, `~/.agents/skills` / `.opencode/skills`, `.claude/skills`, `.agents/skills` | `session export` | — | `--session <id>` | — | `flag:--prompt` | 2.4.4 |
+| `pi` | `pi` | `pi` | yes | `stdin` | off, minimal, low, medium, high, xhigh, max | `${PI_CODING_AGENT_DIR:-~/.pi/agent}/skills`, `~/.agents/skills` / `.pi/skills`, `.agents/skills` | `pi` | — | `--session <id>` | `--fork <id>` | `argument` | 1.9.0 |
 
 `gemini` was not installed when these facts were checked: its row follows the
 Gemini CLI's documentation and hexokit's last checked values (`0.65.0`), and is
@@ -50,3 +51,4 @@ that holds marked entries. An events path may not contain a `..` component.
 | `gemini` | `nested-json` | `~/.gemini/settings.json` | session_start, turn_start (`BeforeAgent`), tool_start (`BeforeTool`), tool_end (`AfterTool`), waiting (`Notification` ToolPermission), idle (`AfterAgent`), session_end — **unverified** | `session_id` | restart |
 | `kimi` | `toml-block` | `${KIMI_CODE_HOME:-~/.kimi-code}/config.toml` | session_start, turn_start (`TurnStarted`), tool_start, tool_end, waiting, idle (`Interrupt`, `Stop`, `StopFailure`), session_end | `session_id` | start a new session |
 | `opencode` | `opencode-plugin` | `${XDG_CONFIG_HOME:-~/.config}/opencode/plugins/gig-<tool>.js` | session_start (`session.created`), turn_start (`session.status` busy), waiting (`permission.asked`), idle (`session.idle`) | `session_id` | restart |
+| `pi` | `pi-extension` | `${PI_CODING_AGENT_DIR:-~/.pi/agent}/extensions/gig-<tool>.js` | session_start, turn_start (`agent_start`), tool_start (`tool_execution_start`), tool_end (`tool_execution_end`), waiting (`ui_prompt_start`), idle (`agent_settled`), session_end (`session_shutdown`) | `session_id` | `/reload` or restart |

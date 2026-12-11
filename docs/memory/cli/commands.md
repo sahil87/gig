@@ -52,7 +52,7 @@ Resolution rules are in [roles-and-resolver](/resolution/roles-and-resolver.md);
 #### Scenario: Unknown CLI
 - **GIVEN** `--cli nope`
 - **WHEN** `gig who --cli nope` runs
-- **THEN** exit 1 with `gig: unknown CLI "nope" (known: agy, claude, codex, copilot, gemini, kimi, opencode)` on stderr and empty stdout
+- **THEN** exit 1 with `gig: unknown CLI "nope" (known: agy, claude, codex, copilot, gemini, kimi, opencode, pi)` on stderr and empty stdout
 
 ### Requirement: `gig who --all [--preset P] [--json]`
 `gig who --all` SHALL resolve every known role in registry order. The shipped roles appear first (`session`, `orchestrator`, `worker`, `review`, `fast`), followed by registered roles sorted by name. Each decision follows the same lookup as `gig who <role>` for the same inputs. The command loads the lookup context and hook set once and resolves roles in sequence. Each role gets its own hook lookup. A non-empty preset override skips hook execution. Both `--preset=` and `-p=` use normal preset selection, as in a single-role lookup. See [context-hooks](/resolution/context-hooks.md).

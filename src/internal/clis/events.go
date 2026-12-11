@@ -14,12 +14,13 @@ const (
 	InstallerHookFile       = "hook-file"
 	InstallerTOMLBlock      = "toml-block"
 	InstallerOpenCodePlugin = "opencode-plugin"
+	InstallerPiExtension    = "pi-extension"
 )
 
 // Installers lists the known installers, in the order error messages name them.
 var Installers = []string{
 	InstallerNestedJSON, InstallerNamedJSON, InstallerHookFile,
-	InstallerTOMLBlock, InstallerOpenCodePlugin,
+	InstallerTOMLBlock, InstallerOpenCodePlugin, InstallerPiExtension,
 }
 
 // checkRawEvents validates one file's events block on its own. Installer and

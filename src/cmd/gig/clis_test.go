@@ -106,8 +106,8 @@ func TestConfigRoot_UnsetHomeIsAnActionableError(t *testing.T) {
 
 func TestClis_ListsShippedDefinitions(t *testing.T) {
 	env, r := clisJSON(t, opts{})
-	if got := names(env.Result); !reflect.DeepEqual(got, []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode"}) {
-		t.Errorf("names = %v, want the seven shipped CLIs (sorted)", got)
+	if got := names(env.Result); !reflect.DeepEqual(got, []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode", "pi"}) {
+		t.Errorf("names = %v, want the eight shipped CLIs (sorted)", got)
 	}
 	descriptions := map[string]string{
 		"agy": "agy (Gemini)", "claude": "Claude Code", "codex": "OpenAI Codex CLI",
@@ -115,6 +115,7 @@ func TestClis_ListsShippedDefinitions(t *testing.T) {
 		"gemini":   "Gemini CLI; uses its default model unless a preset names one",
 		"kimi":     "Kimi CLI; uses your default_model unless a preset names a model",
 		"opencode": "OpenCode; uses its default model unless a preset names one",
+		"pi":       "pi coding agent; uses its default model unless a preset names one",
 	}
 	for _, e := range env.Result {
 		if e.Source != "shipped" || e.Path != "" {
@@ -179,6 +180,7 @@ func TestClisShow_Process(t *testing.T) {
 		"copilot":  {Binary: "copilot", Comm: []string{"copilot"}, Version: []string{"copilot", "--version"}},
 		"kimi":     {Binary: "kimi", Comm: []string{"kimi", "kimi-code"}, Version: []string{"kimi", "--version"}},
 		"opencode": {Binary: "opencode", Comm: []string{"opencode"}, Version: []string{"opencode", "--version"}},
+		"pi":       {Binary: "pi", Comm: []string{"pi"}, Version: []string{"pi", "--version"}},
 		"agy":      {Binary: "agy", Comm: []string{"agy", "antigravity"}, Version: []string{"agy", "--version"}},
 	}
 	for name, w := range want {
@@ -295,8 +297,8 @@ func jsonEmpty(raw json.RawMessage) bool {
 func TestClisFull_CarriesEveryShippedKey(t *testing.T) {
 	shipped := filepath.Join("..", "..", "internal", "clis", "shipped")
 	files, err := filepath.Glob(filepath.Join(shipped, "*.yaml"))
-	if err != nil || len(files) != 7 {
-		t.Fatalf("want seven shipped definitions, got %v (%v)", files, err)
+	if err != nil || len(files) != 8 {
+		t.Fatalf("want eight shipped definitions, got %v (%v)", files, err)
 	}
 	env := fullJSON(t, opts{})
 	rows := map[string]map[string]json.RawMessage{}
@@ -306,7 +308,7 @@ func TestClisFull_CarriesEveryShippedKey(t *testing.T) {
 		rows[name] = row
 		order = append(order, name)
 	}
-	if want := []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode"}; !reflect.DeepEqual(order, want) {
+	if want := []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode", "pi"}; !reflect.DeepEqual(order, want) {
 		t.Errorf("order = %v, want %v", order, want)
 	}
 	for _, file := range files {
@@ -366,7 +368,7 @@ func TestClisFull_RequiresJSON(t *testing.T) {
 	}
 }
 
-// The whole seven-row output stays byte-identical to the build captured at the
+// The whole eight-row output stays byte-identical to the build captured at the
 // change's merge base in testdata/clis-before.json: adding definition keys must
 // never reshape the list contract other tools parse.
 func TestClis_ExistingRowsAreByteIdenticalToTheGolden(t *testing.T) {
@@ -382,8 +384,8 @@ func TestClis_ExistingRowsAreByteIdenticalToTheGolden(t *testing.T) {
 	if err := json.Unmarshal([]byte(r.stdout), &env); err != nil {
 		t.Fatal(err)
 	}
-	if len(env.Result) != 7 {
-		t.Errorf("rows = %d, want the seven shipped CLIs", len(env.Result))
+	if len(env.Result) != 8 {
+		t.Errorf("rows = %d, want the eight shipped CLIs", len(env.Result))
 	}
 }
 
@@ -399,6 +401,7 @@ func TestClis_ShippedYAMLKeepsProvenance(t *testing.T) {
 		"gemini":   {[]string{"not installed", "unverified"}, false},
 		"kimi":     {[]string{"kimi 2.9.0", "ships no model", "default_model"}, true},
 		"opencode": {[]string{"2.4.4"}, false},
+		"pi":       {[]string{"pi 1.9.0", "pi --help"}, false},
 	} {
 		content := readFile(t, filepath.Join("..", "..", "internal", "clis", "shipped", name+".yaml"))
 		var comments []string
@@ -528,14 +531,14 @@ func TestClis_ListFromRemovedWorkingDirectory(t *testing.T) {
 			}
 		}
 	}
-	checkJSON(7)
+	checkJSON(8)
 	writeCLI(t, f.home, "needs-dir", "start: ['agent-{dir}']\n")
 	writeCLI(t, f.home, "drops-dir", "start: ['agent-{dir}-{model}', actual]\n")
 	writeCLI(t, f.home, "session-only", "start: ['agent-{role}']\n")
 	writeCLI(t, f.home, "bare-flag", "start: ['-optional', '{model}', actual]\n")
 	f.agent("agent-session")
 	f.agent("actual")
-	checkJSON(11)
+	checkJSON(12)
 }
 
 func TestClis_UserFileOverridesShippedAndAdds(t *testing.T) {
@@ -548,7 +551,7 @@ roles:
 	writeCLI(t, home, "extra", "description: an added one\nstart: [extra]\n")
 
 	env, _ := clisJSON(t, opts{home: home})
-	if got := names(env.Result); !reflect.DeepEqual(got, []string{"agy", "claude", "codex", "copilot", "extra", "gemini", "kimi", "opencode"}) {
+	if got := names(env.Result); !reflect.DeepEqual(got, []string{"agy", "claude", "codex", "copilot", "extra", "gemini", "kimi", "opencode", "pi"}) {
 		t.Errorf("names = %v", got)
 	}
 	codex := find(env.Result, "codex")
@@ -624,7 +627,7 @@ func TestClis_ValidationRefusesBadFiles(t *testing.T) {
 			home := t.TempDir()
 			path := writeCLI(t, home, c.file, c.body)
 			env, r := clisJSON(t, opts{home: home})
-			if got := names(env.Result); !reflect.DeepEqual(got, []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode"}) {
+			if got := names(env.Result); !reflect.DeepEqual(got, []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode", "pi"}) {
 				t.Errorf("names = %v, the invalid file must be skipped", got)
 			}
 			if !strings.Contains(r.stderr, "warning:") || !strings.Contains(r.stderr, path) || !strings.Contains(r.stderr, c.wantInWarning) {
@@ -852,8 +855,8 @@ func TestClis_HumanColumns(t *testing.T) {
 		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
 	}
 	lines := strings.Split(strings.TrimRight(r.stdout, "\n"), "\n")
-	if len(lines) != 9 {
-		t.Fatalf("want a header plus 8 CLIs, got %d lines:\n%s", len(lines), r.stdout)
+	if len(lines) != 10 {
+		t.Fatalf("want a header plus 9 CLIs, got %d lines:\n%s", len(lines), r.stdout)
 	}
 	if !reflect.DeepEqual(strings.Fields(lines[0]), []string{"NAME", "SOURCE", "INSTALLED", "DESCRIPTION"}) {
 		t.Fatalf("header = %q, want NAME SOURCE INSTALLED DESCRIPTION", lines[0])
@@ -874,7 +877,7 @@ func TestClis_HumanColumns(t *testing.T) {
 			t.Errorf("columns not aligned with the header: %q", l)
 		}
 	}
-	if !reflect.DeepEqual(order, []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "mine", "opencode"}) {
+	if !reflect.DeepEqual(order, []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "mine", "opencode", "pi"}) {
 		t.Errorf("order = %v, want sorted by name", order)
 	}
 	if !strings.Contains(lines[7], "user") || !strings.Contains(lines[7], "my own") || !strings.Contains(lines[1], "shipped") {
@@ -1151,7 +1154,7 @@ func TestClis_CanResumeAndForkAreDerived(t *testing.T) {
 	want := map[string][2]bool{
 		"agy": {true, false}, "claude": {true, true}, "codex": {true, true},
 		"copilot": {true, false}, "gemini": {false, false}, "kimi": {true, false},
-		"opencode": {true, false},
+		"opencode": {true, false}, "pi": {true, true},
 	}
 	for _, row := range env.Result {
 		w, ok := want[row.Name]

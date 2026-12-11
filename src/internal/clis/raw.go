@@ -343,11 +343,12 @@ const (
 	ChatReaderCodex  = "codex"
 	ChatReaderGemini = "gemini"
 	ChatReaderKimi   = "kimi"
+	ChatReaderPi     = "pi"
 )
 
 // ChatLocateReaders lists the readers chat.locate may name, in the order
 // error messages print them.
-var ChatLocateReaders = []string{ChatReaderAgy, ChatReaderClaude, ChatReaderCodex, ChatReaderGemini, ChatReaderKimi}
+var ChatLocateReaders = []string{ChatReaderAgy, ChatReaderClaude, ChatReaderCodex, ChatReaderGemini, ChatReaderKimi, ChatReaderPi}
 
 // ChatLiveReaders lists the readers chat.live may name.
 var ChatLiveReaders = []string{ChatReaderClaude}
@@ -447,10 +448,11 @@ const (
 	ReaderClaude = "claude"
 	ReaderCodex  = "codex"
 	ReaderKimi   = "kimi"
+	ReaderPi     = "pi"
 )
 
 // Readers lists the known readers, in the order error messages name them.
-var Readers = []string{ReaderClaude, ReaderCodex, ReaderKimi}
+var Readers = []string{ReaderClaude, ReaderCodex, ReaderKimi, ReaderPi}
 
 // checkDiscover validates one `discover` value: exactly one of a known reader
 // or a command, with no placeholders in the command. An empty value (`{}`) is

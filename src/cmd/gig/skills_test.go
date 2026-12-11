@@ -302,7 +302,7 @@ func TestSkills_ScreenInvalidFilesAreSkippedWithTheFieldNamed(t *testing.T) {
 
 func TestSkillsDirs_CompletesCLINames(t *testing.T) {
 	_, o := skillsRig(t)
-	checkCompletion(t, o, []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode"}, ":4", "skills", "dirs", "")
+	checkCompletion(t, o, []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode", "pi"}, ":4", "skills", "dirs", "")
 	checkCompletion(t, o, []string{"codex", "copilot"}, ":4", "skills", "dirs", "co")
 }
 
