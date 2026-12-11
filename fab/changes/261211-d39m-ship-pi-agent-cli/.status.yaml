@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-11T06:47:06Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T07:10:53Z", first_started_at: "2026-12-11T06:47:06Z", active_s: 1427}
     review: {started_at: "2026-12-11T07:10:53Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T07:16:34Z", first_started_at: "2026-12-11T07:10:53Z", active_s: 341}
     hydrate: {started_at: "2026-12-11T07:16:34Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T07:18:33Z", first_started_at: "2026-12-11T07:16:34Z", active_s: 119}
-    ship: {started_at: "2026-12-11T07:18:33Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-11T07:18:33Z"}
-prs: []
+    ship: {started_at: "2026-12-11T07:18:33Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T07:19:50Z", first_started_at: "2026-12-11T07:18:33Z", active_s: 77}
+prs:
+    - https://github.com/sahil87/gig/pull/48
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 2072
-    deleted: 260
-    net: 1812
+    added: 2152
+    deleted: 288
+    net: 1864
     excluding:
         added: 1525
         deleted: 259
@@ -49,9 +50,9 @@ true_impact:
         added: 917
         deleted: 48
         net: 869
-    computed_at: "2026-12-11T07:18:33Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-11T07:19:50Z"
+    computed_at_stage: ship
 summary: 'Ship pi as an agent CLI: shipped definition, pi chat reader, pi discovery reader and pi-extension events installer (shared JS-file installer with opencode-plugin)'
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-11T07:18:33Z
+last_updated: 2026-12-11T07:19:50Z
