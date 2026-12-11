@@ -43,7 +43,7 @@ only shapes gig's own failures, which happen before the agent starts.
 Exit codes: the agent's own once it runs; 1 unknown preset or CLI, a binary not
 on PATH, an unset env reference or no $HOME; 2 usage error.`,
 		Example: `  gig start
-  gig start worker --preset claude-codex
+  gig start worker --preset claude-codex-kimi
   gig start review -c codex -m gpt-5.6-sol -e xhigh
   gig start worker -- --resume
   gig start --resume claude:6f1c2a9e-0000-4000-8000-000000000001`,

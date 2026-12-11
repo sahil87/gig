@@ -49,7 +49,7 @@ Exit codes: the agent's own (128 plus the signal number if a signal killed it);
 reference or no $HOME; 2 usage error.`,
 		Example: `  gig run fast "summarise the diff"
   echo "summarise the diff" | gig run fast
-  gig run review -p claude-codex < prompt.md
+  gig run review -p claude-codex-kimi < prompt.md
   gig run worker -c codex -- --skip-git-repo-check < prompt.md`,
 		Args:              cobra.ArbitraryArgs,
 		ValidArgsFunction: complete,

@@ -1,4 +1,0 @@
-description: Session and orchestrator on Claude Code; worker, review and fast on Kimi
-extends: claude
-roles:
-  worker: { cli: kimi }

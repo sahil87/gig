@@ -1,10 +1,10 @@
 # Flags checked against OpenCode 2.4.4 (`opencode --help`, `opencode run --help`).
 # Chats: opencode 2.4.4 `session export --sanitize` (no per-chat file); --session resumes, --prompt starts.
-# Only `opencode run` takes -m provider/model#variant, so start carries no model
-# and effort is the model's #variant; the prompt is a positional argument.
+# Both `opencode` and `opencode run` take -m provider/model, and effort is the
+# model's #variant; the prompt is a positional argument.
 # comm observed: opencode.
 description: "OpenCode; uses its default model unless a preset names one"
-start: [opencode, --auto]
+start: [opencode, --auto, -m, "{model}"]
 run: [opencode, run, --auto, -m, "{model}"]
 prompt: argument
 can: { run: true, native: false }

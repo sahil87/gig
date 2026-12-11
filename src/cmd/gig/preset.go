@@ -26,16 +26,17 @@ name: ~/.config/gig/config.yaml (the machine default, set with use) and a
 repo's gig.yaml (never written by gig).
 
 Presets come from ~/.config/gig/presets/<name>.yaml (yours), the nearest
-gig.yaml (the repo's) and the binary (claude, codex, claude-codex,
-claude-kimi: shipped, read-only, and their names are reserved). A name in more
+gig.yaml (the repo's) and the binary (claude, codex, claude-codex-kimi,
+opencode-muse, pi-gemini: shipped, read-only, and their names are reserved). A
+name in more
 than one place resolves yours first, then the repo's, then the shipped one.
 A preset may extend one other preset.
 
 Exit codes: 0 success, 1 refused or not found, 2 usage error.`,
 		Example: `  gig preset ls
-  gig preset show claude-codex
+  gig preset show claude-codex-kimi
   gig preset use codex
-  gig preset cp claude-codex mine && gig preset set mine review.cli claude`,
+  gig preset cp claude-codex-kimi mine && gig preset set mine review.cli claude`,
 		Args: usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, args []string) error { return cmd.Help() },
 	}
@@ -114,7 +115,7 @@ resolved cli/model/effort for each role (applies), and the available effort
 levels (options).
 
 Exit codes: 0 success, 1 unknown preset or no $HOME, 2 usage error.`,
-		Example: `  gig preset show claude-codex
+		Example: `  gig preset show claude-codex-kimi
   gig preset show mine --json`,
 		Args:              usageArgs(cobra.ExactArgs(1)),
 		ValidArgsFunction: firstArgCompletion(completePresets),
@@ -338,7 +339,7 @@ The description defaults to "Copy of <from>". Use --description to set it.
 
 Exit codes: 0 saved, 1 refused or unknown preset or no $HOME, 2 invalid name
 or empty description.`,
-		`  gig preset cp claude-codex mine --description "Night shift"`,
+		`  gig preset cp claude-codex-kimi mine --description "Night shift"`,
 		cobra.ExactArgs(2),
 		func(ed *presets.Editor, cmd *cobra.Command, args []string) (presets.Written, error) {
 			var override *string

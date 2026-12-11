@@ -1,0 +1,7 @@
+description: OpenCode with Meta Muse models
+roles:
+  session: { cli: opencode, model: muse-spark-1.3 }
+  orchestrator: { cli: opencode, model: muse-spark-1.3 }
+  worker: { cli: opencode, model: muse-spark-1.3 }
+  review: { cli: opencode, model: muse-spark-1.3 }
+  fast: { cli: opencode, model: muse-glimmer-30b }

@@ -71,8 +71,8 @@ CLI command help and examples (`src/cmd/gig/preset.go`, `src/cmd/gig/who.go`, `s
 
 ### Phase 2: Core Implementation
 
-- [ ] T003 Update `src/internal/presets/shipped/` (remove `claude-codex.yaml` and `claude-kimi.yaml`; add `claude-codex-kimi.yaml`, `pi-gemini.yaml`, and `opencode-muse.yaml`) and update `src/internal/clis/shipped/opencode.yaml` to set `start: [opencode, --auto, -m, "{model}"]` <!-- R1 -->
-- [ ] T004 Update CLI help text and examples in `src/cmd/gig/preset.go`, `src/cmd/gig/who.go`, `src/cmd/gig/start.go`, `src/cmd/gig/run.go`, `docs/site/skill.md`, `src/cmd/gig/skill.md` (via `just sync-skill`), `README.md`, and `fab/project/context.md`, and verify `just test` passes <!-- R3 -->
+- [x] T003 Update `src/internal/presets/shipped/` (remove `claude-codex.yaml` and `claude-kimi.yaml`; add `claude-codex-kimi.yaml`, `pi-gemini.yaml`, and `opencode-muse.yaml`) and update `src/internal/clis/shipped/opencode.yaml` to set `start: [opencode, --auto, -m, "{model}"]` <!-- R1 -->
+- [x] T004 Update CLI help text and examples in `src/cmd/gig/preset.go`, `src/cmd/gig/who.go`, `src/cmd/gig/start.go`, `src/cmd/gig/run.go`, `docs/site/skill.md`, `src/cmd/gig/skill.md` (via `just sync-skill`), `README.md`, and `fab/project/context.md`, and verify `just test` passes <!-- R3 -->
 
 ## Acceptance
 
