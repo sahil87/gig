@@ -1,0 +1,53 @@
+id: onot
+name: 261211-onot-reverify-agy-definition
+created: 2026-12-11T06:40:10Z
+created_by: sahil-noon
+change_type: fix
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 9
+    acceptance_count: 21
+    acceptance_completed: 0
+confidence:
+    certain: 5
+    confident: 7
+    tentative: 0
+    unresolved: 0
+    score: 3.5
+    fuzzy: true
+    dimensions:
+        signal: 72.9
+        reversibility: 83.8
+        competence: 73.8
+        disambiguation: 71.3
+stage_metrics:
+    intake: {started_at: "2026-12-11T06:40:10Z", driver: fab-draft, iterations: 1, completed_at: "2026-12-11T06:53:46Z", first_started_at: "2026-12-11T06:40:10Z", active_s: 146}
+    apply: {started_at: "2026-12-11T06:53:46Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T07:11:06Z", first_started_at: "2026-12-11T06:53:46Z", active_s: 1040}
+    review: {started_at: "2026-12-11T07:11:06Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-11T07:11:06Z"}
+prs: []
+base_branch: main
+true_impact:
+    added: 743
+    deleted: 53
+    net: 690
+    excluding:
+        added: 743
+        deleted: 53
+        net: 690
+    tests:
+        added: 685
+        deleted: 45
+        net: 640
+    computed_at: "2026-12-11T07:11:06Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-11T07:11:06Z

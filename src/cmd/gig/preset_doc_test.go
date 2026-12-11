@@ -105,7 +105,7 @@ func TestPresetDocument_OptionsOnlyReadConfigAndCache(t *testing.T) {
 		modelRow{ID: "pinned", Efforts: []string{"low", "turbo", "max", "turbo"}, Source: "tool"})
 	hook := m.script("record-hook", "printf '%s\\n' '{\"preset\":\"codex\"}'")
 	writeFile(t, hookFilePath(m.home, "record-hook"), fmt.Sprintf("argv: [%q]\n", hook))
-	writePreset(t, m.home, "base", "roles:\n  worker: {cli: custom}\n  review: {model: pinned}\n  fast: {cli: agy}\n")
+	writePreset(t, m.home, "base", "roles:\n  worker: {cli: custom}\n  review: {model: pinned}\n  fast: {cli: kimi}\n")
 	writePreset(t, m.home, "mine", "extends: base\n")
 	root := filepath.Dir(configPath(m.home))
 	beforeConfig, beforeState := snapshotFiles(t, root), snapshotFiles(t, m.state)
@@ -135,9 +135,9 @@ func TestPresetDocument_CachedOptionsRequireDeclaredEfforts(t *testing.T) {
 	o := m.opts()
 	script := m.good("discover")
 	spec := fmt.Sprintf(`{"argv":[%q]}`, script)
-	def := fmt.Sprintf("extends: agy\ndiscover: {argv: [%q]}\n", script)
+	def := fmt.Sprintf("extends: kimi\ndiscover: {argv: [%q]}\n", script)
 	writeCLI(t, m.home, "no-effort", def)
-	writeCLI(t, m.home, "run-effort", def+"run: [agy, --effort, \"{effort}\"]\n")
+	writeCLI(t, m.home, "run-effort", def+"run: [kimi, --effort, \"{effort}\"]\n")
 	for _, name := range []string{"no-effort", "run-effort"} {
 		m.writeEntryFor(name, spec, 48*time.Hour, modelRow{ID: "cached", Efforts: []string{"high", "max"}, Source: "tool"})
 	}

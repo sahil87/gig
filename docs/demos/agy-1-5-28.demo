@@ -1,0 +1,11 @@
+# agy 1.5.28: models and effort are separate arguments, so gig now passes
+# --effort; the role defaults name models agy accepts (gemini-3.1-pro-high is
+# gone); the composer glyph is recorded; and the hooks cover tool moments as
+# nested groups that print nothing. The rig's CLIs are fake, so `gig models`
+# shows the definition's rows (--cached); the discovery reader is covered by
+# the tests against a recorded `agy models`.
+gig clis show agy
+gig who worker -c agy --effort high
+gig who fast -c agy
+gig models agy --cached
+gig events ls agy

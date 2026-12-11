@@ -1,16 +1,25 @@
-# Flags from fab 2.31.1 defaults.yaml (clis.agy), re-checked against agy 1.5.23.
-# Chats: agy 1.5.23 --help (--conversation, --prompt-interactive); no fork.
+# Flags from fab 2.31.1 defaults.yaml (clis.agy), re-checked against agy 1.5.28.
+# Chats: agy 1.5.28 --help (--conversation, --prompt-interactive); no fork.
+# Model and effort are separate arguments since 1.5.x: `--model <family>` plus
+# `--effort <level>`. A family accepts exactly the levels it lists as
+# `<family>-<level>` ids in `agy models`: gemini-4-carbon takes low, medium and
+# high, gemini-4-neon also xhigh, gemini-3.5-flash low and medium. An id with a
+# level in it conflicts with --effort, and a level the family lacks is refused
+# ("has no \"xhigh\" effort (available: low, medium, high)"). can.effort is the
+# union of the levels the listed models accept; agy's own validator also names
+# none and max, but no listed model takes them. Without --effort agy uses the
+# family's default (medium for gemini-4-carbon).
 description: "agy (Gemini)"
-start: [agy, --dangerously-skip-permissions, --model, "{model}"]
-run: [agy, --dangerously-skip-permissions, --print-timeout, 120m, --model, "{model}"]
+start: [agy, --dangerously-skip-permissions, --model, "{model}", --effort, "{effort}"]
+run: [agy, --dangerously-skip-permissions, --print-timeout, 120m, --model, "{model}", --effort, "{effort}"]
 prompt: "flag:-p"
 roles:
-  session: { model: gemini-3.1-pro-high }
-  orchestrator: { model: gemini-3.1-pro-high }
-  worker: { model: gemini-3.1-pro-high }
-  review: { model: gemini-3.1-pro-high }
-  fast: { model: gemini-3.6-flash-low }
-can: { run: true, native: false }
+  session: { model: gemini-4-carbon, effort: high }
+  orchestrator: { model: gemini-4-carbon, effort: medium }
+  worker: { model: gemini-4-carbon, effort: high }
+  review: { model: gemini-4-carbon, effort: high }
+  fast: { model: gemini-3.8-flash, effort: low }
+can: { run: true, effort: [low, medium, high, xhigh], native: false }
 skill_prefix: "/"
 process: { binary: agy, comm: [agy, antigravity] }
 # Skills: agy 1.5.23 strings (<workspace>/.agents/skills and
@@ -18,29 +27,49 @@ process: { binary: agy, comm: [agy, antigravity] }
 skills:
   dirs: ["~/.gemini/config/skills", "~/.agents/skills"]
   project: [.agents/skills]
-# Screen: no composer glyph is known. hexokit had none, and agy 1.5.23 was
-# signed out on the authoring machine, so its input line could not be observed.
-# The composer is therefore left unset rather than guessed. The paste chip is
-# hexokit's pattern (agy 1.4.7), rendering [Pasted text #1 1426 chars].
+# Screen: the composer and the paste chip were observed in tmux on agy 1.5.28,
+# signed in. The input line is a bare > between two horizontal rules, the same
+# glyph gemini and kimi draw. A long paste renders as [Pasted text #1 1500 chars],
+# which the pattern below matches once whitespace is removed; a short multi-line
+# paste renders inline. The first-run trust and terms screens are onboarding
+# screens, not walls over a drawn composer, so no wall is set.
 screen:
+  composer: [">"]
   paste_chips: ['\[Pastedtext#\d+(?:\+\d+lines?|\d+chars?)?\]']
 chat:
   id: '(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
   locate: { reader: agy }
   resume: ["--conversation", "{id}"]
 start_prompt: "flag:--prompt-interactive"
-verified: "1.5.23"
-# Events: agy 1.5.23 hooks.json — a named-hooks document; gig owns the key
-# gig-<tool>. Flat handlers run through sh -c and must print a JSON object, so
-# the installed entry prints {} (a no-decision result). SessionStart is new in
-# 1.5.x (startup only); Stop carries fullyIdle. No permission/waiting event.
+# Discovery: `agy models` prints one `<id>\t<label>` line per model on stdout
+# (its banner goes to stderr) and takes about 4 s, a network fetch. It has no
+# JSON form, so the built-in agy reader folds the effort variants into family
+# rows, and runs under its own 10 s timeout.
+discover: { reader: agy }
+verified: "1.5.28"
+# Events: agy 1.5.28 hooks.json — a named-hooks document; gig owns the key
+# gig-<tool>. The binary's hook proto has six event types: SessionStart,
+# PreInvocation, PostInvocation, PreToolUse, PostToolUse and Stop; there is no
+# session-end and no permission event. Probed live on 1.5.28:
+#   - Flat handlers {type, command, timeout} fire for SessionStart,
+#     PreInvocation, PostInvocation and Stop. Each payload carries
+#     conversationId, and Stop also carries fullyIdle.
+#   - PreToolUse and PostToolUse fire only for nested groups
+#     {"matcher": "*", "hooks": [handler]}. A flat handler never fires for
+#     them, even one that carries a matcher field, so the tool moments carry a
+#     matcher and named-json writes them as groups.
+#   - A PreToolUse handler that prints {} (or {"decision":""}) denies the tool
+#     call ("tool call denied by pre-tool hook"). A handler that prints nothing
+#     and exits 0 lets the tool run, for all six events. So the definition has
+#     no reply: the installed command prints nothing.
 events:
   installer: { reader: named-json }
   path: "~/.gemini/config/hooks.json"
   moments:
     session_start: [{ event: SessionStart }]
     turn_start:    [{ event: PreInvocation }]
+    tool_start:    [{ event: PreToolUse, matcher: "*" }]
+    tool_end:      [{ event: PostToolUse, matcher: "*" }]
     idle:          [{ event: Stop }]
   payload: { chat_field: conversationId, idle_field: fullyIdle }
-  reply: "{}"
-  note: "agy reads hooks at session start. No permission event is hooked, so agy never reports waiting."
+  note: "agy reads hooks at session start. It has no permission or session-end event, so agy never reports waiting or session_end."
