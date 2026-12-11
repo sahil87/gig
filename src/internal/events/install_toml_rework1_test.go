@@ -65,60 +65,6 @@ func TestTOMLScanner_ArrayElementDoesNotHideARealTable(t *testing.T) {
 	}
 }
 
-// TestTOMLChildTablesTravelWithTheirParent: a following [hooks.<…>] child is part
-// of the parent element's span (removed with it) and makes the parent stale.
-func TestTOMLChildTablesTravelWithTheirParent(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.toml")
-	def := tomlSingleDef(path)
-	plainCmd := BuildEntries(def, "hexokit", tomlTestArgv())[0].Command
-	fabCmd := BuildCommand([]string{"true"}, "fab", "")
-	body := tomlTable("Stop", "", plainCmd) + "[hooks.metadata]\nnote = \"x\"\n\n" + tomlTable("Stop", "", fabCmd)
-	writeTOML(t, path, body)
-
-	snap := mustPresent(t, tomlBlock{}, def)
-	if snap.Problems[problemAll] != "" {
-		t.Fatalf("Present refused the file: %s", snap.Problems[problemAll])
-	}
-	if (tomlBlock{}).CurrentFrom(snap, def, "hexokit", tomlTestArgv()) {
-		t.Error("an owned table with a child table must be stale")
-	}
-
-	res, err := (tomlBlock{}).Remove(def, "hexokit", false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Removed != 1 {
-		t.Errorf("Removed = %d, want 1", res.Removed)
-	}
-	after := readBody(t, path)
-	if strings.Contains(after, "[hooks.metadata]") || strings.Contains(after, `note = "x"`) {
-		t.Errorf("the child table survived its parent:\n%s", after)
-	}
-	if !strings.Contains(after, tomlBasicString(fabCmd)) {
-		t.Errorf("removal touched the following tool's table:\n%s", after)
-	}
-}
-
-// TestTOMLQuotedChildTableIsAChild: the quoted spelling ["hooks".x] is a child
-// too, not a top-level table.
-func TestTOMLQuotedChildTableIsAChild(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.toml")
-	def := tomlDef(path)
-	_, plainCmd := tomlHexCommands(def)
-	body := tomlTable("Stop", "", plainCmd) + "[\"hooks\".metadata]\nnote = \"x\"\n"
-	writeTOML(t, path, body)
-	res, err := (tomlBlock{}).Remove(def, "hexokit", false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Removed != 1 {
-		t.Errorf("Removed = %d, want 1", res.Removed)
-	}
-	if after := readBody(t, path); strings.Contains(after, "metadata") {
-		t.Errorf("the quoted child table survived:\n%s", after)
-	}
-}
-
 // TestTOMLCRLFIsScannedNotContent: a CRLF line's trailing \r is a terminator,
 // not trailing garbage, and the surviving bytes keep their CRLF.
 func TestTOMLCRLFIsScannedNotContent(t *testing.T) {

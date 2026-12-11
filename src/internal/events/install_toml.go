@@ -85,6 +85,7 @@ func tomlBlockText(tool string, entries []Entry) string {
 // a hand-edited value reads as stale rather than silently matching.
 type tomlHooksTable struct {
 	start, end     int
+	bodyEnd        int // one past the last key/value line (the header when there is none)
 	event          string
 	matcher        string
 	matcherPresent bool
@@ -199,7 +200,7 @@ func isHooksChild(parts []string) bool {
 // cannot be decoded safely refuses the file, because ownership would be
 // unknowable.
 func parseTOMLHooksTable(lines []string, ctx tomlContext, start, end int) (tomlHooksTable, error) {
-	tb := tomlHooksTable{start: start, end: end}
+	tb := tomlHooksTable{start: start, end: end, bodyEnd: start + 1}
 	for i := start + 1; i < end; i++ {
 		if !ctx.topLevel[i] {
 			continue
@@ -228,6 +229,7 @@ func parseTOMLHooksTable(lines []string, ctx tomlContext, start, end int) (tomlH
 		default:
 			tb.extraKeys = true
 		}
+		tb.bodyEnd = next
 		if next > i+1 {
 			i = next - 1 // the value spanned lines
 		}

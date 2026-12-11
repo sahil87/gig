@@ -49,7 +49,7 @@ func TestOwnershipSurvivesACLIRewrite(t *testing.T) {
 					t.Fatalf("install %s: %v", tool, err)
 				}
 			}
-			before := extractEntries(t, def, path)
+			beforeFull := extractFullEntries(t, def, path)
 
 			rewriteConfig(t, def, path)
 
@@ -83,11 +83,12 @@ func TestOwnershipSurvivesACLIRewrite(t *testing.T) {
 			if !sameEntrySet(after["alpha"], wantAlpha) {
 				t.Errorf("after re-install, alpha = %v, want exactly %v", entryKeys(after["alpha"]), entryKeys(wantAlpha))
 			}
-			if !sameEntrySet(after["beta"], before["beta"]) {
-				t.Errorf("re-install changed beta: %v -> %v", entryKeys(before["beta"]), entryKeys(after["beta"]))
+			afterFull := extractFullEntries(t, def, path)
+			if !sameStringSet(afterFull["beta"], beforeFull["beta"]) {
+				t.Errorf("re-install changed beta's full entries: %v -> %v", beforeFull["beta"], afterFull["beta"])
 			}
-			if !sameEntrySet(after["person"], before["person"]) {
-				t.Errorf("re-install changed the person's entries: %v -> %v", entryKeys(before["person"]), entryKeys(after["person"]))
+			if !sameStringSet(afterFull["person"], beforeFull["person"]) {
+				t.Errorf("re-install changed the person's full entries: %v -> %v", beforeFull["person"], afterFull["person"])
 			}
 
 			res, err := inst.Remove(def, "alpha", false)
@@ -101,11 +102,12 @@ func TestOwnershipSurvivesACLIRewrite(t *testing.T) {
 			if len(final["alpha"]) != 0 {
 				t.Errorf("remove left alpha entries: %v", entryKeys(final["alpha"]))
 			}
-			if !sameEntrySet(final["beta"], before["beta"]) {
-				t.Errorf("remove changed beta: %v -> %v", entryKeys(before["beta"]), entryKeys(final["beta"]))
+			finalFull := extractFullEntries(t, def, path)
+			if !sameStringSet(finalFull["beta"], beforeFull["beta"]) {
+				t.Errorf("remove changed beta's full entries: %v -> %v", beforeFull["beta"], finalFull["beta"])
 			}
-			if !sameEntrySet(final["person"], before["person"]) {
-				t.Errorf("remove changed the person's entries: %v -> %v", entryKeys(before["person"]), entryKeys(final["person"]))
+			if !sameStringSet(finalFull["person"], beforeFull["person"]) {
+				t.Errorf("remove changed the person's full entries: %v -> %v", beforeFull["person"], finalFull["person"])
 			}
 			snap, err = inst.Present(def)
 			if err != nil {
@@ -308,6 +310,125 @@ func contains(list []string, want string) bool {
 		}
 	}
 	return false
+}
+
+// extractFullEntries returns a full-field representation of every hook: the
+// whole handler, group and table, so losing a type, timeout, matcher or extra key
+// is caught (not just the event/matcher/command tuple).
+func extractFullEntries(t *testing.T, def *clis.Definition, path string) map[string][]string {
+	t.Helper()
+	out := map[string][]string{}
+	switch def.Events.Installer.Reader {
+	case clis.InstallerNestedJSON:
+		root, err := parseEmptyObject(readBody(t, path))
+		if err != nil {
+			t.Fatalf("%s is not JSON: %v", path, err)
+		}
+		hooks := root.get("hooks")
+		if hooks == nil || hooks.kind != jObject {
+			return out
+		}
+		for _, ev := range hooks.members {
+			if ev.val.kind != jArray {
+				continue
+			}
+			for _, g := range ev.val.elems {
+				if g.kind != jObject {
+					continue
+				}
+				hs := g.get("hooks")
+				if hs == nil || hs.kind != jArray {
+					continue
+				}
+				for _, h := range hs.elems {
+					tool := toolOrPerson(scalarString(h.get("command")))
+					if tool != "" {
+						out[tool] = append(out[tool], ev.key+"\x00"+canonicalNode(g))
+					}
+				}
+			}
+		}
+	case clis.InstallerNamedJSON:
+		root, err := parseEmptyObject(readBody(t, path))
+		if err != nil {
+			t.Fatalf("%s is not JSON: %v", path, err)
+		}
+		for _, m := range root.members {
+			tool := namedTool(m.key)
+			if tool == "" || m.val.kind != jObject {
+				continue
+			}
+			for _, ev := range m.val.members {
+				if ev.val.kind != jArray {
+					continue
+				}
+				for _, elem := range ev.val.elems {
+					out[tool] = append(out[tool], m.key+"\x00"+ev.key+"\x00"+canonicalNode(elem))
+				}
+			}
+		}
+	case clis.InstallerHookFile:
+		entries, err := os.ReadDir(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			tool := hookFileTool(entry.Name())
+			if tool == "" {
+				continue
+			}
+			root, err := parseEmptyObject(readBody(t, filepath.Join(path, entry.Name())))
+			if err != nil {
+				t.Fatalf("%s is not JSON: %v", entry.Name(), err)
+			}
+			hooks := root.get("hooks")
+			if hooks == nil || hooks.kind != jObject {
+				continue
+			}
+			for _, ev := range hooks.members {
+				if ev.val.kind != jArray {
+					continue
+				}
+				for _, h := range ev.val.elems {
+					out[tool] = append(out[tool], ev.key+"\x00"+canonicalNode(h))
+				}
+			}
+		}
+	case clis.InstallerTOMLBlock:
+		lines := strings.Split(readBody(t, path), "\n")
+		tables, err := scanTOMLTables(lines)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tb := range tables {
+			tool := tb.owner
+			if tool == "" {
+				tool = toolOrPerson(tb.command)
+			}
+			if tool == "" {
+				continue
+			}
+			out[tool] = append(out[tool], strings.Join(lines[tb.start:tb.bodyEnd], "\n"))
+		}
+	}
+	return out
+}
+
+// sameStringSet compares two string lists as multisets.
+func sameStringSet(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	as := append([]string(nil), a...)
+	bs := append([]string(nil), b...)
+	sort.Strings(as)
+	sort.Strings(bs)
+	for i := range as {
+		if as[i] != bs[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // sameEntrySet compares two entry lists as multisets over event, matcher presence
