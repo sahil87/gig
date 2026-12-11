@@ -52,34 +52,6 @@ func TestParseJSON_ErrorsNeverQuoteTheFile(t *testing.T) {
 	}
 }
 
-func TestValidateMarkerSequence(t *testing.T) {
-	good := [][]string{
-		{"x = 1"},
-		{"# >>> gig events: alpha >>>", "[[hooks]]", "# <<< gig events: alpha <<<"},
-		{"# >>> gig events: alpha >>>", "# <<< gig events: alpha <<<", "# >>> gig events: beta >>>", "# <<< gig events: beta <<<"},
-	}
-	for _, lines := range good {
-		if err := validateMarkerSequence(lines); err != nil {
-			t.Errorf("validateMarkerSequence(%q) = %v, want nil", lines, err)
-		}
-	}
-	bad := []struct {
-		name  string
-		lines []string
-	}{
-		{"nested", []string{"# >>> gig events: beta >>>", "# >>> gig events: alpha >>>", "# <<< gig events: alpha <<<", "# <<< gig events: beta <<<"}},
-		{"orphan end", []string{"# <<< gig events: alpha <<<"}},
-		{"mismatched end", []string{"# >>> gig events: alpha >>>", "# <<< gig events: beta <<<"}},
-		{"unterminated", []string{"# >>> gig events: alpha >>>"}},
-		{"duplicate begin", []string{"# >>> gig events: alpha >>>", "# >>> gig events: alpha >>>", "# <<< gig events: alpha <<<", "# <<< gig events: alpha <<<"}},
-	}
-	for _, c := range bad {
-		if err := validateMarkerSequence(c.lines); err == nil {
-			t.Errorf("%s: validateMarkerSequence accepted %q", c.name, c.lines)
-		}
-	}
-}
-
 // TestConfigIdentity_ResolvesThroughSymlinks: a real route and a symlinked
 // route to one file have one identity, including while the leaf does not exist
 // yet, so the conflict check and the lock key agree.
@@ -116,30 +88,9 @@ func TestConfigIdentity_ResolvesThroughSymlinks(t *testing.T) {
 
 // TestValidateMarkerSequence_RejectsTwoBlocksForOneTool: two complete,
 // sequential blocks for one tool leave the tool's extent ambiguous.
-func TestValidateMarkerSequence_RejectsTwoBlocksForOneTool(t *testing.T) {
-	lines := []string{
-		"# >>> gig events: alpha >>>", "# <<< gig events: alpha <<<",
-		"# >>> gig events: alpha >>>", "# <<< gig events: alpha <<<",
-	}
-	if err := validateMarkerSequence(lines); err == nil {
-		t.Fatal("two complete blocks for one tool must be refused")
-	}
-}
 
 // TestValidateMarkerSequence_NeverQuotesTheName: an invalid marker name is
 // reported by line only, so personal text can never reach a diagnostic.
-func TestValidateMarkerSequence_NeverQuotesTheName(t *testing.T) {
-	err := validateMarkerSequence([]string{"# >>> gig events: SECRET TOKEN >>>"})
-	if err == nil {
-		t.Fatal("an invalid marker name must be refused")
-	}
-	if strings.Contains(err.Error(), "SECRET") {
-		t.Errorf("the marker's text leaked into the error: %v", err)
-	}
-	if !strings.Contains(err.Error(), "line 1") {
-		t.Errorf("the error must identify the line: %v", err)
-	}
-}
 
 func TestScalarTyped_KeepsTheJSONType(t *testing.T) {
 	number := rawNode("30")

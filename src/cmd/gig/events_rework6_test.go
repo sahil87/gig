@@ -56,39 +56,31 @@ func TestEventsCopilot_PersonalPlatformCommandMakesTheFileUnowned(t *testing.T) 
 	}
 }
 
-// TestEventsKimi_RefusesMarkersInsideAMultilineString: marker text inside a
-// TOML multiline string is the person's content, not a block boundary. install,
-// rm and status all refuse the file untouched.
-func TestEventsKimi_RefusesMarkersInsideAMultilineString(t *testing.T) {
+// TestEventsKimi_MarkersInsideAMultilineStringAreText: marker-shaped text inside
+// a TOML multiline string is the person's content. Comments no longer decide
+// ownership, so install, rm and status process the file by content and leave the
+// string untouched.
+func TestEventsKimi_MarkersInsideAMultilineStringAreText(t *testing.T) {
 	f, o := eventsRig(t, "kimi")
-	body := "notes = \"\"\"\n# >>> gig events: hexokit >>>\n# <<< gig events: hexokit <<<\n\"\"\"\nkeep = 1\n"
-	path := writeFile(t, kimiConfig(f.home), body)
+	notes := "notes = \"\"\"\n# >>> gig events: hexokit >>>\n# <<< gig events: hexokit <<<\n\"\"\"\n"
+	path := writeFile(t, kimiConfig(f.home), notes+"keep = 1\n")
 
-	if r := runEnv(t, o, installArgs("--cli", "kimi")...); r.exit != 1 {
-		t.Fatalf("install exit = %d, want 1: %s%s", r.exit, r.stdout, r.stderr)
+	if r := runEnv(t, o, installArgs("--cli", "kimi")...); r.exit != 0 {
+		t.Fatalf("install exit = %d, want 0: %s%s", r.exit, r.stdout, r.stderr)
 	}
-	if after := readFile(t, path); after != body {
+	if after := readFile(t, path); !strings.Contains(after, notes) {
 		t.Errorf("install edited a marker inside a multiline string:\n%s", after)
 	}
-	if r := runEnv(t, o, "events", "rm", "--by", "hexokit", "--cli", "kimi"); r.exit != 1 {
-		t.Fatalf("rm exit = %d, want 1", r.exit)
+	if r := runEnv(t, o, "events", "rm", "--by", "hexokit", "--cli", "kimi"); r.exit != 0 {
+		t.Fatalf("rm exit = %d, want 0: %s", r.exit, r.stderr)
 	}
-	if after := readFile(t, path); after != body {
-		t.Errorf("rm deleted part of a multiline string:\n%s", after)
+	if after := readFile(t, path); !strings.Contains(after, notes) || !strings.Contains(after, "keep = 1") {
+		t.Errorf("rm deleted part of the person's content:\n%s", after)
 	}
 
 	s := runEnv(t, o, "events", "status", "--json")
-	if s.exit != 1 {
-		t.Fatalf("status exit = %d, want 1: %s", s.exit, s.stdout)
-	}
-	var found bool
-	for _, row := range eventsRows(t, s) {
-		if row["cli"] == "kimi" && row["present"] == true && strings.Contains(row["detail"].(string), "multiline") {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("status must report the multiline-string ambiguity: %v", eventsRows(t, s))
+	if s.exit != 0 {
+		t.Fatalf("status exit = %d, want 0: %s", s.exit, s.stdout)
 	}
 }
 

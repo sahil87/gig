@@ -96,39 +96,31 @@ func TestEvents_SharedPathThroughASymlinkedDirectory(t *testing.T) {
 
 // TestEventsKimi_TwoBlocksForOneToolAreRefused: two complete marker blocks for
 // one tool make the extent of the tool's entries ambiguous. Install, rm and
-// status all refuse rather than claiming the first pair.
-func TestEventsKimi_TwoBlocksForOneToolAreRefused(t *testing.T) {
+// / TestEventsKimi_TwoBlocksForOneToolCollapse: two blocks for one tool are no
+// longer ambiguous — every table is owned by its content, so install removes both
+// and writes one fresh block.
+func TestEventsKimi_TwoBlocksForOneToolCollapse(t *testing.T) {
 	f, o := eventsRig(t, "kimi")
 	block := "# >>> gig events: hexokit >>>\n[[hooks]]\nevent = \"SessionStart\"\ncommand = \"/bin/sh -c 'true' gig-events:hexokit\"\n# <<< gig events: hexokit <<<\n"
 	path := writeFile(t, kimiConfig(f.home), block+block)
-	if r := runEnv(t, o, installArgs("--cli", "kimi")...); r.exit != 1 {
-		t.Fatalf("install exit = %d, want 1", r.exit)
+	if r := runEnv(t, o, installArgs("--cli", "kimi")...); r.exit != 0 {
+		t.Fatalf("install exit = %d, want 0: %s", r.exit, r.stderr)
 	}
-	if after := readFile(t, path); after != block+block {
-		t.Error("a file with two blocks for one tool must be left untouched")
+	after := readFile(t, path)
+	if got := strings.Count(after, "gig-events:hexokit"); got != 9 {
+		t.Errorf("install left %d hexokit hooks, want 9:\n%s", got, after)
 	}
-	if r := runEnv(t, o, "events", "rm", "--by", "hexokit", "--cli", "kimi"); r.exit != 1 {
-		t.Errorf("rm exit = %d, want 1", r.exit)
+	if got := strings.Count(after, "# >>> gig events: hexokit >>>"); got != 1 {
+		t.Errorf("install left %d begin markers, want 1", got)
 	}
-	s := runEnv(t, o, "events", "status", "--json")
-	if s.exit != 1 {
-		t.Fatalf("status exit = %d, want 1", s.exit)
-	}
-	var reported bool
-	for _, row := range eventsRows(t, s) {
-		if row["present"] == true && strings.Contains(row["detail"].(string), "second") {
-			reported = true
-		}
-	}
-	if !reported {
-		t.Errorf("status must report the ambiguous blocks: %v", eventsRows(t, s))
+	if r := runEnv(t, o, "events", "rm", "--by", "hexokit", "--cli", "kimi"); r.exit != 0 {
+		t.Errorf("rm exit = %d, want 0: %s", r.exit, r.stderr)
 	}
 }
 
-// TestEventsKimi_MarkerNameIsNotPrinted: a marker whose name is not valid is
-// reported by path and line only; the text between the delimiters never reaches
-// a diagnostic.
-func TestEventsKimi_MarkerNameIsNotPrinted(t *testing.T) {
+// TestEventsKimi_MarkerNameIsText: a marker whose name is not valid is an
+// ordinary comment, never a diagnostic.
+func TestEventsKimi_MarkerNameIsText(t *testing.T) {
 	f, o := eventsRig(t, "kimi")
 	writeFile(t, kimiConfig(f.home), "# >>> gig events: SECRET TOKEN >>>\n")
 	for _, args := range [][]string{
@@ -136,14 +128,11 @@ func TestEventsKimi_MarkerNameIsNotPrinted(t *testing.T) {
 		{"events", "rm", "--by", "hexokit", "--cli", "kimi"},
 	} {
 		r := runEnv(t, o, args...)
-		if r.exit != 1 {
-			t.Fatalf("%v exit = %d, want 1", args, r.exit)
+		if r.exit != 0 {
+			t.Fatalf("%v exit = %d, want 0: %s", args, r.exit, r.stderr)
 		}
 		if strings.Contains(r.stderr, "SECRET") {
 			t.Errorf("%v disclosed the marker's text: %q", args, r.stderr)
-		}
-		if !strings.Contains(r.stderr, "line 1") {
-			t.Errorf("%v must identify the malformed marker by line: %q", args, r.stderr)
 		}
 	}
 }

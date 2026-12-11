@@ -59,12 +59,12 @@ func TestDecodeTOMLValueString_LiteralStringsHaveNoEscapes(t *testing.T) {
 // decided safely).
 func TestDecodeTOMLValueString_RefusesInvalidInput(t *testing.T) {
 	for _, in := range []string{
-		`"a\qb"`,       // invalid escape
-		`"\u12g4"`,     // bad hex in a unicode escape
-		`"abc`,         // unterminated
-		`'abc`,         // unterminated literal
-		`"""abc"""`,    // multiline basic: refused rather than guessed
-		`'''abc'''`,    // multiline literal
+		`"a\qb"`,             // invalid escape
+		`"\u12g4"`,           // bad hex in a unicode escape
+		`"abc`,               // unterminated
+		`'abc`,               // unterminated literal
+		`"""abc"""`,          // multiline basic: refused rather than guessed
+		`'''abc'''`,          // multiline literal
 		`"a` + "\x01" + `b"`, // raw control character
 	} {
 		if _, _, err := decodeTOMLValueString(in, 0); err == nil {
@@ -160,7 +160,7 @@ func TestScanTOMLTables_BuildsSpansAndOwners(t *testing.T) {
 		`default_model = "kimi-k2"`,
 		`[[hooks]]`,
 		`event = "Stop"`,
-		`command = "` + cmd + `"`,
+		`command = ` + tomlBasicString(cmd),
 		`timeout = 30`,
 		``,
 		`[models]`,

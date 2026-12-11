@@ -186,73 +186,30 @@ func hasProblemRow(t *testing.T, r result, cli, tool string) bool {
 	return false
 }
 
-// TestEventsKimi_MalformedMarkerPrefixesAreRefused: a marker-shaped line whose
-// tool name is missing or invalid is malformed, so the file is refused
-// untouched rather than treated as ordinary text.
-func TestEventsKimi_MalformedMarkerPrefixesAreRefused(t *testing.T) {
+// TestEventsKimi_MalformedMarkersAreText: a marker-shaped line whose tool name
+// is missing or invalid is an ordinary comment now — ownership comes from the
+// tables' content — so it never refuses the file.
+func TestEventsKimi_MalformedMarkersAreText(t *testing.T) {
 	for _, body := range []string{
 		"# >>> gig events:\n",
 		"# >>> gig events: >>>\n",
 		"# >>> gig events:hexokit >>>\n",
 		"# <<< gig events:\n",
 		"# <<< gig events: <<<\n",
+		"# >>> gig events: betatool >>>\n# >>> gig events: alphatool >>>\n# <<< gig events: alphatool <<<\n# <<< gig events: betatool <<<\n",
+		"# >>> gig events: untermtool >>>\n",
+		"# >>> gig events: duptool >>>\n# <<< gig events: duptool <<<\n# >>> gig events: duptool >>>\n# <<< gig events: duptool <<<\n",
 	} {
 		f, o := eventsRig(t, "kimi")
 		path := writeFile(t, kimiConfig(f.home), body)
-		if r := runEnv(t, o, installArgs("--cli", "kimi")...); r.exit != 1 {
-			t.Errorf("%q: install exit = %d, want 1", body, r.exit)
+		if r := runEnv(t, o, installArgs("--cli", "kimi")...); r.exit != 0 {
+			t.Errorf("%q: install exit = %d, want 0: %s", body, r.exit, r.stderr)
 		}
-		if after := readFile(t, path); after != body {
-			t.Errorf("%q: the file must be left untouched, got %q", body, after)
+		if after := readFile(t, path); after == body {
+			t.Errorf("%q: install must write its block, the file is untouched", body)
 		}
-		if r := runEnv(t, o, "events", "rm", "--by", "hexokit", "--cli", "kimi"); r.exit != 1 {
-			t.Errorf("%q: rm exit = %d, want 1", body, r.exit)
+		if r := runEnv(t, o, "events", "rm", "--by", "hexokit", "--cli", "kimi"); r.exit != 0 {
+			t.Errorf("%q: rm exit = %d, want 0: %s", body, r.exit, r.stderr)
 		}
-	}
-}
-
-// TestEventsKimi_MalformedMarkerMessagesNameOnlyTheLine: a structurally broken
-// block is diagnosed by line, never by the tool name it carries.
-func TestEventsKimi_MalformedMarkerMessagesNameOnlyTheLine(t *testing.T) {
-	cases := []struct {
-		name   string
-		body   string
-		secret string
-	}{
-		{
-			"nested",
-			"# >>> gig events: betatool >>>\n# >>> gig events: alphatool >>>\n# <<< gig events: alphatool <<<\n# <<< gig events: betatool <<<\n",
-			"alphatool",
-		},
-		{"unterminated", "# >>> gig events: untermtool >>>\n", "untermtool"},
-		{
-			"duplicate",
-			"# >>> gig events: duptool >>>\n# <<< gig events: duptool <<<\n# >>> gig events: duptool >>>\n# <<< gig events: duptool <<<\n",
-			"duptool",
-		},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			f, o := eventsRig(t, "kimi")
-			path := writeFile(t, kimiConfig(f.home), c.body)
-			for _, args := range [][]string{
-				installArgs("--cli", "kimi"),
-				{"events", "rm", "--by", "hexokit", "--cli", "kimi"},
-			} {
-				r := runEnv(t, o, args...)
-				if r.exit != 1 {
-					t.Fatalf("%v exit = %d, want 1", args, r.exit)
-				}
-				if strings.Contains(r.stderr, c.secret) {
-					t.Errorf("%v disclosed the marker's tool name: %q", args, r.stderr)
-				}
-				if !strings.Contains(r.stderr, "line ") {
-					t.Errorf("%v must identify the malformed marker by line: %q", args, r.stderr)
-				}
-			}
-			if after := readFile(t, path); after != c.body {
-				t.Error("a malformed block's file must be left untouched")
-			}
-		})
 	}
 }

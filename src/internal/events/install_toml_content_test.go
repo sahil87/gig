@@ -25,7 +25,7 @@ func tomlDef(path string) *clis.Definition {
 	}
 }
 
-func tomlTestArgv() []string { return []string{"true"} }
+func tomlTestArgv() []string { return []string{"true", "{moment}"} }
 
 func writeTOML(t *testing.T, path, body string) {
 	t.Helper()
@@ -104,10 +104,10 @@ func TestTOMLRemove_StrippedCommentsFindsTablesByContent(t *testing.T) {
 		t.Errorf("Action = %q, want removed", res.Action)
 	}
 	after := readTOML(t, path)
-	if strings.Contains(after, matcherCmd) || strings.Contains(after, plainCmd) {
+	if strings.Contains(after, tomlBasicString(matcherCmd)) || strings.Contains(after, tomlBasicString(plainCmd)) {
 		t.Errorf("an owned table survived:\n%s", after)
 	}
-	for _, want := range []string{fabCmd, "echo mine", "[models]\nx = 1"} {
+	for _, want := range []string{tomlBasicString(fabCmd), "echo mine", "[models]\nx = 1"} {
 		if !strings.Contains(after, want) {
 			t.Errorf("removal lost %q:\n%s", want, after)
 		}
@@ -133,10 +133,10 @@ func TestTOMLInstall_RewrittenFileYieldsOneCopy(t *testing.T) {
 		t.Errorf("Action = %q, want written", res.Action)
 	}
 	after := readTOML(t, path)
-	if got := countOccurrences(after, matcherCmd); got != 1 {
+	if got := countOccurrences(after, tomlBasicString(matcherCmd)); got != 1 {
 		t.Errorf("matcher command appears %d times, want 1:\n%s", got, after)
 	}
-	if got := countOccurrences(after, plainCmd); got != 1 {
+	if got := countOccurrences(after, tomlBasicString(plainCmd)); got != 1 {
 		t.Errorf("plain command appears %d times, want 1:\n%s", got, after)
 	}
 	if got := countOccurrences(after, tomlBegin("hexokit")); got != 1 {
@@ -156,7 +156,7 @@ func TestTOMLRemove_MarkedAndUnmarkedDuplicates(t *testing.T) {
 	cmd := entries[len(entries)-1].Command // the plain Stop entry
 	unmarked := tomlTable("Stop", "", cmd)
 	marked := tomlBlockText("hexokit", entries)
-	body := unmarked + "\n" + marked + "keep = 1\n"
+	body := "[settings]\nkeep = 1\n" + unmarked + "\n" + marked
 	writeTOML(t, path, body)
 
 	res, err := (tomlBlock{}).Remove(def, "hexokit", false)
@@ -167,7 +167,7 @@ func TestTOMLRemove_MarkedAndUnmarkedDuplicates(t *testing.T) {
 		t.Errorf("Removed = %d, want %d", res.Removed, len(entries)+1)
 	}
 	after := readTOML(t, path)
-	if strings.Contains(after, cmd) || strings.Contains(after, tomlBegin("hexokit")) {
+	if strings.Contains(after, tomlBasicString(cmd)) || strings.Contains(after, tomlBegin("hexokit")) {
 		t.Errorf("a duplicate or its marker survived:\n%s", after)
 	}
 	if !strings.Contains(after, "keep = 1") {
@@ -189,7 +189,7 @@ func TestTOMLInstall_CollapsesDuplicatesToOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := readTOML(t, path)
-	if got := countOccurrences(after, cmd); got != 1 {
+	if got := countOccurrences(after, tomlBasicString(cmd)); got != 1 {
 		t.Errorf("the Stop command appears %d times, want 1:\n%s", got, after)
 	}
 }
@@ -213,7 +213,7 @@ func TestTOMLRemove_LeavesOtherToolsAndPersonAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := readTOML(t, path)
-	for _, want := range []string{fabCmd, fabMarked, person} {
+	for _, want := range []string{tomlBasicString(fabCmd), fabMarked, person} {
 		if !strings.Contains(after, want) {
 			t.Errorf("removal touched another owner's content %q:\n%s", want, after)
 		}
@@ -246,7 +246,7 @@ func TestTOMLRemove_ExtraKeyGoesWithItsTable(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	def := tomlDef(path)
 	_, plainCmd := tomlHexCommands(def)
-	body := tomlTable("Stop", "", plainCmd, "timeout = 30") + "keep = 1\n"
+	body := "[settings]\nkeep = 1\n\n" + tomlTable("Stop", "", plainCmd, "timeout = 30")
 	writeTOML(t, path, body)
 
 	res, err := (tomlBlock{}).Remove(def, "hexokit", false)

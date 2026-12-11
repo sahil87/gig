@@ -2,27 +2,21 @@ package events
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/sahil87/gig/internal/clis"
-	"github.com/sahil87/gig/internal/roles"
 )
 
-// tomlBlock installs a marker-owned [[hooks]] block inside a person-owned TOML
-// file. Each tool gets its own begin/end marker pair, so several tools coexist
-// byte-exactly and no TOML parser is involved.
+// tomlBlock installs [[hooks]] tables inside a person-owned TOML file. Ownership
+// is decided from each table's own decoded `command` mark — never from a
+// comment — so a CLI that rewrites its config and drops every comment still
+// leaves gig's hooks findable. Comment markers are still written as labels for
+// humans, but they never decide anything.
 type tomlBlock struct{}
 
 func tomlBegin(tool string) string { return "# >>> gig events: " + tool + " >>>" }
 func tomlEnd(tool string) string   { return "# <<< gig events: " + tool + " <<<" }
-
-// The marker line prefixes, for any tool. The tool name and its delimiters are
-// validated separately, so a line that only starts like a marker — a missing or
-// invalid tool name included — is malformed rather than ordinary text.
-const (
-	tomlBeginPrefix = "# >>> gig events:"
-	tomlEndPrefix   = "# <<< gig events:"
-)
 
 // tomlBasicString renders s as a TOML basic string. Every control character is
 // escaped (TOML forbids a raw one), so a substituted or definition-supplied
@@ -75,69 +69,98 @@ func tomlBlockText(tool string, entries []Entry) string {
 	return b.String()
 }
 
-// validateMarkerSequence requires every gig events marker line in the file to
-// form a well-formed, non-overlapping, non-nested sequence of begin/end pairs
-// over all tools, with at most one block per tool. Marks are recognised only as
-// whole comment lines outside a TOML multiline string ("""…""" or ”'…”'): a
-// marker-shaped line inside one is the person's text, which makes the extent of
-// some region unknowable, so the whole file is refused. Anything else — a begin
-// inside another block, an end without a begin, an end closing the wrong block,
-// a begin without an end, a second block for one tool, or a marker whose tool
-// name is missing or not a valid name — refuses the file too. Errors identify a
-// malformed marker by line only: neither the tool name nor any other marker
-// text is ever quoted.
-func validateMarkerSequence(lines []string) error {
-	outside, err := tomlOutsideMultiline(lines)
-	if err != nil {
-		return err
-	}
-	type openBlock struct {
-		tool string
-		line int
-	}
-	var open *openBlock
-	began := map[string]int{}
-	for i, line := range lines {
-		if !outside[i] {
-			continue // inside a TOML multiline string: not a comment, never a marker
-		}
-		t := strings.TrimSpace(line)
-		switch {
-		case strings.HasPrefix(t, tomlBeginPrefix):
-			tool, ok := markerTool(t, tomlBeginPrefix, " >>>")
-			if !ok {
-				return fmt.Errorf("line %d: a gig events begin marker is malformed", i+1)
-			}
-			if open != nil {
-				return fmt.Errorf("line %d: a gig events begin marker appears inside the block begun on line %d — the blocks are malformed", i+1, open.line)
-			}
-			if first, dup := began[tool]; dup {
-				return fmt.Errorf("line %d: a second gig events block (the first began on line %d) — ambiguous", i+1, first)
-			}
-			open = &openBlock{tool: tool, line: i + 1}
-		case strings.HasPrefix(t, tomlEndPrefix):
-			tool, ok := markerTool(t, tomlEndPrefix, " <<<")
-			if !ok {
-				return fmt.Errorf("line %d: a gig events end marker is malformed", i+1)
-			}
-			if open == nil {
-				return fmt.Errorf("line %d: a gig events end marker has no begin — the blocks are malformed", i+1)
-			}
-			inner := *open
-			open = nil
-			if tool != inner.tool {
-				return fmt.Errorf("line %d: a gig events end marker closes a different block — the blocks are malformed", i+1)
-			}
-			began[tool] = inner.line
-		}
-	}
-	if open != nil {
-		return fmt.Errorf("line %d: a gig events block has no end marker — the blocks are malformed", open.line)
-	}
-	return nil
+// tomlTable is one [[hooks]] table: its line span [start, end) and the keys that
+// decide ownership and currency. A key that is not a string is recorded as
+// present (matcherPresent) or as an extra key, so a hand-edited value reads as
+// stale rather than silently matching.
+type tomlHooksTable struct {
+	start, end     int
+	event          string
+	matcher        string
+	matcherPresent bool
+	command        string
+	extraKeys      bool
+	owner          string
 }
 
-// TOML string states while scanning for marker safety.
+// tomlHooksHeader names the array-of-tables a hooks table starts with.
+const tomlHooksHeader = "hooks"
+
+// scanTOMLTables finds every [[hooks]] table in the file and its span. A span
+// runs from the header to the next table header of any kind (or EOF); a table
+// that sits outside any marker block, or before another tool's, is found the
+// same way. Lines inside a multiline string are never read as headers or keys.
+func scanTOMLTables(lines []string, outside []bool) ([]tomlHooksTable, error) {
+	type header struct {
+		line    int
+		name    string
+		isArray bool
+	}
+	var headers []header
+	for i, line := range lines {
+		if !outside[i] {
+			continue
+		}
+		if name, isArray, ok := parseTOMLTableHeader(line); ok {
+			headers = append(headers, header{i, name, isArray})
+		}
+	}
+	var tables []tomlHooksTable
+	for hi, h := range headers {
+		if !h.isArray || h.name != tomlHooksHeader {
+			continue
+		}
+		end := len(lines)
+		if hi+1 < len(headers) {
+			end = headers[hi+1].line
+		}
+		tb, err := parseTOMLHooksTable(lines, outside, h.line, end)
+		if err != nil {
+			return nil, err
+		}
+		tables = append(tables, tb)
+	}
+	return tables, nil
+}
+
+// parseTOMLHooksTable reads the keys of one hooks table. A key line that cannot
+// be decoded safely refuses the file, because ownership would be unknowable.
+func parseTOMLHooksTable(lines []string, outside []bool, start, end int) (tomlHooksTable, error) {
+	tb := tomlHooksTable{start: start, end: end}
+	for i := start + 1; i < end; i++ {
+		if !outside[i] {
+			continue // inside a multiline string value
+		}
+		key, val, isString, ok, err := parseTOMLKeyValue(lines[i])
+		if err != nil {
+			return tb, fmt.Errorf("line %d: %w", i+1, err)
+		}
+		if !ok {
+			continue
+		}
+		switch key {
+		case "event":
+			if isString {
+				tb.event = val
+			}
+		case "matcher":
+			tb.matcherPresent = true
+			if isString {
+				tb.matcher = val
+			}
+		case "command":
+			if isString {
+				tb.command = val
+			}
+		default:
+			tb.extraKeys = true
+		}
+	}
+	tb.owner = MarkedTool(tb.command)
+	return tb, nil
+}
+
+// TOML string states while scanning for line classification.
 const (
 	tomlNoString = iota
 	tomlMultilineBasic
@@ -145,25 +168,15 @@ const (
 )
 
 // tomlOutsideMultiline reports, per line, whether it lies outside any TOML
-// multiline string, so only real comment positions are read as markers. A
-// marker-shaped line inside a multiline string is refused: it is the person's
-// text, so gig cannot tell where a block ends. A string the scan cannot close —
-// an unterminated single-line string, or a multiline string with no end — also
-// refuses the file rather than guessing.
+// multiline string, so a line inside one is never read as a header, a key or a
+// marker. A string the scan cannot close — an unterminated single-line string, a
+// multiline string with no end, or a six-quote close — refuses the file rather
+// than guessing.
 func tomlOutsideMultiline(lines []string) ([]bool, error) {
 	outside := make([]bool, len(lines))
 	state := tomlNoString
 	for i, line := range lines {
 		outside[i] = state == tomlNoString
-		trimmed := strings.TrimSpace(line)
-		markerShaped := strings.HasPrefix(trimmed, tomlBeginPrefix) || strings.HasPrefix(trimmed, tomlEndPrefix)
-		if state == tomlNoString {
-			if markerShaped {
-				continue // a whole comment line: no string content to track
-			}
-		} else if markerShaped {
-			return nil, fmt.Errorf("line %d: a gig events marker appears inside a TOML multiline string — refusing the file", i+1)
-		}
 		next, err := scanTOMLStrings(line, state)
 		if err != nil {
 			return nil, fmt.Errorf("line %d: %w", i+1, err)
@@ -177,10 +190,9 @@ func tomlOutsideMultiline(lines []string) ([]bool, error) {
 	return outside, nil
 }
 
-// scanTOMLStrings advances the TOML string state across one line, so a line
-// that only looks like a comment can be told apart from one inside a multiline
-// string. Comments end a line; single-line strings must close on their line;
-// multiline strings carry over.
+// scanTOMLStrings advances the TOML string state across one line. Comments end a
+// line; single-line strings must close on their line; multiline strings carry
+// over.
 func scanTOMLStrings(line string, state int) (int, error) {
 	for i := 0; i < len(line); {
 		switch state {
@@ -285,24 +297,134 @@ func findTOMLMultilineClose(line string, start int, quote byte, escapes bool) (e
 	return 0, false, nil
 }
 
-// markerTool splits one marker line into its tool name, accepting it only when
-// the line is exactly the marker shape (`<prefix> <name><suffix>`) and the name
-// is a valid tool name. Any other text after the prefix, including nothing at
-// all, is malformed and is never echoed.
-func markerTool(line, prefix, suffix string) (string, bool) {
-	rest, ok := strings.CutPrefix(line, prefix)
-	if !ok {
-		return "", false
+// tomlRemoval is one tool's owned tables and marker labels taken out of a file:
+// the surviving lines, how many owned tables went, and where the fresh block
+// belongs (an index into lines, or -1 to append at EOF).
+type tomlRemoval struct {
+	lines    []string
+	removed  int
+	insertAt int
+}
+
+// removeOwnedTOML deletes every hooks table owned by tool and this tool's marker
+// lines that no longer enclose content (and its orphan marker lines). The rest of
+// the file is kept in order; the final newline is never lost.
+func removeOwnedTOML(content, tool string) (tomlRemoval, error) {
+	lines := strings.Split(content, "\n")
+	outside, err := tomlOutsideMultiline(lines)
+	if err != nil {
+		return tomlRemoval{}, err
 	}
-	rest, ok = strings.CutPrefix(rest, " ")
-	if !ok {
-		return "", false
+	tables, err := scanTOMLTables(lines, outside)
+	if err != nil {
+		return tomlRemoval{}, err
 	}
-	tool, ok := strings.CutSuffix(rest, suffix)
-	if !ok || !roles.ValidName(tool) {
-		return "", false
+	owned := make([]bool, len(lines))
+	removed := 0
+	for _, tb := range tables {
+		if tb.owner != tool {
+			continue
+		}
+		removed++
+		for i := tb.start; i < tb.end; i++ {
+			owned[i] = true
+		}
 	}
-	return tool, true
+	// The final empty element is the trailing newline, not table content: a span
+	// that reaches EOF must not take it away.
+	if len(lines) > 0 && lines[len(lines)-1] == "" {
+		owned[len(lines)-1] = false
+	}
+	surviving := make([]int, 0, len(lines))
+	for i := range lines {
+		if !owned[i] {
+			surviving = append(surviving, i)
+		}
+	}
+	keep, insertAt := cleanupTOMLMarkers(lines, outside, surviving, tool)
+	out := make([]string, len(keep))
+	for i, idx := range keep {
+		out[i] = lines[idx]
+	}
+	return tomlRemoval{lines: out, removed: removed, insertAt: insertAt}, nil
+}
+
+// cleanupTOMLMarkers walks the surviving lines and drops this tool's marker lines
+// that label an empty block or have no partner, returning the lines to keep and
+// the insertion index for a fresh block (the first dropped begin marker's
+// position, or -1). Another tool's markers are never touched.
+func cleanupTOMLMarkers(lines []string, outside []bool, surviving []int, tool string) (keep []int, insertAt int) {
+	insertAt = -1
+	isMarker := func(idx int, marker string) bool {
+		return outside[idx] && strings.TrimSpace(lines[idx]) == marker
+	}
+	for p := 0; p < len(surviving); {
+		idx := surviving[p]
+		switch {
+		case isMarker(idx, tomlBegin(tool)):
+			q := -1
+			for r := p + 1; r < len(surviving); r++ {
+				if isMarker(surviving[r], tomlEnd(tool)) {
+					q = r
+					break
+				}
+			}
+			if q < 0 { // an orphan begin
+				if insertAt < 0 {
+					insertAt = len(keep)
+				}
+				p++
+				continue
+			}
+			empty := true
+			for r := p + 1; r < q; r++ {
+				if !blankOrComment(lines[surviving[r]]) {
+					empty = false
+					break
+				}
+			}
+			if empty {
+				if insertAt < 0 {
+					insertAt = len(keep)
+				}
+				p = q + 1 // drop the empty block's markers
+				continue
+			}
+			keep = append(keep, surviving[p:q+1]...)
+			p = q + 1
+		case isMarker(idx, tomlEnd(tool)): // an orphan end
+			p++
+		default:
+			keep = append(keep, idx)
+			p++
+		}
+	}
+	return keep, insertAt
+}
+
+// blankOrComment reports a line that carries no TOML content.
+func blankOrComment(line string) bool {
+	t := strings.TrimSpace(line)
+	return t == "" || strings.HasPrefix(t, "#")
+}
+
+// insertTOMLBlock writes block into lines at at (or before the final newline
+// when at is -1).
+func insertTOMLBlock(lines []string, at int, block string) string {
+	blockLines := strings.Split(strings.TrimSuffix(block, "\n"), "\n")
+	if at >= 0 {
+		out := append(make([]string, 0, len(lines)+len(blockLines)), lines[:at]...)
+		out = append(out, blockLines...)
+		out = append(out, lines[at:]...)
+		return strings.Join(out, "\n")
+	}
+	if len(lines) > 0 && lines[len(lines)-1] == "" {
+		out := append(make([]string, 0, len(lines)+len(blockLines)), lines[:len(lines)-1]...)
+		out = append(out, blockLines...)
+		out = append(out, "")
+		return strings.Join(out, "\n")
+	}
+	return strings.Join(append(lines, blockLines...), "\n")
 }
 
 func (tomlBlock) Install(def *clis.Definition, tool string, argv []string, dryRun bool) (InstallResult, error) {
@@ -313,16 +435,11 @@ func (tomlBlock) Install(def *clis.Definition, tool string, argv []string, dryRu
 	desired := BuildEntries(def, tool, argv)
 	block := tomlBlockText(tool, desired)
 	changed, err := withConfig(path, dryRun, 0o600, func(cur []byte, exists bool) ([]byte, error) {
-		if exists {
-			if err := validateMarkerSequence(strings.Split(string(cur), "\n")); err != nil {
-				return nil, fmt.Errorf("%s: %w", path, err)
-			}
-		}
-		next, err := upsertMarkerBlock(string(cur), tool, block)
+		removal, err := removeOwnedTOML(string(cur), tool)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
-		return []byte(next), nil
+		return []byte(insertTOMLBlock(removal.lines, removal.insertAt, block)), nil
 	})
 	if err != nil {
 		return InstallResult{Path: path}, err
@@ -340,27 +457,12 @@ func (tomlBlock) Remove(def *clis.Definition, tool string, dryRun bool) (RemoveR
 		if !exists {
 			return cur, nil
 		}
-		lines := strings.Split(string(cur), "\n")
-		if err := validateMarkerSequence(lines); err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
-		}
-		start, stop, found, err := markerBlockBounds(lines, tool)
+		removal, err := removeOwnedTOML(string(cur), tool)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
-		if !found {
-			return cur, nil
-		}
-		for _, line := range lines[start+1 : stop] {
-			if strings.TrimSpace(line) == "[[hooks]]" {
-				removed++
-			}
-		}
-		next, err := removeMarkerBlock(string(cur), tool)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
-		}
-		return []byte(next), nil
+		removed = removal.removed
+		return []byte(strings.Join(removal.lines, "\n")), nil
 	})
 	if err != nil {
 		return RemoveResult{Path: path}, err
@@ -380,25 +482,32 @@ func (tomlBlock) Present(def *clis.Definition) (Snapshot, error) {
 		return problemSnapshot(def, err), nil
 	}
 	content, exists, err := readConfig(target)
-	snap := Snapshot{Path: path, Found: found, Problems: map[string]string{}}
+	snap := Snapshot{Path: path, Found: found, Entries: map[string][]Entry{}, Problems: map[string]string{}}
 	if err != nil {
 		// Found reports existence independent of reading.
 		snap.Problems[problemAll] = err.Error()
 		return snap, nil
 	}
+	tools := map[string]bool{}
 	if exists {
 		snap.Body = content
-		if err := validateMarkerSequence(strings.Split(content, "\n")); err != nil {
+		lines := strings.Split(content, "\n")
+		outside, err := tomlOutsideMultiline(lines)
+		if err != nil {
 			snap.Problems[problemAll] = err.Error()
 			return snap, nil
 		}
-	}
-	tools := map[string]bool{}
-	if exists {
-		for _, line := range strings.Split(content, "\n") {
-			if tool, ok := markerTool(strings.TrimSpace(line), tomlBeginPrefix, " >>>"); ok {
-				tools[tool] = true
+		tables, err := scanTOMLTables(lines, outside)
+		if err != nil {
+			snap.Problems[problemAll] = err.Error()
+			return snap, nil
+		}
+		for _, tb := range tables {
+			if tb.owner == "" {
+				continue
 			}
+			tools[tb.owner] = true
+			snap.Entries[tb.owner] = append(snap.Entries[tb.owner], tomlEntry(tb))
 		}
 	}
 	snap.Tools = sortedKeys(tools)
@@ -409,68 +518,49 @@ func (tomlBlock) CurrentFrom(snap Snapshot, def *clis.Definition, tool string, a
 	if !snap.Found {
 		return false
 	}
-	expected, err := upsertMarkerBlock(snap.Body, tool, tomlBlockText(tool, BuildEntries(def, tool, argv)))
-	if err != nil {
+	return sameTOMLHooks(snap.Entries[tool], BuildEntries(def, tool, argv))
+}
+
+// tomlEntry is one owned table as status compares it.
+func tomlEntry(tb tomlHooksTable) Entry {
+	return Entry{
+		Event:          tb.event,
+		Matcher:        tb.matcher,
+		MatcherPresent: tb.matcherPresent,
+		Command:        tb.command,
+		ExtraKeys:      tb.extraKeys,
+	}
+}
+
+// sameTOMLHooks compares the owned tables with what install would write as a
+// multiset over (event, matcher presence and value, command). A table carrying a
+// key gig does not write is never current.
+func sameTOMLHooks(got, want []Entry) bool {
+	if len(got) != len(want) {
 		return false
 	}
-	return expected == snap.Body
-}
-
-// --- marker-block machinery (ported from hexokit agent_setup.go) ---------------
-
-// markerBlockBounds locates tool's marker-owned region (begin through the first
-// end below it, inclusive), whitespace-trimmed. Call validateMarkerSequence
-// first: it guarantees the file's blocks are well-formed, so this scan cannot
-// claim another tool's region.
-func markerBlockBounds(lines []string, tool string) (start, stop int, found bool, err error) {
-	begin, end := tomlBegin(tool), tomlEnd(tool)
-	for i, line := range lines {
-		if strings.TrimSpace(line) != begin {
-			continue
+	key := func(e Entry) string {
+		return e.Event + "\x00" + boolMark(e.MatcherPresent) + e.Matcher + "\x00" + e.Command
+	}
+	as := make([]string, len(got))
+	bs := make([]string, len(want))
+	for i, e := range got {
+		if e.ExtraKeys {
+			return false
 		}
-		for j := i + 1; j < len(lines); j++ {
-			if strings.TrimSpace(lines[j]) == end {
-				return i, j, true, nil
-			}
+		as[i] = key(e)
+	}
+	for i, e := range want {
+		bs[i] = key(e)
+	}
+	sort.Strings(as)
+	sort.Strings(bs)
+	for i := range as {
+		if as[i] != bs[i] {
+			return false
 		}
-		return 0, 0, false, fmt.Errorf("a marker block has no end marker — the block is malformed")
 	}
-	return 0, 0, false, nil
-}
-
-func removeMarkerBlock(content, tool string) (string, error) {
-	lines := strings.Split(content, "\n")
-	start, stop, found, err := markerBlockBounds(lines, tool)
-	if err != nil {
-		return "", err
-	}
-	if !found {
-		return content, nil
-	}
-	out := append(append(make([]string, 0, len(lines)), lines[:start]...), lines[stop+1:]...)
-	return strings.Join(out, "\n"), nil
-}
-
-func upsertMarkerBlock(content, tool, block string) (string, error) {
-	blockLines := strings.Split(strings.TrimSuffix(block, "\n"), "\n")
-	lines := strings.Split(content, "\n")
-	start, stop, found, err := markerBlockBounds(lines, tool)
-	if err != nil {
-		return "", err
-	}
-	if found {
-		out := append(make([]string, 0, len(lines)+len(blockLines)), lines[:start]...)
-		out = append(out, blockLines...)
-		out = append(out, lines[stop+1:]...)
-		return strings.Join(out, "\n"), nil
-	}
-	if lines[len(lines)-1] == "" {
-		out := append(make([]string, 0, len(lines)+len(blockLines)), lines[:len(lines)-1]...)
-		out = append(out, blockLines...)
-		out = append(out, "")
-		return strings.Join(out, "\n"), nil
-	}
-	return strings.Join(append(lines, blockLines...), "\n"), nil
+	return true
 }
 
 func init() { registerInstaller(clis.InstallerTOMLBlock, func() installer { return tomlBlock{} }) }

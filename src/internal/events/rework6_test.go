@@ -74,11 +74,10 @@ func TestHookFileShapeProblem_RefusesHooksThatIsNotAnObject(t *testing.T) {
 	}
 }
 
-// TestValidateMarkerSequence_RefusesMarkersInsideMultilineStrings: gig markers
-// are comments only. A marker-shaped line inside a TOML multiline string is the
-// person's text, so the file's block extent is unknowable and the whole file is
-// refused.
-func TestValidateMarkerSequence_RefusesMarkersInsideMultilineStrings(t *testing.T) {
+// TestTOMLOutsideMultiline_ClassifiesMarkerShapedLines: a marker-shaped line
+// inside a multiline string is the person's text. Comments no longer decide
+// ownership, so it is classified as inside the string and never refuses the file.
+func TestTOMLOutsideMultiline_ClassifiesMarkerShapedLines(t *testing.T) {
 	for _, delim := range []string{`"""`, `'''`} {
 		lines := []string{
 			"notes = " + delim,
@@ -87,20 +86,16 @@ func TestValidateMarkerSequence_RefusesMarkersInsideMultilineStrings(t *testing.
 			delim,
 			"keep = 1",
 		}
-		if err := validateMarkerSequence(lines); err == nil {
-			t.Errorf("%s: a marker inside a multiline string must be refused", delim)
+		outside, err := tomlOutsideMultiline(lines)
+		if err != nil {
+			t.Fatalf("%s: a marker-shaped line inside a multiline string must not refuse the file: %v", delim, err)
 		}
-	}
-	// Markers outside a multiline string still validate.
-	ok := []string{
-		`notes = """`,
-		"some text",
-		`"""`,
-		"# >>> gig events: hexokit >>>",
-		"# <<< gig events: hexokit <<<",
-	}
-	if err := validateMarkerSequence(ok); err != nil {
-		t.Errorf("markers outside a multiline string must validate: %v", err)
+		want := []bool{true, false, false, false, true}
+		for i := range want {
+			if outside[i] != want[i] {
+				t.Errorf("%s: outside[%d] = %v, want %v", delim, i, outside[i], want[i])
+			}
+		}
 	}
 }
 

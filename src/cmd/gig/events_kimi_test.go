@@ -167,15 +167,16 @@ func TestEventsKimi_TwoToolsAndMalformedBlock(t *testing.T) {
 		t.Error("rm of fab must remove only fab's block")
 	}
 
-	// A begin without an end is malformed: refuse, leave the file untouched.
+	// A begin without an end is only a label now: install processes the file by
+	// content and writes one fresh block.
 	broken := "# >>> gig events: hexokit >>>\n[[hooks]]\n"
 	writeFile(t, kimiConfig(f.home), broken)
 	r := runEnv(t, o, installArgs("--cli", "kimi")...)
-	if r.exit != 1 {
-		t.Fatalf("malformed block exit = %d, want 1", r.exit)
+	if r.exit != 0 {
+		t.Fatalf("an unpaired marker must not refuse the file, exit = %d: %s", r.exit, r.stderr)
 	}
 	after, _ := os.ReadFile(kimiConfig(f.home))
-	if string(after) != broken {
-		t.Error("a malformed block's file must be left untouched")
+	if got := strings.Count(string(after), "# >>> gig events: hexokit >>>"); got != 1 {
+		t.Errorf("install wrote %d begin markers, want 1:\n%s", got, after)
 	}
 }
