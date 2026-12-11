@@ -198,8 +198,13 @@ func TestParseTOMLKeyValue_DottedKeysAndCRLF(t *testing.T) {
 	if key != "metadata.timeout" {
 		t.Errorf("dotted key = %q, want metadata.timeout", key)
 	}
-	if _, val, _, ok, _, err := parseTOMLAssignmentAt([]string{"command = \"x\"\r"}, 0); err != nil || !ok || val != "x" {
+	// The line model consumes a CRLF terminator once; the parser never sees it.
+	if _, val, _, ok, _, err := parseTOMLAssignmentAt([]string{tomlLineText("command = \"x\"\r\n")}, 0); err != nil || !ok || val != "x" {
 		t.Errorf("a CRLF terminator must not be trailing garbage: val=%q ok=%v err=%v", val, ok, err)
+	}
+	// A CR left after that (CR CR LF) is a stray character, as TOML says.
+	if _, _, _, _, _, err := parseTOMLAssignmentAt([]string{tomlLineText("command = \"x\"\r\r\n")}, 0); err == nil {
+		t.Error("a CR before the CRLF terminator must be refused")
 	}
 }
 

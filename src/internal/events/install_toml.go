@@ -238,7 +238,7 @@ func parseTOMLHooksTable(lines []string, ctx tomlContext, start, end int) (tomlH
 // key); a multiline command refuses the file. Every error names the offending
 // line.
 func parseTOMLAssignmentAt(lines []string, i int) (key, value string, isString, ok bool, next int, err error) {
-	line := strings.TrimSuffix(lines[i], "\r")
+	line := lines[i] // the line model has already consumed the terminator
 	s := strings.TrimLeft(line, " \t")
 	if s == "" || s[0] == '#' {
 		return "", "", false, false, i + 1, nil
@@ -655,12 +655,6 @@ func isBlankTOML(line string) bool { return strings.TrimSpace(line) == "" }
 
 // isCommentTOML reports a comment line.
 func isCommentTOML(line string) bool { return strings.HasPrefix(strings.TrimSpace(line), "#") }
-
-// isOwnMarker reports this tool's begin or end marker line.
-func isOwnMarker(line, tool string) bool {
-	t := strings.TrimSpace(line)
-	return t == tomlBegin(tool) || t == tomlEnd(tool)
-}
 
 // tomlMarkerTool parses a gig marker line into its tool name, or ok=false when
 // the line is not a valid marker.

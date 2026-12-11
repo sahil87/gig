@@ -123,7 +123,7 @@ func decodeTOMLHexEscape(s string, start, width int) (rune, int, error) {
 
 // scanTOMLMultiline scans the multiline string whose opening delimiter is at
 // lines[lineIdx][start:], validating it per TOML 1.0: a newline right after the
-// opener is trimmed, CRLF is normalized to LF, only whitespace or a comment may
+// opener is trimmed, only whitespace or a comment may
 // follow the closing delimiter, and no raw control character other than tab is
 // allowed inside. It is linear in the value's own length. capture reports whether
 // to build the value (an unrelated key is scanned and skipped).
@@ -131,7 +131,9 @@ func scanTOMLMultiline(lines []string, lineIdx, start int, capture bool) (string
 	if lineIdx >= len(lines) {
 		return "", lastLine(lines, lineIdx), fmt.Errorf("a multiline TOML string is truncated")
 	}
-	first := strings.TrimSuffix(lines[lineIdx], "\r")
+	// lines come from the line model (tomlLineText), which has already consumed
+	// each terminator — a CR still present is a raw control character.
+	first := lines[lineIdx]
 	if start+3 > len(first) {
 		return "", lastLine(lines, lineIdx), fmt.Errorf("a multiline TOML string is truncated")
 	}
@@ -149,7 +151,7 @@ func scanTOMLMultiline(lines []string, lineIdx, start int, capture bool) (string
 	}
 	trimNext := false
 	for ; lineIdx < len(lines); lineIdx++ {
-		line := strings.TrimSuffix(lines[lineIdx], "\r")
+		line := lines[lineIdx]
 		if trimNext {
 			trimmed := strings.TrimLeft(line, " \t")
 			if trimmed == "" {
@@ -317,7 +319,7 @@ func isTOMLBareKeyByte(c byte) bool {
 // — and returns its dotted key path as segments. It is strict so a multi-line
 // array's continuation line is never mistaken for a table boundary.
 func parseTOMLTableHeaderParts(line string) (parts []string, isArray, ok bool) {
-	s := strings.TrimSpace(strings.TrimSuffix(line, "\r"))
+	s := strings.TrimSpace(line)
 	if !strings.HasPrefix(s, "[") {
 		return nil, false, false
 	}

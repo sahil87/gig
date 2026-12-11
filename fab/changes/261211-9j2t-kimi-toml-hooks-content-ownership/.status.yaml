@@ -6,8 +6,8 @@ change_type: fix
 issues: []
 progress:
     intake: done
-    apply: active
-    review: pending
+    apply: done
+    review: failed
     hydrate: pending
     ship: pending
     review-pr: pending
@@ -15,7 +15,7 @@ plan:
     generated: true
     task_count: 16
     acceptance_count: 24
-    acceptance_completed: 20
+    acceptance_completed: 19
 confidence:
     certain: 6
     confident: 6
@@ -30,25 +30,25 @@ confidence:
         disambiguation: 76.7
 stage_metrics:
     intake: {started_at: "2026-12-11T12:34:02Z", driver: fab-new, iterations: 1, completed_at: "2026-12-11T12:37:06Z", first_started_at: "2026-12-11T12:34:02Z", active_s: 71}
-    apply: {started_at: "2026-12-11T13:20:40Z", driver: fab-fff, iterations: 4, first_started_at: "2026-12-11T12:37:06Z", active_s: 1849}
-    review: {iterations: 3, first_started_at: "2026-12-11T12:50:43Z", active_s: 765}
+    apply: {started_at: "2026-12-11T13:20:40Z", driver: fab-fff, iterations: 4, completed_at: "2026-12-11T13:26:17Z", first_started_at: "2026-12-11T12:37:06Z", active_s: 2186}
+    review: {started_at: "2026-12-11T13:26:17Z", driver: fab-fff, iterations: 4, first_started_at: "2026-12-11T12:50:43Z", active_s: 926}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 3290
-    deleted: 423
-    net: 2867
+    added: 3528
+    deleted: 424
+    net: 3104
     excluding:
-        added: 2790
-        deleted: 421
-        net: 2369
+        added: 3019
+        deleted: 422
+        net: 2597
     tests:
-        added: 1841
+        added: 2018
         deleted: 215
-        net: 1626
-    computed_at: "2026-12-11T13:17:25Z"
+        net: 1803
+    computed_at: "2026-12-11T13:26:17Z"
     computed_at_stage: apply
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-11T13:20:40Z
+last_updated: 2026-12-11T13:29:05Z

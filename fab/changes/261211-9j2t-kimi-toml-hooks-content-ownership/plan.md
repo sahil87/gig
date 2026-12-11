@@ -35,6 +35,8 @@ The installer SHALL decode the `command` (and `event`, `matcher`) values per TOM
 
 **Rework cycle 2 (revised, supersedes the cycle-1 line-survival rule).** The cut for an owned table is: its header line through its last key/value line (the "body"). Inside the body, comment lines and blank lines are deleted with the table, EXCEPT gig marker lines of other tools, which are always kept (in their original order). Comment and blank lines after the last key/value line (before the next header or EOF) are NOT part of the cut and survive. Blank-line collapse applies only at a join between two surviving lines where the cut removed lines: if both sides of the join are blank runs, the merged run is trimmed to the longer of the two original runs (each run counted in the original file, within that single gap). The file's trailing newline state (none, one LF, CRLF, several) SHALL be preserved exactly; an install→rm round trip on a hook-free file (including one ending in two LFs, CRLF, or whitespace only) restores it byte-for-byte. Marker cleanup repeats until no more of this tool's empty/orphan marker lines remain (nested same-tool pairs are fully removed in one rm).
 
+**Deferred known limitations (user decision, after rework cycle 3).** The byte-exact whitespace rules above are relaxed for three cases, recorded as known limitations and deferred: (1) the file's end-of-file terminator suffix is not always preserved exactly (two final CRLFs may become one after install; a file with no final newline gains an LF after install→rm; removing a CRLF table at EOF after an LF line ends the file in LF); (2) blank or whitespace-only lines between an owned table's last key and its own end marker are removed with the block; (3) blank runs on both sides of several consecutive cuts may merge into one run longer than any original run. None of these changes a hook, a key or a value, and none produces invalid TOML; Kimi itself writes LF-terminated files. The rest of R3 stands.
+
 - **GIVEN** a stripped-comments kimi config holding two hexokit tables near the top, a fab table and a person-owned `[[hooks]]` table
 - **WHEN** `gig events rm --by hexokit --cli kimi` runs
 - **THEN** both hexokit tables are gone, the action is `removed`, `Removed == 2`
@@ -141,6 +143,9 @@ The rule "gig decides ownership from content only; comments are never authoritat
 
 - [x] T016 Share the `[[hooks]]` header and `event`/`matcher`/`command` key names as constants between the writer (`tomlBlockText`) and the scanner in `src/internal/events/install_toml.go`; reuse `readBody` from `named_matcher_test.go` in `install_toml_content_test.go`; drop the `strings.Count` wrapper and the redundant fixture write; fix stale comments in `src/internal/events/fileio_test.go:89` and `src/cmd/gig/events_cycle3_test.go:97` <!-- R6 -->
 
+- [x] T017 Consume each line terminator exactly once: the line model (`tomlLineText`) is the only place a CR is stripped; remove the second CR strip in `src/internal/events/toml_decode.go` (`scanTOMLMultiline`, `parseTOMLTableHeaderParts`) and `src/internal/events/install_toml.go` (`parseTOMLAssignmentAt`), so a CR CR LF value is refused like Python tomllib does; regression test first <!-- R7 -->
+- [x] T018 Delete the dead `isOwnMarker` helper in `src/internal/events/install_toml.go` <!-- R6 -->
+
 ### Phase 4: Polish
 
 - [x] T013 Amend `fab/project/constitution.md` Principle XI with the content-only ownership sentence; bump 1.7.0 → 1.7.1, Last Amended 2026-12-11, add amendment HTML comment <!-- R9 -->
@@ -158,21 +163,21 @@ The rule "gig decides ownership from content only; comments are never authoritat
 ### Functional Completeness
 
 - [x] A-001 R1: Ownership of each `[[hooks]]` table is computed from `MarkedTool(decoded command)` anywhere in the file; no code path consults marker comments to decide ownership
-- [x] A-002 R2: Basic and literal string values (with all listed escapes) decode correctly; invalid escapes/unterminated strings in a hooks table refuse the file
-- [ ] A-003 R3: Remove deletes all owned table spans (with extra keys) and the tool's empty/orphan marker lines; `Removed` counts owned tables <!-- review: A last multiline array is only partially removed. A foreign-marker-shaped line inside a deleted multiline string becomes a real comment. -->
-- [ ] A-004 R4: Install removes all owned tables then writes exactly one fresh block; second run is `unchanged` with identical bytes <!-- review: With a blank line between an orphan begin marker and a surviving header, a second identical install removes the blank and reports written. -->
+- [ ] A-002 R2: Basic and literal string values (with all listed escapes) decode correctly; invalid escapes/unterminated strings in a hooks table refuse the file <!-- review: An extra raw CR immediately before a CRLF in a multiline event is discarded by a second trim, allowing an invalid value to be edited. -->
+- [ ] A-003 R3: Remove deletes all owned table spans (with extra keys) and the tool's empty/orphan marker lines; `Removed` counts owned tables <!-- review: Complete arrays and marker-shaped string data are now removed correctly. Blank lines after the last owned key are still deleted when enclosed by the marker pair. -->
+- [x] A-004 R4: Install removes all owned tables then writes exactly one fresh block; second run is `unchanged` with identical bytes
 - [x] A-005 R5: Present lists tools from body marks; CurrentFrom is a multiset compare over (event, matcher, command) with extra-key and duplicate → stale
-- [ ] A-006 R8: The generic rewrite-resilience test exists, covers nested-json, named-json, hook-file and toml-block, and passes <!-- review: The six shipped subtests pass and compare full JSON entries. For TOML the comparison stops after the opening line of a foreign table's final multiline array. -->
+- [x] A-006 R8: The generic rewrite-resilience test exists, covers nested-json, named-json, hook-file and toml-block, and passes
 - [x] A-007 R9: Constitution XI states content-only ownership with a patch bump and amendment comment
 
 ### Behavioral Correctness
 
 - [x] A-008 R6: Malformed/duplicate/orphan markers and marker-shaped lines inside multiline strings no longer refuse install, rm or status
-- [x] A-009 R3: An install→rm round trip on a hook-free file still restores the file byte-for-byte
+- [ ] A-009 R3: An install→rm round trip on a hook-free file still restores the file byte-for-byte <!-- review: Install followed by removal added an LF to the three-byte hook-free file x=1. Install also shortened a doubled CRLF suffix. --> (for files ending in exactly one LF or CRLF; other suffixes are deferred known limitation (1) of R3)
 
 ### Removal Verification
 
-- [x] A-010 R6: `validateMarkerSequence` no longer gates any operation and no dead marker-block helpers remain
+- [ ] A-010 R6: `validateMarkerSequence` no longer gates any operation and no dead marker-block helpers remain <!-- review: The content counter removed the last call to isOwnMarker, but the helper remains in install_toml.go. -->
 
 ### Scenario Coverage
 
@@ -185,7 +190,7 @@ The rule "gig decides ownership from content only; comments are never authoritat
 ### Edge Cases & Error Handling
 
 - [x] A-016 R7: Unterminated strings, unclosed multiline strings and 6+-quote closes still refuse with exit 1, file untouched, message never prints file content
-- [ ] A-017 R3: Cutting a table never leaves extra blank lines beyond what surrounded the removed span <!-- review: Equal runs pass. When one blank precedes an empty marker pair and three follow it, removal keeps one instead of the required three. -->
+- [ ] A-017 R3: Cutting a table never leaves extra blank lines beyond what surrounded the removed span, except deferred known limitation (3) of R3 <!-- review: Single unequal joins pass. Runs of 3, 1 and 3 separated by two owned hooks merged into 5 blank lines. -->
 
 ### Code Quality
 
@@ -212,8 +217,7 @@ The rule "gig decides ownership from content only; comments are never authoritat
 
 ## Deferred Findings
 
-- should-fix — `src/internal/events/toml_decode.go:196` — Return the offending line for invalid multiline values. Tail garbage on line 4 was reported at the opening delimiter on line 2.
-- should-fix — `src/internal/events/install_toml.go:553` — Track content on the marker stack so deeply nested empty pairs can be removed without rescanning the inner markers at each level.
+- should-fix — `src/internal/events/install_toml.go:579` — Empty marker pairs use a content counter, but each closing marker still marks the full nested interval for deletion. Record each removed line once.
 
 ## Assumptions
 
