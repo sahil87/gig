@@ -142,14 +142,30 @@ type Wall struct {
 	Text string `yaml:"text" json:"text"`
 }
 
+// ScreenLayout describes one composer input geometry a CLI draws.
+type ScreenLayout struct {
+	Frame              string `yaml:"frame" json:"frame"`
+	Glyph              string `yaml:"glyph,omitempty" json:"glyph,omitempty"`
+	Indent             int    `yaml:"indent,omitempty" json:"indent,omitempty"`
+	WrapMargin         int    `yaml:"wrap_margin,omitempty" json:"wrap_margin,omitempty"`
+	TopMarker          string `yaml:"top_marker,omitempty" json:"top_marker,omitempty"`
+	BottomMarker       string `yaml:"bottom_marker,omitempty" json:"bottom_marker,omitempty"`
+	StatusTop          bool   `yaml:"status_top,omitempty" json:"status_top,omitempty"`
+	ScrollBorders      bool   `yaml:"scroll_borders,omitempty" json:"scroll_borders,omitempty"`
+	DimBorderKeepsText bool   `yaml:"dim_border_keeps_text,omitempty" json:"dim_border_keeps_text,omitempty"`
+	PlaceholderRGB     []int  `yaml:"placeholder_rgb,omitempty" json:"placeholder_rgb,omitempty"`
+}
+
 // Screen describes what a CLI's screen looks like. PasteChips and ImageChips
 // are RE2 patterns matched against a capture with all whitespace removed.
 type Screen struct {
-	Composer   []string `yaml:"composer,omitempty" json:"composer,omitempty"`
-	Walls      []Wall   `yaml:"walls,omitempty" json:"walls,omitempty"`
-	PasteChips []string `yaml:"paste_chips,omitempty" json:"paste_chips,omitempty"`
-	ImageChips []string `yaml:"image_chips,omitempty" json:"image_chips,omitempty"`
-	Popups     []string `yaml:"popups,omitempty" json:"popups,omitempty"`
+	Composer   []string       `yaml:"composer,omitempty" json:"composer,omitempty"`
+	Layouts    []ScreenLayout `yaml:"layouts,omitempty" json:"layouts,omitempty"`
+	Dialogs    []string       `yaml:"dialogs,omitempty" json:"dialogs,omitempty"`
+	Walls      []Wall         `yaml:"walls,omitempty" json:"walls,omitempty"`
+	PasteChips []string       `yaml:"paste_chips,omitempty" json:"paste_chips,omitempty"`
+	ImageChips []string       `yaml:"image_chips,omitempty" json:"image_chips,omitempty"`
+	Popups     []string       `yaml:"popups,omitempty" json:"popups,omitempty"`
 }
 
 // Definition is one agent CLI definition after `extends` has been flattened.

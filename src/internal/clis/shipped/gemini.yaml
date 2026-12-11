@@ -15,6 +15,10 @@ skills:
 # Screen: composer and paste chip from hexokit (gemini 0.65.0), unverified.
 screen:
   composer: [">"]
+  layouts:
+    - { frame: divider, glyph: ">", indent: 2, wrap_margin: 2 }
+    - { frame: side-border, glyph: ">" }
+  dialogs: ["Welcome back! You are currently not signed in.", "Trust this project?"]
   paste_chips: ['\[PastedText:\d+(?:chars?|lines?)(?:#\d+)?\]']  # [Pasted Text: 1433 chars]
 # Chats: unverified (gemini not installed); the locate reader follows hexokit's
 # 0.54.4 layout. hexokit knew no gemini resume/fork/start prompt.

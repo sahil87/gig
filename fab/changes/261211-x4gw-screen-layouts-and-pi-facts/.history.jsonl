@@ -1,0 +1,8 @@
+{"action":"enter","driver":"fab-draft","event":"stage-transition","stage":"intake","ts":"2026-12-11T16:29:12Z"}
+{"args":"Add pi screen facts (paste_chips) and extend screen schema with declarative composer layouts and dialog titles so hexokit promptscan needs no hardcoded per-CLI layout branches","cmd":"fab-draft","event":"command","ts":"2026-12-11T16:29:12Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-11T16:30:14Z"}
+{"action":"exit","duration_s":62,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-11T16:30:14Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-11T17:15:40Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-11T17:15:40Z"}
+{"action":"exit","driver":"fab-fff","duration_s":424,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-11T17:22:44Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-11T17:22:44Z"}

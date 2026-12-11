@@ -18,6 +18,10 @@ skills:
 # copilot under the bare ">" of Gemini CLI; the installed CLI shows "❯".
 screen:
   composer: ["❯"]
+  layouts:
+    - { frame: divider, glyph: "❯", indent: 2, wrap_margin: 6, top_marker: "Run on: ", bottom_marker: " · @ files/ses" }
+    - { frame: glyph, glyph: "❯" }
+  dialogs: ["Copilot needs information.", "Confirm folder trust"]
 chat:
   id: '(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
   resume: ["--resume={id}"]

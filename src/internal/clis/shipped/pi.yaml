@@ -23,6 +23,14 @@ process: { binary: pi }
 skills:
   dirs: ["${PI_CODING_AGENT_DIR:-~/.pi/agent}/skills", "~/.agents/skills"]
   project: [.pi/skills, .agents/skills]
+# Screen: observed in tmux on pi 1.9.0 (@earendil-works/pi-tui Editor): a
+# glyph-less divider-framed input (paddingX = 0, layoutWidth = width - 1) with
+# embedded working status in the top border and scroll borders. Pastes > 10
+# lines or > 1000 chars collapse to [paste #1 +13 lines] or [paste #1 1433 chars].
+screen:
+  layouts:
+    - { frame: divider, wrap_margin: 1, status_top: true, scroll_borders: true }
+  paste_chips: ['\[paste#\d+(?:\+\d+lines?|chars?)\]']
 discover: { reader: pi }
 chat:
   id: '(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'

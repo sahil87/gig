@@ -21,6 +21,10 @@ skills:
 # patterns over a whitespace-stripped capture, which render as shown.
 screen:
   composer: ["❯"]
+  layouts:
+    - { frame: divider, glyph: "❯", indent: 2, wrap_margin: 2 }
+    - { frame: glyph, glyph: "❯" }
+  dialogs: ["Trust this project?"]
   walls: [{ kind: login, text: "Not logged in · Run /login" }]
   paste_chips: ['\[Pastedtext#\d+(?:\+\d+lines?|\d+chars?)?\]']  # [Pasted text #1 +12 lines]
   image_chips: ['\[Image#\d+\]']                                  # [Image #1]

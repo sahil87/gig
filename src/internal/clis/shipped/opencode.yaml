@@ -20,6 +20,8 @@ skills:
 # bordered input with no prompt glyph), so composer is left unset. The paste
 # chip is hexokit's pattern, rendering [Pasted ~1 lines].
 screen:
+  layouts:
+    - { frame: opencode, indent: 2, wrap_margin: 5, placeholder_rgb: [128, 128, 128] }
   paste_chips: ['\[Pasted~\d+lines?\]']
 chat:
   id: '^ses_[0-9a-f]{12}[A-Za-z0-9]{14}$'
