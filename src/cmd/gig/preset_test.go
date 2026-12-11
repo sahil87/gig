@@ -178,7 +178,7 @@ func TestPresetLs_JSONMarksDefaultAndSources(t *testing.T) {
 	for _, e := range list {
 		names = append(names, e.Name)
 	}
-	if want := []string{"claude", "claude-codex-kimi", "codex", "mine", "opencode-muse", "pi-gemini"}; !reflect.DeepEqual(names, want) {
+	if want := []string{"antigravity", "claude", "claude-codex-kimi", "codex", "mine", "opencode-muse", "pi-gemini"}; !reflect.DeepEqual(names, want) {
 		t.Fatalf("names = %v, want %v (sorted)", names, want)
 	}
 	for _, e := range list {
@@ -245,8 +245,8 @@ func TestPresetLs_InvalidFileWarnsAndIsOmitted(t *testing.T) {
 	home := t.TempDir()
 	bad := writePreset(t, home, "bad", "colour: red\n")
 	list, env := lsJSON(t, opts{home: home})
-	if findPreset(list, "bad") != nil || len(list) != 5 {
-		t.Errorf("list = %+v, want only the five shipped presets", list)
+	if findPreset(list, "bad") != nil || len(list) != 6 {
+		t.Errorf("list = %+v, want only the six shipped presets", list)
 	}
 	if !anyWarning(env.Warnings, bad) {
 		t.Errorf("warnings = %v, want one naming %s", env.Warnings, bad)
@@ -262,6 +262,7 @@ func TestPresetLs_HumanColumns(t *testing.T) {
 	writeConfig(t, m.home, "preset: codex\n")
 	r := runEnv(t, m.opts(), "preset", "ls")
 	const want = `NAME                SOURCE    DEFAULT   DESCRIPTION
+antigravity         shipped             Antigravity (agy) with Gemini models
 claude              shipped             Claude Code for session and worker; the built-in default
 claude-codex-kimi   shipped             Session and orchestrator on Claude Code; worker and review on Codex; fast on Kimi
 codex               shipped   *         OpenAI Codex for session and worker
@@ -289,6 +290,9 @@ func TestPresetShow_JSON(t *testing.T) {
 	}
 	if !reflect.DeepEqual(e, want) {
 		t.Errorf("show claude-codex-kimi = %+v", e)
+	}
+	if e := showJSON(t, opts{}, "antigravity"); e.Description != "Antigravity (agy) with Gemini models" {
+		t.Errorf("show antigravity description = %q", e.Description)
 	}
 	if e := showJSON(t, opts{}, "pi-gemini"); e.Description != "pi coding agent with Gemini models" {
 		t.Errorf("show pi-gemini description = %q", e.Description)
@@ -1247,9 +1251,10 @@ func TestPresetCp_DescriptionRefusals(t *testing.T) {
 		exit                           int
 	}{
 		{"claude", "mine", "", `the value of "description" must not be empty (use unset to remove it)`, 2},
-		{"missing", "mine", "--json", `unknown preset "missing" (known: claude, claude-codex-kimi, codex, opencode-muse, pi-gemini, taken)`, 1},
+		{"missing", "mine", "--json", `unknown preset "missing" (known: antigravity, claude, claude-codex-kimi, codex, opencode-muse, pi-gemini, taken)`, 1},
 		{"claude", "taken", "New", `user preset "taken" already exists`, 1},
 		{"claude", "codex", "New", `"codex" is a shipped preset name and cannot be used`, 1},
+		{"claude", "antigravity", "New", `"antigravity" is a shipped preset name and cannot be used`, 1},
 		{"claude", "claude-codex-kimi", "New", `"claude-codex-kimi" is a shipped preset name and cannot be used`, 1},
 		{"claude", "opencode-muse", "New", `"opencode-muse" is a shipped preset name and cannot be used`, 1},
 		{"claude", "pi-gemini", "New", `"pi-gemini" is a shipped preset name and cannot be used`, 1},

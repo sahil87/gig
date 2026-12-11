@@ -70,7 +70,7 @@ Built so far:
   `fast`); `gig alias` lists and edits the aliases. Other unknown roles warn
   and resolve as a `worker`.
 - **Presets, the only saved choice:** a preset assigns a CLI, model and effort
-  to roles and may `extends` another. Five ship (`claude`, `codex`,
+  to roles and may `extends` another. Six ship (`antigravity`, `claude`, `codex`,
   `claude-codex-kimi`, `opencode-muse`, `pi-gemini`); yours live in
   `~/.config/gig/presets/`. A scope stores just a preset name:
   `~/.config/gig/config.yaml` for the machine, and a repo's `gig.yaml` (which

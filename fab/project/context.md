@@ -9,7 +9,7 @@ The first cut is built and released (`v0.2.0`, in the Homebrew tap and the `shll
 - **Lookup**: `gig who [role]` resolves a role to a CLI, model, effort and the start and run commands, with where each value came from.
 - **Launching**: `gig start [role]` replaces gig with the agent's interactive command; `gig run [role]` runs it headless on a prompt from stdin.
 - **Agent CLI definitions**: `gig clis`, `gig clis show`. Seven ship in the binary (`agy`, `claude`, `codex`, `copilot`, `gemini`, `kimi`, `opencode`); user files add or replace them.
-- **Presets**: every `gig preset` subcommand (`ls`, `show`, `use`, `cp`, `mv`, `rm`, `set`, `unset`, `put`). Five ship (`claude`, `codex`, `claude-codex-kimi`, `opencode-muse`, `pi-gemini`).
+- **Presets**: every `gig preset` subcommand (`ls`, `show`, `use`, `cp`, `mv`, `rm`, `set`, `unset`, `put`). Six ship (`antigravity`, `claude`, `codex`, `claude-codex-kimi`, `opencode-muse`, `pi-gemini`).
 - **Roles**: five shipped (`session`, `orchestrator`, `worker`, `review`, `fast`), plus `gig role ls|add|rm` for the roles tools register.
 - **Context hooks**: `gig hook ls|add|rm`. A hook names the preset for where you are.
 - **Model discovery**: `gig models [cli]`, cached for 24 hours.

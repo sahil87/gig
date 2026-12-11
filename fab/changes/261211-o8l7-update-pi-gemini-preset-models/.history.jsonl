@@ -1,0 +1,19 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-11T19:07:09Z"}
+{"args":"Update pi-gemini preset models: session and review on google-vertex/gemini-4-argon, orchestrator and worker on google-vertex/gemini-4-hydrogen, fast on google-vertex/gemini-3.8-flash","cmd":"fab-new","event":"command","ts":"2026-12-11T19:07:09Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-11T19:07:39Z"}
+{"action":"exit","duration_s":30,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-11T19:07:39Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-11T19:07:39Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-11T19:07:39Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-11T19:08:12Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-11T19:24:41Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-11T19:27:09Z"}
+{"action":"exit","driver":"fab-fff","duration_s":1170,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-11T19:27:09Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-11T19:27:09Z"}
+{"action":"start","cli":"claude","effort":"high","event":"dispatch","kind":"continuation","model":"opus","run":"34d8f301","rung":"pane","stage":"review","ts":"2026-12-11T19:27:36Z"}
+{"action":"end","cli":"claude","duration_s":126,"effort":"high","event":"dispatch","kind":"continuation","model":"opus","run":"34d8f301","rung":"pane","stage":"review","state":"done","ts":"2026-12-11T19:29:42Z"}
+{"action":"exit","driver":"fab-fff","duration_s":172,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-11T19:30:01Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-11T19:30:01Z"}
+{"event":"review","result":"passed","ts":"2026-12-11T19:30:01Z"}
+{"action":"exit","driver":"fab-fff","duration_s":51,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-11T19:30:52Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-11T19:30:52Z"}
+{"action":"exit","driver":"git-pr","duration_s":67,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-11T19:31:59Z"}

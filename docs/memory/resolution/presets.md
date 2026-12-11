@@ -28,36 +28,38 @@ roles:
 `put` and `put --check` SHALL read exactly one UTF-8 JSON object from stdin. Only space, tab, line feed and carriage return may surround the object. The input accepts the preset's `description`, `extends` and `roles` keys, with role entries containing optional `cli`, `model` and `effort`. Empty input, an unknown key, a decoding error, invalid UTF-8, a non-object or data after the object is an exit 2 usage error. A form feed or nonbreaking space outside the object counts as data. These refusals leave an existing preset intact.
 
 ### Requirement: Shipped presets
-Five presets SHALL be embedded in the binary (`src/internal/presets/shipped/*.yaml`) and are read-only:
+Six presets SHALL be embedded in the binary (`src/internal/presets/shipped/*.yaml`) and are read-only:
 
 | Preset | Contents |
 |---|---|
+| `antigravity` | `roles: { session: { cli: agy, model: gemini-4-argon, effort: high }, orchestrator: { cli: agy, model: gemini-4-hydrogen, effort: medium }, worker: { cli: agy, model: gemini-4-hydrogen, effort: high }, review: { cli: agy, model: gemini-4-argon, effort: high }, fast: { cli: agy, model: gemini-3.8-flash, effort: low } }` |
 | `claude` | `roles: { session: { cli: claude }, worker: { cli: claude } }`; the default when nothing names a preset |
 | `codex` | `roles: { session: { cli: codex }, worker: { cli: codex } }` |
 | `claude-codex-kimi` | `extends: claude`, `roles: { worker: { cli: codex }, fast: { cli: kimi } }` |
-| `pi-gemini` | `roles: { session: { cli: pi, model: google-vertex/gemini-4-argon, effort: high }, orchestrator: { cli: pi, model: google-vertex/gemini-4-argon, effort: medium }, worker: { cli: pi, model: google-vertex/gemini-4-argon, effort: high }, review: { cli: pi, model: google-vertex/gemini-4-argon, effort: xhigh }, fast: { cli: pi, model: google-vertex/gemini-4-hydrogen, effort: low } }` |
+| `pi-gemini` | `roles: { session: { cli: pi, model: google-vertex/gemini-4-argon, effort: high }, orchestrator: { cli: pi, model: google-vertex/gemini-4-hydrogen, effort: medium }, worker: { cli: pi, model: google-vertex/gemini-4-hydrogen, effort: high }, review: { cli: pi, model: google-vertex/gemini-4-argon, effort: high }, fast: { cli: pi, model: google-vertex/gemini-3.8-flash, effort: low } }` |
 | `opencode-muse` | `roles: { session: { cli: opencode, model: openrouter/meta/muse-spark-1.3 }, orchestrator: { cli: opencode, model: openrouter/meta/muse-spark-1.3 }, worker: { cli: opencode, model: openrouter/meta/muse-spark-1.3 }, review: { cli: opencode, model: openrouter/meta/muse-spark-1.3 }, fast: { cli: opencode, model: openrouter/meta/muse-glimmer-30b } }` |
 
-The descriptions are `Claude Code for session and worker; the built-in default`, `OpenAI Codex for session and worker`, `Session and orchestrator on Claude Code; worker and review on Codex; fast on Kimi`, `pi coding agent with Gemini models` and `OpenCode with Meta Muse models`.
+The descriptions are `Antigravity (agy) with Gemini models`, `Claude Code for session and worker; the built-in default`, `OpenAI Codex for session and worker`, `Session and orchestrator on Claude Code; worker and review on Codex; fast on Kimi`, `pi coding agent with Gemini models` and `OpenCode with Meta Muse models`.
 
 These are the five shipped roles' values with no flags.
 
 | Preset | session | orchestrator | worker | review | fast |
 |---|---|---|---|---|---|
+| `antigravity` | agy gemini-4-argon/high | agy gemini-4-hydrogen/medium | agy gemini-4-hydrogen/high | agy gemini-4-argon/high | agy gemini-3.8-flash/low |
 | `claude` | claude opus/high | claude sonnet/medium | claude sonnet/high | claude opus/high | claude sonnet/medium |
 | `codex` | codex gpt-6-astra/high | codex gpt-6-astra/medium | codex gpt-6-astra/high | codex gpt-5.6-sol/xhigh | codex gpt-5.6-luna/low |
 | `claude-codex-kimi` | claude opus/high | claude sonnet/medium | codex gpt-6-astra/high | codex gpt-5.6-sol/xhigh | kimi, no model or effort |
-| `pi-gemini` | pi google-vertex/gemini-4-argon/high | pi google-vertex/gemini-4-argon/medium | pi google-vertex/gemini-4-argon/high | pi google-vertex/gemini-4-argon/xhigh | pi google-vertex/gemini-4-hydrogen/low |
+| `pi-gemini` | pi google-vertex/gemini-4-argon/high | pi google-vertex/gemini-4-hydrogen/medium | pi google-vertex/gemini-4-hydrogen/high | pi google-vertex/gemini-4-argon/high | pi google-vertex/gemini-3.8-flash/low |
 | `opencode-muse` | opencode openrouter/meta/muse-spark-1.3, no effort | opencode openrouter/meta/muse-spark-1.3, no effort | opencode openrouter/meta/muse-spark-1.3, no effort | opencode openrouter/meta/muse-spark-1.3, no effort | opencode openrouter/meta/muse-glimmer-30b, no effort |
 
-`claude`, `codex` and `claude-codex-kimi` assign CLIs to roles and let the CLI definition supply model and effort defaults. `pi-gemini` and `opencode-muse` set explicit role models (and efforts on `pi-gemini`) because `pi` and `opencode` ship no role defaults in their definitions.
+`claude`, `codex` and `claude-codex-kimi` assign CLIs to roles and let the CLI definition supply model and effort defaults. `antigravity`, `pi-gemini` and `opencode-muse` set explicit role models (and efforts on `antigravity` and `pi-gemini`).
 
 `presets.Default` names `claude`, the built-in fallback. Every `gig preset ls --json` row SHALL carry a `builtin` boolean that is true only for the preset named by `presets.Default`. The `default` boolean independently marks the preset selected in `config.yaml`. Both can be true on the same row. See [preset results](/cli/json-envelope.md#requirement-gig-preset-results).
 
 ### Requirement: Locations and name precedence
 Presets come from three places: user presets at `~/.config/gig/presets/<name>.yaml` (one per file, the file stem is the name), repo presets from the `presets:` map of the nearest `gig.yaml`, and the shipped set. A name defined in more than one place resolves user, then repo, then shipped; the shadowed definition is not listed anywhere.
 
-Shipped names SHALL be reserved in every source. A user file or repo entry named `claude`, `codex`, `claude-codex-kimi`, `opencode-muse` or `pi-gemini` is ignored with the warning `preset "<name>" in <path> ignored: shipped presets cannot be redefined`, so a shipped name always means the shipped preset.
+Shipped names SHALL be reserved in every source. A user file or repo entry named `antigravity`, `claude`, `codex`, `claude-codex-kimi`, `opencode-muse` or `pi-gemini` is ignored with the warning `preset "<name>" in <path> ignored: shipped presets cannot be redefined`, so a shipped name always means the shipped preset.
 
 #### Scenario: Shipped name in a repo
 - **GIVEN** a repo `gig.yaml` with `presets: { claude: { roles: { worker: { cli: codex } } } }`
@@ -143,7 +145,7 @@ This error applies to `--preset` on `who`, `who --all`, `start` and `run`, to `g
 #### Scenario: Near miss of a usable preset
 - **GIVEN** only the shipped presets
 - **WHEN** `gig who --all --preset claude-codex-kim` runs
-- **THEN** exit 1 and stderr reports `gig: unknown preset "claude-codex-kim"; did you mean "claude-codex-kimi"? (known: claude, claude-codex-kimi, codex, opencode-muse, pi-gemini)`
+- **THEN** exit 1 and stderr reports `gig: unknown preset "claude-codex-kim"; did you mean "claude-codex-kimi"? (known: antigravity, claude, claude-codex-kimi, codex, opencode-muse, pi-gemini)`
 
 ### Requirement: Atomic writes and stable format
 Every file gig writes is replaced atomically: a temp file in the same directory, then `rename` over the target, creating `presets/` and the root as needed (`config.AtomicWrite`). Preset files are YAML in a stable key order: `description`, `extends`, `roles` (shipped roles in shipped order, then the rest alphabetically), and `cli`, `model`, `effort` within a role. Hand-written comments in a user preset are not preserved by a write. Writes go only under `~/.config/gig/`; the name rule keeps `<name>` from traversing out of `presets/`.
@@ -175,7 +177,7 @@ The `mv --json` document and warnings reflect the full post-move namespace. The 
 ## Design Decisions
 
 ### Shipped preset names are reserved in every source
-**Decision**: A user file or repo `gig.yaml` entry named after a shipped preset is ignored with a warning; `claude`, `codex`, `claude-codex-kimi`, `opencode-muse` and `pi-gemini` always mean the shipped presets.
+**Decision**: A user file or repo `gig.yaml` entry named after a shipped preset is ignored with a warning; `antigravity`, `claude`, `codex`, `claude-codex-kimi`, `opencode-muse` and `pi-gemini` always mean the shipped presets.
 **Why**: One meaning per shipped name across every directory and UI.
 **Rejected**: Letting a repo shadow a shipped name — `claude` would mean different things in different repos.
 *Introduced by*: 261201-s9gn-presets-extends-preset-commands

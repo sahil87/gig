@@ -352,7 +352,7 @@ func TestMenuLaunchUsesStart(t *testing.T) {
 		startArgs                      []string
 	}{
 		{"here", "codex", "codex", "", "typed    gig session", 6, []string{"session"}},
-		{"preset tab", "codex", "claude", "\x1b[C", "typed    gig session -p claude", 5, []string{"session", "-p", "claude"}},
+		{"preset tab", "codex", "agy", "\x1b[C", "typed    gig session -p antigravity", 5, []string{"session", "-p", "antigravity"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFake(t)

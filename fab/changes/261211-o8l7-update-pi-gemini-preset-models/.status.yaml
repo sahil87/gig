@@ -1,0 +1,58 @@
+id: o8l7
+name: 261211-o8l7-update-pi-gemini-preset-models
+created: 2026-12-11T19:07:09Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 2
+    acceptance_count: 8
+    acceptance_completed: 8
+confidence:
+    certain: 2
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 95.0
+        reversibility: 95.0
+        competence: 95.0
+        disambiguation: 95.0
+stage_metrics:
+    intake: {started_at: "2026-12-11T19:07:09Z", driver: fab-new, iterations: 1, completed_at: "2026-12-11T19:07:39Z", first_started_at: "2026-12-11T19:07:09Z", active_s: 30}
+    apply: {started_at: "2026-12-11T19:07:39Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T19:27:09Z", first_started_at: "2026-12-11T19:07:39Z", active_s: 1170}
+    review: {started_at: "2026-12-11T19:27:09Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T19:30:01Z", first_started_at: "2026-12-11T19:27:09Z", active_s: 172}
+    hydrate: {started_at: "2026-12-11T19:30:01Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T19:30:52Z", first_started_at: "2026-12-11T19:30:01Z", active_s: 51}
+    ship: {started_at: "2026-12-11T19:30:52Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T19:31:59Z", first_started_at: "2026-12-11T19:30:52Z", active_s: 67}
+prs:
+    - https://github.com/sahil87/gig/pull/54
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 338
+    deleted: 51
+    net: 287
+    excluding:
+        added: 70
+        deleted: 40
+        net: 30
+    tests:
+        added: 53
+        deleted: 30
+        net: 23
+    computed_at: "2026-12-11T19:31:59Z"
+    computed_at_stage: ship
+summary: Update pi-gemini models (hydrogen workhorse, argon session/review at high, 3.8-flash fast) and ship antigravity preset
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-11T19:31:59Z

@@ -103,7 +103,7 @@ func TestComplete_Positions(t *testing.T) {
 
 	checkRootCompletion(t, o, append(append(slices.Clone(shippedRoleNames), "triage"), "quick", "research", "think"))
 	roles := append(slices.Clone(shippedRoleNames), "models", "triage")
-	allPresets := []string{"claude", "claude-codex-kimi", "codex", "mine", "opencode-muse", "pi-gemini", "repo-one"}
+	allPresets := []string{"antigravity", "claude", "claude-codex-kimi", "codex", "mine", "opencode-muse", "pi-gemini", "repo-one"}
 	userPresets := []string{"mine"}
 	clis := []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "mycli", "opencode", "pi"}
 	fields := []string{"description", "extends"}
