@@ -25,6 +25,7 @@ func newModelsEnv(t *testing.T) *modelsEnv {
 	t.Helper()
 	m := &modelsEnv{t: t, home: t.TempDir(), state: t.TempDir(), tools: t.TempDir()}
 	m.fakeCodex()
+	m.fakePi(piTable)
 	return m
 }
 
@@ -454,7 +455,7 @@ func TestModels_ConfigRootIsStillFixed(t *testing.T) {
 	for _, a := range env.Result {
 		got = append(got, a.CLI)
 	}
-	if !reflect.DeepEqual(got, []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode", "x"}) {
+	if !reflect.DeepEqual(got, []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode", "pi", "x"}) {
 		t.Errorf("CLIs = %v, want the HOME config's set (XDG_CONFIG_HOME must not move the config root)", got)
 	}
 }
@@ -729,7 +730,7 @@ func TestModels_NoCLIAnsweredWithoutJSONPrintsNothingOnStdout(t *testing.T) {
 func TestModels_UnknownCLIExitsOneWithWhoCLIsMessage(t *testing.T) {
 	m := newModelsEnv(t)
 	r := runEnv(t, m.opts(), "models", "nope")
-	const want = `unknown CLI "nope" (known: agy, claude, codex, copilot, gemini, kimi, opencode)`
+	const want = `unknown CLI "nope" (known: agy, claude, codex, copilot, gemini, kimi, opencode, pi)`
 	if r.exit != 1 || r.stdout != "" || !strings.Contains(r.stderr, want) {
 		t.Errorf("exit %d, stdout %q, stderr %q, want exit 1 with %q", r.exit, r.stdout, r.stderr, want)
 	}
@@ -831,6 +832,7 @@ func TestModels_BareFormIsOneSummaryRowPerCLI(t *testing.T) {
 		"gemini     0        -         definition\n" +
 		"kimi       0        -         discovered\n" +
 		"opencode   0        -         definition\n" +
+		"pi         3        -         discovered\n" +
 		"x          3        m1        discovered\n"
 	if first.exit != 0 || first.stdout != want {
 		t.Errorf("exit %d, stdout:\n%s\nwant:\n%s", first.exit, first.stdout, want)
@@ -848,6 +850,7 @@ func TestModels_BareFormIsOneSummaryRowPerCLI(t *testing.T) {
 		"gemini     0        -         definition\n" +
 		"kimi       0        -         cache\n" +
 		"opencode   0        -         definition\n" +
+		"pi         3        -         cache\n" +
 		"x          3        m1        cache\n"
 	if second.exit != 0 || second.stdout != want || second.stderr != wantModelsHint+"\n" {
 		t.Errorf("second call: exit %d, stderr %q, stdout:\n%s\nwant:\n%s", second.exit, second.stderr, second.stdout, want)
@@ -868,10 +871,10 @@ func TestModels_SummaryCountsWhatTheNamedFormLists(t *testing.T) {
 	if r.exit != 0 {
 		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
 	}
-	if lines := strings.Split(strings.TrimRight(r.stdout, "\n"), "\n"); len(lines) != 9 {
-		t.Fatalf("want a header and one row for each of 8 CLIs, got %d lines:\n%s", len(lines), r.stdout)
+	if lines := strings.Split(strings.TrimRight(r.stdout, "\n"), "\n"); len(lines) != 10 {
+		t.Fatalf("want a header and one row for each of 9 CLIs, got %d lines:\n%s", len(lines), r.stdout)
 	}
-	for _, name := range []string{"agy", "big", "claude", "codex", "copilot", "gemini", "kimi", "opencode"} {
+	for _, name := range []string{"agy", "big", "claude", "codex", "copilot", "gemini", "kimi", "opencode", "pi"} {
 		a, _ := answerOf(t, m.opts(), name)
 		if row := summaryRow(t, r.stdout, name); row[1] != strconv.Itoa(len(a.Models)) {
 			t.Errorf("%s: MODELS = %s, want %d, the models `gig models %s --json` lists", name, row[1], len(a.Models), name)
@@ -905,8 +908,8 @@ func TestModels_SummaryKeepsADefaultWithALineBreakOnOneRow(t *testing.T) {
 	if r.exit != 0 {
 		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
 	}
-	if lines := strings.Split(strings.TrimRight(r.stdout, "\n"), "\n"); len(lines) != 9 {
-		t.Fatalf("want a header and one row for each of 8 CLIs, got %d lines:\n%s", len(lines), r.stdout)
+	if lines := strings.Split(strings.TrimRight(r.stdout, "\n"), "\n"); len(lines) != 10 {
+		t.Fatalf("want a header and one row for each of 9 CLIs, got %d lines:\n%s", len(lines), r.stdout)
 	}
 	if row := summaryRow(t, r.stdout, "odd"); !reflect.DeepEqual(row, []string{"odd", "2", `bad\nid`, "discovered"}) {
 		t.Errorf("odd row = %q, want the line break shown escaped", row)
@@ -945,7 +948,7 @@ func TestModels_RefreshStillPrintsTheSummary(t *testing.T) {
 func TestModels_BareFormWithNoCLIAnsweringExitsOneWithoutAHint(t *testing.T) {
 	m := newModelsEnv(t)
 	fail := m.script("fail-disc", "exit 1\n")
-	shipped := []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode"}
+	shipped := []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode", "pi"}
 	for _, name := range shipped {
 		m.cli(name, fail)
 	}
@@ -1001,7 +1004,7 @@ func (m *modelsEnv) goldenJSON(name string, cached ...string) string {
 // cache entry the test wrote, so no timestamp comes from the clock.
 func TestModels_JSONFormsAreByteForByteUnchanged(t *testing.T) {
 	m := newModelsEnv(t)
-	readers := []string{"claude", "codex", "kimi"}
+	readers := []string{"claude", "codex", "kimi", "pi"}
 	for _, name := range readers {
 		m.writeEntryFor(name, fmt.Sprintf(`{"reader":%q}`, name), time.Hour)
 	}

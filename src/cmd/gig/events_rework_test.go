@@ -33,7 +33,7 @@ func TestEvents_RmInAnEmptyHomeWritesNoConfig(t *testing.T) {
 			}
 		}
 	}
-	for _, rel := range []string{".claude", ".codex", ".gemini", ".copilot", ".kimi-code", filepath.Join(".config", "opencode")} {
+	for _, rel := range []string{".claude", ".codex", ".gemini", ".copilot", ".kimi-code", ".pi", filepath.Join(".config", "opencode")} {
 		if _, err := os.Stat(filepath.Join(f.home, rel)); !os.IsNotExist(err) {
 			t.Errorf("rm in an empty home created %s: %v", rel, err)
 		}

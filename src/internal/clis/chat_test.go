@@ -19,6 +19,13 @@ func loadUserOne(t *testing.T, body string) (*Set, *Definition, string) {
 	return s, d, strings.Join(s.Warnings, "\n")
 }
 
+func TestChatLocateReadersIncludePi(t *testing.T) {
+	_, d, warn := loadUserOne(t, "start: [a]\nchat: {id: '[a-z]+', locate: {reader: pi}}\n")
+	if d == nil {
+		t.Fatalf("a pi chat reader was rejected: %s", warn)
+	}
+}
+
 func TestChatValidation(t *testing.T) {
 	cases := []struct{ name, body, wantErr string }{
 		{"id required with resume", "start: [a]\nchat: {resume: ['--r', '{id}']}\n", "chat.id"},

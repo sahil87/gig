@@ -15,6 +15,8 @@ func eventsWholeFileDir(home, cli string) string {
 		return filepath.Join(home, ".copilot", "hooks")
 	case "opencode":
 		return filepath.Join(home, ".config", "opencode", "plugins")
+	case "pi":
+		return filepath.Join(home, ".pi", "agent", "extensions")
 	}
 	return ""
 }
@@ -51,7 +53,7 @@ func TestEventsClaude_RefusesARegularFileFollowedByMoreComponents(t *testing.T) 
 // through a symlinked directory must not prune the link's target; the person's
 // link stays valid.
 func TestEvents_RmKeepsASymlinkedWholeFileDirectory(t *testing.T) {
-	for _, cli := range []string{"copilot", "opencode"} {
+	for _, cli := range []string{"copilot", "opencode", "pi"} {
 		t.Run(cli, func(t *testing.T) {
 			f, o := eventsRig(t, cli)
 			realDir := t.TempDir() // empty but for gig's own file
@@ -61,7 +63,7 @@ func TestEvents_RmKeepsASymlinkedWholeFileDirectory(t *testing.T) {
 				t.Fatal(err)
 			}
 			name := "gig-hexokit.json"
-			if cli == "opencode" {
+			if cli == "opencode" || cli == "pi" {
 				name = "gig-hexokit.js"
 			}
 			if r := runEnv(t, o, installArgs("--cli", cli)...); r.exit != 0 {

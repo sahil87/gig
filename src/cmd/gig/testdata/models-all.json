@@ -152,6 +152,23 @@
       "discovery": "none",
       "from": "definition",
       "models": []
+    },
+    {
+      "cli": "pi",
+      "discovery": "pi",
+      "from": "cache",
+      "fetched_at": "{{fetched:pi}}",
+      "models": [
+        {
+          "id": "cached-model",
+          "label": "Cached",
+          "efforts": [
+            "high"
+          ],
+          "default": false,
+          "source": "tool"
+        }
+      ]
     }
   ],
   "warnings": []

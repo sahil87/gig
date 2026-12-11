@@ -78,6 +78,7 @@ func TestEvents_StatusMatrix(t *testing.T) {
 		{"kimi", kimiConfig},
 		{"copilot", func(home string) string { return copilotHookFile(home, "hexokit") }},
 		{"opencode", func(home string) string { return opencodePluginFile(home, "hexokit") }},
+		{"pi", func(home string) string { return piExtensionFile(home, "hexokit") }},
 	}
 	for _, c := range cases {
 		t.Run(c.cli, func(t *testing.T) {

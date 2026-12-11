@@ -14,7 +14,7 @@ func TestShippedDefinitionsAllCarryValidEvents(t *testing.T) {
 		"claude": InstallerNestedJSON, "codex": InstallerNestedJSON,
 		"gemini": InstallerNestedJSON, "agy": InstallerNamedJSON,
 		"copilot": InstallerHookFile, "kimi": InstallerTOMLBlock,
-		"opencode": InstallerOpenCodePlugin,
+		"opencode": InstallerOpenCodePlugin, "pi": InstallerPiExtension,
 	}
 	for name, installer := range want {
 		def, err := s.Lookup(name)
