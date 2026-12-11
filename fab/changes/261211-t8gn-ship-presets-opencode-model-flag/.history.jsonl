@@ -1,0 +1,6 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-11T13:15:51Z"}
+{"args":"Add pi-gemini and opencode-muse shipped presets, combine claude-codex and claude-kimi into claude-codex-kimi, and support -m {model} on opencode start","cmd":"fab-new","event":"command","ts":"2026-12-11T13:15:51Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-11T13:17:07Z"}
+{"action":"exit","duration_s":76,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-11T13:17:07Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-11T13:17:35Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-11T13:17:51Z"}

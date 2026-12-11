@@ -87,17 +87,17 @@ func (h *hookFixture) who(args ...string) (whoEnvelope, result) {
 // R8, R9, R14: a hook's answer selects the preset and shows in sources[1].
 func TestHook_AnswerSelectsPreset(t *testing.T) {
 	h := newHookFixture(t)
-	writeConfig(t, h.home, "preset: claude-kimi\n")
-	h.answering("hexokit", `{"preset":"claude-codex","source":"group g"}`)
+	writeConfig(t, h.home, "preset: pi-gemini\n")
+	h.answering("hexokit", `{"preset":"claude-codex-kimi","source":"group g"}`)
 	env, r := h.who("worker")
-	if env.Result.Preset != "claude-codex" || env.Result.CLI != "codex" || r.stderr != "" {
+	if env.Result.Preset != "claude-codex-kimi" || env.Result.CLI != "codex" || r.stderr != "" {
 		t.Fatalf("result %+v, stderr %q", env.Result, r.stderr)
 	}
-	want := whoSource{Layer: "hook", Name: "hexokit", Detail: "group g", Set: map[string]string{"preset": "claude-codex"}}
+	want := whoSource{Layer: "hook", Name: "hexokit", Detail: "group g", Set: map[string]string{"preset": "claude-codex-kimi"}}
 	if got := src(t, env, 1); !reflect.DeepEqual(got, want) {
 		t.Errorf("sources[1] = %+v, want %+v", got, want)
 	}
-	if got := src(t, env, 2); got.Layer != "config" || got.Set["preset"] != "claude-kimi" {
+	if got := src(t, env, 2); got.Layer != "config" || got.Set["preset"] != "pi-gemini" {
 		t.Errorf("sources[2] = %+v, want the shadowed config layer", got)
 	}
 }
@@ -151,10 +151,10 @@ func TestHook_BuiltinInvalidAnswerTriesNextHook(t *testing.T) {
 			o := h.opts("XDG_STATE_HOME=" + t.TempDir())
 			o.path = h.bin
 			h.answering("a", tc.answer)
-			h.answering("b", `{"preset":"claude-codex"}`)
+			h.answering("b", `{"preset":"claude-codex-kimi"}`)
 			env, r := whoJSON(t, o, "session")
-			if env.Result.Preset != "claude-codex" || src(t, env, 1).Name != "b" || !h.ran("b") {
-				t.Errorf("want b to select claude-codex, got %s", r.stdout)
+			if env.Result.Preset != "claude-codex-kimi" || src(t, env, 1).Name != "b" || !h.ran("b") {
+				t.Errorf("want b to select claude-codex-kimi, got %s", r.stdout)
 			}
 			if !reflect.DeepEqual(env.Warnings, []string{tc.warning}) || !strings.Contains(r.stderr, tc.warning) {
 				t.Errorf("warnings %v, stderr %q, want %q", env.Warnings, r.stderr, tc.warning)
@@ -184,14 +184,14 @@ func TestHook_BuiltinHelp(t *testing.T) {
 // R15: human who labels the preset row with the hook and its source text.
 func TestHook_HumanLabels(t *testing.T) {
 	h := newHookFixture(t)
-	h.answering("hexokit", `{"preset":"claude-codex","source":"group g"}`)
+	h.answering("hexokit", `{"preset":"claude-codex-kimi","source":"group g"}`)
 	r := runEnv(t, h.opts(), "who", "worker")
 	if r.exit != 0 || r.stderr != "" {
 		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
 	}
 	lines := strings.Split(r.stdout, "\n")
 	if !regexp.MustCompile(`^role {2,}worker {2,}shipped$`).MatchString(lines[0]) ||
-		!regexp.MustCompile(`^preset {2,}claude-codex {2,}hook hexokit \(group g\)$`).MatchString(lines[1]) {
+		!regexp.MustCompile(`^preset {2,}claude-codex-kimi {2,}hook hexokit \(group g\)$`).MatchString(lines[1]) {
 		t.Fatalf("who:\n%s", r.stdout)
 	}
 	if strings.Index(lines[0], "shipped") != strings.Index(lines[1], "hook hexokit") {
@@ -199,9 +199,9 @@ func TestHook_HumanLabels(t *testing.T) {
 	}
 
 	// Without a source text the label is just the hook name.
-	h.answering("hexokit", `{"preset":"claude-codex"}`)
+	h.answering("hexokit", `{"preset":"claude-codex-kimi"}`)
 	r = runEnv(t, h.opts(), "who", "worker")
-	if !regexp.MustCompile(`(?m)^preset {2,}claude-codex {2,}hook hexokit$`).MatchString(r.stdout) {
+	if !regexp.MustCompile(`(?m)^preset {2,}claude-codex-kimi {2,}hook hexokit$`).MatchString(r.stdout) {
 		t.Errorf("who without source:\n%s", r.stdout)
 	}
 	env, _ := h.who("worker")
@@ -289,11 +289,11 @@ func TestHook_TimeoutFallsThrough(t *testing.T) {
 func TestHook_FirstAnswerWinsAndLaterHooksNeverRun(t *testing.T) {
 	h := newHookFixture(t)
 	writeConfig(t, h.home, "preset: codex\n")
-	h.answering("b", `{"preset":"claude-kimi"}`)
-	h.answering("a", `{"preset":"claude-codex","source":"from a"}`)
+	h.answering("b", `{"preset":"pi-gemini"}`)
+	h.answering("a", `{"preset":"claude-codex-kimi","source":"from a"}`)
 	env, _ := h.who("worker")
-	if env.Result.Preset != "claude-codex" {
-		t.Errorf("preset = %q, want a's claude-codex", env.Result.Preset)
+	if env.Result.Preset != "claude-codex-kimi" {
+		t.Errorf("preset = %q, want a's claude-codex-kimi", env.Result.Preset)
 	}
 	if got := src(t, env, 1); got.Name != "a" || got.Detail != "from a" {
 		t.Errorf("hook layer = %+v", got)
@@ -307,9 +307,9 @@ func TestHook_FirstAnswerWinsAndLaterHooksNeverRun(t *testing.T) {
 func TestHook_SilentFirstHookLetsTheNextAnswer(t *testing.T) {
 	h := newHookFixture(t)
 	h.register("a", h.script("a", "exit 0"))
-	h.answering("b", `{"preset":"claude-kimi"}`)
+	h.answering("b", `{"preset":"pi-gemini"}`)
 	env, r := h.who("worker")
-	if env.Result.Preset != "claude-kimi" || r.stderr != "" || src(t, env, 1).Name != "b" {
+	if env.Result.Preset != "pi-gemini" || r.stderr != "" || src(t, env, 1).Name != "b" {
 		t.Errorf("preset %q, stderr %q, hook layer %+v", env.Result.Preset, r.stderr, src(t, env, 1))
 	}
 }

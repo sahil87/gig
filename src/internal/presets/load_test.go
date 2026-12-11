@@ -43,17 +43,36 @@ func hasWarning(s *Set, fragments ...string) bool {
 
 func TestLoad_ShippedPresets(t *testing.T) {
 	s := load(t, t.TempDir(), t.TempDir())
-	if got := strings.Join(s.Names(), " "); got != "claude claude-codex claude-kimi codex" {
+	if got := strings.Join(s.Names(), " "); got != "claude claude-codex-kimi codex opencode-muse pi-gemini" {
 		t.Errorf("names = %s", got)
 	}
 	want := map[string]struct {
 		extends string
 		roles   map[string]RolePick
 	}{
-		"claude":       {"", map[string]RolePick{"session": {CLI: "claude"}, "worker": {CLI: "claude"}}},
-		"codex":        {"", map[string]RolePick{"session": {CLI: "codex"}, "worker": {CLI: "codex"}}},
-		"claude-codex": {"claude", map[string]RolePick{"worker": {CLI: "codex"}}},
-		"claude-kimi":  {"claude", map[string]RolePick{"worker": {CLI: "kimi"}}},
+		"claude":            {"", map[string]RolePick{"session": {CLI: "claude"}, "worker": {CLI: "claude"}}},
+		"codex":             {"", map[string]RolePick{"session": {CLI: "codex"}, "worker": {CLI: "codex"}}},
+		"claude-codex-kimi": {"claude", map[string]RolePick{"worker": {CLI: "codex"}, "fast": {CLI: "kimi"}}},
+		"pi-gemini": {
+			"",
+			map[string]RolePick{
+				"session":      {CLI: "pi", Model: "gemini-4-argon", Effort: "high"},
+				"orchestrator": {CLI: "pi", Model: "gemini-4-argon", Effort: "medium"},
+				"worker":       {CLI: "pi", Model: "gemini-4-argon", Effort: "high"},
+				"review":       {CLI: "pi", Model: "gemini-4-argon", Effort: "xhigh"},
+				"fast":         {CLI: "pi", Model: "gemini-4-hydrogen", Effort: "low"},
+			},
+		},
+		"opencode-muse": {
+			"",
+			map[string]RolePick{
+				"session":      {CLI: "opencode", Model: "muse-spark-1.3"},
+				"orchestrator": {CLI: "opencode", Model: "muse-spark-1.3"},
+				"worker":       {CLI: "opencode", Model: "muse-spark-1.3"},
+				"review":       {CLI: "opencode", Model: "muse-spark-1.3"},
+				"fast":         {CLI: "opencode", Model: "muse-glimmer-30b"},
+			},
+		},
 	}
 	for name, w := range want {
 		e, ok := s.Entry(name)
@@ -67,9 +86,9 @@ func TestLoad_ShippedPresets(t *testing.T) {
 			}
 		}
 	}
-	flat, _ := s.Lookup("claude-codex")
-	if flat.Roles["session"].CLI != "claude" || flat.Roles["worker"].CLI != "codex" {
-		t.Errorf("claude-codex flattened = %+v", flat)
+	flat, _ := s.Lookup("claude-codex-kimi")
+	if flat.Roles["session"].CLI != "claude" || flat.Roles["worker"].CLI != "codex" || flat.Roles["fast"].CLI != "kimi" {
+		t.Errorf("claude-codex-kimi flattened = %+v", flat)
 	}
 	if len(s.Warnings) != 0 {
 		t.Errorf("warnings = %v", s.Warnings)
@@ -137,17 +156,17 @@ func TestLoad_UnusablePresetsAreUndefinedWithAWarning(t *testing.T) {
 	if !hasWarning(s, `preset "a"`, "cycle") || !hasWarning(s, `preset "orphan"`, "ghost") || !hasWarning(s, `preset "kid"`, "ghost") {
 		t.Errorf("warnings = %v", s.Warnings)
 	}
-	if err := s.UnknownError("a"); err.Error() != `unknown preset "a" (known: claude, claude-codex, claude-kimi, codex)` {
+	if err := s.UnknownError("a"); err.Error() != `unknown preset "a" (known: claude, claude-codex-kimi, codex, opencode-muse, pi-gemini)` {
 		t.Errorf("err = %v", err)
 	}
 }
 
 func TestSet_UnknownErrorSuggestsUsablePreset(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "presets", "claude-cod.yaml"), "extends: missing\n")
+	writeFile(t, filepath.Join(root, "presets", "claude-codex-ki.yaml"), "extends: missing\n")
 	s := load(t, root, t.TempDir())
-	const want = `unknown preset "claude-codx"; did you mean "claude-codex"? (known: claude, claude-codex, claude-kimi, codex)`
-	if got := s.UnknownError("claude-codx").Error(); got != want {
+	const want = `unknown preset "claude-codex-kim"; did you mean "claude-codex-kimi"? (known: claude, claude-codex-kimi, codex, opencode-muse, pi-gemini)`
+	if got := s.UnknownError("claude-codex-kim").Error(); got != want {
 		t.Errorf("UnknownError = %q, want %q", got, want)
 	}
 }
@@ -162,7 +181,7 @@ func TestLoad_FileNameRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := load(t, root, t.TempDir())
-	if len(s.Names()) != 4 || len(s.Warnings) != 1 || !strings.Contains(s.Warnings[0], "not a valid preset name") {
+	if len(s.Names()) != 5 || len(s.Warnings) != 1 || !strings.Contains(s.Warnings[0], "not a valid preset name") {
 		t.Errorf("names %v, warnings %v", s.Names(), s.Warnings)
 	}
 }
@@ -226,7 +245,7 @@ func TestLoad_RepoFileProblems(t *testing.T) {
 			if len(s.Warnings) != 1 || !strings.Contains(s.Warnings[0], "gig.yaml") || s.Repo.Path == "" {
 				t.Errorf("warnings %v, repo %+v", s.Warnings, s.Repo)
 			}
-			if len(s.Names()) != 4 {
+			if len(s.Names()) != 5 {
 				t.Errorf("names = %v", s.Names())
 			}
 		})

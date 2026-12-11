@@ -178,7 +178,7 @@ func TestPresetLs_JSONMarksDefaultAndSources(t *testing.T) {
 	for _, e := range list {
 		names = append(names, e.Name)
 	}
-	if want := []string{"claude", "claude-codex", "claude-kimi", "codex", "mine"}; !reflect.DeepEqual(names, want) {
+	if want := []string{"claude", "claude-codex-kimi", "codex", "mine", "opencode-muse", "pi-gemini"}; !reflect.DeepEqual(names, want) {
 		t.Fatalf("names = %v, want %v (sorted)", names, want)
 	}
 	for _, e := range list {
@@ -202,8 +202,8 @@ func TestPresetLs_JSONMarksDefaultAndSources(t *testing.T) {
 	if got := findPreset(list, "mine"); got.Path != mine || got.Extends != "claude" || got.Description != "mine" {
 		t.Errorf("mine = %+v", got)
 	}
-	if got := findPreset(list, "claude-codex"); got.Extends != "claude" {
-		t.Errorf("claude-codex.extends = %q", got.Extends)
+	if got := findPreset(list, "claude-codex-kimi"); got.Extends != "claude" {
+		t.Errorf("claude-codex-kimi.extends = %q", got.Extends)
 	}
 	if len(env.Warnings) != 0 {
 		t.Errorf("warnings = %v", env.Warnings)
@@ -245,8 +245,8 @@ func TestPresetLs_InvalidFileWarnsAndIsOmitted(t *testing.T) {
 	home := t.TempDir()
 	bad := writePreset(t, home, "bad", "colour: red\n")
 	list, env := lsJSON(t, opts{home: home})
-	if findPreset(list, "bad") != nil || len(list) != 4 {
-		t.Errorf("list = %+v, want only the four shipped presets", list)
+	if findPreset(list, "bad") != nil || len(list) != 5 {
+		t.Errorf("list = %+v, want only the five shipped presets", list)
 	}
 	if !anyWarning(env.Warnings, bad) {
 		t.Errorf("warnings = %v, want one naming %s", env.Warnings, bad)
@@ -261,11 +261,12 @@ func TestPresetLs_HumanColumns(t *testing.T) {
 	m := newModelsEnv(t)
 	writeConfig(t, m.home, "preset: codex\n")
 	r := runEnv(t, m.opts(), "preset", "ls")
-	const want = `NAME           SOURCE    DEFAULT   DESCRIPTION
-claude         shipped             Claude Code for session and worker; the built-in default
-claude-codex   shipped             Session and orchestrator on Claude Code; worker, review and fast on Codex
-claude-kimi    shipped             Session and orchestrator on Claude Code; worker, review and fast on Kimi
-codex          shipped   *         OpenAI Codex for session and worker
+	const want = `NAME                SOURCE    DEFAULT   DESCRIPTION
+claude              shipped             Claude Code for session and worker; the built-in default
+claude-codex-kimi   shipped             Session and orchestrator on Claude Code; worker and review on Codex; fast on Kimi
+codex               shipped   *         OpenAI Codex for session and worker
+opencode-muse       shipped             OpenCode with Meta Muse models
+pi-gemini           shipped             pi coding agent with Gemini models
 `
 	if r.exit != 0 || r.stderr != "" || r.stdout != want {
 		t.Errorf("exit %d, stderr %q\nstdout:\n%s\nwant:\n%s", r.exit, r.stderr, r.stdout, want)
@@ -280,17 +281,20 @@ func TestPresetLs_ArgumentsAreUsageErrors(t *testing.T) {
 // ---- show ----
 
 func TestPresetShow_JSON(t *testing.T) {
-	e := showJSON(t, opts{}, "claude-codex")
+	e := showJSON(t, opts{}, "claude-codex-kimi")
 	want := presetEntry{
-		Name: "claude-codex", Source: "shipped", Default: false, Extends: "claude",
-		Description: "Session and orchestrator on Claude Code; worker, review and fast on Codex",
-		Roles:       map[string]map[string]string{"worker": {"cli": "codex"}},
+		Name: "claude-codex-kimi", Source: "shipped", Default: false, Extends: "claude",
+		Description: "Session and orchestrator on Claude Code; worker and review on Codex; fast on Kimi",
+		Roles:       map[string]map[string]string{"worker": {"cli": "codex"}, "fast": {"cli": "kimi"}},
 	}
 	if !reflect.DeepEqual(e, want) {
-		t.Errorf("show claude-codex = %+v", e)
+		t.Errorf("show claude-codex-kimi = %+v", e)
 	}
-	if e := showJSON(t, opts{}, "claude-kimi"); e.Description != "Session and orchestrator on Claude Code; worker, review and fast on Kimi" {
-		t.Errorf("show claude-kimi description = %q", e.Description)
+	if e := showJSON(t, opts{}, "pi-gemini"); e.Description != "pi coding agent with Gemini models" {
+		t.Errorf("show pi-gemini description = %q", e.Description)
+	}
+	if e := showJSON(t, opts{}, "opencode-muse"); e.Description != "OpenCode with Meta Muse models" {
+		t.Errorf("show opencode-muse description = %q", e.Description)
 	}
 
 	// The preset as defined, not flattened; the default flag and path for a user preset.
@@ -317,19 +321,19 @@ func TestPresetShow_RepoPreset(t *testing.T) {
 }
 
 func TestPresetShow_Human(t *testing.T) {
-	r := runEnv(t, opts{}, "preset", "show", "claude-codex")
+	r := runEnv(t, opts{}, "preset", "show", "claude-codex-kimi")
 	if r.exit != 0 || r.stderr != "" {
 		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
 	}
 	first, body, _ := strings.Cut(r.stdout, "\n")
-	if first != "# claude-codex (shipped)" {
+	if first != "# claude-codex-kimi (shipped)" {
 		t.Errorf("first line = %q", first)
 	}
 	var doc struct {
 		Extends string                       `yaml:"extends"`
 		Roles   map[string]map[string]string `yaml:"roles"`
 	}
-	if err := yaml.Unmarshal([]byte(body), &doc); err != nil || doc.Extends != "claude" || doc.Roles["worker"]["cli"] != "codex" {
+	if err := yaml.Unmarshal([]byte(body), &doc); err != nil || doc.Extends != "claude" || doc.Roles["worker"]["cli"] != "codex" || doc.Roles["fast"]["cli"] != "kimi" {
 		t.Errorf("body is not the preset as YAML (%v): %q", err, body)
 	}
 
@@ -448,11 +452,11 @@ func TestPresetUse_ClearRemovesConfig(t *testing.T) {
 
 func TestPresetUse_ArgumentCombinationsAreUsageErrors(t *testing.T) {
 	home := t.TempDir()
-	writeConfig(t, home, "preset: claude-codex\n")
+	writeConfig(t, home, "preset: claude-codex-kimi\n")
 	fail(t, opts{home: home}, 2, "preset", "use")
 	fail(t, opts{home: home}, 2, "preset", "use", "codex", "--clear")
 	fail(t, opts{home: home}, 2, "preset", "use", "a", "b")
-	if got := readFile(t, configPath(home)); got != "preset: claude-codex\n" {
+	if got := readFile(t, configPath(home)); got != "preset: claude-codex-kimi\n" {
 		t.Errorf("config.yaml = %q; usage errors change nothing", got)
 	}
 }
@@ -645,7 +649,7 @@ func TestPresetPut_ValidEffortCases(t *testing.T) {
 		`{"roles":{"worker":{"cli":"claude","effort":"max"}}}`,
 		`{"roles":{"worker":{"cli":"kimi","effort":"whatever"}}}`,
 		`{"roles":{"session":{"effort":"max"}}}`,
-		`{"extends":"claude-codex","roles":{"review":{"effort":"xhigh"}}}`,
+		`{"extends":"claude-codex-kimi","roles":{"review":{"effort":"xhigh"}}}`,
 	} {
 		if r := runEnv(t, opts{home: home, stdin: stdin}, "preset", "put", "ok"); r.exit != 0 {
 			t.Errorf("put %s: exit %d, stderr %q", stdin, r.exit, r.stderr)
@@ -906,8 +910,8 @@ func TestPresetPut_ChainLimitAndDependents(t *testing.T) {
 	unchanged()
 
 	// Lengthening a parent that existing presets extend is refused as well:
-	// l2 -> claude-codex -> claude makes l5's chain six long.
-	r := fail(t, opts{home: home, stdin: `{"extends":"claude-codex"}`}, 1, "preset", "put", "l2")
+	// l2 -> claude-codex-kimi -> claude makes l5's chain six long.
+	r := fail(t, opts{home: home, stdin: `{"extends":"claude-codex-kimi"}`}, 1, "preset", "put", "l2")
 	if !strings.Contains(r.stderr, "l5") {
 		t.Errorf("stderr = %q, want the dependent chain named", r.stderr)
 	}
@@ -1125,17 +1129,17 @@ func TestPresetUnset_Errors(t *testing.T) {
 
 func TestPresetCp_CopiesTheRawDefinition(t *testing.T) {
 	home := t.TempDir()
-	r := runEnv(t, opts{home: home}, "preset", "cp", "claude-codex", "mine")
+	r := runEnv(t, opts{home: home}, "preset", "cp", "claude-codex-kimi", "mine")
 	if r.exit != 0 || r.stderr != "" {
 		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
 	}
 	oneLine(t, r.stdout)
 	got := readYAML(t, presetPath(home, "mine"))
-	if got["extends"] != "claude" || !reflect.DeepEqual(got["roles"], map[string]any{"worker": map[string]any{"cli": "codex"}}) {
-		t.Errorf("mine.yaml = %v, want extends claude and worker on codex (raw, not flattened)", got)
+	if got["extends"] != "claude" || !reflect.DeepEqual(got["roles"], map[string]any{"worker": map[string]any{"cli": "codex"}, "fast": map[string]any{"cli": "kimi"}}) {
+		t.Errorf("mine.yaml = %v, want extends claude, worker on codex and fast on kimi (raw, not flattened)", got)
 	}
-	if got["description"] != "Copy of claude-codex" {
-		t.Errorf("mine.yaml description = %v, want Copy of claude-codex", got["description"])
+	if got["description"] != "Copy of claude-codex-kimi" {
+		t.Errorf("mine.yaml description = %v, want Copy of claude-codex-kimi", got["description"])
 	}
 	// A copied shipped preset is editable.
 	if r := runEnv(t, opts{home: home}, "preset", "set", "mine", "review.cli", "claude"); r.exit != 0 {
@@ -1194,12 +1198,12 @@ func TestPresetCp_Refusals(t *testing.T) {
 
 func TestPresetCp_JSON(t *testing.T) {
 	home := t.TempDir()
-	env, _ := presetOK(t, opts{home: home}, "cp", "claude-codex", "mine")
+	env, _ := presetOK(t, opts{home: home}, "cp", "claude-codex-kimi", "mine")
 	var e presetEntry
 	if err := json.Unmarshal(env.Result, &e); err != nil {
 		t.Fatal(err)
 	}
-	if e.Name != "mine" || e.Source != "user" || e.Extends != "claude" || e.Roles["worker"]["cli"] != "codex" {
+	if e.Name != "mine" || e.Source != "user" || e.Extends != "claude" || e.Roles["worker"]["cli"] != "codex" || e.Roles["fast"]["cli"] != "kimi" {
 		t.Errorf("result = %+v", e)
 	}
 }
@@ -1243,7 +1247,7 @@ func TestPresetCp_DescriptionRefusals(t *testing.T) {
 		exit                           int
 	}{
 		{"claude", "mine", "", `the value of "description" must not be empty (use unset to remove it)`, 2},
-		{"missing", "mine", "--json", `unknown preset "missing" (known: claude, claude-codex, claude-kimi, codex, taken)`, 1},
+		{"missing", "mine", "--json", `unknown preset "missing" (known: claude, claude-codex-kimi, codex, opencode-muse, pi-gemini, taken)`, 1},
 		{"claude", "taken", "New", `user preset "taken" already exists`, 1},
 		{"claude", "codex", "New", `"codex" is a shipped preset name and cannot be used`, 1},
 		{"claude", "bad/name", "New", `invalid preset name "bad/name" (letters, digits, _ and -; at most 64 characters, not starting with -)`, 2},

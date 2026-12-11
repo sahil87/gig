@@ -225,9 +225,9 @@ func TestPresetList_AlignsColumnsAndMarksTheDefault(t *testing.T) {
 }
 
 func TestPresetShow_HeaderNamesSourceAndPath(t *testing.T) {
-	shipped, err := PresetShow(presets.Entry{Name: "claude-codex", Source: "shipped",
+	shipped, err := PresetShow(presets.Entry{Name: "claude-codex-kimi", Source: "shipped",
 		Preset: presets.Preset{Extends: "claude", Roles: map[string]presets.RolePick{"worker": {CLI: "codex"}}}})
-	if err != nil || shipped != "# claude-codex (shipped)\nextends: claude\nroles:\n  worker:\n    cli: codex\n" {
+	if err != nil || shipped != "# claude-codex-kimi (shipped)\nextends: claude\nroles:\n  worker:\n    cli: codex\n" {
 		t.Errorf("shipped: %q, %v", shipped, err)
 	}
 	user, _ := PresetShow(presets.Entry{Name: "mine", Source: "user", Path: "/h/mine.yaml"})

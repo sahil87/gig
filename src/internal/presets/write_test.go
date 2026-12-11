@@ -78,7 +78,7 @@ func TestPut_EffortIsCheckedAgainstTheEffectiveCLI(t *testing.T) {
 	ok := []Preset{
 		{Roles: map[string]RolePick{"session": {Effort: "max"}}},                           // session defaults to claude
 		{Roles: map[string]RolePick{"worker": {CLI: "kimi", Effort: "whatever"}}},          // kimi lists no efforts
-		{Extends: "claude-codex", Roles: map[string]RolePick{"review": {Effort: "xhigh"}}}, // review follows the worker's codex
+		{Extends: "claude-codex-kimi", Roles: map[string]RolePick{"review": {Effort: "xhigh"}}}, // review follows the worker's codex
 	}
 	for i, p := range ok {
 		if _, err := ed.Put("ok", p); err != nil {
@@ -169,7 +169,7 @@ func TestPut_ChainAndDependents(t *testing.T) {
 		t.Errorf("sixth link: %v", err)
 	}
 	// Lengthening l2 would put its dependent l5 over the limit.
-	_, err := ed.Put("l2", Preset{Extends: "claude-codex"})
+	_, err := ed.Put("l2", Preset{Extends: "claude-codex-kimi"})
 	if err == nil || !strings.Contains(err.Error(), `preset "l5" would become unusable`) {
 		t.Errorf("dependents: %v", err)
 	}

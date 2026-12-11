@@ -292,12 +292,12 @@ func TestDoctor_HereUsesOnlyTheRosterHookRuns(t *testing.T) {
 	h := newHookFixture(t)
 	h.home = f.home
 	h.register("a-winner", h.script("a-winner", `echo run >> "$GIG_HOOK_REC/count"
-echo '{"preset":"claude-codex","source":"group infra"}'`))
+echo '{"preset":"claude-codex-kimi","source":"group infra"}'`))
 	h.answering("b-unused", `{"preset":"codex"}`)
 	writeRoles(t, f.home, "test", "roles: {triage: {}}\n")
 	o := h.opts("PATH=" + f.bin + ":/usr/bin:/bin")
 	r := doctorResult(t, o, 0)
-	requireDoctorLine(t, r.stdout, `\* +hook a-winner \(group infra\) +named "claude-codex"`)
+	requireDoctorLine(t, r.stdout, `\* +hook a-winner \(group infra\) +named "claude-codex-kimi"`)
 	requireDoctorLine(t, r.stdout, ` +hook b-unused +not asked`)
 	if n := strings.Count(h.recorded("count"), "run\n"); n != len(shippedRoleNames)+1 || h.ran("b-unused") {
 		t.Errorf("a-winner ran %d times, b-unused ran: %t", n, h.ran("b-unused"))

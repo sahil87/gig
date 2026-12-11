@@ -43,12 +43,12 @@ func TestPresetDocument_ShowMatchesWho(t *testing.T) {
 	if r := runEnv(t, o, "role", "add", "docs", "--by", "fab"); r.exit != 0 {
 		t.Fatalf("register docs: %+v", r)
 	}
-	env, _ := presetOK(t, o, "show", "claude-codex")
+	env, _ := presetOK(t, o, "show", "claude-codex-kimi")
 	doc := decodePresetDocument(t, env)
 	want := presetEntry{
-		Name: "claude-codex", Source: "shipped", Extends: "claude",
-		Description: "Session and orchestrator on Claude Code; worker, review and fast on Codex",
-		Roles:       map[string]map[string]string{"worker": {"cli": "codex"}},
+		Name: "claude-codex-kimi", Source: "shipped", Extends: "claude",
+		Description: "Session and orchestrator on Claude Code; worker and review on Codex; fast on Kimi",
+		Roles:       map[string]map[string]string{"worker": {"cli": "codex"}, "fast": {"cli": "kimi"}},
 	}
 	if !reflect.DeepEqual(doc.presetEntry, want) || (doc.Editable != nil && *doc.Editable) {
 		t.Errorf("shipped document = %+v, want %+v with editable false", doc, want)
@@ -58,7 +58,7 @@ func TestPresetDocument_ShowMatchesWho(t *testing.T) {
 		t.Errorf("expected applies and options for all six roles: %+v", doc)
 	}
 	for _, name := range names {
-		who, _ := whoJSON(t, o, name, "--preset", "claude-codex")
+		who, _ := whoJSON(t, o, name, "--preset", "claude-codex-kimi")
 		pick := who.Result
 		if got, ok := doc.Applies[name]; !ok || got != (appliedPresetRole{pick.CLI, pick.Model, pick.Effort}) {
 			t.Errorf("applies.%s = %+v, want %q/%q/%q", name, got, pick.CLI, pick.Model, pick.Effort)
@@ -247,9 +247,9 @@ func TestPresetDocument_HumanOutput(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"show", "claude-codex"}, "# claude-codex (shipped)\n" +
-			"description: Session and orchestrator on Claude Code; worker, review and fast on Codex\n" +
-			"extends: claude\nroles:\n  worker:\n    cli: codex\n"},
+		{[]string{"show", "claude-codex-kimi"}, "# claude-codex-kimi (shipped)\n" +
+			"description: Session and orchestrator on Claude Code; worker and review on Codex; fast on Kimi\n" +
+			"extends: claude\nroles:\n  worker:\n    cli: codex\n  fast:\n    cli: kimi\n"},
 		{[]string{"put", "mine"}, saved},
 		{[]string{"set", "mine", "worker.cli", "codex"}, saved},
 		{[]string{"unset", "mine", "worker.cli"}, saved},

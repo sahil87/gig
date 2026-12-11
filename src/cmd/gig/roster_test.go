@@ -64,14 +64,14 @@ func TestRoster_RegisteredRolesFollowShippedRoles(t *testing.T) {
 func TestRoster_ExplicitPresetSkipsHooks(t *testing.T) {
 	h := newHookFixture(t)
 	h.answering("context", `{"preset":"codex"}`)
-	rows := rosterRows(t, runEnv(t, h.opts(), "who", "--all", "--preset", "claude-codex"))
-	wantCLI := []string{"claude", "claude", "codex", "codex", "codex"}
+	rows := rosterRows(t, runEnv(t, h.opts(), "who", "--all", "--preset", "claude-codex-kimi"))
+	wantCLI := []string{"claude", "claude", "codex", "codex", "kimi"}
 	if len(rows) != len(wantCLI) {
 		t.Fatalf("rows = %q, want one per shipped role", rows)
 	}
 	for i, row := range rows {
-		if row[1] != wantCLI[i] || row[4] != "claude-codex" || row[5] != "--preset" {
-			t.Errorf("row = %q, want CLI %q, preset claude-codex, source --preset", row, wantCLI[i])
+		if row[1] != wantCLI[i] || row[4] != "claude-codex-kimi" || row[5] != "--preset" {
+			t.Errorf("row = %q, want CLI %q, preset claude-codex-kimi, source --preset", row, wantCLI[i])
 		}
 	}
 	if h.ran("context") {
@@ -110,14 +110,12 @@ printf '%s\n' '{"preset":"codex"}'`))
 }
 
 func TestRoster_EmptyModelAndEffortAreDashes(t *testing.T) {
-	rows := rosterRows(t, runEnv(t, opts{}, "who", "--all", "--preset", "claude-kimi"))
+	rows := rosterRows(t, runEnv(t, opts{}, "who", "--all", "--preset", "claude-codex-kimi"))
 	if len(rows) != len(shippedRoles) {
 		t.Fatalf("rows = %q, want one per shipped role", rows)
 	}
-	for _, row := range rows[2:] { // session and orchestrator stay on Claude
-		if row[1] != "kimi" || row[2] != "-" || row[3] != "-" {
-			t.Errorf("row = %q, want kimi with dashes for model and effort", row)
-		}
+	if row := rows[4]; row[1] != "kimi" || row[2] != "-" || row[3] != "-" {
+		t.Errorf("row = %q, want kimi with dashes for model and effort", row)
 	}
 }
 
@@ -128,7 +126,7 @@ request=$(cat "$rec/stdin-context")
 printf '%s\n' "$request" >> "$rec/requests"
 case "$request" in
   *'"role":"review"'*) printf '%s\n' '{"preset":"codex","source":"review context"}' ;;
-  *) printf '%s\n' '{"preset":"claude-codex","source":"default context"}' ;;
+  *) printf '%s\n' '{"preset":"claude-codex-kimi","source":"default context"}' ;;
 esac`))
 	rows := rosterRows(t, runEnv(t, h.opts(), "who", "--all"))
 	roles := shippedRoles
@@ -144,7 +142,7 @@ esac`))
 		if request.Role != role {
 			t.Errorf("hook request %d: role = %q, want %q", i, request.Role, role)
 		}
-		preset, source := "claude-codex", "hook context (default context)"
+		preset, source := "claude-codex-kimi", "hook context (default context)"
 		if role == "review" {
 			preset, source = "codex", "hook context (review context)"
 		}
@@ -170,10 +168,10 @@ func TestRoster_RejectsSingleRoleArguments(t *testing.T) {
 }
 
 func TestRoster_ShortPreset(t *testing.T) {
-	rows := rosterRows(t, run(t, "who", "--all", "-p", "claude-codex"))
+	rows := rosterRows(t, run(t, "who", "--all", "-p", "claude-codex-kimi"))
 	for _, row := range rows {
-		if row[4] != "claude-codex" || row[5] != "--preset" {
-			t.Errorf("row = %q, want preset claude-codex and source --preset", row)
+		if row[4] != "claude-codex-kimi" || row[5] != "--preset" {
+			t.Errorf("row = %q, want preset claude-codex-kimi and source --preset", row)
 		}
 	}
 }
@@ -190,7 +188,7 @@ func TestRoster_EmptyAttachedShortPreset(t *testing.T) {
 }
 
 func TestRoster_JSONMatchesSingleRoleLookups(t *testing.T) {
-	for _, preset := range []string{"", "claude-codex"} {
+	for _, preset := range []string{"", "claude-codex-kimi", "pi-gemini", "opencode-muse"} {
 		name := preset
 		if name == "" {
 			name = "default"

@@ -30,7 +30,7 @@ func picked(env whoEnvelope) pick {
 	return pick{env.Result.CLI, env.Result.Model, env.Result.Effort}
 }
 
-// The four shipped presets resolve every role per the intake table.
+// The five shipped presets resolve every role per the intake table.
 func TestPresets_ShippedTable(t *testing.T) {
 	table := map[string]map[string]pick{
 		"claude": {
@@ -43,15 +43,20 @@ func TestPresets_ShippedTable(t *testing.T) {
 			"session":      {"codex", "gpt-6-astra", "high"}, "worker": {"codex", "gpt-6-astra", "high"},
 			"review": {"codex", "gpt-5.6-sol", "xhigh"}, "fast": {"codex", "gpt-5.6-luna", "low"},
 		},
-		"claude-codex": {
+		"claude-codex-kimi": {
 			"orchestrator": {"claude", "sonnet", "medium"},
 			"session":      {"claude", "opus", "high"}, "worker": {"codex", "gpt-6-astra", "high"},
-			"review": {"codex", "gpt-5.6-sol", "xhigh"}, "fast": {"codex", "gpt-5.6-luna", "low"},
+			"review": {"codex", "gpt-5.6-sol", "xhigh"}, "fast": {"kimi", "", ""},
 		},
-		"claude-kimi": {
-			"orchestrator": {"claude", "sonnet", "medium"},
-			"session":      {"claude", "opus", "high"}, "worker": {"kimi", "", ""},
-			"review": {"kimi", "", ""}, "fast": {"kimi", "", ""},
+		"pi-gemini": {
+			"orchestrator": {"pi", "gemini-4-argon", "medium"},
+			"session":      {"pi", "gemini-4-argon", "high"}, "worker": {"pi", "gemini-4-argon", "high"},
+			"review": {"pi", "gemini-4-argon", "xhigh"}, "fast": {"pi", "gemini-4-hydrogen", "low"},
+		},
+		"opencode-muse": {
+			"orchestrator": {"opencode", "muse-spark-1.3", ""},
+			"session":      {"opencode", "muse-spark-1.3", ""}, "worker": {"opencode", "muse-spark-1.3", ""},
+			"review": {"opencode", "muse-spark-1.3", ""}, "fast": {"opencode", "muse-glimmer-30b", ""},
 		},
 	}
 	for name, roles := range table {
@@ -118,8 +123,8 @@ func TestPresets_DefaultIsClaude(t *testing.T) {
 func TestPresets_LookupOrderAndSources(t *testing.T) {
 	home := t.TempDir()
 	repo := gitRepo(t)
-	gigYAML := writeFile(t, filepath.Join(repo, "gig.yaml"), "preset: claude-kimi\n")
-	writeConfig(t, home, "preset: claude-codex\n")
+	gigYAML := writeFile(t, filepath.Join(repo, "gig.yaml"), "preset: pi-gemini\n")
+	writeConfig(t, home, "preset: claude-codex-kimi\n")
 	o := opts{home: home, dir: repo}
 
 	// --preset beats config, which beats gig.yaml, which beats claude; every
@@ -131,8 +136,8 @@ func TestPresets_LookupOrderAndSources(t *testing.T) {
 	want := []whoSource{
 		{Layer: "flag", Set: map[string]string{"preset": "codex"}},
 		{Layer: "hook", Set: map[string]string{}},
-		{Layer: "config", Set: map[string]string{"preset": "claude-codex"}},
-		{Layer: "repo", Path: gigYAML, Set: map[string]string{"preset": "claude-kimi"}},
+		{Layer: "config", Set: map[string]string{"preset": "claude-codex-kimi"}},
+		{Layer: "repo", Path: gigYAML, Set: map[string]string{"preset": "pi-gemini"}},
 		{Layer: "preset", Name: "codex", Set: map[string]string{"cli": "codex"}},
 		{Layer: "cli", Name: "codex", Set: map[string]string{"model": "gpt-6-astra", "effort": "high"}},
 	}
@@ -141,13 +146,13 @@ func TestPresets_LookupOrderAndSources(t *testing.T) {
 	}
 
 	env, _ = whoJSON(t, o, "worker")
-	if env.Result.Preset != "claude-codex" || env.Result.CLI != "codex" {
+	if env.Result.Preset != "claude-codex-kimi" || env.Result.CLI != "codex" {
 		t.Errorf("config: %+v", env.Result)
 	}
 	if got := src(t, env, 0); got.Layer != "flag" || len(got.Set) != 0 {
 		t.Errorf("flag layer without --preset = %+v, want empty set", got)
 	}
-	if got := src(t, env, 4); got.Layer != "preset" || got.Name != "claude-codex" {
+	if got := src(t, env, 4); got.Layer != "preset" || got.Name != "claude-codex-kimi" {
 		t.Errorf("preset layer = %+v", got)
 	}
 
@@ -155,7 +160,7 @@ func TestPresets_LookupOrderAndSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	env, _ = whoJSON(t, o, "worker")
-	if env.Result.Preset != "claude-kimi" || env.Result.CLI != "kimi" {
+	if env.Result.Preset != "pi-gemini" || env.Result.CLI != "pi" {
 		t.Errorf("gig.yaml: %+v", env.Result)
 	}
 	if got := src(t, env, 2); got.Layer != "config" || got.Set == nil || len(got.Set) != 0 {
@@ -175,13 +180,13 @@ func TestPresets_LookupOrderAndSources(t *testing.T) {
 func TestPresets_SourcesWithFlagConfigAndFlagPreset(t *testing.T) {
 	home := t.TempDir()
 	writeConfig(t, home, "preset: claude\n")
-	env, _ := whoJSON(t, opts{home: home}, "review", "--preset", "claude-codex")
+	env, _ := whoJSON(t, opts{home: home}, "review", "--preset", "claude-codex-kimi")
 	want := []whoSource{
-		{Layer: "flag", Set: map[string]string{"preset": "claude-codex"}},
+		{Layer: "flag", Set: map[string]string{"preset": "claude-codex-kimi"}},
 		{Layer: "hook", Set: map[string]string{}},
 		{Layer: "config", Set: map[string]string{"preset": "claude"}},
 		{Layer: "repo", Set: map[string]string{}},
-		{Layer: "preset", Name: "claude-codex", Set: map[string]string{"cli": "codex"}},
+		{Layer: "preset", Name: "claude-codex-kimi", Set: map[string]string{"cli": "codex"}},
 		{Layer: "cli", Name: "codex", Set: map[string]string{"model": "gpt-5.6-sol", "effort": "xhigh"}},
 	}
 	if !reflect.DeepEqual(env.Sources, want) {
@@ -197,11 +202,11 @@ func TestPresets_SourcesWithFlagConfigAndFlagPreset(t *testing.T) {
 func TestPresets_ConfigNamingUndefinedPresetWarnsAndFallsThrough(t *testing.T) {
 	home := t.TempDir()
 	repo := gitRepo(t)
-	writeFile(t, filepath.Join(repo, "gig.yaml"), "preset: claude-kimi\n")
+	writeFile(t, filepath.Join(repo, "gig.yaml"), "preset: pi-gemini\n")
 	writeConfig(t, home, "preset: nope\n")
 
 	env, r := whoJSON(t, opts{home: home, dir: repo}, "worker")
-	if env.Result.Preset != "claude-kimi" {
+	if env.Result.Preset != "pi-gemini" {
 		t.Errorf("preset = %q, want the next source (gig.yaml)", env.Result.Preset)
 	}
 	const warn = `config.yaml names preset "nope", which is not defined; skipped`
@@ -250,7 +255,7 @@ func TestPresets_NoWarningForSourceNotTried(t *testing.T) {
 	}
 	// --preset shadows both: neither bad value is tried.
 	writeConfig(t, home, "preset: alsonope\n")
-	env, r = whoJSON(t, opts{home: home, dir: repo}, "worker", "--preset", "claude-codex")
+	env, r = whoJSON(t, opts{home: home, dir: repo}, "worker", "--preset", "claude-codex-kimi")
 	if len(env.Warnings) != 0 || r.stderr != "" {
 		t.Errorf("warnings %v, stderr %q; --preset shadows config and gig.yaml", env.Warnings, r.stderr)
 	}
@@ -260,7 +265,7 @@ func TestPresets_UndefinedFlagPresetExits1(t *testing.T) {
 	home := t.TempDir()
 	writePreset(t, home, "mine", "roles: { worker: { cli: codex } }\n")
 	r := runEnv(t, opts{home: home}, "who", "--preset", "nope")
-	const want = `unknown preset "nope" (known: claude, claude-codex, claude-kimi, codex, mine)`
+	const want = `unknown preset "nope" (known: claude, claude-codex-kimi, codex, mine, opencode-muse, pi-gemini)`
 	if r.exit != 1 || r.stdout != "" || !strings.Contains(r.stderr, "gig: "+want) {
 		t.Fatalf("exit %d, stdout %q, stderr %q; want exit 1 with %q", r.exit, r.stdout, r.stderr, want)
 	}
@@ -316,15 +321,15 @@ func TestPresets_HumanPresetLabels(t *testing.T) {
 	check("config", r.stdout, "cli", "codex", "preset codex")
 	check("config", r.stdout, "model", "gpt-6-astra", "cli codex")
 
-	r = runEnv(t, opts{home: home}, "who", "--preset", "claude-kimi", "worker")
-	check("flag", r.stdout, "preset", "claude-kimi", "--preset")
-	check("flag", r.stdout, "cli", "kimi", "preset claude-kimi")
+	r = runEnv(t, opts{home: home}, "who", "--preset", "claude-codex-kimi", "fast")
+	check("flag", r.stdout, "preset", "claude-codex-kimi", "--preset")
+	check("flag", r.stdout, "cli", "kimi", "preset claude-codex-kimi")
 
 	repo := gitRepo(t)
-	gigYAML := writeFile(t, filepath.Join(repo, "gig.yaml"), "preset: claude-codex\n")
+	gigYAML := writeFile(t, filepath.Join(repo, "gig.yaml"), "preset: claude-codex-kimi\n")
 	r = runEnv(t, opts{dir: repo}, "who", "worker")
-	check("repo", r.stdout, "preset", "claude-codex", "repo "+gigYAML)
-	check("repo", r.stdout, "cli", "codex", "preset claude-codex")
+	check("repo", r.stdout, "preset", "claude-codex-kimi", "repo "+gigYAML)
+	check("repo", r.stdout, "cli", "codex", "preset claude-codex-kimi")
 }
 
 // A pinned worker model does not flow to review or fast.
@@ -554,11 +559,11 @@ func TestPresets_RepoDiscoveryNearestWins(t *testing.T) {
 	repo := gitRepo(t)
 	writeFile(t, filepath.Join(repo, "gig.yaml"), "preset: codex\n")
 	inner := filepath.Join(repo, "svc")
-	writeFile(t, filepath.Join(inner, "gig.yaml"), "preset: claude-kimi\n")
+	writeFile(t, filepath.Join(inner, "gig.yaml"), "preset: pi-gemini\n")
 	deep := filepath.Join(inner, "x", "y")
 	mkdir(t, deep)
-	if env, _ := whoJSON(t, opts{dir: deep}, "worker"); env.Result.Preset != "claude-kimi" {
-		t.Errorf("preset = %q, want the nearest gig.yaml's claude-kimi", env.Result.Preset)
+	if env, _ := whoJSON(t, opts{dir: deep}, "worker"); env.Result.Preset != "pi-gemini" {
+		t.Errorf("preset = %q, want the nearest gig.yaml's pi-gemini", env.Result.Preset)
 	}
 	if env, _ := whoJSON(t, opts{dir: repo}, "worker"); env.Result.Preset != "codex" {
 		t.Errorf("preset = %q, want the top-level gig.yaml's codex", env.Result.Preset)

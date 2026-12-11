@@ -103,7 +103,7 @@ func TestComplete_Positions(t *testing.T) {
 
 	checkRootCompletion(t, o, append(append(slices.Clone(shippedRoleNames), "triage"), "quick", "research", "think"))
 	roles := append(slices.Clone(shippedRoleNames), "models", "triage")
-	allPresets := []string{"claude", "claude-codex", "claude-kimi", "codex", "mine", "repo-one"}
+	allPresets := []string{"claude", "claude-codex-kimi", "codex", "mine", "opencode-muse", "pi-gemini", "repo-one"}
 	userPresets := []string{"mine"}
 	clis := []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "mycli", "opencode", "pi"}
 	fields := []string{"description", "extends"}
@@ -210,7 +210,7 @@ func TestComplete_PrefixesAndWarnings(t *testing.T) {
 	m := newModelsEnv(t)
 	o := m.opts("PATH=" + m.tools)
 	checkCompletion(t, o, []string{"review"}, ":4", "who", "re")
-	checkCompletion(t, o, []string{"claude", "claude-codex", "claude-kimi"}, ":4", "who", "--preset", "cl")
+	checkCompletion(t, o, []string{"claude", "claude-codex-kimi"}, ":4", "who", "--preset", "cl")
 	writeRoles(t, o.home, "test", "roles: {reviews: {}}\n")
 	checkCompletion(t, o, []string{"review", "reviews"}, ":4", "who", "re")
 	writePreset(t, o.home, "mine", "extends: codex\n")

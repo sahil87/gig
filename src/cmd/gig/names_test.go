@@ -56,7 +56,7 @@ func TestNearMissRoleRefused(t *testing.T) {
 
 func TestNearMissRoleSkipsHooksAndPresetSelection(t *testing.T) {
 	h := newHookFixture(t)
-	h.answering("record", `{"preset":"claude-codex","source":"test"}`)
+	h.answering("record", `{"preset":"claude-codex-kimi","source":"test"}`)
 	assertNameError(t, runEnv(t, h.opts(), "who", "sesion"), 2, "", sesionError)
 	if h.ran("record") {
 		t.Error("hook ran before the role was refused")
@@ -152,17 +152,17 @@ func TestCommandNameSuggestions(t *testing.T) {
 }
 
 func TestPresetNameSuggestions(t *testing.T) {
-	const near = `unknown preset "claude-codx"; did you mean "claude-codex"? (known: claude, claude-codex, claude-kimi, codex)`
+	const near = `unknown preset "claude-codex-kim"; did you mean "claude-codex-kimi"? (known: claude, claude-codex-kimi, codex, opencode-muse, pi-gemini)`
 	for _, tc := range []struct {
 		args          []string
 		code, message string
 	}{
-		{[]string{"who", "--preset", "claude-codx"}, "", near},
-		{[]string{"who", "--preset", "claude-coxd"}, "", `unknown preset "claude-coxd"; did you mean "claude-codex"? (known: claude, claude-codex, claude-kimi, codex)`},
-		{[]string{"who", "--all", "--preset", "claude-codx"}, "", near},
-		{[]string{"preset", "show", "claude-codx"}, "", near},
-		{[]string{"who", "--preset", "claude-codx", "--json"}, "operational", near},
-		{[]string{"who", "--preset", "nope"}, "", `unknown preset "nope" (known: claude, claude-codex, claude-kimi, codex)`},
+		{[]string{"who", "--preset", "claude-codex-kim"}, "", near},
+		{[]string{"who", "--preset", "claude-coxd-kimi"}, "", `unknown preset "claude-coxd-kimi"; did you mean "claude-codex-kimi"? (known: claude, claude-codex-kimi, codex, opencode-muse, pi-gemini)`},
+		{[]string{"who", "--all", "--preset", "claude-codex-kim"}, "", near},
+		{[]string{"preset", "show", "claude-codex-kim"}, "", near},
+		{[]string{"who", "--preset", "claude-codex-kim", "--json"}, "operational", near},
+		{[]string{"who", "--preset", "nope"}, "", `unknown preset "nope" (known: claude, claude-codex-kimi, codex, opencode-muse, pi-gemini)`},
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
 			assertNameError(t, run(t, tc.args...), 1, tc.code, tc.message)
@@ -171,8 +171,8 @@ func TestPresetNameSuggestions(t *testing.T) {
 
 	t.Run("user preset", func(t *testing.T) {
 		o := opts{home: t.TempDir()}
-		writePreset(t, o.home, "fable-codex-kimi", "extends: claude-codex\n")
+		writePreset(t, o.home, "fable-codex-kimi", "extends: claude-codex-kimi\n")
 		r := runEnv(t, o, "who", "--preset", "fable-codex-kim")
-		assertNameError(t, r, 1, "", `unknown preset "fable-codex-kim"; did you mean "fable-codex-kimi"? (known: claude, claude-codex, claude-kimi, codex, fable-codex-kimi)`)
+		assertNameError(t, r, 1, "", `unknown preset "fable-codex-kim"; did you mean "fable-codex-kimi"? (known: claude, claude-codex-kimi, codex, fable-codex-kimi, opencode-muse, pi-gemini)`)
 	})
 }

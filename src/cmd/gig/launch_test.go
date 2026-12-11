@@ -147,7 +147,7 @@ func openPipe(t *testing.T) *os.File {
 	return r
 }
 
-// codexWorkerArgs is what `gig who worker --preset claude-codex` starts with.
+// codexWorkerArgs is what `gig who worker --preset claude-codex-kimi` starts with.
 var codexWorkerArgs = []string{
 	"--dangerously-bypass-approvals-and-sandbox", "-m", "gpt-6-astra", "-c", "model_reasoning_effort=high",
 }
@@ -160,7 +160,7 @@ func TestStart_ExtraArgsAfterDash(t *testing.T) {
 	dir := t.TempDir()
 	o := f.opts()
 	o.dir = dir
-	r := runEnv(t, o, "start", "worker", "--preset", "claude-codex", "--", "--foo")
+	r := runEnv(t, o, "start", "worker", "--preset", "claude-codex-kimi", "--", "--foo")
 	if r.exit != 0 || r.stdout != "out" || r.stderr != "err" {
 		t.Fatalf("exit %d, stdout %q, stderr %q", r.exit, r.stdout, r.stderr)
 	}
@@ -211,7 +211,7 @@ func TestStart_ReplacesProcess(t *testing.T) {
 	f.agent("codex")
 	o := f.opts("GIG_FAKE_EXIT=5")
 	o.stdin = "typed input"
-	p := startEnv(t, o, "start", "worker", "--preset", "claude-codex", "--", "--foo")
+	p := startEnv(t, o, "start", "worker", "--preset", "claude-codex-kimi", "--", "--foo")
 	pid := p.pid()
 	r := p.wait()
 	if r.exit != 5 {
@@ -230,7 +230,7 @@ func TestStart_ReplacesProcess(t *testing.T) {
 func TestStart_OverridesMatchWho(t *testing.T) {
 	cases := [][]string{
 		{"worker", "--cli", "codex", "--model", "m1", "--effort", "low"},
-		{"review", "--preset", "claude-codex"},
+		{"review", "--preset", "claude-codex-kimi"},
 		{"fast", "--model", "sonnet", "--effort", "low"},
 		{"--effort", "max"},
 		{"worker", "--cli", "claude", "--model", "haiku"},
@@ -259,12 +259,12 @@ func TestStartRun_ShortFlagsMatchLongFlags(t *testing.T) {
 			f.agent("codex")
 			o := f.opts()
 			o.stdin = "do it\n"
-			want := runEnv(t, o, command, "worker", "--preset", "claude-codex", "--cli", "codex", "--model", "gpt-5.6-sol", "--effort", "xhigh")
+			want := runEnv(t, o, command, "worker", "--preset", "claude-codex-kimi", "--cli", "codex", "--model", "gpt-5.6-sol", "--effort", "xhigh")
 			if want != (result{stdout: "out", stderr: "err"}) {
 				t.Fatalf("long flags = %+v, want the agent's output and exit 0", want)
 			}
 			argv := f.argv()
-			if got := runEnv(t, o, command, "worker", "-p", "claude-codex", "-c", "codex", "-m", "gpt-5.6-sol", "-e", "xhigh"); got != want {
+			if got := runEnv(t, o, command, "worker", "-p", "claude-codex-kimi", "-c", "codex", "-m", "gpt-5.6-sol", "-e", "xhigh"); got != want {
 				t.Fatalf("short flags = %+v, long flags = %+v", got, want)
 			}
 			f.wantArgv(argv...)
@@ -486,7 +486,7 @@ func TestRun_ShippedCodex(t *testing.T) {
 	f.agent("codex")
 	o := f.opts()
 	o.stdin = "review this\n"
-	r := runEnv(t, o, "run", "worker", "--preset", "claude-codex", "--", "--foo")
+	r := runEnv(t, o, "run", "worker", "--preset", "claude-codex-kimi", "--", "--foo")
 	if r.exit != 0 || r.stdout != "out" {
 		t.Fatalf("exit %d, stdout %q, stderr %q", r.exit, r.stdout, r.stderr)
 	}
