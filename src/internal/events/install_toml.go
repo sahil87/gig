@@ -62,7 +62,8 @@ func tomlBasicString(s string) string {
 	return b.String()
 }
 
-// tomlBlockText renders the marker block for the desired entries.
+// tomlBlockText renders the marker block for the desired entries. It uses LF; the
+// installer converts it to the file's own terminator style.
 func tomlBlockText(tool string, entries []Entry) string {
 	var b strings.Builder
 	b.WriteString(tomlBegin(tool) + "\n")
@@ -80,10 +81,10 @@ func tomlBlockText(tool string, entries []Entry) string {
 }
 
 // tomlHooksTable is one [[hooks]] element: its line span [start, end) and the
-// keys that decide ownership and currency. bodyEnd is one past the last
-// key/value line (the header when there is none). A key that is not a string is
-// recorded as present (matcherPresent) or as an extra key, so a hand-edited
-// value reads as stale rather than silently matching.
+// keys that decide ownership and currency. bodyEnd is one past the last line of
+// the complete value (the header when there are no keys). A key that is not a
+// string is recorded as present (matcherPresent) or as an extra key, so a
+// hand-edited value reads as stale rather than silently matching.
 type tomlHooksTable struct {
 	start, end     int
 	bodyEnd        int
@@ -194,9 +195,9 @@ func parseTOMLHooksTable(lines []string, ctx tomlContext, start, end int) (tomlH
 		if !ctx.topLevel[i] {
 			continue
 		}
-		key, val, isString, ok, next, err := parseTOMLAssignmentAt(lines, i)
+		key, val, isString, ok, _, err := parseTOMLAssignmentAt(lines, i)
 		if err != nil {
-			return tb, fmt.Errorf("line %d: %w", i+1, err)
+			return tb, err
 		}
 		if !ok {
 			continue
@@ -218,10 +219,14 @@ func parseTOMLHooksTable(lines []string, ctx tomlContext, start, end int) (tomlH
 		default:
 			tb.extraKeys = true
 		}
-		tb.bodyEnd = next
-		if next > i+1 {
-			i = next - 1 // the value spanned lines
+		// The value ends on the first line that is top level again (a multi-line
+		// array, inline table or string is not top level inside).
+		bodyEnd := i + 1
+		for bodyEnd < end && !ctx.topLevel[bodyEnd] {
+			bodyEnd++
 		}
+		tb.bodyEnd = bodyEnd
+		i = bodyEnd - 1
 	}
 	tb.owner = MarkedTool(tb.command)
 	return tb, nil
@@ -230,7 +235,8 @@ func parseTOMLHooksTable(lines []string, ctx tomlContext, start, end int) (tomlH
 // parseTOMLAssignmentAt parses the assignment starting on line i and returns the
 // index of the line after its value. A multiline value on event/matcher is
 // decoded; on any other key it is scanned and skipped (and becomes an extra
-// key); a multiline command refuses the file.
+// key); a multiline command refuses the file. Every error names the offending
+// line.
 func parseTOMLAssignmentAt(lines []string, i int) (key, value string, isString, ok bool, next int, err error) {
 	line := strings.TrimSuffix(lines[i], "\r")
 	s := strings.TrimLeft(line, " \t")
@@ -239,7 +245,10 @@ func parseTOMLAssignmentAt(lines []string, i int) (key, value string, isString, 
 	}
 	parts, rest, kok, kerr := parseTOMLKeyParts(s)
 	if !kok {
-		return "", "", false, false, i + 1, kerr
+		if kerr != nil {
+			return "", "", false, false, i + 1, fmt.Errorf("line %d: %w", i+1, kerr)
+		}
+		return "", "", false, false, i + 1, nil
 	}
 	rest = strings.TrimLeft(rest, " \t")
 	if !strings.HasPrefix(rest, "=") {
@@ -247,7 +256,7 @@ func parseTOMLAssignmentAt(lines []string, i int) (key, value string, isString, 
 	}
 	rest = strings.TrimLeft(rest[1:], " \t")
 	if rest == "" {
-		return "", "", false, false, i + 1, fmt.Errorf("a TOML key has no value")
+		return "", "", false, false, i + 1, fmt.Errorf("line %d: a TOML key has no value", i+1)
 	}
 	key = strings.Join(parts, ".")
 	if rest[0] != '"' && rest[0] != '\'' {
@@ -256,12 +265,12 @@ func parseTOMLAssignmentAt(lines []string, i int) (key, value string, isString, 
 	if strings.HasPrefix(rest, `"""`) || strings.HasPrefix(rest, "'''") {
 		start := len(line) - len(rest)
 		if key == tomlKeyCommand {
-			return "", "", false, false, i + 1, fmt.Errorf("a multiline command cannot be inspected safely")
+			return "", "", false, false, i + 1, fmt.Errorf("line %d: a multiline command cannot be inspected safely", i+1)
 		}
 		capture := key == tomlKeyEvent || key == tomlKeyMatcher
 		val, endLine, derr := scanTOMLMultiline(lines, i, start, capture)
 		if derr != nil {
-			return "", "", false, false, i + 1, derr
+			return "", "", false, false, i + 1, fmt.Errorf("line %d: %w", endLine+1, derr)
 		}
 		if capture {
 			return key, val, true, true, endLine + 1, nil
@@ -270,10 +279,10 @@ func parseTOMLAssignmentAt(lines []string, i int) (key, value string, isString, 
 	}
 	val, end, derr := decodeTOMLValueString(rest, 0)
 	if derr != nil {
-		return "", "", false, false, i + 1, derr
+		return "", "", false, false, i + 1, fmt.Errorf("line %d: %w", i+1, derr)
 	}
 	if after := strings.TrimLeft(rest[end:], " \t"); after != "" && after[0] != '#' {
-		return "", "", false, false, i + 1, fmt.Errorf("unexpected text after a TOML string value")
+		return "", "", false, false, i + 1, fmt.Errorf("line %d: unexpected text after a TOML string value", i+1)
 	}
 	return key, val, true, true, i + 1, nil
 }
@@ -415,22 +424,56 @@ func findTOMLMultilineClose(line string, start int, quote byte, escapes bool) (e
 	return 0, false, nil
 }
 
+// --- line model: each element keeps its own terminator ----------------------
+
+// tomlParts splits content into lines that keep their terminator bytes, so an
+// edit never re-synthesizes a line ending. Rejoining with "" restores the file
+// exactly, including a CRLF or a doubled suffix.
+func tomlParts(content string) []string { return strings.SplitAfter(content, "\n") }
+
+// tomlLineText is a part without its terminator.
+func tomlLineText(part string) string {
+	part = strings.TrimSuffix(part, "\n")
+	return strings.TrimSuffix(part, "\r")
+}
+
+// tomlTerminated reports whether a part ends with a line terminator.
+func tomlTerminated(part string) bool { return strings.HasSuffix(part, "\n") }
+
+// tomlTermStyle reports the file's terminator style.
+func tomlTermStyle(parts []string) string {
+	for _, p := range parts {
+		if strings.HasSuffix(p, "\r\n") {
+			return "\r\n"
+		}
+		if strings.HasSuffix(p, "\n") {
+			return "\n"
+		}
+	}
+	return "\n"
+}
+
 // tomlRemoval is one tool's owned tables and marker labels taken out of a file:
-// the surviving lines, how many owned tables went, and where the fresh block
-// belongs (an index into lines, or -1 to append at EOF).
+// the surviving parts, how many owned tables went, and where the fresh block
+// belongs (an index into parts, or -1 to append at EOF).
 type tomlRemoval struct {
-	lines    []string
+	parts    []string
 	removed  int
 	insertAt int
 }
 
 // removeOwnedTOML deletes every hooks table owned by tool and this tool's marker
 // lines that no longer enclose content (and its orphan marker lines). The cut is
-// the header through the last key/value line; inside it, other tools' gig marker
-// lines are kept, and comments and blanks after the last key survive. The file's
-// trailing newline state is preserved exactly.
+// the header through the last line of the complete value; inside it, other
+// tools' gig marker lines (outside strings) are kept. Comment and blank lines
+// after the last key/value line survive untouched, and every surviving line
+// keeps its own terminator.
 func removeOwnedTOML(content, tool string) (tomlRemoval, error) {
-	lines := strings.Split(content, "\n")
+	parts := tomlParts(content)
+	lines := make([]string, len(parts))
+	for i, p := range parts {
+		lines[i] = tomlLineText(p)
+	}
 	ctx, err := tomlContexts(lines)
 	if err != nil {
 		return tomlRemoval{}, err
@@ -439,45 +482,23 @@ func removeOwnedTOML(content, tool string) (tomlRemoval, error) {
 	if err != nil {
 		return tomlRemoval{}, err
 	}
-	// The trailing empty elements are the file's newline state, never content.
-	protected := make([]bool, len(lines))
-	for i := len(lines); i > 0 && lines[i-1] == ""; i-- {
+	// The trailing blank lines are the file's newline suffix, never content.
+	protected := make([]bool, len(parts))
+	for i := len(parts); i > 0 && isBlankTOML(lines[i-1]); i-- {
 		protected[i-1] = true
 	}
-	owned := make([]bool, len(lines))
+	owned := make([]bool, len(parts))
 	removed := 0
 	for _, tb := range tables {
 		if tb.owner != tool {
 			continue
 		}
 		removed++
-		// The body (header through last key/value line) goes, except another
-		// tool's gig marker lines.
 		for i := tb.start; i < tb.bodyEnd; i++ {
-			if foreignGigMarker(lines[i], tool) {
-				continue
+			if ctx.outside[i] && foreignGigMarker(lines[i], tool) {
+				continue // another tool's label always survives
 			}
 			owned[i] = true
-		}
-		// In the trailing region, blanks go until a foreign comment is met; from
-		// there on, everything (the comment and the blanks after it) survives.
-		keptComment := false
-		for i := tb.bodyEnd; i < tb.end; i++ {
-			if protected[i] {
-				continue
-			}
-			switch {
-			case isBlankTOML(lines[i]):
-				if !keptComment {
-					owned[i] = true
-				}
-			case ctx.outside[i] && isCommentTOML(lines[i]):
-				if !isOwnMarker(lines[i], tool) {
-					keptComment = true
-				}
-			default:
-				i = tb.end // a non-comment line ends the trailing region
-			}
 		}
 	}
 	for i := range owned {
@@ -485,8 +506,8 @@ func removeOwnedTOML(content, tool string) (tomlRemoval, error) {
 			owned[i] = false
 		}
 	}
-	surviving := make([]int, 0, len(lines))
-	for i := range lines {
+	surviving := make([]int, 0, len(parts))
+	for i := range parts {
 		if !owned[i] {
 			surviving = append(surviving, i)
 		}
@@ -506,7 +527,7 @@ func removeOwnedTOML(content, tool string) (tomlRemoval, error) {
 	keep = collapseBlankGaps(lines, keep, protected)
 	out := make([]string, len(keep))
 	for i, idx := range keep {
-		out[i] = lines[idx]
+		out[i] = parts[idx]
 	}
 	insertAt := -1
 	if insertOriginal >= 0 {
@@ -518,14 +539,14 @@ func removeOwnedTOML(content, tool string) (tomlRemoval, error) {
 			insertAt++
 		}
 	}
-	return tomlRemoval{lines: out, removed: removed, insertAt: insertAt}, nil
+	return tomlRemoval{parts: out, removed: removed, insertAt: insertAt}, nil
 }
 
 // cleanupTOMLMarkersOnce drops this tool's marker lines that label an empty block
 // (only blank lines or this tool's own markers between them) or have no partner.
-// It returns the surviving indices, the original index of the first dropped begin
-// marker (or -1), and whether anything changed. Another tool's markers and any
-// comment between a pair are never dropped.
+// A content flag on the open-marker stack keeps it linear. It returns the
+// surviving indices, the original index of the first dropped begin marker (or
+// -1), and whether anything changed.
 func cleanupTOMLMarkersOnce(lines []string, ctx tomlContext, keep []int, tool string) (out []int, droppedBegin int, changed bool) {
 	droppedBegin = -1
 	drop := make(map[int]bool)
@@ -534,38 +555,41 @@ func cleanupTOMLMarkersOnce(lines []string, ctx tomlContext, keep []int, tool st
 			droppedBegin = idx
 		}
 	}
-	var stack []int // positions in keep of open begin markers
+	type open struct {
+		pos       int // position in keep
+		contentAt int // content lines seen when it opened
+	}
+	var stack []open
+	content := 0
 	for pos, idx := range keep {
 		if !ctx.outside[idx] {
 			continue
 		}
 		switch strings.TrimSpace(lines[idx]) {
 		case tomlBegin(tool):
-			stack = append(stack, pos)
+			stack = append(stack, open{pos: pos, contentAt: content})
 		case tomlEnd(tool):
 			if len(stack) == 0 {
 				drop[idx] = true // an orphan end
 				continue
 			}
-			beginPos := stack[len(stack)-1]
+			o := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
-			empty := true
-			for r := beginPos + 1; r < pos; r++ {
-				if !isBlankTOML(lines[keep[r]]) && !isOwnMarker(lines[keep[r]], tool) {
-					empty = false
-					break
+			if content == o.contentAt {
+				for r := o.pos; r <= pos; r++ { // drop the empty block, blanks included
+					drop[keep[r]] = true
 				}
+				note(keep[o.pos])
 			}
-			if empty {
-				drop[keep[beginPos]] = true
-				drop[idx] = true
-				note(keep[beginPos])
+		default:
+			if !isBlankTOML(lines[idx]) {
+				content++
 			}
 		}
 	}
-	for _, pos := range stack { // orphan begins
-		drop[keep[pos]] = true
-		note(keep[pos])
+	for _, o := range stack { // orphan begins
+		drop[keep[o.pos]] = true
+		note(keep[o.pos])
 	}
 	out = make([]int, 0, len(keep))
 	for _, idx := range keep {
@@ -578,55 +602,50 @@ func cleanupTOMLMarkersOnce(lines []string, ctx tomlContext, keep []int, tool st
 	return out, droppedBegin, changed
 }
 
-// collapseBlankGaps trims a blank run created by a cut to the longer of the two
-// runs that met at that single gap. A protected trailing empty element is never
-// dropped.
+// collapseBlankGaps trims the blank run a cut joined to the longer of the two
+// runs that met at that single gap (each counted once in the original file). A
+// protected trailing blank element is never dropped.
 func collapseBlankGaps(lines []string, keep []int, protected []bool) []int {
-	out := make([]int, 0, len(keep))
-	for i := 0; i < len(keep); {
-		idx := keep[i]
-		if len(out) > 0 && idx != out[len(out)-1]+1 {
-			// Each run is counted in the original file: it stops at the gap or at
-			// a non-blank line, never across another deleted line.
-			left := 0
-			for j := len(out) - 1; j >= 0; j-- {
-				if j < len(out)-1 && out[j] != out[j+1]-1 {
-					break
-				}
-				if !isBlankTOML(lines[out[j]]) {
-					break
-				}
-				left++
+	drop := make(map[int]bool)
+	for i := 1; i < len(keep); i++ {
+		if keep[i] == keep[i-1]+1 {
+			continue
+		}
+		left := 0
+		for j := i - 1; j >= 0; j-- {
+			if j < i-1 && keep[j] != keep[j+1]-1 {
+				break
 			}
-			right := 0
-			for j := i; j < len(keep); j++ {
-				if keep[j] != keep[i]+right {
-					break
-				}
-				if !isBlankTOML(lines[keep[j]]) || protected[keep[j]] {
-					break
-				}
-				right++
+			if !isBlankTOML(lines[keep[j]]) || protected[keep[j]] {
+				break
 			}
-			if left > 0 && right > 0 {
-				need := left
-				if right > need {
-					need = right
-				}
-				drop := left + right - need
-				if drop > 0 {
-					for d := 0; d < drop && i < len(keep) && isBlankTOML(lines[keep[i]]) && !protected[keep[i]]; d++ {
-						i++
-					}
-					if i >= len(keep) {
-						break
-					}
-					continue // re-evaluate the gap with the lines that remain
-				}
+			left++
+		}
+		right := 0
+		for j := i; j < len(keep); j++ {
+			if keep[j] != keep[i]+right {
+				break
+			}
+			if !isBlankTOML(lines[keep[j]]) || protected[keep[j]] {
+				break
+			}
+			right++
+		}
+		if left > 0 && right > 0 {
+			need := left
+			if right > need {
+				need = right
+			}
+			for d := 0; d < left+right-need; d++ {
+				drop[keep[i]+d] = true
 			}
 		}
-		out = append(out, idx)
-		i++
+	}
+	out := make([]int, 0, len(keep))
+	for _, idx := range keep {
+		if !drop[idx] {
+			out = append(out, idx)
+		}
 	}
 	return out
 }
@@ -702,23 +721,38 @@ func tomlSafeInsert(lines []string, at int) bool {
 	return true
 }
 
-// insertTOMLBlock writes block into lines at at (or before the final newline
-// when at is -1).
-func insertTOMLBlock(lines []string, at int, block string) string {
-	blockLines := strings.Split(strings.TrimSuffix(block, "\n"), "\n")
-	if at >= 0 {
-		out := append(make([]string, 0, len(lines)+len(blockLines)), lines[:at]...)
-		out = append(out, blockLines...)
-		out = append(out, lines[at:]...)
-		return strings.Join(out, "\n")
+// insertTOMLBlock writes block into parts at at (or before the final newline
+// when at is -1). The block takes the file's terminator style, and a part that
+// does not end with a terminator gains one so the block starts on its own line.
+func insertTOMLBlock(parts []string, at int, block, style string) string {
+	if style == "\r\n" {
+		block = strings.ReplaceAll(block, "\n", "\r\n")
 	}
-	if len(lines) > 0 && lines[len(lines)-1] == "" {
-		out := append(make([]string, 0, len(lines)+len(blockLines)), lines[:len(lines)-1]...)
-		out = append(out, blockLines...)
-		out = append(out, "")
-		return strings.Join(out, "\n")
+	blockParts := strings.SplitAfter(block, "\n")
+	if len(blockParts) > 0 && blockParts[len(blockParts)-1] == "" {
+		blockParts = blockParts[:len(blockParts)-1] // the block's own trailing newline
 	}
-	return strings.Join(append(lines, blockLines...), "\n")
+	if at < 0 || at > len(parts) {
+		at = len(parts)
+		if at > 0 && parts[at-1] == "" {
+			at-- // keep the file's final newline marker at the end
+		}
+	}
+	out := make([]string, 0, len(parts)+len(blockParts))
+	for i, p := range parts {
+		if i == at && i > 0 && !tomlTerminated(out[len(out)-1]) {
+			out[len(out)-1] += style
+		}
+		out = append(out, p)
+	}
+	if at == len(parts) && len(out) > 0 && !tomlTerminated(out[len(out)-1]) {
+		out[len(out)-1] += style
+	}
+	joined := make([]string, 0, len(out)+len(blockParts))
+	joined = append(joined, out[:at]...)
+	joined = append(joined, blockParts...)
+	joined = append(joined, out[at:]...)
+	return strings.Join(joined, "")
 }
 
 func (tomlBlock) Install(def *clis.Definition, tool string, argv []string, dryRun bool) (InstallResult, error) {
@@ -734,10 +768,14 @@ func (tomlBlock) Install(def *clis.Definition, tool string, argv []string, dryRu
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 		at := removal.insertAt
-		if !tomlSafeInsert(removal.lines, at) {
+		lines := make([]string, len(removal.parts))
+		for i, p := range removal.parts {
+			lines[i] = tomlLineText(p)
+		}
+		if !tomlSafeInsert(lines, at) {
 			at = -1 // reuse a former position only at a real table boundary
 		}
-		return []byte(insertTOMLBlock(removal.lines, at, block)), nil
+		return []byte(insertTOMLBlock(removal.parts, at, block, tomlTermStyle(removal.parts))), nil
 	})
 	if err != nil {
 		return InstallResult{Path: path}, err
@@ -760,7 +798,7 @@ func (tomlBlock) Remove(def *clis.Definition, tool string, dryRun bool) (RemoveR
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 		removed = removal.removed
-		return []byte(strings.Join(removal.lines, "\n")), nil
+		return []byte(strings.Join(removal.parts, "")), nil
 	})
 	if err != nil {
 		return RemoveResult{Path: path}, err
@@ -789,7 +827,12 @@ func (tomlBlock) Present(def *clis.Definition) (Snapshot, error) {
 	tools := map[string]bool{}
 	if exists {
 		snap.Body = content
-		tables, err := scanTOMLTables(strings.Split(content, "\n"))
+		parts := tomlParts(content)
+		lines := make([]string, len(parts))
+		for i, p := range parts {
+			lines[i] = tomlLineText(p)
+		}
+		tables, err := scanTOMLTables(lines)
 		if err != nil {
 			snap.Problems[problemAll] = err.Error()
 			return snap, nil

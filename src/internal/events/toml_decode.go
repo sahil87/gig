@@ -129,16 +129,16 @@ func decodeTOMLHexEscape(s string, start, width int) (rune, int, error) {
 // to build the value (an unrelated key is scanned and skipped).
 func scanTOMLMultiline(lines []string, lineIdx, start int, capture bool) (string, int, error) {
 	if lineIdx >= len(lines) {
-		return "", 0, fmt.Errorf("a multiline TOML string is truncated")
+		return "", lastLine(lines, lineIdx), fmt.Errorf("a multiline TOML string is truncated")
 	}
 	first := strings.TrimSuffix(lines[lineIdx], "\r")
 	if start+3 > len(first) {
-		return "", 0, fmt.Errorf("a multiline TOML string is truncated")
+		return "", lastLine(lines, lineIdx), fmt.Errorf("a multiline TOML string is truncated")
 	}
 	delim := first[start : start+3]
 	basic := delim == `"""`
 	if !basic && delim != "'''" {
-		return "", 0, fmt.Errorf("the value is not a TOML multiline string")
+		return "", lineIdx, fmt.Errorf("the value is not a TOML multiline string")
 	}
 	quote := delim[0]
 	var b strings.Builder
@@ -171,7 +171,7 @@ func scanTOMLMultiline(lines []string, lineIdx, start int, capture bool) (string
 				}
 				r, next, err := decodeTOMLBasicEscape(line, i)
 				if err != nil {
-					return "", 0, err
+					return "", lineIdx, err
 				}
 				if capture {
 					b.WriteRune(r)
@@ -186,7 +186,7 @@ func scanTOMLMultiline(lines []string, lineIdx, start int, capture bool) (string
 				}
 				switch {
 				case run >= 6:
-					return "", 0, fmt.Errorf("a TOML multiline string closes with %d quotes; at most five may close it", run)
+					return "", lineIdx, fmt.Errorf("a TOML multiline string closes with %d quotes; at most five may close it", run)
 				case run >= 3:
 					if capture {
 						for k := 0; k < run-3; k++ {
@@ -194,7 +194,7 @@ func scanTOMLMultiline(lines []string, lineIdx, start int, capture bool) (string
 						}
 					}
 					if err := checkTOMLMultilineTail(line, i+run); err != nil {
-						return "", 0, err
+						return "", lineIdx, err
 					}
 					return b.String(), lineIdx, nil
 				default:
@@ -208,7 +208,7 @@ func scanTOMLMultiline(lines []string, lineIdx, start int, capture bool) (string
 				continue
 			}
 			if isTOMLControlByte(c) {
-				return "", 0, fmt.Errorf("a TOML multiline string holds a control character")
+				return "", lineIdx, fmt.Errorf("a TOML multiline string holds a control character")
 			}
 			if capture {
 				b.WriteByte(c)
@@ -224,7 +224,15 @@ func scanTOMLMultiline(lines []string, lineIdx, start int, capture bool) (string
 		}
 		i = 0
 	}
-	return "", 0, fmt.Errorf("a TOML multiline string has no end")
+	return "", lastLine(lines, lineIdx), fmt.Errorf("a TOML multiline string has no end")
+}
+
+// lastLine is the offending line for an unterminated multiline value.
+func lastLine(lines []string, lineIdx int) int {
+	if len(lines) == 0 {
+		return lineIdx
+	}
+	return len(lines) - 1
 }
 
 // checkTOMLMultilineTail accepts only whitespace or a comment after the closing

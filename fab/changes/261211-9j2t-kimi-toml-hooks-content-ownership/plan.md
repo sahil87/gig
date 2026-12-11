@@ -121,15 +121,15 @@ The rule "gig decides ownership from content only; comments are never authoritat
 ### Phase 1: Setup (tests first — Constitution IX)
 
 - [x] T001 [P] Write failing unit tests for the TOML string decoder in `src/internal/events/toml_decode_test.go` (basic escapes incl. `\u`/`\U`, literal strings, trailing comments, invalid escapes, unterminated strings, quoted keys) <!-- R2 -->
-- [x] T002 [P] Write failing kimi installer tests in `src/internal/events/install_toml_content_test.go`: stripped-comments file with gig tables near the top → Remove finds/removes them with correct count; Install yields exactly one copy; marked+unmarked duplicate collapses to one; another tool's and the person's tables untouched; re-quoted (literal) and re-escaped (`'`, `\\`) command matches; extra key (`timeout`) removed with its table; idempotent install; malformed/duplicate/orphan markers and marker-shaped lines inside multiline strings no longer refuse; unterminated string still refuses; CurrentFrom true after rewrite, false on duplicate or extra key; Present tools from body marks <!-- R1 --> <!-- rework: add regression tests for every cycle-1 finding (R1–R5) --> <!-- rework: cycle 2 — cycle-2 regressions for every re-review finding -->
+- [x] T002 [P] Write failing kimi installer tests in `src/internal/events/install_toml_content_test.go`: stripped-comments file with gig tables near the top → Remove finds/removes them with correct count; Install yields exactly one copy; marked+unmarked duplicate collapses to one; another tool's and the person's tables untouched; re-quoted (literal) and re-escaped (`'`, `\\`) command matches; extra key (`timeout`) removed with its table; idempotent install; malformed/duplicate/orphan markers and marker-shaped lines inside multiline strings no longer refuse; unterminated string still refuses; CurrentFrom true after rewrite, false on duplicate or extra key; Present tools from body marks <!-- R1 --> <!-- rework: add regression tests for every cycle-1 finding (R1–R5) --> <!-- rework: cycle 2 — cycle-2 regressions for every re-review finding --> <!-- rework: cycle 3 — regressions for the five re-review must-fixes -->
 - [x] T003 [P] Write the failing generic rewrite-resilience test in `src/internal/events/ownership_content_test.go` over nested-json (claude, codex, gemini), named-json (agy), hook-file (copilot), toml-block (kimi), with the JS whole-file exemption documented in the test <!-- R8 --> <!-- rework: per-hook verification and shipped CLI definitions (R8) --> <!-- rework: cycle 2 — full-field comparison of foreign entries (R8) -->
 - [x] T004 Write a failing binary-level test in `src/cmd/gig/events_kimi_test.go` (Constitution VIII): install, then simulate a kimi rewrite (strip comments, move hooks tables to top), then `gig events status` reports current, `install` reports one copy, `rm` reports removed and leaves the person's content; commit all failing tests (T001–T004) in one commit before implementation <!-- R3 -->
 
 ### Phase 2: Core Implementation
 
 - [x] T005 Implement the TOML string/key decoder in `src/internal/events/toml_decode.go` (single-line basic + literal; multiline values handled per R2) <!-- R2 --> <!-- rework: CRLF, multiline event/matcher decode, dotted/quoted keys (R2) --> <!-- rework: cycle 2 — multiline validation, single shared assignment parser, linear multiline scan (R2/R7) -->
-- [x] T006 Implement the hooks-table scanner in `src/internal/events/install_toml.go`: walk lines with `tomlOutsideMultiline`, find table headers, build spans `[start, end)`, parse `event`/`matcher`/`command` + other keys, compute owner via `MarkedTool` <!-- R1 --> <!-- rework: value-context tracking for multi-line arrays/inline tables; child tables in span (R1) --> <!-- rework: cycle 2 — refuse hooks child tables anywhere; refuse unfinished value at EOF (R1/R4) -->
-- [x] T007 Rewrite `tomlBlock.Remove` on the scanner: delete owned spans and this tool's empty/orphan marker lines, blank-line collapse at cuts, `Removed` = owned tables <!-- R3 --> <!-- rework: never delete foreign markers/comments; join-point blank collapse; marker-pair scan in one pass (R3) --> <!-- rework: cycle 2 — cycle-2 cut rule, trailing-newline preservation, marker cleanup to fixpoint (R3) -->
+- [x] T006 Implement the hooks-table scanner in `src/internal/events/install_toml.go`: walk lines with `tomlOutsideMultiline`, find table headers, build spans `[start, end)`, parse `event`/`matcher`/`command` + other keys, compute owner via `MarkedTool` <!-- R1 --> <!-- rework: value-context tracking for multi-line arrays/inline tables; child tables in span (R1) --> <!-- rework: cycle 2 — refuse hooks child tables anywhere; refuse unfinished value at EOF (R1/R4) --> <!-- rework: cycle 3 — bodyEnd = last line of the complete (multi-line) value; marker detection only outside strings -->
+- [x] T007 Rewrite `tomlBlock.Remove` on the scanner: delete owned spans and this tool's empty/orphan marker lines, blank-line collapse at cuts, `Removed` = owned tables <!-- R3 --> <!-- rework: never delete foreign markers/comments; join-point blank collapse; marker-pair scan in one pass (R3) --> <!-- rework: cycle 2 — cycle-2 cut rule, trailing-newline preservation, marker cleanup to fixpoint (R3) --> <!-- rework: cycle 3 — trailing blanks survive; join trim exact; literal line-terminator suffix preserved; one-pass marker content flag -->
 - [x] T008 Rewrite `tomlBlock.Install` on the same removal helper plus fresh block placement (former begin-marker position at a table boundary, else EOF); idempotent <!-- R4 --> <!-- rework: reuse former position only at a real table boundary (R4) --> <!-- rework: cycle 2 — no placement relative to child tables (refused); idempotent; refuse unfinished EOF (R4) -->
 - [x] T009 Rewrite `tomlBlock.Present` (tools from body marks) and `tomlBlock.CurrentFrom` (multiset compare, extra keys stale) <!-- R5 --> <!-- rework: child tables and dotted/multiline extra keys read stale (R5) -->
 - [x] T010 Remove `validateMarkerSequence` gating and the marker special-case in `tomlOutsideMultiline`; delete dead helpers (`markerBlockBounds`, `upsertMarkerBlock`, `removeMarkerBlock`, unused `markerTool` paths) or keep only what the new code uses <!-- R6 -->
@@ -158,17 +158,17 @@ The rule "gig decides ownership from content only; comments are never authoritat
 ### Functional Completeness
 
 - [x] A-001 R1: Ownership of each `[[hooks]]` table is computed from `MarkedTool(decoded command)` anywhere in the file; no code path consults marker comments to decide ownership
-- [ ] A-002 R2: Basic and literal string values (with all listed escapes) decode correctly; invalid escapes/unterminated strings in a hooks table refuse the file <!-- review: CRLF and valid multiline values pass. The multiline event decoder accepts raw control bytes and trailing garbage. -->
-- [ ] A-003 R3: Remove deletes all owned table spans (with extra keys) and the tool's empty/orphan marker lines; `Removed` counts owned tables <!-- review: Foreign comments before a later owned key disappear. Nested empty marker pairs require two removals. -->
-- [ ] A-004 R4: Install removes all owned tables then writes exactly one fresh block; second run is `unchanged` with identical bytes <!-- review: A former marker before a foreign child moves the child to the installed block. An EOF blank line also makes the second install report written. -->
-- [ ] A-005 R5: Present lists tools from body marks; CurrentFrom is a multiset compare over (event, matcher, command) with extra-key and duplicate → stale <!-- review: Dotted keys and adjacent child tables read stale. A child following an unrelated table still reads current. -->
-- [ ] A-006 R8: The generic rewrite-resilience test exists, covers nested-json, named-json, hook-file and toml-block, and passes <!-- review: All six shipped definitions pass the per-hook check, but the foreign-entry comparisons omit JSON fields such as type and timeout. -->
+- [x] A-002 R2: Basic and literal string values (with all listed escapes) decode correctly; invalid escapes/unterminated strings in a hooks table refuse the file
+- [ ] A-003 R3: Remove deletes all owned table spans (with extra keys) and the tool's empty/orphan marker lines; `Removed` counts owned tables <!-- review: A last multiline array is only partially removed. A foreign-marker-shaped line inside a deleted multiline string becomes a real comment. -->
+- [ ] A-004 R4: Install removes all owned tables then writes exactly one fresh block; second run is `unchanged` with identical bytes <!-- review: With a blank line between an orphan begin marker and a surviving header, a second identical install removes the blank and reports written. -->
+- [x] A-005 R5: Present lists tools from body marks; CurrentFrom is a multiset compare over (event, matcher, command) with extra-key and duplicate → stale
+- [ ] A-006 R8: The generic rewrite-resilience test exists, covers nested-json, named-json, hook-file and toml-block, and passes <!-- review: The six shipped subtests pass and compare full JSON entries. For TOML the comparison stops after the opening line of a foreign table's final multiline array. -->
 - [x] A-007 R9: Constitution XI states content-only ownership with a patch bump and amendment comment
 
 ### Behavioral Correctness
 
 - [x] A-008 R6: Malformed/duplicate/orphan markers and marker-shaped lines inside multiline strings no longer refuse install, rm or status
-- [ ] A-009 R3: An install→rm round trip on a hook-free file still restores the file byte-for-byte <!-- review: A hook-free file ending in a blank line loses that line on round trip. -->
+- [x] A-009 R3: An install→rm round trip on a hook-free file still restores the file byte-for-byte
 
 ### Removal Verification
 
@@ -179,18 +179,18 @@ The rule "gig decides ownership from content only; comments are never authoritat
 - [x] A-011 R1: Test: stripped-comments kimi file with gig tables near the top → Remove finds and removes them
 - [x] A-012 R4: Test: marked + unmarked duplicates collapse to one copy on Install
 - [x] A-013 R2: Test: re-quoted and re-escaped command still matches
-- [ ] A-014 R3: Test: another tool's tables and the person's hooks are untouched by Install and Remove <!-- review: The boundary fixtures pass. Install still reassigns a personal child table, and rm deletes foreign labels within an owned table. -->
+- [x] A-014 R3: Test: another tool's tables and the person's hooks are untouched by Install and Remove
 - [x] A-015 R3: A binary-level test (`src/cmd/gig`) exercises the rewritten-file scenario through `gig events`
 
 ### Edge Cases & Error Handling
 
 - [x] A-016 R7: Unterminated strings, unclosed multiline strings and 6+-quote closes still refuse with exit 1, file untouched, message never prints file content
-- [ ] A-017 R3: Cutting a table never leaves extra blank lines beyond what surrounded the removed span <!-- review: The original single join passes. Three single blank runs separated by two removed markers become two blank lines. -->
+- [ ] A-017 R3: Cutting a table never leaves extra blank lines beyond what surrounded the removed span <!-- review: Equal runs pass. When one blank precedes an empty marker pair and three follow it, removal keeps one instead of the required three. -->
 
 ### Code Quality
 
 - [x] A-018 Pattern consistency: New code follows naming and structural patterns of surrounding code in `src/internal/events/`
-- [ ] A-019 No unnecessary duplication: Existing utilities (`MarkedTool`, `tomlOutsideMultiline`, `scanTOMLStrings`, `withConfig`, `BuildEntries`) are reused <!-- review: Production and tests now use separate implementations of single-line assignment parsing. -->
+- [x] A-019 No unnecessary duplication: Existing utilities (`MarkedTool`, `tomlOutsideMultiline`, `scanTOMLStrings`, `withConfig`, `BuildEntries`) are reused
 - [x] A-020 Readability over cleverness: scanner, decoder and editor are separate small functions
 - [x] A-021 No god functions: no new function exceeds ~50 lines without clear reason
 - [x] A-022 No magic strings: header/key names are named constants where reused
@@ -209,11 +209,11 @@ The rule "gig decides ownership from content only; comments are never authoritat
 ## Deletion Candidates
 
 - `src/internal/events/events.go:110` — `Snapshot.Body` lost its last reader when TOML status switched to parsed entries. The TOML, named-JSON and nested-JSON installers still retain raw configuration in it.
-- `src/internal/events/toml_decode.go:266` — Only tests call the single-line assignment parser. Its behavior can be tested through the production assignment parser.
 
 ## Deferred Findings
 
-- should-fix — `src/internal/events/toml_decode.go:130` — Decoding each multiline field joins the entire remaining file. Consume only the current value and skip unrelated keys to avoid quadratic copying.
+- should-fix — `src/internal/events/toml_decode.go:196` — Return the offending line for invalid multiline values. Tail garbage on line 4 was reported at the opening delimiter on line 2.
+- should-fix — `src/internal/events/install_toml.go:553` — Track content on the marker stack so deeply nested empty pairs can be removed without rescanning the inner markers at each level.
 
 ## Assumptions
 
