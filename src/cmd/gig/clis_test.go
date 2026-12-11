@@ -394,7 +394,7 @@ func TestClis_ShippedYAMLKeepsProvenance(t *testing.T) {
 		facts []string
 		fab   bool
 	}{
-		"agy":      {[]string{"agy 1.5.23"}, true},
+		"agy":      {[]string{"agy 1.5.28"}, true},
 		"claude":   {[]string{"claude 2.1.332"}, true},
 		"codex":    {[]string{"codex-cli 0.174.0"}, true},
 		"copilot":  {[]string{"1.0.121"}, false},
@@ -1109,10 +1109,11 @@ func TestClisShow_DiscoverInJSON(t *testing.T) {
 	if got := string(show("lister")["discover"]); !strings.Contains(strings.Join(strings.Fields(got), ""), `{"argv":["lister","--json"]}`) {
 		t.Errorf("lister discover = %s", got)
 	}
-	for _, name := range []string{"agy", "plain"} {
-		if _, ok := show(name)["discover"]; ok {
-			t.Errorf("%s has no discovery but its JSON carries discover", name)
-		}
+	if got := string(show("agy")["discover"]); !strings.Contains(strings.Join(strings.Fields(got), ""), `{"reader":"agy"}`) {
+		t.Errorf("agy discover = %s, want {reader: agy}", got)
+	}
+	if _, ok := show("plain")["discover"]; ok {
+		t.Errorf("plain has no discovery but its JSON carries discover")
 	}
 }
 
@@ -1121,8 +1122,11 @@ func TestClisShow_DiscoverInHumanYAML(t *testing.T) {
 	if r.exit != 0 || !strings.Contains(r.stdout, "discover:") || !strings.Contains(r.stdout, "reader: claude") {
 		t.Errorf("claude: exit %d, want a discover: reader: claude entry:\n%s", r.exit, r.stdout)
 	}
-	if r := runEnv(t, opts{}, "clis", "show", "agy"); strings.Contains(r.stdout, "discover") {
-		t.Errorf("agy has no discovery but the output mentions it:\n%s", r.stdout)
+	if r := runEnv(t, opts{}, "clis", "show", "agy"); r.exit != 0 || !strings.Contains(r.stdout, "reader: agy") {
+		t.Errorf("agy: exit %d, want a discover: reader: agy entry:\n%s", r.exit, r.stdout)
+	}
+	if r := runEnv(t, opts{}, "clis", "show", "gemini"); strings.Contains(r.stdout, "discover") {
+		t.Errorf("gemini has no discovery but the output mentions it:\n%s", r.stdout)
 	}
 }
 
@@ -1201,5 +1205,42 @@ func TestClisShow_CarriesChatAndStartPrompt(t *testing.T) {
 	}
 	if env.Result.StartPrompt != "argument" {
 		t.Errorf("start_prompt = %q, want argument", env.Result.StartPrompt)
+	}
+}
+
+// TestClisShow_AgyFacts: what agy 1.5.28 was observed to do is data in the
+// shipped definition: the composer glyph, the effort levels its models accept
+// and the version the facts were checked against.
+func TestClisShow_AgyFacts(t *testing.T) {
+	var env struct {
+		Result struct {
+			Verified string `json:"verified"`
+			Can      struct {
+				Run    bool     `json:"run"`
+				Effort []string `json:"effort"`
+				Native bool     `json:"native"`
+			} `json:"can"`
+			Screen struct {
+				Composer   []string `json:"composer"`
+				PasteChips []string `json:"paste_chips"`
+			} `json:"screen"`
+		} `json:"result"`
+	}
+	r := runEnv(t, opts{}, "clis", "show", "agy", "--json")
+	if r.exit != 0 {
+		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &env); err != nil {
+		t.Fatal(err)
+	}
+	got := env.Result
+	if got.Verified != "1.5.28" {
+		t.Errorf("verified = %q", got.Verified)
+	}
+	if !got.Can.Run || got.Can.Native || !reflect.DeepEqual(got.Can.Effort, []string{"low", "medium", "high", "xhigh"}) {
+		t.Errorf("can = %+v", got.Can)
+	}
+	if !reflect.DeepEqual(got.Screen.Composer, []string{">"}) || len(got.Screen.PasteChips) != 1 {
+		t.Errorf("screen = %+v, want composer [>] and the one paste chip", got.Screen)
 	}
 }

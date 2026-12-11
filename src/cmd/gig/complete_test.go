@@ -188,7 +188,7 @@ func TestComplete_Models(t *testing.T) {
 	checkCompletion(t, o, nil, ":4", "who", "--cli", "nope", "--model", "")
 
 	writeCLI(t, m.home, "mycli", "start: [mycli]\nroles: {worker: {model: opus}, fast: {model: openrouter/moonshotai/kimi-k3.1-pro}}\n")
-	allModels := append([]string{"gemini-3.1-pro-high", "gemini-3.6-flash-low", "opus", "sonnet"}, cached...)
+	allModels := append([]string{"gemini-3.8-flash", "gemini-4-carbon", "opus", "sonnet"}, cached...)
 	allModels = append(allModels, "openrouter/moonshotai/kimi-k3.1-pro")
 	checkCompletion(t, o, allModels, ":4", "who", "--model", "")
 	checkCompletion(t, o, []string{"openrouter/moonshotai/kimi-k3.1-pro"}, ":4", "who", "--model", "openrouter/moon")
@@ -309,7 +309,7 @@ func TestComplete_EmptyShortCLI(t *testing.T) {
 		flag string
 		want []string
 	}{
-		{"-m", []string{"gemini-3.1-pro-high", "gemini-3.6-flash-low", "opus", "sonnet", "gpt-5.6-luna", "gpt-5.6-sol", "gpt-6-astra"}},
+		{"-m", []string{"gemini-3.8-flash", "gemini-4-carbon", "opus", "sonnet", "gpt-5.6-luna", "gpt-5.6-sol", "gpt-6-astra"}},
 		{"-e", []string{"low", "medium", "high", "xhigh", "max", "none", "minimal", "off"}},
 	} {
 		checkCompletion(t, o, tc.want, ":4", "who", "--cli=", tc.flag, "")

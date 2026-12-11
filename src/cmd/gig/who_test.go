@@ -179,7 +179,7 @@ func TestWho_OrchestratorDefaults(t *testing.T) {
 		{"", pick{"claude", "sonnet", "medium"}},
 		{"claude", pick{"claude", "sonnet", "medium"}},
 		{"codex", pick{"codex", "gpt-6-astra", "medium"}},
-		{"agy", pick{"agy", "gemini-3.1-pro-high", ""}},
+		{"agy", pick{"agy", "gemini-4-carbon", "medium"}},
 		{"kimi", pick{"kimi", "", ""}},
 	} {
 		args := []string{"orchestrator"}
@@ -214,8 +214,10 @@ func TestWho_RoleTable(t *testing.T) {
 		{[]string{"worker", "--cli", "codex"}, "codex", "gpt-6-astra", "high"},
 		{[]string{"review", "--cli", "codex"}, "codex", "gpt-5.6-sol", "xhigh"},
 		{[]string{"fast", "--cli", "codex"}, "codex", "gpt-5.6-luna", "low"},
-		{[]string{"session", "--cli", "agy"}, "agy", "gemini-3.1-pro-high", ""},
-		{[]string{"fast", "--cli", "agy"}, "agy", "gemini-3.6-flash-low", ""},
+		{[]string{"session", "--cli", "agy"}, "agy", "gemini-4-carbon", "high"},
+		{[]string{"worker", "--cli", "agy"}, "agy", "gemini-4-carbon", "high"},
+		{[]string{"review", "--cli", "agy"}, "agy", "gemini-4-carbon", "high"},
+		{[]string{"fast", "--cli", "agy"}, "agy", "gemini-3.8-flash", "low"},
 	}
 	for _, c := range cases {
 		t.Run(strings.Join(c.args, "_"), func(t *testing.T) {
@@ -575,22 +577,39 @@ func TestWho_EffortFlagUsesDefinitionWithCachedModel(t *testing.T) {
 	}
 }
 
-func TestWho_EffortOnEffortlessCLIWarns(t *testing.T) {
+// TestWho_AgyTakesEffort: agy 1.5.28 has a separate --effort flag, so an
+// effort the definition lists resolves without a warning and reaches the argv,
+// and one it does not list warns as it does for any CLI that lists levels.
+func TestWho_AgyTakesEffort(t *testing.T) {
 	env, r := whoJSON(t, opts{}, "worker", "--cli", "agy", "--effort", "high")
-	if env.Result.Effort != "" {
-		t.Errorf("effort = %q, want empty", env.Result.Effort)
+	if env.Result.Effort != "high" || r.stderr != "" || len(env.Warnings) != 0 {
+		t.Errorf("effort = %q, stderr = %q, warnings = %v, want high and no warning", env.Result.Effort, r.stderr, env.Warnings)
 	}
-	const warn = `warning: CLI "agy" takes no effort; --effort ignored`
-	if !strings.Contains(r.stderr, warn) {
-		t.Errorf("stderr = %q, want %q", r.stderr, warn)
+	want := []string{"agy", "--dangerously-skip-permissions", "--model", "gemini-4-carbon", "--effort", "high"}
+	if !reflect.DeepEqual(env.Result.Command.Start, want) {
+		t.Errorf("start = %v, want %v", env.Result.Command.Start, want)
 	}
-	if len(env.Warnings) != 1 || !strings.Contains(env.Warnings[0], `CLI "agy" takes no effort`) {
-		t.Errorf("warnings = %v", env.Warnings)
+	if got := env.Result.Can.Effort; !reflect.DeepEqual(got, []string{"low", "medium", "high", "xhigh"}) {
+		t.Errorf("can.effort = %v", got)
 	}
-	for _, arg := range env.Result.Command.Start {
-		if arg == "high" {
-			t.Errorf("start %v must not carry the ignored effort", env.Result.Command.Start)
-		}
+
+	env, r = whoJSON(t, opts{}, "worker", "--cli", "agy", "--effort", "max")
+	const unlisted = `CLI "agy" does not list effort "max" (lists: low, medium, high, xhigh); passing it through`
+	if !reflect.DeepEqual(env.Warnings, []string{unlisted}) || r.stderr != "warning: "+unlisted+"\n" || env.Result.Effort != "max" {
+		t.Errorf("effort %q, stderr %q, warnings %q, want the unlisted-effort warning", env.Result.Effort, r.stderr, env.Warnings)
+	}
+}
+
+// TestWho_AgyFastRoleCommands: the fast role is a 3.8 flash model at low
+// effort, passed as separate --model and --effort arguments to start and run.
+func TestWho_AgyFastRoleCommands(t *testing.T) {
+	env, _ := whoJSON(t, opts{}, "fast", "--cli", "agy")
+	got := env.Result
+	if got.Model != "gemini-3.8-flash" || got.Effort != "low" {
+		t.Fatalf("model/effort = %s/%s", got.Model, got.Effort)
+	}
+	if want := []string{"agy", "--dangerously-skip-permissions", "--print-timeout", "120m", "--model", "gemini-3.8-flash", "--effort", "low"}; !reflect.DeepEqual(got.Command.Run, want) {
+		t.Errorf("run = %v, want %v", got.Command.Run, want)
 	}
 }
 
@@ -614,10 +633,10 @@ func TestWho_KimiShipsNoModel(t *testing.T) {
 func TestWho_ShippedAgyCommands(t *testing.T) {
 	env, _ := whoJSON(t, opts{}, "review", "--cli", "agy")
 	got := env.Result.Command
-	if !reflect.DeepEqual(got.Start, []string{"agy", "--dangerously-skip-permissions", "--model", "gemini-3.1-pro-high"}) {
+	if !reflect.DeepEqual(got.Start, []string{"agy", "--dangerously-skip-permissions", "--model", "gemini-4-carbon", "--effort", "high"}) {
 		t.Errorf("start = %v", got.Start)
 	}
-	wantRun := []string{"agy", "--dangerously-skip-permissions", "--print-timeout", "120m", "--model", "gemini-3.1-pro-high"}
+	wantRun := []string{"agy", "--dangerously-skip-permissions", "--print-timeout", "120m", "--model", "gemini-4-carbon", "--effort", "high"}
 	if !reflect.DeepEqual(got.Run, wantRun) || got.Prompt != "flag:-p" {
 		t.Errorf("run = %v prompt = %q", got.Run, got.Prompt)
 	}

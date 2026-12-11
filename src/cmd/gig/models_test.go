@@ -25,6 +25,7 @@ func newModelsEnv(t *testing.T) *modelsEnv {
 	t.Helper()
 	m := &modelsEnv{t: t, home: t.TempDir(), state: t.TempDir(), tools: t.TempDir()}
 	m.fakeCodex()
+	m.fakeAgy()
 	m.fakePi(piTable)
 	return m
 }
@@ -42,6 +43,24 @@ func (m *modelsEnv) fakeCodex() {
 {"models":[{"slug":"fake-codex","display_name":"Fake Codex","visibility":"list","supported_reasoning_levels":[{"effort":"low"},{"effort":"high"}]}]}
 EOF
 `)
+}
+
+// fakeAgyModels is `agy models` stdout: two families (carbon with three
+// effort variants, 3.8 flash with two) and one standalone model, which fold into
+// three rows. With the definition's own role models they are still three.
+const fakeAgyModels = "gemini-4-carbon-medium\tGemini 4 Carbon (Medium)\n" +
+	"gemini-4-carbon-high\tGemini 4 Carbon (High)\n" +
+	"gemini-4-carbon-low\tGemini 4 Carbon (Low)\n" +
+	"gemini-3.8-flash-high\tGemini 3.8 Flash (High)\n" +
+	"gemini-3.8-flash-low\tGemini 3.8 Flash (Low)\n" +
+	"gemini-pro-orchestrator\tOrchestrator\n"
+
+// fakeAgy puts an `agy` on PATH that lists fakeAgyModels, so a bare
+// `gig models` never runs a real agy. Like the real one, it prints its banner
+// on stderr.
+func (m *modelsEnv) fakeAgy() {
+	m.t.Helper()
+	m.script("agy", "echo 'Fetching available models...' >&2\ncat <<'EOF'\n"+fakeAgyModels+"EOF\n")
 }
 
 // script writes an executable /bin/sh script that appends to its run counter
@@ -302,9 +321,35 @@ func TestModels_RefreshReRunsDiscoveryAndRewritesTheEntry(t *testing.T) {
 
 func TestModels_RefreshLeavesACLIWithoutDiscoveryAlone(t *testing.T) {
 	m := newModelsEnv(t)
-	a, env := answerOf(t, m.opts(), "agy", "--refresh")
+	a, env := answerOf(t, m.opts(), "gemini", "--refresh")
 	if a.From != "definition" || a.Discovery != "none" || len(env.Warnings) != 0 {
-		t.Errorf("agy --refresh = %+v warnings %v", a, env.Warnings)
+		t.Errorf("gemini --refresh = %+v warnings %v", a, env.Warnings)
+	}
+	if m.runs("agy") != 0 {
+		t.Errorf("--refresh for gemini ran agy %d times", m.runs("agy"))
+	}
+}
+
+// TestModels_AgyDiscoversThroughItsReader: agy's `models` output folds its
+// effort variants into family rows, each with the levels it lists, and the
+// definition's role models merge in without duplicates.
+func TestModels_AgyDiscoversThroughItsReader(t *testing.T) {
+	m := newModelsEnv(t)
+	a, env := answerOf(t, m.opts(), "agy", "--refresh")
+	if a.From != "discovered" || a.Discovery != "agy" || len(env.Warnings) != 0 || m.runs("agy") != 1 {
+		t.Fatalf("agy --refresh = %+v warnings %v after %d runs", a, env.Warnings, m.runs("agy"))
+	}
+	if got := modelIDs(a.Models); !reflect.DeepEqual(got, []string{"gemini-4-carbon", "gemini-3.8-flash", "gemini-pro-orchestrator"}) {
+		t.Fatalf("models = %v, want the three families and standalone models in agy's order", got)
+	}
+	carbon := rowOf(a.Models, "gemini-4-carbon")
+	if carbon.Label != "Gemini 4 Carbon" || carbon.Source != "tool" || carbon.Default ||
+		!reflect.DeepEqual(carbon.Efforts, []string{"low", "medium", "high"}) {
+		t.Errorf("carbon row = %+v", carbon)
+	}
+	flash := rowOf(a.Models, "gemini-3.8-flash")
+	if !reflect.DeepEqual(flash.Efforts, []string{"low", "high"}) {
+		t.Errorf("3.8 flash row = %+v, want only the levels agy lists", flash)
 	}
 }
 
@@ -382,7 +427,10 @@ func TestModels_CachedOnlyHumanOutput(t *testing.T) {
 		t.Errorf("summary row = %v, want stale-cache", row)
 	}
 	if row := summaryRow(t, summary.stdout, "agy"); !contains(row, "definition") {
-		t.Errorf("summary row = %v, want definition for agy (no discover)", row)
+		t.Errorf("summary row = %v, want definition for agy (--cached, no cache entry)", row)
+	}
+	if m.runs("agy") != 0 {
+		t.Errorf("--cached ran agy %d times", m.runs("agy"))
 	}
 	listing := runEnv(t, m.opts(), "models", "x", "--cached")
 	if listing.exit != 0 || listing.stderr != "" || !strings.Contains(listing.stdout, "cached-model") || !strings.Contains(listing.stdout, "def-model") {
@@ -594,14 +642,20 @@ func TestModels_AnUnwritableStateDirWarnsAndStillAnswers(t *testing.T) {
 
 func TestModels_ACLIWithoutDiscoveryListsItsDefinitionModels(t *testing.T) {
 	m := newModelsEnv(t)
-	a, env := answerOf(t, m.opts(), "agy")
+	writeCLI(t, m.home, "plain", `description: plain CLI
+start: [plain]
+roles:
+  worker: { model: zz-model }
+  fast: { model: aa-model }
+`)
+	a, env := answerOf(t, m.opts(), "plain")
 	if a.Discovery != "none" || a.From != "definition" || a.FetchedAt != "" {
-		t.Errorf("agy = %+v", a)
+		t.Errorf("plain = %+v", a)
 	}
 	if len(env.Warnings) != 0 {
 		t.Errorf("warnings = %q, want none for a CLI that has no discovery", env.Warnings)
 	}
-	if !reflect.DeepEqual(modelIDs(a.Models), []string{"gemini-3.1-pro-high", "gemini-3.6-flash-low"}) {
+	if !reflect.DeepEqual(modelIDs(a.Models), []string{"aa-model", "zz-model"}) {
 		t.Errorf("models = %v, want the definition's models sorted", modelIDs(a.Models))
 	}
 	for _, row := range a.Models {
@@ -796,9 +850,10 @@ func TestModels_HumanTable(t *testing.T) {
 		t.Errorf("m2 row = %q, want efforts low,medium,high and no default mark", lines[2])
 	}
 
-	agy := runEnv(t, m.opts(), "models", "agy")
-	if agy.exit != 0 || !strings.Contains(agy.stdout, "-") {
-		t.Errorf("agy table has no `-` for empty efforts:\n%s", agy.stdout)
+	writeCLI(t, m.home, "plain", "description: plain CLI\nstart: [plain]\nroles:\n  worker: { model: zz-model }\n")
+	plain := runEnv(t, m.opts(), "models", "plain")
+	if plain.exit != 0 || !strings.Contains(plain.stdout, "-") {
+		t.Errorf("plain table has no `-` for empty efforts:\n%s", plain.stdout)
 	}
 }
 
@@ -825,7 +880,7 @@ func TestModels_BareFormIsOneSummaryRowPerCLI(t *testing.T) {
 
 	first := runEnv(t, m.opts(), "models")
 	want := "CLI        MODELS   DEFAULT   SOURCE\n" +
-		"agy        2        -         definition\n" +
+		"agy        3        -         discovered\n" +
 		"claude     4        -         discovered\n" +
 		"codex      4        -         discovered\n" +
 		"copilot    0        -         definition\n" +
@@ -843,7 +898,7 @@ func TestModels_BareFormIsOneSummaryRowPerCLI(t *testing.T) {
 
 	second := runEnv(t, m.opts(), "models")
 	want = "CLI        MODELS   DEFAULT   SOURCE\n" +
-		"agy        2        -         definition\n" +
+		"agy        3        -         cache\n" +
 		"claude     4        -         cache\n" +
 		"codex      4        -         cache\n" +
 		"copilot    0        -         definition\n" +
@@ -1004,7 +1059,7 @@ func (m *modelsEnv) goldenJSON(name string, cached ...string) string {
 // cache entry the test wrote, so no timestamp comes from the clock.
 func TestModels_JSONFormsAreByteForByteUnchanged(t *testing.T) {
 	m := newModelsEnv(t)
-	readers := []string{"claude", "codex", "kimi", "pi"}
+	readers := []string{"agy", "claude", "codex", "kimi", "pi"}
 	for _, name := range readers {
 		m.writeEntryFor(name, fmt.Sprintf(`{"reader":%q}`, name), time.Hour)
 	}
