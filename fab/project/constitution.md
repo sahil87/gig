@@ -33,7 +33,7 @@ Behavior changes SHALL be developed test-first: the failing tests that state the
 `gig` MAY locate an agent CLI's conversations (chats) and MUST NOT print, copy or cache their content. A reader may read as much of a chat file as it needs to confirm an id and the directory the chat belongs to. One exception: where a CLI keeps chats in a store with no per-chat file, `gig` MAY have that CLI's own sanitizing export write the chat into a private file under gig's state home and return its path; a later export removes such files once they are past an hour. Rationale: transcripts hold secrets (Principle VII), and a path is all a caller needs.
 
 ### XI. Other Tools' Config Is Written Only Through `gig events`
-`gig` writes into an agent CLI's own configuration only through `gig events install`. Every entry it writes is marked with the installing tool's name, leaves other tools' and the person's entries untouched, and is removed by `gig events rm`. No other command writes outside gig's own config and state homes, except the toolkit's telemetry files (§ Usage Telemetry). Rationale: an agent's config belongs to the person and to several tools at once.
+`gig` writes into an agent CLI's own configuration only through `gig events install`. Every entry it writes is marked with the installing tool's name, leaves other tools' and the person's entries untouched, and is removed by `gig events rm`. `gig` recognizes its entries only by the mark inside each entry's own content — never by a comment, a position or a surrounding block — because an agent CLI may rewrite its config and drop comments. No other command writes outside gig's own config and state homes, except the toolkit's telemetry files (§ Usage Telemetry). Rationale: an agent's config belongs to the person and to several tools at once.
 
 ## Additional Constraints
 
@@ -69,7 +69,7 @@ The telemetry files (`~/.config/shll/telemetry.json` and `$XDG_STATE_HOME/shll/t
 
 ## Governance
 
-**Version**: 1.7.0 | **Ratified**: 2026-12-01 | **Last Amended**: 2026-12-07
+**Version**: 1.7.1 | **Ratified**: 2026-12-01 | **Last Amended**: 2026-12-11
 
 <!-- 2026-12-05 (261205-ekv0): Trimmed Additional Constraints § PR Evidence to the rules
      specific to gig. The toolkit's `pr-evidence` standard (shll PR #126) now owns the
@@ -96,3 +96,9 @@ The telemetry files (`~/.config/shll/telemetry.json` and `$XDG_STATE_HOME/shll/t
      missing or old uploader costs a launch nothing, and the uploader is the toolkit's, neither
      a caller (Principle IV) nor a daemon of gig's (Principle I). The 300 ms limit stays as an
      upper bound. No principle's text changed. Minor version bump from 1.6.0 to 1.7.0. -->
+
+<!-- 2026-12-11 (261211-9j2t): Principle XI gains the ownership rule every installer already
+     follows for content, made explicit: gig recognizes its entries only by the mark inside the
+     entry's own content, never by a comment, a position or a surrounding block. The toml-block
+     installer (kimi) was the last one relying on comment markers, and kimi-code rewrites its
+     config.toml and drops every comment. Patch version bump from 1.7.0 to 1.7.1. -->

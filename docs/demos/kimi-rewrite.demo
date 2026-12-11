@@ -1,0 +1,13 @@
+# Lifecycle events: kimi-code rewrites its own config.toml and drops every
+# comment. gig still finds and removes its hooks, because ownership comes from
+# the decoded command mark inside each [[hooks]] table, not from a marker.
+mkdir -p "$HOME/.kimi-code" && printf 'default_model = "kimi-k2"\n' > "$HOME/.kimi-code/config.toml"
+gig events install --by hexokit --cli kimi -- claude agent hook --agent {cli} {moment}
+# Simulate kimi's rewrite: strip every comment line and reorder the hooks tables.
+awk '/^[[:space:]]*#/ { next } /^\[\[hooks\]\]/ { if (inb) t[++n]=buf; inb=1; buf=$0 "\n"; next } /^\[/ { if (inb) { t[++n]=buf; inb=0; buf="" } print; next } { if (inb) buf=buf $0 "\n"; else print } END { if (inb) t[++n]=buf; for (i=n;i>=1;i--) printf "%s", t[i] }' "$HOME/.kimi-code/config.toml" > "$HOME/config.tmp" && mv "$HOME/config.tmp" "$HOME/.kimi-code/config.toml"
+grep -c 'gig-events:hexokit' "$HOME/.kimi-code/config.toml"
+grep -c '^\[\[hooks\]\]' "$HOME/.kimi-code/config.toml"
+gig events status
+gig events rm --by hexokit --cli kimi
+grep -c 'gig-events:hexokit' "$HOME/.kimi-code/config.toml" || true
+grep -c 'default_model' "$HOME/.kimi-code/config.toml"

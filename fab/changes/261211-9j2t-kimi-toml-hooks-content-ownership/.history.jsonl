@@ -1,0 +1,7 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-11T12:34:02Z"}
+{"args":"Make the Kimi TOML hook installer find gig's own hooks by command content, never by comment markers.","cmd":"fab-new","event":"command","ts":"2026-12-11T12:34:02Z"}
+{"delta":"+4.2","event":"confidence","score":4.2,"trigger":"calc-score","ts":"2026-12-11T12:35:13Z"}
+{"action":"exit","duration_s":71,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-11T12:35:13Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-11T12:35:29Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-11T12:37:06Z"}
+{"action":"start","cli":"claude","effort":"high","event":"dispatch","kind":"fresh","model":"auto[1m]","run":"64583947","rung":"pane","stage":"apply","ts":"2026-12-11T12:37:22Z"}
