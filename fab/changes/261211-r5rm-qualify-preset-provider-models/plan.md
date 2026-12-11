@@ -39,7 +39,7 @@
 
 ### Phase 2: Core Implementation
 
-- [ ] T002 Update `src/internal/presets/shipped/pi-gemini.yaml` and `src/internal/presets/shipped/opencode-muse.yaml` with provider-qualified model IDs and verify `just test` passes <!-- R1 -->
+- [x] T002 Update `src/internal/presets/shipped/pi-gemini.yaml` and `src/internal/presets/shipped/opencode-muse.yaml` with provider-qualified model IDs and verify `just test` passes <!-- R1 -->
 
 ## Acceptance
 
