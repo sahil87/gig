@@ -152,17 +152,17 @@ func TestCommandNameSuggestions(t *testing.T) {
 }
 
 func TestPresetNameSuggestions(t *testing.T) {
-	const near = `unknown preset "claude-codex-kim"; did you mean "claude-codex-kimi"? (known: claude, claude-codex-kimi, codex, opencode-muse, pi-gemini)`
+	const near = `unknown preset "claude-codex-kim"; did you mean "claude-codex-kimi"? (known: antigravity, claude, claude-codex-kimi, codex, opencode-muse, pi-gemini)`
 	for _, tc := range []struct {
 		args          []string
 		code, message string
 	}{
 		{[]string{"who", "--preset", "claude-codex-kim"}, "", near},
-		{[]string{"who", "--preset", "claude-coxd-kimi"}, "", `unknown preset "claude-coxd-kimi"; did you mean "claude-codex-kimi"? (known: claude, claude-codex-kimi, codex, opencode-muse, pi-gemini)`},
+		{[]string{"who", "--preset", "claude-coxd-kimi"}, "", `unknown preset "claude-coxd-kimi"; did you mean "claude-codex-kimi"? (known: antigravity, claude, claude-codex-kimi, codex, opencode-muse, pi-gemini)`},
 		{[]string{"who", "--all", "--preset", "claude-codex-kim"}, "", near},
 		{[]string{"preset", "show", "claude-codex-kim"}, "", near},
 		{[]string{"who", "--preset", "claude-codex-kim", "--json"}, "operational", near},
-		{[]string{"who", "--preset", "nope"}, "", `unknown preset "nope" (known: claude, claude-codex-kimi, codex, opencode-muse, pi-gemini)`},
+		{[]string{"who", "--preset", "nope"}, "", `unknown preset "nope" (known: antigravity, claude, claude-codex-kimi, codex, opencode-muse, pi-gemini)`},
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
 			assertNameError(t, run(t, tc.args...), 1, tc.code, tc.message)
@@ -173,6 +173,6 @@ func TestPresetNameSuggestions(t *testing.T) {
 		o := opts{home: t.TempDir()}
 		writePreset(t, o.home, "fable-codex-kimi", "extends: claude-codex-kimi\n")
 		r := runEnv(t, o, "who", "--preset", "fable-codex-kim")
-		assertNameError(t, r, 1, "", `unknown preset "fable-codex-kim"; did you mean "fable-codex-kimi"? (known: claude, claude-codex-kimi, codex, fable-codex-kimi, opencode-muse, pi-gemini)`)
+		assertNameError(t, r, 1, "", `unknown preset "fable-codex-kim"; did you mean "fable-codex-kimi"? (known: antigravity, claude, claude-codex-kimi, codex, fable-codex-kimi, opencode-muse, pi-gemini)`)
 	})
 }

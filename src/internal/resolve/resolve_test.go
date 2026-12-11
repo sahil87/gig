@@ -216,7 +216,7 @@ func TestSelectPreset_UndefinedNamesSkipAndFlagFails(t *testing.T) {
 		warnings[0] != `config.yaml names preset "nope", which is not defined; skipped` {
 		t.Errorf("%+v, %v, %v", sel, warnings, err)
 	}
-	if _, _, err := selectPreset("nope", ps, hooks.Outcome{}); err == nil || err.Error() != `unknown preset "nope" (known: claude, claude-codex-kimi, codex, opencode-muse, pi-gemini)` {
+	if _, _, err := selectPreset("nope", ps, hooks.Outcome{}); err == nil || err.Error() != `unknown preset "nope" (known: antigravity, claude, claude-codex-kimi, codex, opencode-muse, pi-gemini)` {
 		t.Errorf("err = %v", err)
 	}
 	if _, _, err := selectPreset("bad/name", ps, hooks.Outcome{}); err == nil || !strings.Contains(err.Error(), "invalid preset name") {

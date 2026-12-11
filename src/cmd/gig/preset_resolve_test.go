@@ -30,9 +30,14 @@ func picked(env whoEnvelope) pick {
 	return pick{env.Result.CLI, env.Result.Model, env.Result.Effort}
 }
 
-// The five shipped presets resolve every role per the intake table.
+// The six shipped presets resolve every role per the intake table.
 func TestPresets_ShippedTable(t *testing.T) {
 	table := map[string]map[string]pick{
+		"antigravity": {
+			"orchestrator": {"agy", "gemini-4-hydrogen", "medium"},
+			"session":      {"agy", "gemini-4-argon", "high"}, "worker": {"agy", "gemini-4-hydrogen", "high"},
+			"review": {"agy", "gemini-4-argon", "high"}, "fast": {"agy", "gemini-3.8-flash", "low"},
+		},
 		"claude": {
 			"orchestrator": {"claude", "sonnet", "medium"},
 			"session":      {"claude", "opus", "high"}, "worker": {"claude", "sonnet", "high"},
@@ -49,9 +54,9 @@ func TestPresets_ShippedTable(t *testing.T) {
 			"review": {"codex", "gpt-5.6-sol", "xhigh"}, "fast": {"kimi", "", ""},
 		},
 		"pi-gemini": {
-			"orchestrator": {"pi", "google-vertex/gemini-4-argon", "medium"},
-			"session":      {"pi", "google-vertex/gemini-4-argon", "high"}, "worker": {"pi", "google-vertex/gemini-4-argon", "high"},
-			"review": {"pi", "google-vertex/gemini-4-argon", "xhigh"}, "fast": {"pi", "google-vertex/gemini-4-hydrogen", "low"},
+			"orchestrator": {"pi", "google-vertex/gemini-4-hydrogen", "medium"},
+			"session":      {"pi", "google-vertex/gemini-4-argon", "high"}, "worker": {"pi", "google-vertex/gemini-4-hydrogen", "high"},
+			"review": {"pi", "google-vertex/gemini-4-argon", "high"}, "fast": {"pi", "google-vertex/gemini-3.8-flash", "low"},
 		},
 		"opencode-muse": {
 			"orchestrator": {"opencode", "openrouter/meta/muse-spark-1.3", ""},
@@ -265,7 +270,7 @@ func TestPresets_UndefinedFlagPresetExits1(t *testing.T) {
 	home := t.TempDir()
 	writePreset(t, home, "mine", "roles: { worker: { cli: codex } }\n")
 	r := runEnv(t, opts{home: home}, "who", "--preset", "nope")
-	const want = `unknown preset "nope" (known: claude, claude-codex-kimi, codex, mine, opencode-muse, pi-gemini)`
+	const want = `unknown preset "nope" (known: antigravity, claude, claude-codex-kimi, codex, mine, opencode-muse, pi-gemini)`
 	if r.exit != 1 || r.stdout != "" || !strings.Contains(r.stderr, "gig: "+want) {
 		t.Fatalf("exit %d, stdout %q, stderr %q; want exit 1 with %q", r.exit, r.stdout, r.stderr, want)
 	}
@@ -639,12 +644,13 @@ func TestPresets_ShippedNamesAreReserved(t *testing.T) {
 	// So is a user file.
 	home := t.TempDir()
 	for name, wantCLI := range map[string]string{
+		"antigravity":       "agy",
 		"codex":             "codex",
 		"claude-codex-kimi": "codex",
 		"opencode-muse":     "opencode",
 		"pi-gemini":         "pi",
 	} {
-		path := writePreset(t, home, name, "roles:\n  worker: { cli: agy }\n")
+		path := writePreset(t, home, name, "roles:\n  worker: { cli: claude }\n")
 		env, r := whoJSON(t, opts{home: home}, "worker", "--preset", name)
 		if env.Result.CLI != wantCLI {
 			t.Errorf("%s: cli = %q, want the shipped %s", name, env.Result.CLI, wantCLI)

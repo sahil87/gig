@@ -188,7 +188,7 @@ func TestRoster_EmptyAttachedShortPreset(t *testing.T) {
 }
 
 func TestRoster_JSONMatchesSingleRoleLookups(t *testing.T) {
-	for _, preset := range []string{"", "claude-codex-kimi", "pi-gemini", "opencode-muse"} {
+	for _, preset := range []string{"", "antigravity", "claude-codex-kimi", "pi-gemini", "opencode-muse"} {
 		name := preset
 		if name == "" {
 			name = "default"

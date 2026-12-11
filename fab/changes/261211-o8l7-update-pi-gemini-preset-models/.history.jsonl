@@ -1,0 +1,8 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-11T19:07:09Z"}
+{"args":"Update pi-gemini preset models: session and review on google-vertex/gemini-4-argon, orchestrator and worker on google-vertex/gemini-4-hydrogen, fast on google-vertex/gemini-3.8-flash","cmd":"fab-new","event":"command","ts":"2026-12-11T19:07:09Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-11T19:07:39Z"}
+{"action":"exit","duration_s":30,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-11T19:07:39Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-11T19:07:39Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-11T19:07:39Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-11T19:08:12Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-11T19:24:41Z"}
