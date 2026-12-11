@@ -29,7 +29,7 @@ A definition SHALL be a YAML file whose keys are `description`, `start`, `run`, 
 | `discover` | How the CLI's models are discovered: `{reader: claude\|codex\|kimi\|pi}` or `{argv: [...]}`; `{}` means none. Optional |
 | `process` | The process the CLI runs as: `{binary, comm?, host?, version?}`. Optional |
 | `skills` | Where the CLI loads skills from: `{dirs?, project?}`. Optional |
-| `screen` | Screen patterns: `{composer?, walls?, paste_chips?, image_chips?, popups?}`. Optional |
+| `screen` | Screen patterns: `{composer?, layouts?, dialogs?, walls?, paste_chips?, image_chips?, popups?}`. Optional |
 | `chat` | Chat facts: `{id, locate, live?, resume?, fork?}`. Optional |
 | `start_prompt` | How a start command takes an opening prompt: `argument` or `flag:<name>`. Optional |
 | `events` | Lifecycle-event facts: `{installer, path, moments, payload?, reply?, note?}`. Optional |
@@ -113,18 +113,23 @@ Expansion happens at call time, never at load: `~` and `~/…` use `$HOME`, and 
 - **THEN** the result is `/x/skills`; with `CODEX_HOME` empty or unset it is `$HOME/.codex/skills`
 
 ### Requirement: `screen`
-`screen` is an optional map `{composer, walls, paste_chips, image_chips, popups}`. Validation refuses, naming the field and, for patterns, the index:
+`screen` is an optional map `{composer, layouts, dialogs, walls, paste_chips, image_chips, popups}`. Validation refuses, naming the field and, for indexed entries, the index:
 
-- `composer[]` and `popups[]` entries are non-empty strings.
+- `composer[]`, `dialogs[]`, and `popups[]` entries are non-empty strings.
+- Each `layouts[]` entry is `{frame, glyph?, indent?, wrap_margin?, top_marker?, bottom_marker?, status_top?, scroll_borders?, dim_border_keeps_text?, placeholder_rgb?}`:
+  - `frame` is one of `divider`, `box`, `opencode`, `codex`, `side-border`, `glyph`.
+  - `glyph`, when set, is a single rune (`utf8.RuneCountInString == 1`), and is required when `frame` is `codex`, `side-border`, or `glyph`.
+  - `indent` and `wrap_margin` are `>= 0`.
+  - `placeholder_rgb`, when set, has length 3 with each channel in `0..255`.
 - Each `walls[]` entry is `{kind, text}`, both non-empty; `kind` matches the CLI-name grammar `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`.
 - Each `paste_chips[]` and `image_chips[]` entry compiles as a Go RE2 regexp.
 
 The chip patterns are matched against the capture with all whitespace removed. `screen` is replaced whole through `extends`, and an unknown key under it is a validation error.
 
-#### Scenario: Bad chip pattern
-- **GIVEN** a user file `clis/x.yaml` with `screen: { paste_chips: ["["] }`
+#### Scenario: Bad chip pattern or layout
+- **GIVEN** a user file `clis/x.yaml` with `screen: { paste_chips: ["["] }` or `screen: { layouts: [{ frame: nope }] }`
 - **WHEN** `gig clis` runs
-- **THEN** `x` is skipped with a warning naming `screen.paste_chips[0]`
+- **THEN** `x` is skipped with a warning naming `screen.paste_chips[0]` or `screen.layouts[0].frame`
 
 ### Requirement: `chat` and `start_prompt`
 `chat` is an optional map naming a CLI's chat facts:
@@ -315,17 +320,18 @@ Claude Code reads only its own directory, not `.agents/skills`. The opencode nam
 
 **Screen facts**
 
-The composer glyph is observed per CLI: agy `>`, claude `❯`, copilot `❯`, codex `›`, gemini `>`, kimi `>`. agy's is a bare `>` between two horizontal rules, observed in tmux on 1.5.28 signed in. opencode draws a bare bordered input, so it leaves `composer` unset. agy's first-run trust and terms screens are onboarding screens, not walls over a drawn composer, so agy sets no wall. claude carries a `{kind: login, text: "Not logged in · Run /login"}` wall.
+The composer glyph and layout are observed per CLI: agy `>`, claude `❯`, copilot `❯`, codex `›`, gemini `>`, kimi `>`. agy's is a bare `>` between two horizontal rules, observed in tmux on 1.5.28 signed in. opencode and pi draw bare bordered inputs with no prompt glyph, so they leave `composer` unset and describe their input geometry in `layouts`. agy's first-run trust and terms screens are onboarding screens, not walls over a drawn composer, so agy sets no wall. claude carries a `{kind: login, text: "Not logged in · Run /login"}` wall.
 
-| CLI | `paste_chips` | Other |
-|-----|---------------|-------|
-| claude | `\[Pastedtext#\d+(?:\+\d+lines?\|\d+chars?)?\]` | image chip `\[Image#\d+\]` |
-| codex | `\[PastedContent\d+chars?\](?:#\d+)?` | popup `Press enter to insert` |
-| gemini | `\[PastedText:\d+(?:chars?\|lines?)(?:#\d+)?\]` | — |
-| kimi | `\[paste#\d+chars?\]` | — |
-| opencode | `\[Pasted~\d+lines?\]` | — |
-| agy | `\[Pastedtext#\d+(?:\+\d+lines?\|\d+chars?)?\]` | — |
-| copilot | none | — |
+| CLI | `layouts` | `dialogs` | `paste_chips` | Other |
+|-----|-----------|-----------|---------------|-------|
+| claude | `divider` (`❯`, indent 2, margin 2), `glyph` (`❯`) | `Trust this project?` | `\[Pastedtext#\d+(?:\+\d+lines?\|\d+chars?)?\]` | image chip `\[Image#\d+\]` |
+| codex | `divider` (`›`, indent 2, margin 3), `codex` (`›`, indent 2, margin 2) | `Confirm folder trust` | `\[PastedContent\d+chars?\](?:#\d+)?` | popup `Press enter to insert` |
+| gemini | `divider` (`>`, indent 2, margin 2), `side-border` (`>`) | `Welcome back! You are currently not signed in.`, `Trust this project?` | `\[PastedText:\d+(?:chars?\|lines?)(?:#\d+)?\]` | — |
+| kimi | `box` (`>`, indent 3, margin 5, `dim_border_keeps_text`) | — | `\[paste#\d+chars?\]` | — |
+| opencode | `opencode` (indent 2, margin 5, `placeholder_rgb: [128,128,128]`) | — | `\[Pasted~\d+lines?\]` | — |
+| pi | `divider` (margin 1, `status_top`, `scroll_borders`) | — | `\[paste#\d+(?:\+\d+lines?\|chars?)\]` | — |
+| agy | `divider` (`>`, indent 2, margin 2), `side-border` (`>`) | `Trust this project?` | `\[Pastedtext#\d+(?:\+\d+lines?\|\d+chars?)?\]` | — |
+| copilot | `divider` (`❯`, indent 2, margin 6, `Run on: ` / ` · @ files/ses`), `glyph` (`❯`) | `Copilot needs information.`, `Confirm folder trust` | none | — |
 
 **Verified versions**
 
@@ -435,6 +441,12 @@ A CLI whose only definition is invalid is unknown: resolving it exits 1 with `un
 **Why**: hexokit's echo probe consumes exactly this form, so moving the data into definitions does not change its behavior.
 **Rejected**: Patterns over the rendered line with spaces, which every consumer that strips whitespace would have to rewrite.
 *Introduced by*: 261205-dl36-agent-cli-definition-facts
+
+### Declarative `screen.layouts` and `screen.dialogs` alongside `screen.composer`
+**Decision**: Add `layouts` and `dialogs` to `clis.Screen` while keeping `composer` intact.
+**Why**: Constitution Principle V (*Agent CLIs Are Data*) requires per-CLI screen characteristics to live in YAML data rather than caller code; keeping `composer` preserves backward compatibility for existing consumers.
+**Rejected**: Replacing `screen.composer` outright (breaks older callers reading `screen.composer`) or adding a `gig screen` subprocess command (adds per-frame subprocess overhead to callers' tight probe loops).
+*Introduced by*: 261211-x4gw-screen-layouts-and-pi-facts
 
 ### Unset env reference fails the launch
 **Decision**: An `env` reference to an unset or empty variable is exit 1 before the agent starts, naming both variables and never a value.
