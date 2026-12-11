@@ -94,9 +94,7 @@ func TestEvents_SharedPathThroughASymlinkedDirectory(t *testing.T) {
 	}
 }
 
-// TestEventsKimi_TwoBlocksForOneToolAreRefused: two complete marker blocks for
-// one tool make the extent of the tool's entries ambiguous. Install, rm and
-// / TestEventsKimi_TwoBlocksForOneToolCollapse: two blocks for one tool are no
+// TestEventsKimi_TwoBlocksForOneToolCollapse: two blocks for one tool are no
 // longer ambiguous — every table is owned by its content, so install removes both
 // and writes one fresh block.
 func TestEventsKimi_TwoBlocksForOneToolCollapse(t *testing.T) {

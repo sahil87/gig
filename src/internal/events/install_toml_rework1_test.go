@@ -39,7 +39,7 @@ func TestTOMLScanner_ArrayElementsAreNotHeaders(t *testing.T) {
 	if _, err := (tomlBlock{}).Remove(def, "hexokit", false); err != nil {
 		t.Fatal(err)
 	}
-	if after := readTOML(t, path); after != original {
+	if after := readBody(t, path); after != original {
 		t.Errorf("round trip =\n%q\nwant\n%q", after, original)
 	}
 }
@@ -60,7 +60,7 @@ func TestTOMLScanner_ArrayElementDoesNotHideARealTable(t *testing.T) {
 	if res.Removed != 1 {
 		t.Errorf("Removed = %d, want 1", res.Removed)
 	}
-	if after := readTOML(t, path); !strings.Contains(after, "x = [\n  [1],\n]") {
+	if after := readBody(t, path); !strings.Contains(after, "x = [\n  [1],\n]") {
 		t.Errorf("the array value was damaged:\n%s", after)
 	}
 }
@@ -90,7 +90,7 @@ func TestTOMLChildTablesTravelWithTheirParent(t *testing.T) {
 	if res.Removed != 1 {
 		t.Errorf("Removed = %d, want 1", res.Removed)
 	}
-	after := readTOML(t, path)
+	after := readBody(t, path)
 	if strings.Contains(after, "[hooks.metadata]") || strings.Contains(after, `note = "x"`) {
 		t.Errorf("the child table survived its parent:\n%s", after)
 	}
@@ -114,7 +114,7 @@ func TestTOMLQuotedChildTableIsAChild(t *testing.T) {
 	if res.Removed != 1 {
 		t.Errorf("Removed = %d, want 1", res.Removed)
 	}
-	if after := readTOML(t, path); strings.Contains(after, "metadata") {
+	if after := readBody(t, path); strings.Contains(after, "metadata") {
 		t.Errorf("the quoted child table survived:\n%s", after)
 	}
 }
@@ -125,7 +125,7 @@ func TestTOMLCRLFIsScannedNotContent(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	def := tomlDef(path)
 	_, plainCmd := tomlHexCommands(def)
-	body := strings.ReplaceAll("x = 1\n"+tomlTable("Stop", "", plainCmd)+"y = 2\n", "\n", "\r\n")
+	body := strings.ReplaceAll("x = 1\n"+tomlTable("Stop", "", plainCmd)+"[settings]\ny = 2\n", "\n", "\r\n")
 	writeTOML(t, path, body)
 
 	snap := mustPresent(t, tomlBlock{}, def)
@@ -139,7 +139,7 @@ func TestTOMLCRLFIsScannedNotContent(t *testing.T) {
 	if res.Removed != 1 {
 		t.Errorf("Removed = %d, want 1", res.Removed)
 	}
-	if after := readTOML(t, path); after != "x = 1\r\ny = 2\r\n" {
+	if after := readBody(t, path); after != "x = 1\r\n[settings]\r\ny = 2\r\n" {
 		t.Errorf("CRLF content was not preserved: %q", after)
 	}
 }
@@ -195,7 +195,7 @@ func TestTOMLMultilineCommandRefuses(t *testing.T) {
 	if _, err := (tomlBlock{}).Install(def, "hexokit", tomlTestArgv(), false); err == nil {
 		t.Fatal("install must refuse a multiline command")
 	}
-	if after := readTOML(t, path); after != body {
+	if after := readBody(t, path); after != body {
 		t.Errorf("a refused file must be untouched, got %q", after)
 	}
 }
@@ -230,7 +230,7 @@ func TestTOMLRemoveKeepsForeignMarkersAndComments(t *testing.T) {
 	if _, err := (tomlBlock{}).Remove(def, "hexokit", false); err != nil {
 		t.Fatal(err)
 	}
-	if after := readTOML(t, path); !strings.Contains(after, "# >>> gig events: fab >>>") {
+	if after := readBody(t, path); !strings.Contains(after, "# >>> gig events: fab >>>") {
 		t.Errorf("a foreign begin marker at the end of an owned span was deleted:\n%s", after)
 	}
 
@@ -239,7 +239,7 @@ func TestTOMLRemoveKeepsForeignMarkersAndComments(t *testing.T) {
 	if _, err := (tomlBlock{}).Remove(def, "hexokit", false); err != nil {
 		t.Fatal(err)
 	}
-	after := readTOML(t, path)
+	after := readBody(t, path)
 	for _, want := range []string{"# person's note", "# >>> gig events: hexokit >>>", "# <<< gig events: hexokit <<<"} {
 		if !strings.Contains(after, want) {
 			t.Errorf("removal deleted %q:\n%s", want, after)
@@ -254,13 +254,13 @@ func TestTOMLRemoveCollapsesBlanksAtTheJoin(t *testing.T) {
 	def := tomlDef(path)
 	_, plainCmd := tomlHexCommands(def)
 	body := "a = 1\n\n# >>> gig events: hexokit >>>\n" + tomlTable("Stop", "", plainCmd) +
-		"# <<< gig events: hexokit <<<\n\nb = 2\n"
+		"# <<< gig events: hexokit <<<\n\n[settings]\nb = 2\n"
 	writeTOML(t, path, body)
 	if _, err := (tomlBlock{}).Remove(def, "hexokit", false); err != nil {
 		t.Fatal(err)
 	}
-	if after := readTOML(t, path); after != "a = 1\n\nb = 2\n" {
-		t.Errorf("join =\n%q\nwant\n%q", after, "a = 1\n\nb = 2\n")
+	if after := readBody(t, path); after != "a = 1\n\n[settings]\nb = 2\n" {
+		t.Errorf("join =\n%q\nwant\n%q", after, "a = 1\n\n[settings]\nb = 2\n")
 	}
 }
 
@@ -275,7 +275,7 @@ func TestTOMLInstallNeverMovesAKeyIntoTheBlock(t *testing.T) {
 	if _, err := (tomlBlock{}).Install(def, "hexokit", tomlTestArgv(), false); err != nil {
 		t.Fatal(err)
 	}
-	after := readTOML(t, path)
+	after := readBody(t, path)
 	if strings.Count(after, "y = 2") != 1 {
 		t.Fatalf("install lost or duplicated y = 2:\n%s", after)
 	}
@@ -290,7 +290,7 @@ func TestTOMLInstallNeverMovesAKeyIntoTheBlock(t *testing.T) {
 	if res.Action != ActionUnchanged {
 		t.Errorf("second install Action = %q, want unchanged", res.Action)
 	}
-	if second := readTOML(t, path); second != first {
+	if second := readBody(t, path); second != first {
 		t.Errorf("second install changed the bytes:\n%q\nwant\n%q", second, first)
 	}
 }

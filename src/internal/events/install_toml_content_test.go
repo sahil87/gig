@@ -37,15 +37,6 @@ func writeTOML(t *testing.T, path, body string) {
 	}
 }
 
-func readTOML(t *testing.T, path string) string {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
-}
-
 // tomlTable renders one [[hooks]] table (ending in a newline) for the tests.
 func tomlTable(event, matcher, command string, extra ...string) string {
 	var b strings.Builder
@@ -74,8 +65,6 @@ func tomlHexCommands(def *clis.Definition) (matcher, plain string) {
 	return matcher, plain
 }
 
-func countOccurrences(s, sub string) int { return strings.Count(s, sub) }
-
 // TestTOMLRemove_StrippedCommentsFindsTablesByContent: after a kimi rewrite
 // dropped every comment and moved gig's tables near the top, Remove finds them
 // by their decoded command mark and removes every owned span.
@@ -103,7 +92,7 @@ func TestTOMLRemove_StrippedCommentsFindsTablesByContent(t *testing.T) {
 	if res.Action != ActionRemoved {
 		t.Errorf("Action = %q, want removed", res.Action)
 	}
-	after := readTOML(t, path)
+	after := readBody(t, path)
 	if strings.Contains(after, tomlBasicString(matcherCmd)) || strings.Contains(after, tomlBasicString(plainCmd)) {
 		t.Errorf("an owned table survived:\n%s", after)
 	}
@@ -132,14 +121,14 @@ func TestTOMLInstall_RewrittenFileYieldsOneCopy(t *testing.T) {
 	if res.Action != ActionWritten {
 		t.Errorf("Action = %q, want written", res.Action)
 	}
-	after := readTOML(t, path)
-	if got := countOccurrences(after, tomlBasicString(matcherCmd)); got != 1 {
+	after := readBody(t, path)
+	if got := strings.Count(after, tomlBasicString(matcherCmd)); got != 1 {
 		t.Errorf("matcher command appears %d times, want 1:\n%s", got, after)
 	}
-	if got := countOccurrences(after, tomlBasicString(plainCmd)); got != 1 {
+	if got := strings.Count(after, tomlBasicString(plainCmd)); got != 1 {
 		t.Errorf("plain command appears %d times, want 1:\n%s", got, after)
 	}
-	if got := countOccurrences(after, tomlBegin("hexokit")); got != 1 {
+	if got := strings.Count(after, tomlBegin("hexokit")); got != 1 {
 		t.Errorf("begin marker appears %d times, want 1", got)
 	}
 	if !strings.Contains(after, "[models]\nx = 1") {
@@ -166,7 +155,7 @@ func TestTOMLRemove_MarkedAndUnmarkedDuplicates(t *testing.T) {
 	if res.Removed != len(entries)+1 {
 		t.Errorf("Removed = %d, want %d", res.Removed, len(entries)+1)
 	}
-	after := readTOML(t, path)
+	after := readBody(t, path)
 	if strings.Contains(after, tomlBasicString(cmd)) || strings.Contains(after, tomlBegin("hexokit")) {
 		t.Errorf("a duplicate or its marker survived:\n%s", after)
 	}
@@ -188,8 +177,8 @@ func TestTOMLInstall_CollapsesDuplicatesToOne(t *testing.T) {
 	if _, err := (tomlBlock{}).Install(def, "hexokit", tomlTestArgv(), false); err != nil {
 		t.Fatal(err)
 	}
-	after := readTOML(t, path)
-	if got := countOccurrences(after, tomlBasicString(cmd)); got != 1 {
+	after := readBody(t, path)
+	if got := strings.Count(after, tomlBasicString(cmd)); got != 1 {
 		t.Errorf("the Stop command appears %d times, want 1:\n%s", got, after)
 	}
 }
@@ -212,7 +201,7 @@ func TestTOMLRemove_LeavesOtherToolsAndPersonAlone(t *testing.T) {
 	if _, err := (tomlBlock{}).Remove(def, "hexokit", false); err != nil {
 		t.Fatal(err)
 	}
-	after := readTOML(t, path)
+	after := readBody(t, path)
 	for _, want := range []string{tomlBasicString(fabCmd), fabMarked, person} {
 		if !strings.Contains(after, want) {
 			t.Errorf("removal touched another owner's content %q:\n%s", want, after)
@@ -256,7 +245,7 @@ func TestTOMLRemove_ExtraKeyGoesWithItsTable(t *testing.T) {
 	if res.Removed != 1 {
 		t.Errorf("Removed = %d, want 1", res.Removed)
 	}
-	after := readTOML(t, path)
+	after := readBody(t, path)
 	if strings.Contains(after, "timeout = 30") {
 		t.Errorf("the extra key survived:\n%s", after)
 	}
@@ -274,7 +263,7 @@ func TestTOMLInstall_Idempotent(t *testing.T) {
 	if _, err := (tomlBlock{}).Install(def, "hexokit", tomlTestArgv(), false); err != nil {
 		t.Fatal(err)
 	}
-	first := readTOML(t, path)
+	first := readBody(t, path)
 	res, err := (tomlBlock{}).Install(def, "hexokit", tomlTestArgv(), false)
 	if err != nil {
 		t.Fatal(err)
@@ -282,7 +271,7 @@ func TestTOMLInstall_Idempotent(t *testing.T) {
 	if res.Action != ActionUnchanged {
 		t.Errorf("second install Action = %q, want unchanged", res.Action)
 	}
-	if second := readTOML(t, path); second != first {
+	if second := readBody(t, path); second != first {
 		t.Errorf("second install changed the bytes:\n%q\nwant\n%q", second, first)
 	}
 }
@@ -300,7 +289,7 @@ func TestTOMLInstallRemove_RoundTripsAHookFreeFile(t *testing.T) {
 	if _, err := (tomlBlock{}).Remove(def, "hexokit", false); err != nil {
 		t.Fatal(err)
 	}
-	if after := readTOML(t, path); after != original {
+	if after := readBody(t, path); after != original {
 		t.Errorf("round trip =\n%q\nwant\n%q", after, original)
 	}
 }
@@ -327,7 +316,7 @@ func TestTOMLMarkers_NeverRefuseTheFile(t *testing.T) {
 			if _, err := (tomlBlock{}).Install(def, "hexokit", tomlTestArgv(), false); err != nil {
 				t.Errorf("Install refused the file: %v", err)
 			}
-			if !strings.Contains(readTOML(t, path), "keep = 1") {
+			if !strings.Contains(readBody(t, path), "keep = 1") {
 				t.Error("install lost the person's content")
 			}
 		})
@@ -348,7 +337,7 @@ func TestTOMLPresent_StillRefusesUnparseableStrings(t *testing.T) {
 	if _, err := (tomlBlock{}).Install(def, "hexokit", tomlTestArgv(), false); err == nil {
 		t.Fatal("install must refuse an unterminated string")
 	}
-	if after := readTOML(t, path); after != body {
+	if after := readBody(t, path); after != body {
 		t.Errorf("a refused file must be untouched, got %q", after)
 	}
 }
@@ -376,7 +365,7 @@ func TestTOMLCurrentFrom_ComparesContentNotBytes(t *testing.T) {
 	if _, err := (tomlBlock{}).Install(def, "hexokit", tomlTestArgv(), false); err != nil {
 		t.Fatal(err)
 	}
-	installed := readTOML(t, path)
+	installed := readBody(t, path)
 
 	// Rewrite the way a CLI would: drop comments, reorder the tables, re-escape
 	// the command values.
@@ -412,7 +401,6 @@ func TestTOMLCurrentFrom_ComparesContentNotBytes(t *testing.T) {
 	}
 
 	// An extra key is stale.
-	writeTOML(t, path, installed+"")
 	extra := strings.Replace(installed, "command = ", "timeout = 30\ncommand = ", 1)
 	writeTOML(t, path, extra)
 	snap = mustPresent(t, tomlBlock{}, def)

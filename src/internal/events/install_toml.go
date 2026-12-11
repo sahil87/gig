@@ -15,6 +15,16 @@ import (
 // humans, but they never decide anything.
 type tomlBlock struct{}
 
+// The header and key names the writer and the scanner share, so they can never
+// drift apart.
+const (
+	tomlHooksHeader = "hooks"
+	tomlKeyEvent    = "event"
+	tomlKeyMatcher  = "matcher"
+	tomlKeyCommand  = "command"
+	tomlArrayHeader = "[[" + tomlHooksHeader + "]]"
+)
+
 func tomlBegin(tool string) string { return "# >>> gig events: " + tool + " >>>" }
 func tomlEnd(tool string) string   { return "# <<< gig events: " + tool + " <<<" }
 
@@ -57,22 +67,22 @@ func tomlBlockText(tool string, entries []Entry) string {
 	var b strings.Builder
 	b.WriteString(tomlBegin(tool) + "\n")
 	for _, e := range entries {
-		b.WriteString("[[hooks]]\n")
-		fmt.Fprintf(&b, "event = %s\n", tomlBasicString(e.Event))
+		b.WriteString(tomlArrayHeader + "\n")
+		fmt.Fprintf(&b, "%s = %s\n", tomlKeyEvent, tomlBasicString(e.Event))
 		if e.Matcher != "" {
-			fmt.Fprintf(&b, "matcher = %s\n", tomlBasicString(e.Matcher))
+			fmt.Fprintf(&b, "%s = %s\n", tomlKeyMatcher, tomlBasicString(e.Matcher))
 		}
-		fmt.Fprintf(&b, "command = %s\n", tomlBasicString(e.Command))
+		fmt.Fprintf(&b, "%s = %s\n", tomlKeyCommand, tomlBasicString(e.Command))
 		b.WriteString("\n")
 	}
 	b.WriteString(tomlEnd(tool) + "\n")
 	return b.String()
 }
 
-// tomlTable is one [[hooks]] table: its line span [start, end) and the keys that
-// decide ownership and currency. A key that is not a string is recorded as
-// present (matcherPresent) or as an extra key, so a hand-edited value reads as
-// stale rather than silently matching.
+// tomlHooksTable is one [[hooks]] element: its line span [start, end) (through
+// any child tables) and the keys that decide ownership and currency. A key that
+// is not a string is recorded as present (matcherPresent) or as an extra key, so
+// a hand-edited value reads as stale rather than silently matching.
 type tomlHooksTable struct {
 	start, end     int
 	event          string
@@ -83,55 +93,118 @@ type tomlHooksTable struct {
 	owner          string
 }
 
-// tomlHooksHeader names the array-of-tables a hooks table starts with.
-const tomlHooksHeader = "hooks"
+// tomlContext is the per-line view the scanner needs: whether a line starts
+// outside every string, and whether it starts at the top level of the TOML
+// grammar (outside strings and outside every multi-line array or inline table).
+type tomlContext struct {
+	outside    []bool
+	topLevel   []bool
+	finalDepth int
+}
 
-// scanTOMLTables finds every [[hooks]] table in the file and its span. A span
-// runs from the header to the next table header of any kind (or EOF); a table
-// that sits outside any marker block, or before another tool's, is found the
-// same way. Lines inside a multiline string are never read as headers or keys.
-func scanTOMLTables(lines []string, outside []bool) ([]tomlHooksTable, error) {
+// tomlContexts classifies every line. A table header contributes no bracket
+// depth (its brackets are syntax, not a value), so a header line never opens a
+// context that the next line inherits.
+func tomlContexts(lines []string) (tomlContext, error) {
+	ctx := tomlContext{outside: make([]bool, len(lines)), topLevel: make([]bool, len(lines))}
+	state, depth := tomlNoString, 0
+	for i, line := range lines {
+		ctx.outside[i] = state == tomlNoString
+		ctx.topLevel[i] = state == tomlNoString && depth == 0
+		if ctx.topLevel[i] {
+			if _, _, ok := parseTOMLTableHeader(line); ok {
+				continue // a header carries no string state or bracket depth
+			}
+		}
+		nextState, nextDepth, err := scanTOMLContext(line, state, depth)
+		if err != nil {
+			return ctx, fmt.Errorf("line %d: %w", i+1, err)
+		}
+		state, depth = nextState, nextDepth
+	}
+	ctx.finalDepth = depth
+	switch state {
+	case tomlMultilineBasic, tomlMultilineLiteral:
+		return ctx, fmt.Errorf("line %d: a TOML multiline string has no end marker — refusing the file", len(lines))
+	}
+	return ctx, nil
+}
+
+// scanTOMLTables finds every [[hooks]] table and its span. A span runs from the
+// header through any following [hooks.<…>] child tables, up to the next header
+// that is not a hooks child (or EOF); ownership is decided only by the parent
+// table's own command.
+func scanTOMLTables(lines []string) ([]tomlHooksTable, error) {
+	ctx, err := tomlContexts(lines)
+	if err != nil {
+		return nil, err
+	}
+	return scanTOMLTablesAt(lines, ctx)
+}
+
+func scanTOMLTablesAt(lines []string, ctx tomlContext) ([]tomlHooksTable, error) {
 	type header struct {
 		line    int
-		name    string
+		parts   []string
 		isArray bool
 	}
 	var headers []header
 	for i, line := range lines {
-		if !outside[i] {
+		if !ctx.topLevel[i] {
 			continue
 		}
-		if name, isArray, ok := parseTOMLTableHeader(line); ok {
-			headers = append(headers, header{i, name, isArray})
+		if parts, isArray, ok := parseTOMLTableHeaderParts(line); ok {
+			headers = append(headers, header{i, parts, isArray})
 		}
 	}
 	var tables []tomlHooksTable
 	for hi, h := range headers {
-		if !h.isArray || h.name != tomlHooksHeader {
+		if !h.isArray || len(h.parts) != 1 || h.parts[0] != tomlHooksHeader {
 			continue
 		}
 		end := len(lines)
-		if hi+1 < len(headers) {
-			end = headers[hi+1].line
+		for j := hi + 1; j < len(headers); j++ {
+			if isHooksChild(headers[j].parts) {
+				continue
+			}
+			end = headers[j].line
+			break
 		}
-		tb, err := parseTOMLHooksTable(lines, outside, h.line, end)
+		contentEnd := end
+		hasChild := false
+		if hi+1 < len(headers) && isHooksChild(headers[hi+1].parts) {
+			contentEnd = headers[hi+1].line
+			hasChild = true
+		}
+		tb, err := parseTOMLHooksTable(lines, ctx, h.line, contentEnd)
 		if err != nil {
 			return nil, err
+		}
+		tb.end = end
+		if hasChild {
+			tb.extraKeys = true // a child table is not what install writes
 		}
 		tables = append(tables, tb)
 	}
 	return tables, nil
 }
 
-// parseTOMLHooksTable reads the keys of one hooks table. A key line that cannot
-// be decoded safely refuses the file, because ownership would be unknowable.
-func parseTOMLHooksTable(lines []string, outside []bool, start, end int) (tomlHooksTable, error) {
+// isHooksChild reports whether a table header is a child of a [[hooks]] element,
+// e.g. [hooks.metadata] or ["hooks".x].
+func isHooksChild(parts []string) bool {
+	return len(parts) >= 2 && parts[0] == tomlHooksHeader
+}
+
+// parseTOMLHooksTable reads the keys of one hooks element. A key line that
+// cannot be decoded safely refuses the file, because ownership would be
+// unknowable.
+func parseTOMLHooksTable(lines []string, ctx tomlContext, start, end int) (tomlHooksTable, error) {
 	tb := tomlHooksTable{start: start, end: end}
 	for i := start + 1; i < end; i++ {
-		if !outside[i] {
-			continue // inside a multiline string value
+		if !ctx.topLevel[i] {
+			continue
 		}
-		key, val, isString, ok, err := parseTOMLKeyValue(lines[i])
+		key, val, isString, ok, next, err := parseTOMLAssignmentAt(lines, i)
 		if err != nil {
 			return tb, fmt.Errorf("line %d: %w", i+1, err)
 		}
@@ -139,25 +212,78 @@ func parseTOMLHooksTable(lines []string, outside []bool, start, end int) (tomlHo
 			continue
 		}
 		switch key {
-		case "event":
+		case tomlKeyEvent:
 			if isString {
 				tb.event = val
 			}
-		case "matcher":
+		case tomlKeyMatcher:
 			tb.matcherPresent = true
 			if isString {
 				tb.matcher = val
 			}
-		case "command":
+		case tomlKeyCommand:
 			if isString {
 				tb.command = val
 			}
 		default:
 			tb.extraKeys = true
 		}
+		if next > i+1 {
+			i = next - 1 // the value spanned lines
+		}
 	}
 	tb.owner = MarkedTool(tb.command)
 	return tb, nil
+}
+
+// parseTOMLAssignmentAt parses the assignment starting on line i and returns the
+// index of the line after its value. A multiline value on event/matcher is
+// decoded; on any other key it is skipped (and becomes an extra key); a
+// multiline command refuses the file.
+func parseTOMLAssignmentAt(lines []string, i int) (key, value string, isString, ok bool, next int, err error) {
+	line := strings.TrimSuffix(lines[i], "\r")
+	s := strings.TrimLeft(line, " \t")
+	if s == "" || s[0] == '#' {
+		return "", "", false, false, i + 1, nil
+	}
+	parts, rest, kok, kerr := parseTOMLKeyParts(s)
+	if !kok {
+		return "", "", false, false, i + 1, kerr
+	}
+	rest = strings.TrimLeft(rest, " \t")
+	if !strings.HasPrefix(rest, "=") {
+		return "", "", false, false, i + 1, nil
+	}
+	rest = strings.TrimLeft(rest[1:], " \t")
+	if rest == "" {
+		return "", "", false, false, i + 1, fmt.Errorf("a TOML key has no value")
+	}
+	key = strings.Join(parts, ".")
+	if rest[0] != '"' && rest[0] != '\'' {
+		return key, "", false, true, i + 1, nil
+	}
+	if strings.HasPrefix(rest, `"""`) || strings.HasPrefix(rest, "'''") {
+		start := len(line) - len(rest)
+		if key == tomlKeyCommand {
+			return "", "", false, false, i + 1, fmt.Errorf("a multiline command cannot be inspected safely")
+		}
+		val, endLine, derr := decodeTOMLMultilineString(lines, i, start)
+		if derr != nil {
+			return "", "", false, false, i + 1, derr
+		}
+		if key == tomlKeyEvent || key == tomlKeyMatcher {
+			return key, val, true, true, endLine + 1, nil
+		}
+		return key, "", false, true, endLine + 1, nil
+	}
+	val, end, derr := decodeTOMLValueString(rest, 0)
+	if derr != nil {
+		return "", "", false, false, i + 1, derr
+	}
+	if after := strings.TrimLeft(rest[end:], " \t"); after != "" && after[0] != '#' {
+		return "", "", false, false, i + 1, fmt.Errorf("unexpected text after a TOML string value")
+	}
+	return key, val, true, true, i + 1, nil
 }
 
 // TOML string states while scanning for line classification.
@@ -168,38 +294,30 @@ const (
 )
 
 // tomlOutsideMultiline reports, per line, whether it lies outside any TOML
-// multiline string, so a line inside one is never read as a header, a key or a
-// marker. A string the scan cannot close — an unterminated single-line string, a
-// multiline string with no end, or a six-quote close — refuses the file rather
-// than guessing.
+// multiline string.
 func tomlOutsideMultiline(lines []string) ([]bool, error) {
-	outside := make([]bool, len(lines))
-	state := tomlNoString
-	for i, line := range lines {
-		outside[i] = state == tomlNoString
-		next, err := scanTOMLStrings(line, state)
-		if err != nil {
-			return nil, fmt.Errorf("line %d: %w", i+1, err)
-		}
-		state = next
-	}
-	switch state {
-	case tomlMultilineBasic, tomlMultilineLiteral:
-		return nil, fmt.Errorf("line %d: a TOML multiline string has no end marker — refusing the file", len(lines))
-	}
-	return outside, nil
+	ctx, err := tomlContexts(lines)
+	return ctx.outside, err
 }
 
-// scanTOMLStrings advances the TOML string state across one line. Comments end a
-// line; single-line strings must close on their line; multiline strings carry
-// over.
+// scanTOMLStrings advances the TOML string state across one line, so a line that
+// only looks like a comment can be told apart from one inside a multiline
+// string. Comments end a line; single-line strings must close on their line;
+// multiline strings carry over.
 func scanTOMLStrings(line string, state int) (int, error) {
+	next, _, err := scanTOMLContext(line, state, 0)
+	return next, err
+}
+
+// scanTOMLContext advances the string state and the bracket depth across one
+// line. Brackets inside strings and comments do not count.
+func scanTOMLContext(line string, state, depth int) (int, int, error) {
 	for i := 0; i < len(line); {
 		switch state {
 		case tomlNoString:
 			switch line[i] {
 			case '#':
-				return tomlNoString, nil // the rest of the line is a comment
+				return tomlNoString, depth, nil // the rest of the line is a comment
 			case '"':
 				if strings.HasPrefix(line[i:], `"""`) {
 					state = tomlMultilineBasic
@@ -208,7 +326,7 @@ func scanTOMLStrings(line string, state int) (int, error) {
 				}
 				close := findTOMLQuote(line, i+1, `"`, true)
 				if close < 0 {
-					return tomlNoString, fmt.Errorf("a TOML string has no end on its line — refusing the file")
+					return tomlNoString, depth, fmt.Errorf("a TOML string has no end on its line — refusing the file")
 				}
 				i = close + 1
 			case '\'':
@@ -219,33 +337,41 @@ func scanTOMLStrings(line string, state int) (int, error) {
 				}
 				close := findTOMLQuote(line, i+1, `'`, false)
 				if close < 0 {
-					return tomlNoString, fmt.Errorf("a TOML string has no end on its line — refusing the file")
+					return tomlNoString, depth, fmt.Errorf("a TOML string has no end on its line — refusing the file")
 				}
 				i = close + 1
+			case '[', '{':
+				depth++
+				i++
+			case ']', '}':
+				if depth > 0 {
+					depth--
+				}
+				i++
 			default:
 				i++
 			}
 		case tomlMultilineBasic:
 			end, closed, err := findTOMLMultilineClose(line, i, '"', true)
 			if err != nil {
-				return tomlNoString, err
+				return tomlNoString, depth, err
 			}
 			if !closed {
-				return tomlMultilineBasic, nil
+				return tomlMultilineBasic, depth, nil
 			}
 			state, i = tomlNoString, end
 		case tomlMultilineLiteral:
 			end, closed, err := findTOMLMultilineClose(line, i, '\'', false)
 			if err != nil {
-				return tomlNoString, err
+				return tomlNoString, depth, err
 			}
 			if !closed {
-				return tomlMultilineLiteral, nil
+				return tomlMultilineLiteral, depth, nil
 			}
 			state, i = tomlNoString, end
 		}
 	}
-	return state, nil
+	return state, depth, nil
 }
 
 // findTOMLQuote returns the index of the first unescaped delimiter at or after
@@ -307,15 +433,17 @@ type tomlRemoval struct {
 }
 
 // removeOwnedTOML deletes every hooks table owned by tool and this tool's marker
-// lines that no longer enclose content (and its orphan marker lines). The rest of
-// the file is kept in order; the final newline is never lost.
+// lines that no longer enclose content (and its orphan marker lines). Nothing
+// else is touched: a foreign marker, a person's comment or a blank line at the
+// end of an owned span survives, and blank runs collapse only where a cut joined
+// two runs.
 func removeOwnedTOML(content, tool string) (tomlRemoval, error) {
 	lines := strings.Split(content, "\n")
-	outside, err := tomlOutsideMultiline(lines)
+	ctx, err := tomlContexts(lines)
 	if err != nil {
 		return tomlRemoval{}, err
 	}
-	tables, err := scanTOMLTables(lines, outside)
+	tables, err := scanTOMLTablesAt(lines, ctx)
 	if err != nil {
 		return tomlRemoval{}, err
 	}
@@ -326,12 +454,24 @@ func removeOwnedTOML(content, tool string) (tomlRemoval, error) {
 			continue
 		}
 		removed++
-		for i := tb.start; i < tb.end; i++ {
+		// Delete the table's content (header through its last key line). In the
+		// trailing region after it, delete only blank lines: a comment — this
+		// tool's end marker, another tool's marker, or the person's note — is
+		// kept (when in doubt, keep the line).
+		contentEnd := tb.end
+		for contentEnd > tb.start && (isBlankTOML(lines[contentEnd-1]) || (ctx.outside[contentEnd-1] && isCommentTOML(lines[contentEnd-1]))) {
+			contentEnd--
+		}
+		for i := tb.start; i < contentEnd; i++ {
 			owned[i] = true
 		}
+		for i := contentEnd; i < tb.end; i++ {
+			if isBlankTOML(lines[i]) {
+				owned[i] = true
+			}
+		}
 	}
-	// The final empty element is the trailing newline, not table content: a span
-	// that reaches EOF must not take it away.
+	// The final empty element is the trailing newline, not table content.
 	if len(lines) > 0 && lines[len(lines)-1] == "" {
 		owned[len(lines)-1] = false
 	}
@@ -341,71 +481,146 @@ func removeOwnedTOML(content, tool string) (tomlRemoval, error) {
 			surviving = append(surviving, i)
 		}
 	}
-	keep, insertAt := cleanupTOMLMarkers(lines, outside, surviving, tool)
-	out := make([]string, len(keep))
-	for i, idx := range keep {
-		out[i] = lines[idx]
+	keep, insertOriginal := cleanupTOMLMarkers(lines, ctx, surviving, tool)
+	out, origins := collapseBlankRuns(lines, keep)
+	insertAt := -1
+	if insertOriginal >= 0 {
+		insertAt = 0
+		for _, origin := range origins {
+			if origin >= insertOriginal {
+				break
+			}
+			insertAt++
+		}
 	}
 	return tomlRemoval{lines: out, removed: removed, insertAt: insertAt}, nil
 }
 
-// cleanupTOMLMarkers walks the surviving lines and drops this tool's marker lines
-// that label an empty block or have no partner, returning the lines to keep and
-// the insertion index for a fresh block (the first dropped begin marker's
-// position, or -1). Another tool's markers are never touched.
-func cleanupTOMLMarkers(lines []string, outside []bool, surviving []int, tool string) (keep []int, insertAt int) {
-	insertAt = -1
-	isMarker := func(idx int, marker string) bool {
-		return outside[idx] && strings.TrimSpace(lines[idx]) == marker
+// cleanupTOMLMarkers drops this tool's marker lines that label an empty block
+// (the lines between are blank only) or have no partner. It returns the lines to
+// keep (original indices) and the original index of the first dropped begin
+// marker, or -1. Another tool's markers and any comment between a pair are never
+// dropped.
+func cleanupTOMLMarkers(lines []string, ctx tomlContext, surviving []int, tool string) (keep []int, insertOriginal int) {
+	insertOriginal = -1
+	drop := make(map[int]bool)
+	var stack []int // positions in surviving of open begin markers
+	noteDroppedBegin := func(idx int) {
+		if insertOriginal < 0 || idx < insertOriginal {
+			insertOriginal = idx
+		}
 	}
-	for p := 0; p < len(surviving); {
-		idx := surviving[p]
-		switch {
-		case isMarker(idx, tomlBegin(tool)):
-			q := -1
-			for r := p + 1; r < len(surviving); r++ {
-				if isMarker(surviving[r], tomlEnd(tool)) {
-					q = r
-					break
-				}
-			}
-			if q < 0 { // an orphan begin
-				if insertAt < 0 {
-					insertAt = len(keep)
-				}
-				p++
+	for pos, idx := range surviving {
+		if !ctx.outside[idx] {
+			continue
+		}
+		switch strings.TrimSpace(lines[idx]) {
+		case tomlBegin(tool):
+			stack = append(stack, pos)
+		case tomlEnd(tool):
+			if len(stack) == 0 {
+				drop[idx] = true // an orphan end
 				continue
 			}
+			beginPos := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
 			empty := true
-			for r := p + 1; r < q; r++ {
-				if !blankOrComment(lines[surviving[r]]) {
+			for r := beginPos + 1; r < pos; r++ {
+				if !isBlankTOML(lines[surviving[r]]) {
 					empty = false
 					break
 				}
 			}
 			if empty {
-				if insertAt < 0 {
-					insertAt = len(keep)
-				}
-				p = q + 1 // drop the empty block's markers
-				continue
+				drop[surviving[beginPos]] = true
+				drop[idx] = true
+				noteDroppedBegin(surviving[beginPos])
 			}
-			keep = append(keep, surviving[p:q+1]...)
-			p = q + 1
-		case isMarker(idx, tomlEnd(tool)): // an orphan end
-			p++
-		default:
-			keep = append(keep, idx)
-			p++
 		}
 	}
-	return keep, insertAt
+	for _, pos := range stack { // orphan begins
+		drop[surviving[pos]] = true
+		noteDroppedBegin(surviving[pos])
+	}
+	keep = make([]int, 0, len(surviving))
+	for _, idx := range surviving {
+		if !drop[idx] {
+			keep = append(keep, idx)
+		}
+	}
+	return keep, insertOriginal
 }
 
-// blankOrComment reports a line that carries no TOML content.
-func blankOrComment(line string) bool {
-	t := strings.TrimSpace(line)
-	return t == "" || strings.HasPrefix(t, "#")
+// collapseBlankRuns removes the extra blank lines a cut joins: at a gap between
+// kept lines, the resulting run is at most the larger of the runs that met
+// there. It returns the lines and their original indices.
+func collapseBlankRuns(lines []string, keep []int) (out []string, origins []int) {
+	out = make([]string, 0, len(keep))
+	origins = make([]int, 0, len(keep))
+	prevKept := -1
+	for k := 0; k < len(keep); {
+		idx := keep[k]
+		if prevKept >= 0 && idx != prevKept+1 && len(out) > 0 && isBlankTOML(out[len(out)-1]) && isBlankTOML(lines[idx]) {
+			trailing := 0
+			for j := len(out) - 1; j >= 0 && isBlankTOML(out[j]); j-- {
+				trailing++
+			}
+			leading := 0
+			for j := k; j < len(keep) && isBlankTOML(lines[keep[j]]); j++ {
+				leading++
+			}
+			limit := trailing
+			if leading > limit {
+				limit = leading
+			}
+			for d := trailing + leading - limit; d > 0 && k < len(keep) && isBlankTOML(lines[keep[k]]); d-- {
+				k++
+			}
+			if k >= len(keep) {
+				break
+			}
+			idx = keep[k]
+		}
+		out = append(out, lines[idx])
+		origins = append(origins, idx)
+		prevKept = idx
+		k++
+	}
+	return out, origins
+}
+
+// isBlankTOML reports a line that carries no content.
+func isBlankTOML(line string) bool { return strings.TrimSpace(line) == "" }
+
+// isCommentTOML reports a comment line.
+func isCommentTOML(line string) bool { return strings.HasPrefix(strings.TrimSpace(line), "#") }
+
+// tomlSafeInsert reports whether a fresh block may be inserted at at: the point
+// must be at the top level of the TOML grammar, and the next non-blank,
+// non-comment line must be a table header (or EOF), so the block's keys never
+// land inside a value and no key is moved into the block.
+func tomlSafeInsert(lines []string, at int) bool {
+	if at < 0 || at > len(lines) {
+		return false
+	}
+	ctx, err := tomlContexts(lines)
+	if err != nil {
+		return false
+	}
+	if at == len(lines) {
+		return ctx.finalDepth == 0
+	}
+	if !ctx.topLevel[at] {
+		return false
+	}
+	for i := at; i < len(lines); i++ {
+		if isBlankTOML(lines[i]) || isCommentTOML(lines[i]) {
+			continue
+		}
+		_, _, ok := parseTOMLTableHeader(lines[i])
+		return ok
+	}
+	return true
 }
 
 // insertTOMLBlock writes block into lines at at (or before the final newline
@@ -439,7 +654,11 @@ func (tomlBlock) Install(def *clis.Definition, tool string, argv []string, dryRu
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
-		return []byte(insertTOMLBlock(removal.lines, removal.insertAt, block)), nil
+		at := removal.insertAt
+		if !tomlSafeInsert(removal.lines, at) {
+			at = -1 // reuse a former position only at a real table boundary
+		}
+		return []byte(insertTOMLBlock(removal.lines, at, block)), nil
 	})
 	if err != nil {
 		return InstallResult{Path: path}, err
@@ -491,13 +710,7 @@ func (tomlBlock) Present(def *clis.Definition) (Snapshot, error) {
 	tools := map[string]bool{}
 	if exists {
 		snap.Body = content
-		lines := strings.Split(content, "\n")
-		outside, err := tomlOutsideMultiline(lines)
-		if err != nil {
-			snap.Problems[problemAll] = err.Error()
-			return snap, nil
-		}
-		tables, err := scanTOMLTables(lines, outside)
+		tables, err := scanTOMLTables(strings.Split(content, "\n"))
 		if err != nil {
 			snap.Problems[problemAll] = err.Error()
 			return snap, nil
@@ -534,7 +747,7 @@ func tomlEntry(tb tomlHooksTable) Entry {
 
 // sameTOMLHooks compares the owned tables with what install would write as a
 // multiset over (event, matcher presence and value, command). A table carrying a
-// key gig does not write is never current.
+// key gig does not write — or a child table — is never current.
 func sameTOMLHooks(got, want []Entry) bool {
 	if len(got) != len(want) {
 		return false

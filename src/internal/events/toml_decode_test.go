@@ -166,11 +166,7 @@ func TestScanTOMLTables_BuildsSpansAndOwners(t *testing.T) {
 		`[models]`,
 		`x = 1`,
 	}, "\n"), "\n")
-	outside, err := tomlOutsideMultiline(lines)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tables, err := scanTOMLTables(lines, outside)
+	tables, err := scanTOMLTables(lines)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,11 +214,11 @@ func TestDecodeTOMLMultilineString(t *testing.T) {
 		wantLine int
 	}{
 		{"same line", []string{`x = """Stop"""`}, 4, "Stop", 0},
-		{"across lines", []string{`x = """`, "Stop", `"""`}, 4, "Stop", 2},
-		{"first newline trimmed", []string{`x = """`, "", "a", `"""`}, 4, "a", 3},
+		{"across lines", []string{`x = """`, "Stop", `"""`}, 4, "Stop\n", 2},
+		{"first newline trimmed", []string{`x = """`, "", "a", `"""`}, 4, "\na\n", 3},
 		{"escapes", []string{`x = """a\tb"""`}, 4, "a\tb", 0},
-		{"line-ending backslash", []string{`x = """a \`, "   b", `"""`}, 4, "a b", 2},
-		{"literal", []string{`x = '''`, `a\nb`, `'''`}, 4, `a\nb`, 2},
+		{"line-ending backslash", []string{`x = """a \`, "   b", `"""`}, 4, "a b\n", 2},
+		{"literal", []string{`x = '''`, `a\nb`, `'''`}, 4, "a\\nb\n", 2},
 		{"quotes inside", []string{`x = """a "" b"""`}, 4, `a "" b`, 0},
 	} {
 		got, endLine, err := decodeTOMLMultilineString(c.lines, 0, c.start)

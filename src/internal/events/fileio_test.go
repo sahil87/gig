@@ -86,12 +86,6 @@ func TestConfigIdentity_ResolvesThroughSymlinks(t *testing.T) {
 	}
 }
 
-// TestValidateMarkerSequence_RejectsTwoBlocksForOneTool: two complete,
-// sequential blocks for one tool leave the tool's extent ambiguous.
-
-// TestValidateMarkerSequence_NeverQuotesTheName: an invalid marker name is
-// reported by line only, so personal text can never reach a diagnostic.
-
 func TestScalarTyped_KeepsTheJSONType(t *testing.T) {
 	number := rawNode("30")
 	str := strNode("30")
