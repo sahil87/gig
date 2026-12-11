@@ -163,8 +163,8 @@ The rule "gig decides ownership from content only; comments are never authoritat
 ### Functional Completeness
 
 - [x] A-001 R1: Ownership of each `[[hooks]]` table is computed from `MarkedTool(decoded command)` anywhere in the file; no code path consults marker comments to decide ownership
-- [ ] A-002 R2: Basic and literal string values (with all listed escapes) decode correctly; invalid escapes/unterminated strings in a hooks table refuse the file <!-- review: An extra raw CR immediately before a CRLF in a multiline event is discarded by a second trim, allowing an invalid value to be edited. -->
-- [ ] A-003 R3: Remove deletes all owned table spans (with extra keys) and the tool's empty/orphan marker lines; `Removed` counts owned tables <!-- review: Complete arrays and marker-shaped string data are now removed correctly. Blank lines after the last owned key are still deleted when enclosed by the marker pair. -->
+- [x] A-002 R2: Basic and literal string values (with all listed escapes) decode correctly; invalid escapes/unterminated strings in a hooks table refuse the file
+- [x] A-003 R3: Remove deletes all owned table spans (with extra keys) and the tool's empty/orphan marker lines; `Removed` counts owned tables
 - [x] A-004 R4: Install removes all owned tables then writes exactly one fresh block; second run is `unchanged` with identical bytes
 - [x] A-005 R5: Present lists tools from body marks; CurrentFrom is a multiset compare over (event, matcher, command) with extra-key and duplicate → stale
 - [x] A-006 R8: The generic rewrite-resilience test exists, covers nested-json, named-json, hook-file and toml-block, and passes
@@ -173,11 +173,11 @@ The rule "gig decides ownership from content only; comments are never authoritat
 ### Behavioral Correctness
 
 - [x] A-008 R6: Malformed/duplicate/orphan markers and marker-shaped lines inside multiline strings no longer refuse install, rm or status
-- [ ] A-009 R3: An install→rm round trip on a hook-free file still restores the file byte-for-byte <!-- review: Install followed by removal added an LF to the three-byte hook-free file x=1. Install also shortened a doubled CRLF suffix. --> (for files ending in exactly one LF or CRLF; other suffixes are deferred known limitation (1) of R3)
+- [x] A-009 R3: An install→rm round trip on a hook-free file still restores the file byte-for-byte (for files ending in exactly one LF or CRLF; other suffixes are deferred known limitation (1) of R3)
 
 ### Removal Verification
 
-- [ ] A-010 R6: `validateMarkerSequence` no longer gates any operation and no dead marker-block helpers remain <!-- review: The content counter removed the last call to isOwnMarker, but the helper remains in install_toml.go. -->
+- [x] A-010 R6: `validateMarkerSequence` no longer gates any operation and no dead marker-block helpers remain
 
 ### Scenario Coverage
 
@@ -190,7 +190,7 @@ The rule "gig decides ownership from content only; comments are never authoritat
 ### Edge Cases & Error Handling
 
 - [x] A-016 R7: Unterminated strings, unclosed multiline strings and 6+-quote closes still refuse with exit 1, file untouched, message never prints file content
-- [ ] A-017 R3: Cutting a table never leaves extra blank lines beyond what surrounded the removed span, except deferred known limitation (3) of R3 <!-- review: Single unequal joins pass. Runs of 3, 1 and 3 separated by two owned hooks merged into 5 blank lines. -->
+- [x] A-017 R3: Cutting a table never leaves extra blank lines beyond what surrounded the removed span, except deferred known limitation (3) of R3
 
 ### Code Quality
 
@@ -217,6 +217,9 @@ The rule "gig decides ownership from content only; comments are never authoritat
 
 ## Deferred Findings
 
+- should-fix — `src/internal/events/install_toml.go:735` — R3 limitation (1), deferred by user decision. Installation or removal can change the final newline when the file has no terminator, has several terminators, or uses mixed line endings.
+- should-fix — `src/internal/events/install_toml.go:579` — R3 limitation (2), deferred by user decision. Removing an owned block also removes blank or whitespace-only lines between the last owned assignment and its end marker.
+- should-fix — `src/internal/events/install_toml.go:607` — R3 limitation (3), deferred by user decision. Several consecutive cuts can merge blank runs into a longer run than any one of the originals.
 - should-fix — `src/internal/events/install_toml.go:579` — Empty marker pairs use a content counter, but each closing marker still marks the full nested interval for deletion. Record each removed line once.
 
 ## Assumptions
