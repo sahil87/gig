@@ -26,10 +26,10 @@ name: ~/.config/gig/config.yaml (the machine default, set with use) and a
 repo's gig.yaml (never written by gig).
 
 Presets come from ~/.config/gig/presets/<name>.yaml (yours), the nearest
-gig.yaml (the repo's) and the binary (claude, codex, claude-codex-kimi,
-opencode-muse, pi-gemini: shipped, read-only, and their names are reserved). A
-name in more than one place resolves yours first, then the repo's, then the
-shipped one. A preset may extend one other preset.
+gig.yaml (the repo's) and the binary (antigravity, claude, codex,
+claude-codex-kimi, opencode-muse, pi-gemini: shipped, read-only, and their
+names are reserved). A name in more than one place resolves yours first, then
+the repo's, then the shipped one. A preset may extend one other preset.
 
 Exit codes: 0 success, 1 refused or not found, 2 usage error.`,
 		Example: `  gig preset ls

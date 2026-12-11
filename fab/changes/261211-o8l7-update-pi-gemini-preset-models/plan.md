@@ -50,11 +50,11 @@ The six shipped (and reserved) preset names in sorted order SHALL be `antigravit
 
 ### Phase 1: Tests First (TDD — Constitution IX)
 
-- [x] T001 Update unit and binary tests in `src/internal/presets/load_test.go`, `src/internal/resolve/resolve_test.go`, `src/cmd/gig/preset_test.go`, `src/cmd/gig/preset_resolve_test.go`, `src/cmd/gig/preset_field_test.go`, `src/cmd/gig/complete_test.go`, `src/cmd/gig/names_test.go`, and `src/cmd/gig/roster_test.go` for `pi-gemini` (`review` effort `high`, `hydrogen` workhorse, `3.8-flash` fast) and the new `antigravity` shipped preset, and commit the failing tests first per Constitution IX <!-- R1 -->
+- [x] T001 Update unit and binary tests in `src/internal/presets/load_test.go`, `src/internal/resolve/resolve_test.go`, `src/cmd/gig/preset_test.go`, `src/cmd/gig/preset_resolve_test.go`, `src/cmd/gig/preset_field_test.go`, `src/cmd/gig/complete_test.go`, `src/cmd/gig/names_test.go`, `src/cmd/gig/roster_test.go`, and `src/cmd/gig/menu_test.go` for `pi-gemini` (`review` effort `high`, `hydrogen` workhorse, `3.8-flash` fast) and the new `antigravity` shipped preset, and commit the failing tests first per Constitution IX <!-- R1 -->
 
 ### Phase 2: Core Implementation
 
-- [ ] T002 Update `src/internal/presets/shipped/pi-gemini.yaml`, create `src/internal/presets/shipped/antigravity.yaml`, update `src/cmd/gig/preset.go`, `docs/site/skill.md`, `src/cmd/gig/skill.md` (via `just sync-skill`), `README.md`, and `fab/project/context.md`, and verify `just test` passes <!-- R2 -->
+- [x] T002 Update `src/internal/presets/shipped/pi-gemini.yaml`, create `src/internal/presets/shipped/antigravity.yaml`, update `src/cmd/gig/preset.go`, `docs/site/skill.md`, `src/cmd/gig/skill.md` (via `just sync-skill`), `README.md`, and `fab/project/context.md`, and verify `just test` passes <!-- R2 -->
 
 ## Acceptance
 

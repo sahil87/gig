@@ -6,3 +6,6 @@
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-11T19:07:39Z"}
 {"action":"done","event":"task","task":"T001","ts":"2026-12-11T19:08:12Z"}
 {"action":"done","event":"task","task":"T001","ts":"2026-12-11T19:24:41Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-11T19:27:09Z"}
+{"action":"exit","driver":"fab-fff","duration_s":1170,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-11T19:27:09Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-11T19:27:09Z"}
