@@ -28,3 +28,4 @@
 {"action":"exit","driver":"fab-fff","duration_s":125,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-11T07:18:02Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-11T07:18:02Z"}
 {"action":"start","cli":"claude","effort":"medium","event":"dispatch","kind":"fresh","model":"sonnet","run":"73be0dcc","rung":"pane","stage":"ship","ts":"2026-12-11T07:18:26Z"}
+{"action":"exit","driver":"git-pr","duration_s":69,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-11T07:19:11Z"}

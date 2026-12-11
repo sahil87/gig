@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,13 +33,14 @@ stage_metrics:
     apply: {started_at: "2026-12-11T06:53:46Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T07:11:06Z", first_started_at: "2026-12-11T06:53:46Z", active_s: 1040}
     review: {started_at: "2026-12-11T07:11:06Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T07:15:57Z", first_started_at: "2026-12-11T07:11:06Z", active_s: 291}
     hydrate: {started_at: "2026-12-11T07:15:57Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T07:18:02Z", first_started_at: "2026-12-11T07:15:57Z", active_s: 125}
-    ship: {started_at: "2026-12-11T07:18:02Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-11T07:18:02Z"}
-prs: []
+    ship: {started_at: "2026-12-11T07:18:02Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T07:19:11Z", first_started_at: "2026-12-11T07:18:02Z", active_s: 69}
+prs:
+    - https://github.com/sahil87/gig/pull/47
 base_branch: main
 true_impact:
-    added: 1516
-    deleted: 113
-    net: 1403
+    added: 1572
+    deleted: 135
+    net: 1437
     excluding:
         added: 1028
         deleted: 111
@@ -48,9 +49,9 @@ true_impact:
         added: 691
         deleted: 50
         net: 641
-    computed_at: "2026-12-11T07:18:02Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-11T07:19:11Z"
+    computed_at_stage: ship
 summary: 'agy 1.5.28: --model/--effort split, carbon/3.8-flash role defaults, agy discovery reader with family fold and 10 s timeout, named-json nested matcher groups, silent tool-moment hooks'
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-11T07:18:02Z
+last_updated: 2026-12-11T07:19:11Z
