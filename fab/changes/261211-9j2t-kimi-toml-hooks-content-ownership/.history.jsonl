@@ -5,3 +5,6 @@
 {"cmd":"fab-fff","event":"command","ts":"2026-12-11T12:35:29Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-11T12:37:06Z"}
 {"action":"start","cli":"claude","effort":"high","event":"dispatch","kind":"fresh","model":"auto[1m]","run":"64583947","rung":"pane","stage":"apply","ts":"2026-12-11T12:37:22Z"}
+{"action":"end","cli":"claude","duration_s":787,"effort":"high","event":"dispatch","kind":"fresh","model":"auto[1m]","run":"64583947","rung":"pane","stage":"apply","state":"done","ts":"2026-12-11T12:50:29Z"}
+{"action":"exit","driver":"fab-fff","duration_s":817,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-11T12:50:43Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-11T12:50:43Z"}
