@@ -191,3 +191,53 @@ func TestScanTOMLTables_BuildsSpansAndOwners(t *testing.T) {
 		t.Error("the timeout key must be recorded as an extra key")
 	}
 }
+
+// TestParseTOMLKeyValue_DottedKeysAndCRLF: a dotted key is a key path (so it can
+// never equal event/matcher/command), and a CRLF terminator is not content.
+func TestParseTOMLKeyValue_DottedKeysAndCRLF(t *testing.T) {
+	key, _, isString, ok, err := parseTOMLKeyValue("metadata.timeout = 1")
+	if err != nil || !ok || isString {
+		t.Fatalf("dotted key: (%q, %v, %v, %v)", key, isString, ok, err)
+	}
+	if key != "metadata.timeout" {
+		t.Errorf("dotted key = %q, want metadata.timeout", key)
+	}
+	if _, val, _, ok, err := parseTOMLKeyValue("command = \"x\"\r"); err != nil || !ok || val != "x" {
+		t.Errorf("a CRLF terminator must not be trailing garbage: val=%q ok=%v err=%v", val, ok, err)
+	}
+}
+
+// TestDecodeTOMLMultilineString decodes multiline basic and literal values, so a
+// rewrite that chooses them is still understood.
+func TestDecodeTOMLMultilineString(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		lines    []string
+		start    int
+		want     string
+		wantLine int
+	}{
+		{"same line", []string{`x = """Stop"""`}, 4, "Stop", 0},
+		{"across lines", []string{`x = """`, "Stop", `"""`}, 4, "Stop", 2},
+		{"first newline trimmed", []string{`x = """`, "", "a", `"""`}, 4, "a", 3},
+		{"escapes", []string{`x = """a\tb"""`}, 4, "a\tb", 0},
+		{"line-ending backslash", []string{`x = """a \`, "   b", `"""`}, 4, "a b", 2},
+		{"literal", []string{`x = '''`, `a\nb`, `'''`}, 4, `a\nb`, 2},
+		{"quotes inside", []string{`x = """a "" b"""`}, 4, `a "" b`, 0},
+	} {
+		got, endLine, err := decodeTOMLMultilineString(c.lines, 0, c.start)
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		if got != c.want || endLine != c.wantLine {
+			t.Errorf("%s: (%q, %d), want (%q, %d)", c.name, got, endLine, c.want, c.wantLine)
+		}
+	}
+	if _, _, err := decodeTOMLMultilineString([]string{`x = """abc` + strings.Repeat(`"`, 6)}, 0, 4); err == nil {
+		t.Error("a six-quote close must be refused")
+	}
+	if _, _, err := decodeTOMLMultilineString([]string{`x = """abc`}, 0, 4); err == nil {
+		t.Error("an unterminated multiline string must be refused")
+	}
+}

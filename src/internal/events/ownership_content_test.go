@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -15,95 +16,42 @@ import (
 // the entry's own content, so a CLI rewrite — comments dropped, entries
 // reordered — must leave present/current/install/remove working.
 //
-// The whole-file JS installers (opencode-plugin, pi-extension) are exempt from
-// the comment-stripping half: they write a file only gig writes, whose first-line
-// mark is in a file no CLI rewrites. hook-file's owned file is likewise gig's, but
-// its JSON arrays are still reordered here so the entry-level comparison is
+// It runs the shipped CLI definitions (claude, codex, gemini, agy, copilot,
+// kimi) through clis.Load, not one synthetic definition per reader. The
+// whole-file JS installers (opencode-plugin, pi-extension) are exempt from the
+// comment-stripping half: they write a file only gig writes, whose first-line
+// mark is in a file no CLI rewrites. hook-file's owned file is likewise gig's,
+// but its JSON arrays are still reordered here so the entry-level comparison is
 // exercised.
 func TestOwnershipSurvivesACLIRewrite(t *testing.T) {
-	argv := []string{"true"}
-	cases := []struct {
-		name     string
-		reader   string
-		pathFor  func(dir string) string
-		seed     func(t *testing.T, path string)
-		rewrite  func(t *testing.T, path string)
-		contents func(t *testing.T, path string) string
-	}{
-		{
-			name:    "nested-json",
-			reader:  clis.InstallerNestedJSON,
-			pathFor: func(dir string) string { return filepath.Join(dir, "settings.json") },
-			seed: func(t *testing.T, path string) {
-				writeTOML(t, path, `{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo mine"}]}]}}`+"\n")
-			},
-			rewrite:  rewriteJSON,
-			contents: func(t *testing.T, path string) string { return readTOML(t, path) },
-		},
-		{
-			name:    "named-json",
-			reader:  clis.InstallerNamedJSON,
-			pathFor: func(dir string) string { return filepath.Join(dir, "hooks.json") },
-			seed: func(t *testing.T, path string) {
-				writeTOML(t, path, `{"mine": {"Stop": [{"type": "command", "command": "echo mine"}]}}`+"\n")
-			},
-			rewrite:  rewriteJSON,
-			contents: func(t *testing.T, path string) string { return readTOML(t, path) },
-		},
-		{
-			name:    "hook-file",
-			reader:  clis.InstallerHookFile,
-			pathFor: func(dir string) string { return filepath.Join(dir, "hooks") },
-			seed: func(t *testing.T, dir string) {
-				writeTOML(t, filepath.Join(dir, "mine.json"), `{"version": 1, "hooks": {"Stop": [{"type": "command", "command": "echo mine"}]}}`+"\n")
-			},
-			rewrite: func(t *testing.T, dir string) {
-				for _, name := range []string{"gig-alpha.json", "gig-beta.json"} {
-					rewriteJSON(t, filepath.Join(dir, name))
-				}
-			},
-			contents: func(t *testing.T, dir string) string {
-				entries, err := os.ReadDir(dir)
-				if err != nil {
-					t.Fatal(err)
-				}
-				var b strings.Builder
-				for _, e := range entries {
-					b.WriteString(readTOML(t, filepath.Join(dir, e.Name())))
-				}
-				return b.String()
-			},
-		},
-		{
-			name:    "toml-block",
-			reader:  clis.InstallerTOMLBlock,
-			pathFor: func(dir string) string { return filepath.Join(dir, "config.toml") },
-			seed: func(t *testing.T, path string) {
-				writeTOML(t, path, "default_model = \"kimi-k2\"\n"+tomlTable("Stop", "", "echo mine"))
-			},
-			rewrite:  rewriteTOML,
-			contents: func(t *testing.T, path string) string { return readTOML(t, path) },
-		},
+	set, err := clis.Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			dir := t.TempDir()
-			path := c.pathFor(dir)
-			c.seed(t, path)
-			def := genericDef(c.reader, path)
+	argv := []string{"true", "{moment}"}
+	for _, name := range []string{"claude", "codex", "gemini", "agy", "copilot", "kimi"} {
+		t.Run(name, func(t *testing.T) {
+			base, err := set.Lookup(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			def := definitionAt(base, t.TempDir())
 			inst, err := For(def)
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := len(BuildEntries(def, "alpha", argv))
+			path := def.Events.Path
+			seedPerson(t, def, path)
+
+			wantAlpha := BuildEntries(def, "alpha", argv)
 			for _, tool := range []string{"alpha", "beta"} {
 				if _, err := inst.Install(def, tool, argv, false); err != nil {
 					t.Fatalf("install %s: %v", tool, err)
 				}
 			}
+			before := extractEntries(t, def, path)
 
-			c.rewrite(t, path)
+			rewriteConfig(t, def, path)
 
 			snap, err := inst.Present(def)
 			if err != nil {
@@ -112,10 +60,10 @@ func TestOwnershipSurvivesACLIRewrite(t *testing.T) {
 			if snap.Problems[problemAll] != "" {
 				t.Fatalf("rewritten config refused: %s", snap.Problems[problemAll])
 			}
-			if got := strings.Join(snap.Tools, ","); got != "alpha,beta" {
-				t.Errorf("Present Tools = %q, want alpha,beta", got)
-			}
 			for _, tool := range []string{"alpha", "beta"} {
+				if !contains(snap.Tools, tool) {
+					t.Errorf("Present Tools = %v, want %s", snap.Tools, tool)
+				}
 				if !inst.CurrentFrom(snap, def, tool, argv) {
 					t.Errorf("%s is not current after the rewrite", tool)
 				}
@@ -124,70 +72,272 @@ func TestOwnershipSurvivesACLIRewrite(t *testing.T) {
 			if _, err := inst.Install(def, "alpha", argv, false); err != nil {
 				t.Fatalf("re-install alpha: %v", err)
 			}
-			text := c.contents(t, path)
-			if got := strings.Count(text, "gig-events:alpha"); got != want {
-				t.Errorf("after re-install, alpha appears %d times, want %d", got, want)
+			after := extractEntries(t, def, path)
+			if !sameEntrySet(after["alpha"], wantAlpha) {
+				t.Errorf("after re-install, alpha = %v, want exactly %v", entryKeys(after["alpha"]), entryKeys(wantAlpha))
 			}
-			if got := strings.Count(text, "gig-events:beta"); got != want {
-				t.Errorf("re-install touched beta: %d marks, want %d", got, want)
+			if !sameEntrySet(after["beta"], before["beta"]) {
+				t.Errorf("re-install changed beta: %v -> %v", entryKeys(before["beta"]), entryKeys(after["beta"]))
 			}
-			if !strings.Contains(text, "echo mine") {
-				t.Error("re-install lost the person's hook")
+			if !sameEntrySet(after["person"], before["person"]) {
+				t.Errorf("re-install changed the person's entries: %v -> %v", entryKeys(before["person"]), entryKeys(after["person"]))
 			}
 
 			res, err := inst.Remove(def, "alpha", false)
 			if err != nil {
 				t.Fatalf("remove alpha: %v", err)
 			}
-			if res.Removed != want {
-				t.Errorf("Removed = %d, want %d", res.Removed, want)
+			if res.Removed != len(wantAlpha) {
+				t.Errorf("Removed = %d, want %d", res.Removed, len(wantAlpha))
 			}
-			text = c.contents(t, path)
-			if got := strings.Count(text, "gig-events:alpha"); got != 0 {
-				t.Errorf("remove left %d alpha marks", got)
+			final := extractEntries(t, def, path)
+			if len(final["alpha"]) != 0 {
+				t.Errorf("remove left alpha entries: %v", entryKeys(final["alpha"]))
 			}
-			if got := strings.Count(text, "gig-events:beta"); got != want {
-				t.Errorf("remove touched beta: %d marks, want %d", got, want)
+			if !sameEntrySet(final["beta"], before["beta"]) {
+				t.Errorf("remove changed beta: %v -> %v", entryKeys(before["beta"]), entryKeys(final["beta"]))
 			}
-			if !strings.Contains(text, "echo mine") {
-				t.Error("remove lost the person's hook")
+			if !sameEntrySet(final["person"], before["person"]) {
+				t.Errorf("remove changed the person's entries: %v -> %v", entryKeys(before["person"]), entryKeys(final["person"]))
 			}
 			snap, err = inst.Present(def)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := strings.Join(snap.Tools, ","); got != "beta" {
-				t.Errorf("Present after remove = %q, want beta", got)
+			if contains(snap.Tools, "alpha") {
+				t.Errorf("Present still lists alpha: %v", snap.Tools)
 			}
 		})
 	}
 }
 
-// genericDef builds a definition for the generic rewrite test.
-func genericDef(reader, path string) *clis.Definition {
-	return &clis.Definition{
-		Name: "x",
-		Events: &clis.Events{
-			Installer: &clis.EventInstaller{Reader: reader},
-			Path:      path,
-			Moments: map[string][]clis.EventHook{
-				"tool_start": {{Event: "PreToolUse", Matcher: "Bash"}},
-				"idle":       {{Event: "Stop"}},
-			},
-		},
+// definitionAt returns a copy of base whose events config lives under dir, in a
+// shape its installer expects (a file, or a directory for hook-file).
+func definitionAt(base *clis.Definition, dir string) *clis.Definition {
+	def := *base
+	events := *base.Events
+	if events.Installer != nil && events.Installer.Reader == clis.InstallerHookFile {
+		events.Path = filepath.Join(dir, "hooks")
+	} else {
+		events.Path = filepath.Join(dir, "config")
 	}
+	def.Events = &events
+	return &def
+}
+
+// seedPerson writes a person-owned hook in the shape the installer shares a file
+// with.
+func seedPerson(t *testing.T, def *clis.Definition, path string) {
+	t.Helper()
+	switch def.Events.Installer.Reader {
+	case clis.InstallerNestedJSON:
+		writeTOML(t, path, `{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo mine"}]}]}}`+"\n")
+	case clis.InstallerNamedJSON:
+		writeTOML(t, path, `{"mine": {"Stop": [{"type": "command", "command": "echo mine"}]}}`+"\n")
+	case clis.InstallerHookFile:
+		writeTOML(t, filepath.Join(path, "mine.json"), `{"version": 1, "hooks": {"Stop": [{"type": "command", "command": "echo mine"}]}}`+"\n")
+	case clis.InstallerTOMLBlock:
+		writeTOML(t, path, "default_model = \"kimi-k2\"\n"+tomlTable("Stop", "", "echo mine"))
+	}
+}
+
+// rewriteConfig transforms the config the way a CLI would.
+func rewriteConfig(t *testing.T, def *clis.Definition, path string) {
+	t.Helper()
+	switch def.Events.Installer.Reader {
+	case clis.InstallerNestedJSON, clis.InstallerNamedJSON:
+		rewriteJSON(t, path)
+	case clis.InstallerHookFile:
+		for _, name := range []string{"gig-alpha.json", "gig-beta.json"} {
+			rewriteJSON(t, filepath.Join(path, name))
+		}
+	case clis.InstallerTOMLBlock:
+		rewriteTOML(t, path)
+	}
+}
+
+// extractEntries reads the config and returns every hook it holds, keyed by tool
+// (or "person" for the unmarked fixture hook). It is the field-by-field view the
+// generic rule compares before and after a rewrite.
+func extractEntries(t *testing.T, def *clis.Definition, path string) map[string][]Entry {
+	t.Helper()
+	out := map[string][]Entry{}
+	switch def.Events.Installer.Reader {
+	case clis.InstallerNestedJSON:
+		root := readJSONObject(t, path)
+		hooks, _ := root["hooks"].(map[string]any)
+		for event, rawGroups := range hooks {
+			groups, _ := rawGroups.([]any)
+			for _, rawGroup := range groups {
+				group, _ := rawGroup.(map[string]any)
+				matcher, matcherPresent := group["matcher"]
+				handlers, _ := group["hooks"].([]any)
+				for _, rawHandler := range handlers {
+					handler, _ := rawHandler.(map[string]any)
+					cmd, _ := handler["command"].(string)
+					if tool := toolOrPerson(cmd); tool != "" {
+						out[tool] = append(out[tool], Entry{Event: event, Matcher: stringValue(matcher), MatcherPresent: matcherPresent, Command: cmd})
+					}
+				}
+			}
+		}
+	case clis.InstallerNamedJSON:
+		root := readJSONObject(t, path)
+		for key, rawVal := range root {
+			tool := namedTool(key)
+			if tool == "" {
+				continue
+			}
+			obj, _ := rawVal.(map[string]any)
+			for event, rawArr := range obj {
+				arr, _ := rawArr.([]any)
+				for _, rawElem := range arr {
+					elem, _ := rawElem.(map[string]any)
+					if handlers, ok := elem["hooks"].([]any); ok {
+						matcher, matcherPresent := elem["matcher"]
+						for _, rawHandler := range handlers {
+							handler, _ := rawHandler.(map[string]any)
+							out[tool] = append(out[tool], Entry{Event: event, Matcher: stringValue(matcher), MatcherPresent: matcherPresent, Command: stringValue(handler["command"])})
+						}
+						continue
+					}
+					out[tool] = append(out[tool], Entry{Event: event, Command: stringValue(elem["command"])})
+				}
+			}
+		}
+	case clis.InstallerHookFile:
+		entries, err := os.ReadDir(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			tool := hookFileTool(entry.Name())
+			if tool == "" {
+				continue
+			}
+			root := readJSONObject(t, filepath.Join(path, entry.Name()))
+			hooks, _ := root["hooks"].(map[string]any)
+			for event, rawArr := range hooks {
+				arr, _ := rawArr.([]any)
+				for _, rawHandler := range arr {
+					handler, _ := rawHandler.(map[string]any)
+					matcher, matcherPresent := handler["matcher"]
+					out[tool] = append(out[tool], Entry{Event: event, Matcher: stringValue(matcher), MatcherPresent: matcherPresent, Command: stringValue(handler["command"])})
+				}
+			}
+		}
+	case clis.InstallerTOMLBlock:
+		lines := strings.Split(readBody(t, path), "\n")
+		outside, err := tomlOutsideMultiline(lines)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tables, err := scanTOMLTables(lines, outside)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tb := range tables {
+			tool := tb.owner
+			if tool == "" {
+				tool = toolOrPerson(tb.command)
+			}
+			if tool == "" {
+				continue
+			}
+			out[tool] = append(out[tool], Entry{Event: tb.event, Matcher: tb.matcher, MatcherPresent: tb.matcherPresent, Command: tb.command})
+		}
+	}
+	return out
+}
+
+// toolOrPerson is MarkedTool plus the fixture person hook.
+func toolOrPerson(command string) string {
+	if tool := MarkedTool(command); tool != "" {
+		return tool
+	}
+	if command == "echo mine" {
+		return "person"
+	}
+	return ""
+}
+
+func namedTool(key string) string {
+	if tool, ok := strings.CutPrefix(key, "gig-"); ok && ValidTool(tool) {
+		return tool
+	}
+	if key == "mine" {
+		return "person"
+	}
+	return ""
+}
+
+func hookFileTool(name string) string {
+	if tool, ok := strings.CutPrefix(name, "gig-"); ok && strings.HasSuffix(tool, ".json") {
+		tool = strings.TrimSuffix(tool, ".json")
+		if ValidTool(tool) {
+			return tool
+		}
+	}
+	if name == "mine.json" {
+		return "person"
+	}
+	return ""
+}
+
+func readJSONObject(t *testing.T, path string) map[string]any {
+	t.Helper()
+	var out map[string]any
+	if err := json.Unmarshal([]byte(readBody(t, path)), &out); err != nil {
+		t.Fatalf("%s is not a JSON object: %v", path, err)
+	}
+	return out
+}
+
+func stringValue(v any) string {
+	s, _ := v.(string)
+	return s
+}
+
+func contains(list []string, want string) bool {
+	for _, s := range list {
+		if s == want {
+			return true
+		}
+	}
+	return false
+}
+
+// sameEntrySet compares two entry lists as multisets over event, matcher presence
+// and value, and command.
+func sameEntrySet(a, b []Entry) bool {
+	as, bs := entryKeys(a), entryKeys(b)
+	if len(as) != len(bs) {
+		return false
+	}
+	sort.Strings(as)
+	sort.Strings(bs)
+	for i := range as {
+		if as[i] != bs[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func entryKeys(entries []Entry) []string {
+	out := make([]string, len(entries))
+	for i, e := range entries {
+		out[i] = e.Event + "\x00" + boolMark(e.MatcherPresent) + e.Matcher + "\x00" + e.Command
+	}
+	return out
 }
 
 // rewriteJSON reorders a JSON config the way another writer might: arrays are
 // reversed and object keys are re-emitted in sorted order.
 func rewriteJSON(t *testing.T, path string) {
 	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var v any
-	if err := json.Unmarshal(data, &v); err != nil {
+	if err := json.Unmarshal([]byte(readBody(t, path)), &v); err != nil {
 		t.Fatalf("%s is not JSON: %v", path, err)
 	}
 	out, err := json.MarshalIndent(reverseArrays(v), "", "  ")
@@ -221,7 +371,7 @@ func reverseArrays(v any) any {
 // reverse order, the way kimi-code rewrites config.toml.
 func rewriteTOML(t *testing.T, path string) {
 	t.Helper()
-	lines := strings.Split(readTOML(t, path), "\n")
+	lines := strings.Split(readBody(t, path), "\n")
 	outside, err := tomlOutsideMultiline(lines)
 	if err != nil {
 		t.Fatal(err)
