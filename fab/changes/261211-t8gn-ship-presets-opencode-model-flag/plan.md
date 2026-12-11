@@ -118,7 +118,6 @@ CLI command help and examples (`src/cmd/gig/preset.go`, `src/cmd/gig/who.go`, `s
 
 ## Deferred Findings
 
-- should-fix — `docs/memory/cli/pr-evidence.md:17` — memory says `menu.tape` selects the `claude-codex` preset tab; not listed in the intake's Affected Memory, so hydrate should include `cli/pr-evidence`
 - scope — `src/internal/presets/shipped/opencode-muse.yaml`, `src/internal/presets/shipped/pi-gemini.yaml` — both presets use bare model IDs while the `opencode` and `pi` definitions say `-m`/`--model` take `provider/model` (kimi's discovered list names `openrouter/meta/muse-spark-1.3`); confirm the CLIs accept bare IDs or switch to provider-qualified IDs
 
 ## Assumptions

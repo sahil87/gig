@@ -47,14 +47,14 @@ When the resolver [warns about an unlisted override](/resolution/roles-and-resol
 A layer appears even when its `set` is empty. `hook`, `config` and `repo` are shown even when a higher source shadows them, and a source whose name was skipped as undefined still shows the name it holds (the warning says why it did not win).
 
 #### Scenario: Flag shadows the stored sources
-- **GIVEN** `config.yaml` naming `claude` and `gig who review --preset claude-codex --json`
+- **GIVEN** `config.yaml` naming `claude` and `gig who review --preset claude-codex-kimi --json`
 - **WHEN** the envelope is printed
-- **THEN** `sources` is `[{flag, {preset: claude-codex}}, {hook, {}}, {config, {preset: claude}}, {repo, {}}, {preset claude-codex, {cli: codex}}, {cli codex, {model: gpt-5.6-sol, effort: xhigh}}]` and `result.preset` is `claude-codex`
+- **THEN** `sources` is `[{flag, {preset: claude-codex-kimi}}, {hook, {}}, {config, {preset: claude}}, {repo, {}}, {preset claude-codex-kimi, {cli: codex}}, {cli codex, {model: gpt-5.6-sol, effort: xhigh}}]` and `result.preset` is `claude-codex-kimi`
 
 #### Scenario: A hook names the preset
-- **GIVEN** hook `hexokit` answering `{"preset":"claude-codex","source":"group g"}` and `gig who review --json`
+- **GIVEN** hook `hexokit` answering `{"preset":"claude-codex-kimi","source":"group g"}` and `gig who review --json`
 - **WHEN** the envelope is printed
-- **THEN** `sources[1]` is `{layer: hook, name: hexokit, detail: "group g", set: {preset: claude-codex}}` and `result.preset` is `claude-codex`
+- **THEN** `sources[1]` is `{layer: hook, name: hexokit, detail: "group g", set: {preset: claude-codex-kimi}}` and `result.preset` is `claude-codex-kimi`
 
 #### Scenario: Flag shadows preset
 - **GIVEN** `gig who review --cli codex --json`
