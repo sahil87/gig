@@ -65,34 +65,38 @@ screen:
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `clis.Screen` supports `layouts` (`[]ScreenLayout`) and `dialogs` (`[]string`) with validation in `checkScreen` naming `screen.layouts[i]` and `screen.dialogs[i]` on error
-- [ ] A-002 R2: All 8 shipped definitions under `src/internal/clis/shipped/*.yaml` carry `screen.layouts` (and `screen.dialogs` where applicable), and `pi.yaml` carries `paste_chips: ['\[paste#\d+(?:\+\d+lines?|chars?)\]']` and its `divider` layout
+- [x] A-001 R1: `clis.Screen` supports `layouts` (`[]ScreenLayout`) and `dialogs` (`[]string`) with validation in `checkScreen` naming `screen.layouts[i]` and `screen.dialogs[i]` on error
+- [x] A-002 R2: All 8 shipped definitions under `src/internal/clis/shipped/*.yaml` carry `screen.layouts` (and `screen.dialogs` where applicable), and `pi.yaml` carries `paste_chips: ['\[paste#\d+(?:\+\d+lines?|chars?)\]']` and its `divider` layout
 
 ### Behavioral Correctness
 
-- [ ] A-003 R1: Invalid user `screen.layouts` or `screen.dialogs` entries fail open with a warning naming the offending field and index, while valid `extends` children replace `screen` whole
-- [ ] A-004 R2: `gig clis show pi --json` and `gig clis --json --full` emit `pi`'s `screen` block (`layouts` and `paste_chips`) and preserve `screen.composer` on glyph-bearing CLIs
+- [x] A-003 R1: Invalid user `screen.layouts` or `screen.dialogs` entries fail open with a warning naming the offending field and index, while valid `extends` children replace `screen` whole
+- [x] A-004 R2: `gig clis show pi --json` and `gig clis --json --full` emit `pi`'s `screen` block (`layouts` and `paste_chips`) and preserve `screen.composer` on glyph-bearing CLIs
 
 ### Scenario Coverage
 
-- [ ] A-005 R1: Unit tests in `src/internal/clis/load_test.go` and binary tests in `src/cmd/gig/skills_test.go` cover every invalid `screen.layouts` and `screen.dialogs` case
-- [ ] A-006 R2: Binary tests in `src/cmd/gig/pi_test.go` verify `pi`'s `screen` facts in `gig clis show pi --json` and `gig clis --json --full`
+- [x] A-005 R1: Unit tests in `src/internal/clis/load_test.go` and binary tests in `src/cmd/gig/skills_test.go` cover every invalid `screen.layouts` and `screen.dialogs` case
+- [x] A-006 R2: Binary tests in `src/cmd/gig/pi_test.go` verify `pi`'s `screen` facts in `gig clis show pi --json` and `gig clis --json --full`
 
 ### Edge Cases & Error Handling
 
-- [ ] A-007 R1: `glyph` is rejected when multi-rune or when missing on `"codex"`, `"side-border"`, or `"glyph"` frames, and accepted when empty on `"divider"` and `"opencode"` frames
+- [x] A-007 R1: `glyph` is rejected when multi-rune or when missing on `"codex"`, `"side-border"`, or `"glyph"` frames, and accepted when empty on `"divider"` and `"opencode"` frames
 
 ### Code Quality
 
-- [ ] A-008 Pattern consistency: Follows existing `src/internal/clis` validation and YAML/JSON struct-tag conventions
-- [ ] A-009 No unnecessary duplication: Reuses `checkNonEmpty` and existing validation helpers in `src/internal/clis/raw.go`
-- [ ] A-010 Tests-first discipline (Constitution IX): The failing test commit precedes the implementation commit in git history, and `just test` passes
+- [x] A-008 Pattern consistency: Follows existing `src/internal/clis` validation and YAML/JSON struct-tag conventions
+- [x] A-009 No unnecessary duplication: Reuses `checkNonEmpty` and existing validation helpers in `src/internal/clis/raw.go`
+- [x] A-010 Tests-first discipline (Constitution IX): The failing test commit precedes the implementation commit in git history, and `just test` passes
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `None` — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 
