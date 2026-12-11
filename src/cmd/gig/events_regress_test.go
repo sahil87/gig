@@ -292,23 +292,22 @@ func TestEventsClaude_HandEditedHandlerTypeIsStale(t *testing.T) {
 	}
 }
 
-// TestEventsKimi_ForeignMarkerInsideABlockIsRefused: a block that encloses
-// another tool's markers is malformed; gig refuses rather than claiming the
-// region.
-func TestEventsKimi_ForeignMarkerInsideABlockIsRefused(t *testing.T) {
+// TestEventsKimi_ForeignMarkerInsideABlockIsALabel: comments never decide
+// ownership, so a block that encloses another tool's markers is processed by
+// content rather than refused.
+func TestEventsKimi_ForeignMarkerInsideABlockIsALabel(t *testing.T) {
 	f, o := eventsRig(t, "kimi")
-	broken := "# >>> gig events: hexokit >>>\n[[hooks]]\n# >>> gig events: fab >>>\n# <<< gig events: fab <<<\n# <<< gig events: hexokit <<<\n"
-	path := writeFile(t, kimiConfig(f.home), broken)
-	r := runEnv(t, o, installArgs("--cli", "kimi")...)
-	if r.exit != 1 {
-		t.Fatalf("exit = %d, want 1", r.exit)
+	body := "# >>> gig events: hexokit >>>\n[[hooks]]\n# >>> gig events: fab >>>\n# <<< gig events: fab <<<\n# <<< gig events: hexokit <<<\nkeep = 1\n"
+	path := writeFile(t, kimiConfig(f.home), body)
+	if r := runEnv(t, o, installArgs("--cli", "kimi")...); r.exit != 0 {
+		t.Fatalf("install exit = %d, want 0: %s", r.exit, r.stderr)
 	}
 	after, _ := os.ReadFile(path)
-	if string(after) != broken {
-		t.Error("a malformed overlapping block must leave the file untouched")
+	if !strings.Contains(string(after), "keep = 1") {
+		t.Errorf("install lost the person's content:\n%s", after)
 	}
-	if r := runEnv(t, o, "events", "rm", "--by", "hexokit", "--cli", "kimi"); r.exit != 1 {
-		t.Errorf("rm must refuse the same malformed block, exit = %d", r.exit)
+	if r := runEnv(t, o, "events", "rm", "--by", "hexokit", "--cli", "kimi"); r.exit != 0 {
+		t.Errorf("rm exit = %d, want 0: %s", r.exit, r.stderr)
 	}
 }
 
@@ -369,10 +368,10 @@ func TestEvents_ConcurrentInstallsKeepBothTools(t *testing.T) {
 	}
 }
 
-// TestEventsKimi_NestedBlockIsRefusedForEveryTool: a block nested inside
-// another tool's block makes the whole file's markers ambiguous, so every
-// operation on it — including rm of the inner tool — refuses.
-func TestEventsKimi_NestedBlockIsRefusedForEveryTool(t *testing.T) {
+// TestEventsKimi_NestedBlocksAreLabels: markers are labels, so a nested block is
+// no longer ambiguous — every operation processes the file by content and the
+// person's text survives.
+func TestEventsKimi_NestedBlocksAreLabels(t *testing.T) {
 	f, o := eventsRig(t, "kimi")
 	nested := "# >>> gig events: beta >>>\nperson = \"keep me\"\n# >>> gig events: hexokit >>>\n[[hooks]]\n# <<< gig events: hexokit <<<\n# <<< gig events: beta <<<\n"
 	path := writeFile(t, kimiConfig(f.home), nested)
@@ -381,14 +380,13 @@ func TestEventsKimi_NestedBlockIsRefusedForEveryTool(t *testing.T) {
 		{"events", "rm", "--by", "beta", "--cli", "kimi"},
 		{"events", "install", "--by", "beta", "--cli", "kimi", "--", "/bin/sh", "-c", "true", "{moment}"},
 	} {
-		r := runEnv(t, o, args...)
-		if r.exit != 1 {
-			t.Errorf("%v exit = %d, want 1", args, r.exit)
+		if r := runEnv(t, o, args...); r.exit != 0 {
+			t.Errorf("%v exit = %d, want 0: %s", args, r.exit, r.stderr)
 		}
 	}
 	after, _ := os.ReadFile(path)
-	if string(after) != nested {
-		t.Errorf("a file with nested blocks must be left untouched, got:\n%s", after)
+	if !strings.Contains(string(after), `person = "keep me"`) {
+		t.Errorf("the person's text was lost:\n%s", after)
 	}
 }
 

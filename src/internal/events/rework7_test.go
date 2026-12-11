@@ -75,14 +75,17 @@ func TestScanTOMLStrings_AcceptsUpToFiveClosingQuotes(t *testing.T) {
 	if _, err := scanTOMLStrings(`note = """abc`+strings.Repeat(`"`, 6), tomlNoString); err == nil {
 		t.Error("six closing quotes must be refused as malformed")
 	}
-	// A marker after a four-quote close is outside the string.
+	// A comment after a four-quote close is outside the string.
 	lines := []string{
 		`note = """a quote: """"`,
 		"# >>> gig events: hexokit >>>",
-		"# <<< gig events: hexokit <<<",
 	}
-	if err := validateMarkerSequence(lines); err != nil {
-		t.Errorf("a block after a four-quote close must validate: %v", err)
+	outside, err := tomlOutsideMultiline(lines)
+	if err != nil {
+		t.Fatalf("a comment after a four-quote close must classify: %v", err)
+	}
+	if !outside[1] {
+		t.Error("the comment line must lie outside the string")
 	}
 }
 

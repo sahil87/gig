@@ -35,6 +35,10 @@ type Entry struct {
 	MatcherPresent bool   `json:"-"`
 	RawHandler     string `json:"-"`
 	RawGroup       string `json:"-"`
+	// ExtraKeys reports that an owned entry's native form carries keys gig does
+	// not write (the toml-block installer's tables may gain keys), so it is not
+	// exactly what install would write.
+	ExtraKeys bool `json:"-"`
 }
 
 // shPrefix is the interpreter line every installed entry starts with.
