@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Agent CLI definitions covering YAML format, the seven shipped CLIs, placeholders, empty-argument dropping and executable lookup, headless prompt delivery, env references, model discovery, process, skills with call-time path expansion, screen patterns, chat facts (id, locate, live, resume, fork, start_prompt), lifecycle events (installer, path, moments, payload, reply, note), verified versions, extends flattening, user overrides and fail-open validation."
+description: "Agent CLI definitions covering YAML format, the eight shipped CLIs, placeholders, empty-argument dropping and executable lookup, headless prompt delivery, env references, model discovery, process, skills with call-time path expansion, screen patterns, chat facts (id, locate, live, resume, fork, start_prompt), lifecycle events (installer, path, moments, payload, reply, note), verified versions, extends flattening, user overrides and fail-open validation."
 ---
 # Agent CLI Definitions
 
@@ -8,7 +8,7 @@ description: "Agent CLI definitions covering YAML format, the seven shipped CLIs
 
 ## Overview
 
-What gig knows about an agent CLI — how to start it, how it takes a model and an effort level, the process it runs as, where it loads skills from, what its screen shows, where its chats live and how to resume or fork one, how it reports lifecycle events, and the version those facts were checked against — is data (Constitution V). One YAML file describes one CLI. Seven definitions ship embedded in the binary (`src/internal/clis/shipped/*.yaml`, `go:embed`); users add or replace definitions in `~/.config/gig/clis/<name>.yaml`. Loading, validation and flattening live in `src/internal/clis`. The resolver that consumes definitions is in [roles-and-resolver](/resolution/roles-and-resolver.md); the chat readers selected by `chat` are in [chats](/resolution/chats.md); the commands that show them, including `gig skills dirs`, are in [commands](/cli/commands.md). How a definition's `discover` key is used to list models is in [model-discovery](/resolution/model-discovery.md); how `events` is installed and inspected is in [lifecycle-events](/resolution/lifecycle-events.md).
+What gig knows about an agent CLI — how to start it, how it takes a model and an effort level, the process it runs as, where it loads skills from, what its screen shows, where its chats live and how to resume or fork one, how it reports lifecycle events, and the version those facts were checked against — is data (Constitution V). One YAML file describes one CLI. Eight definitions ship embedded in the binary (`src/internal/clis/shipped/*.yaml`, `go:embed`); users add or replace definitions in `~/.config/gig/clis/<name>.yaml`. Loading, validation and flattening live in `src/internal/clis`. The resolver that consumes definitions is in [roles-and-resolver](/resolution/roles-and-resolver.md); the chat readers selected by `chat` are in [chats](/resolution/chats.md); the commands that show them, including `gig skills dirs`, are in [commands](/cli/commands.md). How a definition's `discover` key is used to list models is in [model-discovery](/resolution/model-discovery.md); how `events` is installed and inspected is in [lifecycle-events](/resolution/lifecycle-events.md).
 
 ## Requirements
 
@@ -26,7 +26,7 @@ A definition SHALL be a YAML file whose keys are `description`, `start`, `run`, 
 | `skill_prefix` | Character the CLI uses to invoke a skill, `$` for codex and `/` for the rest |
 | `extends` | Name of one parent definition |
 | `env` | Map of environment variable name to a `$OTHER` reference |
-| `discover` | How the CLI's models are discovered: `{reader: claude\|codex\|kimi}` or `{argv: [...]}`; `{}` means none. Optional |
+| `discover` | How the CLI's models are discovered: `{reader: claude\|codex\|kimi\|pi}` or `{argv: [...]}`; `{}` means none. Optional |
 | `process` | The process the CLI runs as: `{binary, comm?, host?, version?}`. Optional |
 | `skills` | Where the CLI loads skills from: `{dirs?, project?}`. Optional |
 | `screen` | Screen patterns: `{composer?, walls?, paste_chips?, image_chips?, popups?}`. Optional |
@@ -66,7 +66,7 @@ A definition is installed when the launch lookup finds the first surviving argum
 ### Requirement: `discover`
 `discover` is an optional map with exactly one of:
 
-- `reader`: one of the built-in readers `claude`, `codex`, `kimi`;
+- `reader`: one of the built-in readers `claude`, `codex`, `kimi`, `pi`;
 - `argv`: a command, a non-empty list whose first element is not empty, run directly with no shell and printing a JSON array of models ([model-discovery](/resolution/model-discovery.md)).
 
 `discover: {}` is valid and means no discovery. Validation refuses, naming the problem:
@@ -74,7 +74,7 @@ A definition is installed when the launch lookup finds the first surviving argum
 | Case | Message |
 |------|---------|
 | both `reader` and `argv` | `discover must set reader or argv, not both` |
-| unknown reader | `discover.reader "x" is not a known reader (known: claude, codex, kimi)` |
+| unknown reader | `discover.reader "x" is not a known reader (known: claude, codex, kimi, pi)` |
 | empty `argv` or empty first element | `discover.argv must be a command: a non-empty list whose first element is not empty` |
 | a `{…}` token in `argv` | `discover.argv: {x} is not allowed (discover.argv takes no placeholders)` |
 
@@ -132,7 +132,7 @@ The chip patterns are matched against the capture with all whitespace removed. `
 | Key | Meaning |
 |-----|---------|
 | `id` | The CLI's chat-id grammar as an RE2 pattern. Required when any other `chat` key is set |
-| `locate` | `{reader: <name>}` or `{export: <argv>}` — exactly one. Readers: `agy`, `claude`, `codex`, `gemini`, `kimi` |
+| `locate` | `{reader: <name>}` or `{export: <argv>}` — exactly one. Readers: `agy`, `claude`, `codex`, `gemini`, `kimi`, `pi` |
 | `live` | `{reader: <name>}`; only `claude` |
 | `resume` | argv appended to the start command to resume a chat; must contain `{id}` |
 | `fork` | argv appended to the start command to fork a chat; must contain `{id}` |
@@ -158,8 +158,8 @@ The chip patterns are matched against the capture with all whitespace removed. `
 
 | Key | Meaning |
 |-----|---------|
-| `installer` | `{reader: <name>}`, one of the built-in installers `nested-json`, `named-json`, `hook-file`, `toml-block`, `opencode-plugin` |
-| `path` | The config file, or (for `hook-file` and `opencode-plugin`) the directory gig writes its own file into. Uses the call-time `~`, `~/…`, `/…`, `${NAME:-default}…` grammar |
+| `installer` | `{reader: <name>}`, one of the built-in installers `nested-json`, `named-json`, `hook-file`, `toml-block`, `opencode-plugin`, `pi-extension` |
+| `path` | The config file, or (for `hook-file`, `opencode-plugin` and `pi-extension`) the directory gig writes its own file into. Uses the call-time `~`, `~/…`, `/…`, `${NAME:-default}…` grammar |
 | `moments` | Map from a moment to a non-empty list of `{event, matcher?}`; `matcher` is the native matcher written verbatim, or for the plugin a filter on `event.status.type` |
 | `payload` | Optional hook-stdin facts: `chat_field`, `mid_turn_sources`, `idle_field` |
 | `reply` | Optional literal the installed entry prints instead of exiting silently (agy `{}`) |
@@ -227,7 +227,7 @@ A chain longer than 5 definitions, a cycle, or an unknown parent is a validation
 - **THEN** `command.start` is claude's argument list with `kimi-k3`, `env` is `{"ANTHROPIC_API_KEY": "$MOONSHOT_API_KEY"}`, and `gig who session --cli claude-moonshot` still resolves claude's `opus`
 
 ### Requirement: Shipped definitions
-gig SHALL ship `agy`, `claude`, `codex`, `copilot`, `gemini`, `kimi` and `opencode`. Each carries `process`, `skills`, `events` and `verified`, `chat` where chats can be located, resumed or forked, `start_prompt` where an opening prompt is accepted, and `screen` where values are known. Their `description` values are `agy (Gemini)`, `Claude Code`, `OpenAI Codex CLI`, `GitHub Copilot CLI; uses its default model unless a preset names one`, `Gemini CLI; uses its default model unless a preset names one`, `Kimi CLI; uses your default_model unless a preset names a model` and `OpenCode; uses its default model unless a preset names one`, respectively. The YAML comments in each shipped file carry provenance.
+gig SHALL ship `agy`, `claude`, `codex`, `copilot`, `gemini`, `kimi`, `opencode` and `pi`. Each carries `process`, `skills`, `events` and `verified`, `chat` where chats can be located, resumed or forked, `start_prompt` where an opening prompt is accepted, and `screen` where values are known. Their `description` values are `agy (Gemini)`, `Claude Code`, `OpenAI Codex CLI`, `GitHub Copilot CLI; uses its default model unless a preset names one`, `Gemini CLI; uses its default model unless a preset names one`, `Kimi CLI; uses your default_model unless a preset names a model` and `OpenCode; uses its default model unless a preset names one` and `pi coding agent; uses its default model unless a preset names one`, respectively. The YAML comments in each shipped file carry provenance.
 
 | CLI | session | orchestrator | worker | review | fast | prompt | `can.effort` | `skill_prefix` |
 |-----|---------|--------------|--------|--------|-------|--------|--------------|----------------|
@@ -238,6 +238,7 @@ gig SHALL ship `agy`, `claude`, `codex`, `copilot`, `gemini`, `kimi` and `openco
 | gemini | none | no entry | none | none | none | `flag:-p` | none | `/` |
 | copilot | none | no entry | none | none | none | `flag:-p` | none…max | `/` |
 | opencode | none | no entry | none | none | none | `argument` | none | `/` |
+| pi | none | no entry | none | none | none | `stdin` | off…max | `/skill:` |
 
 - claude `start` is `claude --permission-mode bypassPermissions -n {dir} --model {model} --effort {effort}`; `run` swaps `-n {dir}` for `-p`. Native is `true`.
 - codex `start` is `codex --dangerously-bypass-approvals-and-sandbox -m {model} -c model_reasoning_effort={effort}`; `run` inserts `exec` after `codex`.
@@ -246,8 +247,9 @@ gig SHALL ship `agy`, `claude`, `codex`, `copilot`, `gemini`, `kimi` and `openco
 - gemini `start` and `run` are `gemini --yolo -m {model}`.
 - copilot `start` is `copilot --yolo --model {model} --reasoning-effort {effort}`; `run` adds `-s` after `--yolo`.
 - opencode `start` is `opencode --auto`. Only `opencode run` takes `-m provider/model#variant`, so `run` is `opencode run --auto -m {model}`, `start` carries no model, effort is the model's `#variant`, and the prompt is a positional argument.
-- `can.resume` and `can.fork` follow each CLI's `chat.resume`/`chat.fork`: claude, codex, agy, kimi, opencode and copilot can resume; claude and codex can fork. Except for claude, `native` is `false` for all seven.
-- Discovery: claude, codex and kimi carry `discover: { reader: claude }`, `{ reader: codex }` and `{ reader: kimi }`; agy, copilot, gemini and opencode have none.
+- pi `start` is `pi --model {model} --thinking {effort}` and `run` is `pi -p --model {model} --thinking {effort}`, with the prompt on stdin for `run` and a positional argument for `start`. `can.effort` is pi's seven thinking levels `off, minimal, low, medium, high, xhigh, max`. It ships no model and no effort for any role, so both placeholders drop with their flag and pi uses its own defaults (`settings.json` `defaultProvider`/`defaultModel`/`defaultThinkingLevel`) unless a preset names them. `skill_prefix` is `/skill:`, a multi-character string the field accepts as written.
+- `can.resume` and `can.fork` follow each CLI's `chat.resume`/`chat.fork`: claude, codex, agy, kimi, opencode, copilot and pi can resume; claude, codex and pi can fork. Except for claude, `native` is `false` for all eight.
+- Discovery: claude, codex, kimi and pi carry `discover: { reader: claude }`, `{ reader: codex }`, `{ reader: kimi }` and `{ reader: pi }`; agy, copilot, gemini and opencode have none.
 
 **Chat facts**
 
@@ -260,8 +262,9 @@ gig SHALL ship `agy`, `claude`, `codex`, `copilot`, `gemini`, `kimi` and `openco
 | kimi | `session_<lowercase UUID>` | `kimi` | — | `--session <id>` | — | — |
 | opencode | `ses_<12 hex><14 alnum>` | `session export --sanitize` | — | `--session <id>` | — | `flag:--prompt` |
 | copilot | UUID, any case | — | — | `--resume=<id>` | — | `flag:--interactive` |
+| pi | UUID, any case | `pi` | — | `--session <id>` | `--fork <id>` | `argument` |
 
-The reader names in the table select a built-in reader ([chats](/resolution/chats.md)). opencode's locate is the export argv `opencode session export --sanitize -- {id}`. The chat facts were checked against the verified versions below; gemini is unverified (not installed) and keeps hexokit's reader.
+The reader names in the table select a built-in reader ([chats](/resolution/chats.md)). opencode's locate is the export argv `opencode session export --sanitize -- {id}`. pi's `chat.id` is a case-insensitive UUID, so a custom `--session-id` token that is not a UUID is not a chat gig locates. The chat facts were checked against the verified versions below; gemini is unverified (not installed) and keeps hexokit's reader.
 
 **Events facts**
 
@@ -276,6 +279,7 @@ Every shipped definition carries `events`. Each maps its native events onto the 
 | copilot | `hook-file` | `${COPILOT_HOME:-~/.copilot}/hooks` | `session_start` sessionStart; `turn_start` userPromptSubmitted; `tool_start` preToolUse; `tool_end` postToolUse; `waiting` permissionRequest, notification(permission_prompt\|elicitation_dialog); `idle` notification(agent_idle), agentStop; `session_end` sessionEnd | `chat_field: sessionId` |
 | kimi | `toml-block` | `${KIMI_CODE_HOME:-~/.kimi-code}/config.toml` | `session_start` SessionStart; `turn_start` TurnStarted; `tool_start` PreToolUse; `tool_end` PostToolUse; `waiting` PermissionRequest; `idle` Interrupt, Stop, StopFailure; `session_end` SessionEnd | `chat_field: session_id` |
 | opencode | `opencode-plugin` | `${XDG_CONFIG_HOME:-~/.config}/opencode/plugins` | `session_start` session.created; `turn_start` session.status(busy); `waiting` permission.asked; `idle` session.idle | `chat_field: session_id` |
+| pi | `pi-extension` | `${PI_CODING_AGENT_DIR:-~/.pi/agent}/extensions` | `session_start` session_start; `turn_start` agent_start; `tool_start` tool_execution_start; `tool_end` tool_execution_end; `waiting` ui_prompt_start; `idle` agent_settled; `session_end` session_shutdown | `chat_field: session_id` |
 
 Each definition carries a one-line `note` naming the activation step the person still owns (restart the session, or trust Codex's hooks with `/hooks`). The installers, marks and write rules are in [lifecycle-events](/resolution/lifecycle-events.md).
 
@@ -290,6 +294,7 @@ Each definition carries a one-line `note` naming the activation step the person 
 | gemini | gemini | default `[gemini]` | node |
 | copilot | copilot | `[copilot]` | — |
 | opencode | opencode | `[opencode]` | — |
+| pi | pi | `[pi]` | — |
 
 Every definition leaves `process.version` at its default `[binary, --version]`.
 
@@ -304,8 +309,9 @@ Every definition leaves `process.version` at its default `[binary, --version]`.
 | gemini | `~/.gemini/skills`, `~/.agents/skills` | `.gemini/skills`, `.agents/skills` |
 | copilot | `${COPILOT_HOME:-~/.copilot}/skills`, `~/.agents/skills` | `.github/skills`, `.agents/skills`, `.claude/skills` |
 | opencode | `${XDG_CONFIG_HOME:-~/.config}/opencode/skills`, `~/.claude/skills`, `~/.agents/skills` | `.opencode/skills`, `.claude/skills`, `.agents/skills` |
+| pi | `${PI_CODING_AGENT_DIR:-~/.pi/agent}/skills`, `~/.agents/skills` | `.pi/skills`, `.agents/skills` |
 
-Claude Code reads only its own directory, not `.agents/skills`. The opencode names were confirmed against its watcher logs.
+Claude Code reads only its own directory, not `.agents/skills`. The opencode names were confirmed against its watcher logs; pi's come from its `skills.md` and `configuration.md`.
 
 **Screen facts**
 
@@ -330,6 +336,7 @@ The composer glyph is observed per CLI: claude `❯`, copilot `❯`, codex `›`
 | copilot | `1.0.121` |
 | kimi | `2.9.0` |
 | opencode | `2.4.4` |
+| pi | `1.9.0` |
 | agy | `1.5.23` |
 | gemini | `0.65.0` (unverified — not installed) |
 
@@ -399,6 +406,12 @@ A CLI whose only definition is invalid is unknown: resolving it exits 1 with `un
 **Rejected**: Shipping one machine's alias (an openrouter id or a managed `kimi-code/…` alias) — it fails on every other install.
 *Introduced by*: 261201-k9eh-cli-definitions-roles-who
 
+### pi ships no model and no effort
+**Decision**: The shipped pi definition sets no model and no effort for any role, and writes `--model {model} --thinking {effort}` so each empty placeholder drops its own flag pair.
+**Why**: pi is provider-agnostic: `--model` takes `provider/id` and the models it lists depend on the providers the person has signed in to, so no shipped id works everywhere. pi keeps its own `defaultProvider`, `defaultModel` and `defaultThinkingLevel` settings, and the existing empty-placeholder rule already produces a valid `pi` argv with neither flag.
+**Rejected**: Shipping one machine's provider and model, which fails on every other install; a pi-specific argv builder, which Constitution V rules out.
+*Introduced by*: 261211-d39m-ship-pi-agent-cli
+
 ### `discover` is replaced whole through `extends`
 **Decision**: A child's `discover`, when present (even `{}`), replaces the parent's entirely; when absent the child inherits it.
 **Why**: It is the same "absent inherits, present replaces" rule the lists use, and `{}` is the only way a child can switch off an inherited discovery; a field-level merge of `reader` and `argv` would make "both set" reachable by inheritance.
@@ -430,7 +443,7 @@ A CLI whose only definition is invalid is unknown: resolving it exits 1 with `un
 *Introduced by*: 261201-az12-gig-start-run
 
 ### Chat facts are data, with named readers for code
-**Decision**: Each CLI's chat id grammar, locate strategy, live check, resume and fork argv are definition keys. Where reading a CLI's own files needs code, the definition names a built-in reader (`claude`, `codex`, `gemini`, `kimi`, `agy`) and data selects it.
+**Decision**: Each CLI's chat id grammar, locate strategy, live check, resume and fork argv are definition keys. Where reading a CLI's own files needs code, the definition names a built-in reader (`claude`, `codex`, `gemini`, `kimi`, `agy`, `pi`) and data selects it.
 **Why**: Constitution V — how a CLI keeps and reopens its chats varies per CLI and drifts with its releases, so it belongs in data a user can override. A named reader keeps the unavoidable file logic in one place.
 **Rejected**: Per-CLI reader code selected by name, and a generic glob in the definition, which cannot express an index file, a cwd header or a filename convention.
 *Introduced by*: 261205-xj3j-agent-cli-chats-resume-fork

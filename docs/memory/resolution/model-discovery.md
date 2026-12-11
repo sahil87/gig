@@ -15,9 +15,9 @@ description: "Configured model discovery, bounded runs, merge order, the 24-hour
 ## Requirements
 
 ### Requirement: Discovery is chosen by the `discover` key
-A definition's flattened `discover` says how its CLI is discovered: `{reader: claude|codex|kimi}` runs a built-in reader, `{argv: [...]}` runs a command. A definition with no `discover` has no discovery and lists only the models its definition names. `lookup.go` treats a `discover` with neither field as no discovery. The reader is looked up by the name the definition gives it, so a CLI that `extends: codex` is discovered like codex and a user CLI can name any reader or its own command.
+A definition's flattened `discover` says how its CLI is discovered: `{reader: claude|codex|kimi|pi}` runs a built-in reader, `{argv: [...]}` runs a command. A definition with no `discover` has no discovery and lists only the models its definition names. `lookup.go` treats a `discover` with neither field as no discovery. The reader is looked up by the name the definition gives it, so a CLI that `extends: codex` is discovered like codex and a user CLI can name any reader or its own command.
 
-The shipped set discovers `claude`, `codex` and `kimi` with their own readers; `agy` has no discovery.
+The shipped set discovers `claude`, `codex`, `kimi` and `pi` with their own readers; `agy` has no discovery.
 
 ### Requirement: Built-in readers
 Each reader returns rows in the tool's order and the id the tool says is its default (empty when it does not say). A reader may return rows together with an error.
@@ -26,11 +26,14 @@ Each reader returns rows in the tool's order and the id the tool says is its def
 |--------|-------|------|---------|
 | `claude` | `$CLAUDE_CONFIG_DIR` else `$HOME/.claude`: `settings.json` overlaid by `settings.local.json` (`model`, `modelPicker`) | aliases `opus`, `sonnet`, `haiku`, `fable` (source `alias`) unless `modelPicker.replaceBuiltInOptions`; then each `modelPicker.options[]` `{model, label}` (source `tool`). A missing file is not an error; a malformed one is | the effective `model` |
 | `codex` | `codex debug models` (bounded run) and `$CODEX_HOME/config.toml` else `$HOME/.codex/config.toml` | each `models[]` entry with `visibility == "list"` and a non-empty `slug`: id `slug`, label `display_name`, efforts `supported_reasoning_levels[].effort` (source `tool`) | top-level `model` of the config; a missing config means none |
+| `pi` | `pi --offline --list-models` (bounded run) and `$PI_CODING_AGENT_DIR/settings.json` else `$HOME/.pi/agent/settings.json` | the table's rows after its `provider model context max-out thinking images` header: id `<provider>/<model>` (the form `--model` takes), empty label, source `tool`. A row whose `thinking` column is `yes` carries no efforts of its own, so the merge gives it the definition's `can.effort`; a row whose `thinking` is `no` carries `["off"]`. A line without a `yes`/`no` fifth column is skipped | `<defaultProvider>/<defaultModel>` when both are strings in `settings.json`; a missing, unreadable or malformed file, or either key absent, means none |
 | `kimi` | `$HOME/.kimi-code/config.toml` | each non-array table `[models.<name>]` (quoted names unquoted): id `<name>`, label `display_name`, efforts `support_efforts` (source `tool`). A missing file means no rows and no error | top-level `default_model` |
 
-Reading `CLAUDE_CONFIG_DIR` and `CODEX_HOME` locates another tool's files; it is not a gig preference (Constitution VI). The codex and kimi configs are read by a minimal TOML reader in `toml.go` (top-level strings, tables, string arrays, multi-line values skipped), so there is no third-party dependency.
+Reading `CLAUDE_CONFIG_DIR` and `CODEX_HOME` locates another tool's files; it is not a gig preference (Constitution VI). The pi settings file is read as JSON, bounded to 1 MiB, and only `defaultProvider` and `defaultModel` are taken from it. The codex and kimi configs are read by a minimal TOML reader in `toml.go` (top-level strings, tables, string arrays, multi-line values skipped), so there is no third-party dependency.
 
-Claude's alias rows carry no efforts of their own; they get claude's `can.effort` in the merge, which is where its per-model efforts come from.
+Claude's alias rows carry no efforts of their own; they get claude's `can.effort` in the merge, which is where its per-model efforts come from. pi's thinking rows work the same way.
+
+pi runs with `--offline` so discovery never starts pi's startup network work; the table takes about 0.2 s. pi ships no role models, so a failed pi discovery with no cache leaves the definition with no rows: the named form `gig models pi` then exits 1 (nothing answered) with the discovery warning, while the bare form still lists pi with zero models and exits 0 when another CLI answers.
 
 ### Requirement: The argv reader
 `discover.argv` SHALL be run directly (no shell, no placeholders) with the caller's environment and working directory. Its stdout is a JSON array of `{id, label?, efforts?, default?}`. Rows with an empty `id` are dropped, every row is source `tool`, and the first `default: true` wins with later ones cleared. A non-zero exit, invalid JSON, or JSON that is not an array is a failure; the process's stderr is appended to the error.
@@ -41,7 +44,7 @@ Claude's alias rows carry no efforts of their own; they get claude's `can.effort
 - **THEN** the rows are `m1` (default) and `m2` (not default)
 
 ### Requirement: Process runs are bounded and concurrent
-Every process discovery (the `codex` reader and `argv`) SHALL be limited to `DiscoveryTimeout`, 3 s. The process starts in its own process group (`proc.Isolate`, shared with the hook runner) and the whole group is killed when the limit ends; `WaitDelay` of 100 ms bounds how long its pipes may stay open afterwards. Expiry fails with `timed out after 3s`. CLIs that have discovery are discovered concurrently, one goroutine each, so `gig models` takes about one timeout at worst, not the sum, and one slow or broken CLI never delays or hides the others.
+Every process discovery (the `codex` and `pi` readers and `argv`) SHALL be limited to `DiscoveryTimeout`, 3 s. The process starts in its own process group (`proc.Isolate`, shared with the hook runner) and the whole group is killed when the limit ends; `WaitDelay` of 100 ms bounds how long its pipes may stay open afterwards. Expiry fails with `timed out after 3s`. CLIs that have discovery are discovered concurrently, one goroutine each, so `gig models` takes about one timeout at worst, not the sum, and one slow or broken CLI never delays or hides the others.
 
 #### Scenario: One slow CLI
 - **GIVEN** CLI `b` whose argv sleeps 10 s, CLI `a` that exits 1 and CLI `c` that answers
@@ -155,3 +158,9 @@ The lookup runs outside the menu event loop. Esc leaves the loading view and mak
 **Why**: Cancellation ends process groups, and the reaper closes the race between menu shutdown and deferred discovery starting a new child. Waiting only on children lets gig close when a settings file or cache operation stalls.
 **Rejected**: Waiting for the whole lookup can hold menu exit open on a blocked file. Cancellation without waiting for children leaves their cleanup racing with `exec`.
 *Introduced by*: 261203-4z12-bare-gig-interactive-role-menu
+
+### A non-thinking pi model reports only `off`
+**Decision**: The `pi` reader leaves a thinking model's efforts empty and gives a model whose `thinking` column is `no` the single effort `off`.
+**Why**: The merge treats an empty efforts list as "fill from the definition", so `[]` can never mean "none"; `off` is the one level pi accepts for such a model and is a member of `can.effort`, so no second copy of the level list lives in the reader.
+**Rejected**: Hard-coding the seven levels in the reader, a second copy of a fact the definition holds (Constitution V).
+*Introduced by*: 261211-d39m-ship-pi-agent-cli

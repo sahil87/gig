@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Agent CLI lifecycle events: the moment vocabulary, the events: definition key, the five built-in installers and their native shapes and marks, the installed command and observer contract, placeholders, safe writes, the events.d record, path and ownership rules, and gig events ls/install/rm/status plus doctor rows."
+description: "Agent CLI lifecycle events: the moment vocabulary, the events: definition key, the six built-in installers and their native shapes and marks, the installed command and observer contract, placeholders, safe writes, the events.d record, path and ownership rules, and gig events ls/install/rm/status plus doctor rows."
 ---
 # Lifecycle Events
 
@@ -54,7 +54,7 @@ The argv placeholders `{cli}`, `{moment}`, `{chat_field}`, `{mid_turn_sources}` 
 `gig events install` SHALL record the caller's argv in `~/.config/gig/events.d/<tool>.yaml` as `{argv: [...]}` (atomic write, as `hooks.d`), so `status` can tell current from stale. The record is written only when at least one target ended `written` or `unchanged`; refusals and skips never count. `gig events rm` without `--cli` deletes it; with `--cli` it stays. Reading is fail-open: a missing directory is empty, and an unreadable or malformed record is skipped with a warning.
 
 ### Requirement: Installers
-Five built-in installers SHALL be selected by `events.installer.reader`:
+Six built-in installers SHALL be selected by `events.installer.reader`:
 
 | Installer | CLIs | Native shape | gig owns |
 |---|---|---|---|
@@ -63,10 +63,15 @@ Five built-in installers SHALL be selected by `events.installer.reader`:
 | `hook-file` | copilot | one file per source in `<path>/`: `{"version": 1, "hooks": {<event>: [{type, command, matcher?}]}}` (flat) | the whole file `<path>/gig-<tool>.json`, mode 0600; owned only if it parses and every command carries this tool's mark |
 | `toml-block` | kimi | `[[hooks]]` tables with only `event`, `matcher`, `command` | a marker block `# >>> gig events: <tool> >>>` … `# <<< gig events: <tool> <<<`, upserted and removed byte-exactly with no TOML parser |
 | `opencode-plugin` | opencode | an OpenCode 2.4.4 JS plugin | the whole file `<path>/gig-<tool>.js`, mode 0644, first line `// managed-by: gig events --by <tool> — do not edit` |
+| `pi-extension` | pi | a pi 1.9.0 JS extension: a default-exported factory that subscribes with `pi.on` | the whole file `<path>/gig-<tool>.js`, mode 0644, with the same first-line mark |
+
+`opencode-plugin` and `pi-extension` are one installer type that differs only in the body it generates (`jsFileInstaller` in `install_jsfile.go`): ownership by the first-line mark, writing, removal, directory scan and the current-or-stale comparison are shared. A file at `<path>/gig-<tool>.js` without that tool's mark is never overwritten or removed; a gig-named file without the mark is a broken file reported as a problem for that tool.
 
 For `nested-json` a matcher group that mixes gig's handler with the person's keeps the person's handler on install and rm. For `named-json` a top-level key is gig's only when it is `gig-` plus a valid tool name. For `toml-block` the whole file's markers must form a well-formed, non-overlapping, non-nested sequence over all tools; anything else refuses the file untouched, for install, rm and status alike. A `toml-block` file with more than one block for the same tool is ambiguous and refused.
 
 The **opencode plugin** is generated from the definition's moments and the caller's argv (embedded as a JSON array per moment). It subscribes with `ctx.event.subscribe({types})` — an async iterable iterated with `for await` — applies the root-session rule (a `session.created` event records `parentID`; a session first seen on another event is resolved once via `ctx.session.get({sessionID})` when that exists, else ignored), and spawns `argv[0]` with `argv[1:]` via `node:child_process`, stdin `{"<chat_field>": "<event.data.sessionID>"}`, output ignored, every error swallowed.
+
+The **pi extension** is generated from the definition's moments and the caller's argv (embedded as a JSON array per moment, shared with the opencode plugin). Its default export is `function (pi)`, which subscribes each native event of the moment map with `pi.on(event, handler)`. A handler reads the session id from `ctx.sessionManager.getSessionId()`, does nothing when there is none (not a string, or empty), and otherwise spawns `argv[0]` with `argv[1:]` via `node:child_process`, stdin `{"<chat_field>": "<session id>"}`, output ignored, every error swallowed. It has no root-session rule and no matcher: pi has no child-session events in this map and the shipped `pi` moments carry none. The shipped map is `session_start` session_start, `turn_start` agent_start, `tool_start` tool_execution_start, `tool_end` tool_execution_end, `waiting` ui_prompt_start, `idle` agent_settled and `session_end` session_shutdown. `agent_end` is not a final-idle signal because pi may retry or continue, so `idle` uses `agent_settled`. `ui_prompt_start` fires only when an extension's blocking UI prompt opens (pi has no permission prompts of its own), so `waiting` is rare in a stock pi. pi loads extensions at startup: a running session needs `/reload` or a restart to pick the file up, which the definition's `note` says. The file is `.js`, which pi's loader reads without a TypeScript build.
 
 ### Requirement: Writing another tool's config safely
 Every installer SHALL write safely:
@@ -74,7 +79,7 @@ Every installer SHALL write safely:
 - Read with a 4 MiB cap; refuse a non-regular file (FIFO, directory, device) without blocking (open `O_NONBLOCK`, check `Lstat`/`Stat`).
 - A missing file is empty (a dangling symlink is missing too); an empty or all-whitespace JSON file is `{}`; a missing parent directory is created 0755.
 - A malformed JSON document, a non-object top level, or a malformed marker block refuses that CLI (exit 1, file untouched, message names the file and a byte offset or line number). Never clobber what gig failed to understand.
-- Symlinks are written through: resolve the final target and replace it atomically in the target's directory (temp file + rename), preserving the existing file's mode; new files are 0600 for JSON/TOML and 0644 for the plugin. A dotfiles symlink survives install and rm; a missing target is written as the resolved target.
+- Symlinks are written through: resolve the final target and replace it atomically in the target's directory (temp file + rename), preserving the existing file's mode; new files are 0600 for JSON/TOML and 0644 for the plugin or extension. A dotfiles symlink survives install and rm; a missing target is written as the resolved target.
 - JSON is edited order-preservingly, not through `map[string]any`: key order is kept, scalars keep their exact source text (`json.Number` semantics), HTML is not escaped (`&&` stays `&&`), the indent unit is detected from the file (default two spaces) and the trailing-newline state is kept. A file formatted as `json.Indent` would format it round-trips byte-for-byte, so `rm` restores it exactly; any other file stays semantically identical.
 - An object emptied by rm (`hooks` with no events, an event with no groups) is deleted; a file left as `{}` stays. A whole owned file is deleted and its now-empty real parent pruned best-effort; the regular file at the resolved target is removed, never a symlink at gig's name and never a symlinked directory.
 - **Never print a config file.** `--dry-run` and every message show only gig's own entries (event, matcher, command) or block, never the surrounding file — settings files and kimi's `config.toml` routinely hold credentials.
@@ -142,3 +147,9 @@ Reading is fail-open: every unreadable or malformed config yields an error row c
 **Why**: The equivalence check runs after re-encoding for these installers; the content is correct and no entries are duplicated, only the reported action differs. The fix was deferred to bound review.
 **Rejected**: Making the check compare before re-encoding — correct, but out of scope for this change.
 *Introduced by*: 261206-t8nb-agent-cli-lifecycle-events
+
+### One installer type serves both JS-file CLIs
+**Decision**: `opencode-plugin` and `pi-extension` register the same `jsFileInstaller`, parametrized by the body generator; the shared argv, payload-field and event tables and the spawn function are built once.
+**Why**: Both CLIs take a gig-owned `gig-<tool>.js` from a directory, so the ownership, safe-write and directory-scan rules must not drift between two copies (Constitution V). The OpenCode file's bytes are unchanged, so existing installs stay current.
+**Rejected**: A second installer copied from the OpenCode one, which duplicates about 150 lines of safe-write handling.
+*Introduced by*: 261211-d39m-ship-pi-agent-cli
