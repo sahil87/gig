@@ -155,54 +155,63 @@ The generated file SHALL load in pi 1.9.0 without error and fire its moments wit
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `pi` ships in the binary with the specified start, run, prompt, can, process and verified facts and no role models
-- [ ] A-002 R3: `skill_prefix`, skills dirs and project dirs are declared and reported by `gig skills dirs pi`
-- [ ] A-003 R4: `gig chat path pi:<id>` locates a session by filename id and confirms the header id
-- [ ] A-004 R5: `gig chat ls` lists pi sessions newest first with the header cwd and `live: null`
-- [ ] A-005 R6: the chat id guard, resume and fork argv are declared and the reader name validates
-- [ ] A-006 R7: `gig models pi` lists `provider/model` rows from `pi --offline --list-models`
-- [ ] A-007 R8: the default comes from `settings.json` `defaultProvider`/`defaultModel` when both are set
-- [ ] A-008 R9: `pi-extension` is a known installer and `pi.yaml` carries the seven-moment map and payload
-- [ ] A-009 R10: install writes the marked `gig-<tool>.js`, rm removes it, and the safe-write rules hold
-- [ ] A-010 R11: the generated extension loads in real pi and fires its moments
+- [x] A-001 R1: `pi` ships in the binary with the specified start, run, prompt, can, process and verified facts and no role models — verified: `pi.yaml`; `TestPi*` clis/who tests pass
+- [x] A-002 R3: `skill_prefix`, skills dirs and project dirs are declared and reported by `gig skills dirs pi` — verified: `gig skills dirs pi` test in `src/cmd/gig/pi_test.go`
+- [x] A-003 R4: `gig chat path pi:<id>` locates a session by filename id and confirms the header id — verified: `TestPiChatPath_*` (filename id + header id)
+- [x] A-004 R5: `gig chat ls` lists pi sessions newest first with the header cwd and `live: null` — verified: `TestPiChatLS_NewestFirstWithHeaderCwd`, `live: null`
+- [x] A-005 R6: the chat id guard, resume and fork argv are declared and the reader name validates — verified: resume/fork argv tests; `ChatReaderPi` in `ChatLocateReaders`
+- [x] A-006 R7: `gig models pi` lists `provider/model` rows from `pi --offline --list-models` — verified: `src/internal/models/pi_test.go` + binary test; matches real `pi --offline --list-models` 1.9.0 table
+- [x] A-007 R8: the default comes from `settings.json` `defaultProvider`/`defaultModel` when both are set — verified: `piDefault` + tests
+- [x] A-008 R9: `pi-extension` is a known installer and `pi.yaml` carries the seven-moment map and payload — verified: `InstallerPiExtension`; `TestEventsPi_LsReportsTheInstallerAndMoments`/`_MomentMap`; event names confirmed in pi 1.9.0 docs/extensions.md
+- [x] A-009 R10: install writes the marked `gig-<tool>.js`, rm removes it, and the safe-write rules hold — verified: `TestEventsPi_*` (install/status/rm, mark refusal, dry-run, idempotence)
+- [x] A-010 R11: the generated extension loads in real pi and fires its moments — verified in review: installed into a temporary `PI_CODING_AGENT_DIR`, `pi --no-session -p hi` loaded it and fired session_start and session_end with the session id on stdin (turn/tool moments need a signed-in model; covered by the node harness)
 
 ### Behavioral Correctness
 
-- [ ] A-011 R2: an empty `{model}` or `{effort}` drops its flag pair, so no empty argument reaches pi
-- [ ] A-012 R10: `opencode-plugin` output is unchanged by the installer refactor
+- [x] A-011 R2: an empty `{model}` or `{effort}` drops its flag pair, so no empty argument reaches pi — verified: who tests show no `--model`/empty argument with an empty model
+- [x] A-012 R10: `opencode-plugin` output is unchanged by the installer refactor — verified in review: base (6ff271a) and head binaries write byte-identical `gig-hexokit.js` for opencode
 
 ### Scenario Coverage
 
-- [ ] A-013 R4: a header whose id differs from the filename is not located
-- [ ] A-014 R5: `--cwd` filters on the header cwd, never the directory name
-- [ ] A-015 R7: a malformed or short table line is skipped without failing discovery
-- [ ] A-016 R10: a file at the extension path without the mark is refused by install and rm
+- [x] A-013 R4: a header whose id differs from the filename is not located — verified: header-mismatch case in `pi_test.go`
+- [x] A-014 R5: `--cwd` filters on the header cwd, never the directory name — verified: `Describe` reads cwd from the header only; `--cwd` test
+- [x] A-015 R7: a malformed or short table line is skipped without failing discovery — verified: malformed-line cases in `models/pi_test.go`
+- [x] A-016 R10: a file at the extension path without the mark is refused by install and rm — verified: `TestEventsPi_RefusesAFileWithoutTheMark`
 
 ### Edge Cases & Error Handling
 
-- [ ] A-017 R4: unknown id exits 1, a path-bearing or non-UUID id exits 2, and `PI_CODING_AGENT_SESSION_DIR` moves the store
-- [ ] A-018 R8: an absent, unreadable or malformed `settings.json` gives no default and no error
-- [ ] A-019 R10: a handler with no session id does nothing and a failing spawn is swallowed
+- [x] A-017 R4: unknown id exits 1, a path-bearing or non-UUID id exits 2, and `PI_CODING_AGENT_SESSION_DIR` moves the store — verified: exit 1/2 cases and override test (note: see Deferred Findings on the flat layout under `PI_CODING_AGENT_SESSION_DIR`)
+- [x] A-018 R8: an absent, unreadable or malformed `settings.json` gives no default and no error — verified: `piDefault` returns "" on every failure; tests
+- [x] A-019 R10: a handler with no session id does nothing and a failing spawn is swallowed — verified: `TestEventsPi_NodeNoSessionIdDoesNothingAndErrorsAreSwallowed`
 
 ### Code Quality
 
-- [ ] A-020 Pattern consistency: new readers and the installer follow the neighboring readers' structure and naming
-- [ ] A-021 No unnecessary duplication: the JS-file installer is shared with OpenCode rather than copied
-- [ ] A-022 Tests first: every new behavior has a test that failed before the code
-- [ ] A-023 No magic strings: reader and installer names are named constants
-- [ ] A-024 No function over 50 lines without clear reason
+- [x] A-020 Pattern consistency: new readers and the installer follow the neighboring readers' structure and naming — verified: `piReader` mirrors `codexReader`; `discoverPi` mirrors `discoverCodex`
+- [x] A-021 No unnecessary duplication: the JS-file installer is shared with OpenCode rather than copied — verified: `jsFileInstaller` in `install_jsfile.go` shared by both installers
+- [x] A-022 Tests first: every new behavior has a test that failed before the code — verified: test commit 9c17e0e precedes feat commit 3be6740
+- [x] A-023 No magic strings: reader and installer names are named constants — verified: `ChatReaderPi`, `ReaderPi`, `InstallerPiExtension` constants
+- [x] A-024 No function over 50 lines without clear reason — verified: largest new function `jsTables` ~40 lines
 
 ### Security
 
-- [ ] A-025 R4: the pi reader reads at most the first line of a session file and prints no content (Constitution X)
-- [ ] A-026 R8: no credential or other `settings.json` content is surfaced (Constitution VII)
-- [ ] A-027 R10: argv is embedded as JSON literals and never shelled through
+- [x] A-025 R4: the pi reader reads at most the first line of a session file and prints no content (Constitution X) — verified: `piHeader` uses `firstLine` (bounded by headerLimit); no-leak test
+- [x] A-026 R8: no credential or other `settings.json` content is surfaced (Constitution VII) — verified: only `defaultProvider`/`defaultModel` read, 1 MiB bound
+- [x] A-027 R10: argv is embedded as JSON literals and never shelled through — verified: argv embedded via `jsonQuote`; spawn without shell
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant (the OpenCode installer's file handling it would have duplicated was already folded into `jsFileInstaller`).
+
+## Deferred Findings
+
+- scope — `src/internal/chats/pi.go:21` (`piSessionDirs`), `src/internal/chats/chats.go:350` — when `PI_CODING_AGENT_SESSION_DIR` (or `--session-dir`/`sessionDir`) is set, pi 1.9.0 writes session files flat in that directory (`dist/core/session-manager.js`: `this.sessionDir = customSessionDir ?? getDefaultSessionDirPath(cwd)`; only the default path adds `--<path>--`), but the reader only scans `<root>/*/`, so it finds none of them; the test `TestPiChatPath_StoreOverrides` writes the fixture under `--b--` and so encodes the wrong layout. Fixing it means amending R4 (scan the override root itself, flat).
+- should-fix — `src/cmd/gig/events_pi_test.go:76` — T005 and the intake ask for a byte-for-byte check of the generated extension; `TestEventsPi_ExtensionShape` checks substrings only, so an unintended body change goes unnoticed (the opencode refactor, by contrast, was confirmed byte-identical only in review).
 
 ## Assumptions
 

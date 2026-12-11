@@ -23,3 +23,9 @@
 {"action":"end","cli":"claude","duration_s":1298,"effort":"high","event":"dispatch","kind":"fresh","model":"sonnet","run":"1379519a","rung":"pane","stage":"apply","state":"done","ts":"2026-12-11T07:09:20Z"}
 {"action":"exit","driver":"fab-fff","duration_s":1427,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-11T07:10:53Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-11T07:10:53Z"}
+{"action":"start","cli":"claude","effort":"high","event":"dispatch","kind":"fresh","model":"opus","run":"dfb2009c","rung":"pane","stage":"review","ts":"2026-12-11T07:12:11Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-11T07:12:25Z"}
+{"action":"end","cli":"claude","duration_s":251,"effort":"high","event":"dispatch","kind":"fresh","model":"opus","run":"dfb2009c","rung":"pane","stage":"review","state":"done","ts":"2026-12-11T07:16:22Z"}
+{"action":"exit","driver":"fab-fff","duration_s":341,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-11T07:16:34Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-11T07:16:34Z"}
+{"event":"review","result":"passed","ts":"2026-12-11T07:16:34Z"}
