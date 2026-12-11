@@ -45,27 +45,31 @@
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `src/internal/presets/shipped/pi-gemini.yaml` uses `google-vertex/gemini-4-argon` (`session`, `orchestrator`, `worker`, `review`) and `google-vertex/gemini-4-hydrogen` (`fast`)
-- [ ] A-002 R1: `src/internal/presets/shipped/opencode-muse.yaml` uses `openrouter/meta/muse-spark-1.3` (`session`, `orchestrator`, `worker`, `review`) and `openrouter/meta/muse-glimmer-30b` (`fast`)
+- [x] A-001 R1: `src/internal/presets/shipped/pi-gemini.yaml` uses `google-vertex/gemini-4-argon` (`session`, `orchestrator`, `worker`, `review`) and `google-vertex/gemini-4-hydrogen` (`fast`) — verified in `pi-gemini.yaml:3-7`; efforts unchanged
+- [x] A-002 R1: `src/internal/presets/shipped/opencode-muse.yaml` uses `openrouter/meta/muse-spark-1.3` (`session`, `orchestrator`, `worker`, `review`) and `openrouter/meta/muse-glimmer-30b` (`fast`) — verified in `opencode-muse.yaml:3-7`
 
 ### Behavioral Correctness
 
-- [ ] A-003 R1: `gig who --all --preset pi-gemini` and `gig who --all --preset opencode-muse` resolve the provider-qualified model IDs and substitute them into `command.start` and `command.run`
+- [x] A-003 R1: `gig who --all --preset pi-gemini` and `gig who --all --preset opencode-muse` resolve the provider-qualified model IDs and substitute them into `command.start` and `command.run` — checked against the built binary (temp HOME): e.g. `start: [pi, --model, google-vertex/gemini-4-argon, --thinking, high]`, `run: [opencode, run, --auto, -m, openrouter/meta/muse-glimmer-30b]`
 
 ### Scenario Coverage
 
-- [ ] A-004 R1: Unit and binary tests in `src/internal/presets/load_test.go` and `src/cmd/gig/preset_resolve_test.go` assert the provider-qualified model IDs and are committed before the implementation commit (Constitution IX)
+- [x] A-004 R1: Unit and binary tests in `src/internal/presets/load_test.go` and `src/cmd/gig/preset_resolve_test.go` assert the provider-qualified model IDs and are committed before the implementation commit (Constitution IX) — test commit `b798482` precedes fix `b54939f`; at `b798482` both `TestLoad_ShippedPresets` and `TestPresets_ShippedTable` fail, and they pass at HEAD
 
 ### Code Quality
 
-- [ ] A-005 Pattern consistency: Preset YAML files and tests follow surrounding conventions and `gofmt` is clean
-- [ ] A-006 No unnecessary duplication: Existing test tables are updated in place without duplication
+- [x] A-005 Pattern consistency: Preset YAML files and tests follow surrounding conventions and `gofmt` is clean — `gofmt -l` reports nothing
+- [x] A-006 No unnecessary duplication: Existing test tables are updated in place without duplication
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change edits shipped preset values in place without making existing code redundant
 
 ## Assumptions
 
