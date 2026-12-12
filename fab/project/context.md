@@ -8,12 +8,12 @@ The first cut is built and released (`v0.2.0`, in the Homebrew tap and the `shll
 
 - **Lookup**: `gig who [role]` resolves a role to a CLI, model, effort and the start and run commands, with where each value came from.
 - **Launching**: `gig start [role]` replaces gig with the agent's interactive command; `gig run [role]` runs it headless on a prompt from stdin.
-- **Agent CLI definitions**: `gig clis`, `gig clis show`. Seven ship in the binary (`agy`, `claude`, `codex`, `copilot`, `gemini`, `kimi`, `opencode`); user files add or replace them.
+- **Agent CLI definitions**: `gig clis`, `gig clis show`. Eight ship in the binary (`agy`, `claude`, `codex`, `copilot`, `gemini`, `kimi`, `opencode`, `pi`); user files add or replace them.
 - **Presets**: every `gig preset` subcommand (`ls`, `show`, `use`, `cp`, `mv`, `rm`, `set`, `unset`, `put`). Six ship (`antigravity`, `claude`, `codex`, `claude-codex-kimi`, `opencode-muse`, `pi-gemini`).
 - **Roles**: five shipped (`session`, `orchestrator`, `worker`, `review`, `fast`), plus `gig role ls|add|rm` for the roles tools register.
 - **Context hooks**: `gig hook ls|add|rm`. A hook names the preset for where you are.
 - **Model discovery**: `gig models [cli]`, cached for 24 hours.
-- **Chats**: `gig chat path <cli>:<id>` and `gig chat ls` locate an agent CLI's conversations without reading them; `--resume`/`--fork` on `who` and `start` reopen or branch one.
+- **Chats**: `gig chat path <cli>:<id>` and `gig chat ls` locate an agent CLI's conversations without reading them, and `gig chat stats <cli>:<id>` reports the latest turn's token use from numeric metadata only; `--resume`/`--fork` on `who` and `start` reopen or branch one.
 - **Toolkit plumbing**: `gig skill`, `gig update`, `gig --version`, the hidden `help-dump`.
 
 Plans are in `fab/plans/sahil/`. `26-12-01-gig-first-cut.md` is the specification of what is built ("Reference: the contracts"); `26-12-03-gig-quality-of-life.md` is the work in progress and wins where the two disagree. Changes are developed tests first (Constitution IX).
