@@ -1,0 +1,52 @@
+id: 1o3y
+name: 261212-1o3y-chat-stats-model-context-window
+created: 2026-12-12T05:39:20Z
+created_by: sahil-noon
+change_type: refactor
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 17
+    acceptance_count: 21
+    acceptance_completed: 0
+confidence:
+    certain: 4
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 93.3
+        reversibility: 91.3
+        competence: 93.8
+        disambiguation: 92.5
+stage_metrics:
+    intake: {started_at: "2026-12-12T05:39:20Z", driver: fab-draft, iterations: 1, completed_at: "2026-12-12T06:37:17Z", first_started_at: "2026-12-12T05:39:20Z", active_s: 107}
+    apply: {started_at: "2026-12-12T06:37:17Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T06:55:30Z", first_started_at: "2026-12-12T06:37:17Z", active_s: 1093}
+    review: {started_at: "2026-12-12T06:55:30Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-12T06:55:30Z"}
+prs: []
+true_impact:
+    added: 2879
+    deleted: 65
+    net: 2814
+    excluding:
+        added: 2414
+        deleted: 58
+        net: 2356
+    tests:
+        added: 1280
+        deleted: 7
+        net: 1273
+    computed_at: "2026-12-12T06:55:31Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-12T06:55:31Z
