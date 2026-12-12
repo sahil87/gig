@@ -9,6 +9,7 @@ import (
 	"github.com/sahil87/gig/internal/chats"
 	"github.com/sahil87/gig/internal/clis"
 	"github.com/sahil87/gig/internal/envelope"
+	"github.com/sahil87/gig/internal/models"
 	"github.com/sahil87/gig/internal/render"
 	"github.com/sahil87/gig/internal/roles"
 	"github.com/sahil87/gig/internal/suggest"
@@ -20,8 +21,9 @@ func chatCmd() *cobra.Command {
 		Use:   "chat",
 		Short: "Locate the conversations an agent CLI keeps",
 		Long: `Locate an agent CLI's conversations (chats). gig only locates chats and
-never prints their content (Principle X): chat path names a path, and chat ls
-lists paths and directories, never what the conversation says.
+never prints their content (Principle X): chat path names a path, chat ls
+lists paths and directories, and chat stats reports the latest turn's token
+counts, never what the conversation says.
 
 A chat reference is <cli>:<id>, for example
 claude:6f1c2a9e-0000-4000-8000-000000000001.
@@ -29,7 +31,8 @@ claude:6f1c2a9e-0000-4000-8000-000000000001.
 Exit codes: 0 success, 1 a chat or CLI cannot be located, 2 usage error.`,
 		Example: `  gig chat path claude:6f1c2a9e-0000-4000-8000-000000000001
   gig chat ls
-  gig chat ls --cwd . --json`,
+  gig chat ls --cwd . --json
+  gig chat stats claude:6f1c2a9e-0000-4000-8000-000000000001`,
 		Args: usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, args []string) error { return cmd.Help() },
 	}
@@ -37,7 +40,7 @@ Exit codes: 0 success, 1 a chat or CLI cannot be located, 2 usage error.`,
 	// of an unknown flag.
 	cmd.Flags().BoolVar(&unused, "json", false, "")
 	_ = cmd.Flags().MarkHidden("json")
-	cmd.AddCommand(chatPathCmd(), chatLSCmd())
+	cmd.AddCommand(chatPathCmd(), chatLSCmd(), chatStatsCmd())
 	return cmd
 }
 
@@ -52,6 +55,35 @@ func lookupCLI(defs *clis.Set, name string) (*clis.Definition, error) {
 		return nil, envelope.Usage("%v%s", err, suggest.Clause(nearest))
 	}
 	return nil, envelope.Usage("%v", err)
+}
+
+// resolveChatReference runs the checks `chat path` and `chat stats` share, in
+// order: the reference's shape and the hard id floor (usage errors, before any
+// file is read), then the definitions, then the CLI lookup and the id's grammar.
+// It returns the definition, the id and the definitions' warnings.
+func resolveChatReference(cmd *cobra.Command, ref string) (*clis.Definition, string, []string, error) {
+	cli, id, err := chats.ParseReference(ref)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	// The structural checks need no definitions; they run before any
+	// definition file is read.
+	if err := chats.CheckToken(id); err != nil {
+		return nil, "", nil, err
+	}
+	if !roles.ValidName(cli) {
+		return nil, "", nil, envelope.Usage("invalid CLI name %q", cli)
+	}
+	defs, err := loadDefinitions()
+	if err != nil {
+		return nil, "", nil, err
+	}
+	printWarnings(cmd, defs.Warnings)
+	def, err := lookupCLI(defs, cli)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	return def, id, defs.Warnings, nil
 }
 
 func chatPathCmd() *cobra.Command {
@@ -79,24 +111,7 @@ invalid id.`,
 		Args:              usageArgs(cobra.ExactArgs(1)),
 		ValidArgsFunction: firstArgCompletion(completeChatReferences),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cli, id, err := chats.ParseReference(args[0])
-			if err != nil {
-				return err
-			}
-			// The structural checks need no definitions; they run before any
-			// definition file is read.
-			if err := chats.CheckToken(id); err != nil {
-				return err
-			}
-			if !roles.ValidName(cli) {
-				return envelope.Usage("invalid CLI name %q", cli)
-			}
-			defs, err := loadDefinitions()
-			if err != nil {
-				return err
-			}
-			printWarnings(cmd, defs.Warnings)
-			def, err := lookupCLI(defs, cli)
+			def, id, warnings, err := resolveChatReference(cmd, args[0])
 			if err != nil {
 				return err
 			}
@@ -105,7 +120,7 @@ invalid id.`,
 				return err
 			}
 			if asJSON {
-				return writeEnvelope(cmd, p, nil, defs.Warnings)
+				return writeEnvelope(cmd, p, nil, warnings)
 			}
 			_, err = fmt.Fprintln(cmd.OutOrStdout(), p.Path)
 			return err
@@ -214,5 +229,50 @@ Exit codes: 0 success, 1 a named CLI cannot locate chats, 2 usage error.`,
 	if err := cmd.RegisterFlagCompletionFunc("cli", completeCLIs); err != nil {
 		panic(err)
 	}
+	return cmd
+}
+
+func chatStatsCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "stats <cli>:<id>",
+		Short: "Print how full an agent CLI's chat context is",
+		Long: `Print the context window the latest turn of one chat occupied: tokens used,
+the window's capacity when known, the output tokens of that turn, its model, its
+generation speed (tps) when the CLI records timing, and when it was observed.
+The reference is <cli>:<id>, checked in the order chat path checks it.
+
+Only a bounded tail of the chat is read, and only its token, model and timing
+fields: gig never prints, copies or caches what the conversation says
+(Principle X). used is the latest request's window, not a session total. The
+capacity comes from the transcript when it names one, else from gig's model
+metadata for that model (gig models), else it is null. A chat with no assistant
+turn yet, or whose last event was a compaction, rollback or model change, has no
+current measurement.
+
+Exit codes: 0 a measurement was found, 1 the chat was not found, the CLI cannot
+locate chats or the chat has no current measurement, 2 a malformed reference,
+unknown CLI or invalid id.`,
+		Example: `  gig chat stats claude:6f1c2a9e-0000-4000-8000-000000000001
+  gig chat stats pi:01a268a0-bbfd-77ea-ad8a-ce211267067f --json`,
+		Args:              usageArgs(cobra.ExactArgs(1)),
+		ValidArgsFunction: firstArgCompletion(completeChatReferences),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			def, id, warnings, err := resolveChatReference(cmd, args[0])
+			if err != nil {
+				return err
+			}
+			stats, err := chats.ReadStats(def, id, models.ContextWindowFor)
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				return writeEnvelope(cmd, stats, nil, warnings)
+			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), render.ChatStats(stats))
+			return err
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the statistics as a schema-1 JSON envelope")
 	return cmd
 }

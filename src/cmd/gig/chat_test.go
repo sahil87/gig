@@ -259,9 +259,16 @@ func TestChatPath_NotFoundAndNoLocator(t *testing.T) {
 	if r := runEnv(t, chatOpts(t, home), "chat", "path", "claude:"+claudeID); r.exit != 1 {
 		t.Errorf("missing chat: exit %d, want 1", r.exit)
 	}
+	// copilot has a locator now: a well-formed id naming no chat is "not found".
 	r := runEnv(t, chatOpts(t, home), "chat", "path", "copilot:"+claudeID)
-	if r.exit != 1 || !strings.Contains(r.stderr, "cannot locate copilot chats") {
-		t.Errorf("copilot: exit %d, stderr %q; want exit 1 naming it", r.exit, r.stderr)
+	if r.exit != 1 || !strings.Contains(r.stderr, "not found") {
+		t.Errorf("copilot: exit %d, stderr %q; want exit 1, chat not found", r.exit, r.stderr)
+	}
+	// A user definition that declares chat facts but no locator names the capability.
+	writeCLI(t, home, "nolocate", "start: [nolocate]\nchat: {id: '[a-z0-9-]+', resume: ['--r', '{id}']}\n")
+	r = runEnv(t, chatOpts(t, home), "chat", "path", "nolocate:abc")
+	if r.exit != 1 || !strings.Contains(r.stderr, "cannot locate nolocate chats") {
+		t.Errorf("nolocate: exit %d, stderr %q; want exit 1 naming it", r.exit, r.stderr)
 	}
 }
 
@@ -395,8 +402,9 @@ func TestChatLS_ExportCLIsAreSkippedWithAWarning(t *testing.T) {
 		t.Errorf("--cli opencode: exit %d, want 0", r.exit)
 	}
 	// A CLI with no locator errors only when named.
-	if r := runEnv(t, o, "chat", "ls", "--cli", "copilot"); r.exit != 1 {
-		t.Errorf("--cli copilot: exit %d, want 1", r.exit)
+	writeCLI(t, home, "nolocate", "start: [nolocate]\nchat: {id: '[a-z0-9-]+', resume: ['--r', '{id}']}\n")
+	if r := runEnv(t, o, "chat", "ls", "--cli", "nolocate"); r.exit != 1 {
+		t.Errorf("--cli nolocate: exit %d, want 1", r.exit)
 	}
 }
 

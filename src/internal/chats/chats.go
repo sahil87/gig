@@ -315,12 +315,13 @@ type describer interface {
 
 // fileReaders maps a definition's chat.locate.reader to its implementation.
 var fileReaders = map[string]fileReader{
-	clis.ChatReaderAgy:    agyReader{},
-	clis.ChatReaderClaude: claudeReader{},
-	clis.ChatReaderCodex:  codexReader{},
-	clis.ChatReaderGemini: geminiReader{},
-	clis.ChatReaderKimi:   kimiReader{},
-	clis.ChatReaderPi:     piReader{},
+	clis.ChatReaderAgy:     agyReader{},
+	clis.ChatReaderClaude:  claudeReader{},
+	clis.ChatReaderCodex:   codexReader{},
+	clis.ChatReaderCopilot: copilotReader{},
+	clis.ChatReaderGemini:  geminiReader{},
+	clis.ChatReaderKimi:    kimiReader{},
+	clis.ChatReaderPi:      piReader{},
 }
 
 // readerRoot resolves a reader's root directory to an absolute path. The CLI's
@@ -341,6 +342,11 @@ func readerRoot(name string) string {
 		dir = os.Getenv("CODEX_HOME")
 		if dir == "" {
 			dir = filepath.Join(homeDir(), ".codex")
+		}
+	case clis.ChatReaderCopilot:
+		dir = os.Getenv("COPILOT_HOME")
+		if dir == "" {
+			dir = filepath.Join(homeDir(), ".copilot")
 		}
 	case clis.ChatReaderKimi:
 		dir = os.Getenv("KIMI_CODE_HOME")

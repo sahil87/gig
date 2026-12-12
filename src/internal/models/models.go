@@ -47,6 +47,9 @@ type Row struct {
 	Efforts []string `json:"efforts"`
 	Default bool     `json:"default"`
 	Source  string   `json:"source"`
+	// ContextWindow is the capacity in tokens a source reported, nil when none
+	// did. Merge never invents one; DefaultContextWindow is the stats fallback.
+	ContextWindow *int `json:"context_window,omitempty"`
 }
 
 // Found is what discovery returned, before the merge: the rows and the id the
@@ -89,7 +92,7 @@ func discoverWith(spec clis.Discover, env environment) (Found, error) {
 // Merge is the list of models to show for def: what discovery found, then one
 // row per distinct model its roles name that discovery did not report (sorted,
 // source definition). Rows are merged by id, the higher-ranked source winning
-// and filling an empty label or efforts from the other. The default is the id
+// and filling an empty label, efforts or context window from the other. The default is the id
 // the reader named, added as a tool row when it is not otherwise listed.
 // A row without efforts of its own gets the definition's can.effort.
 func Merge(found Found, def *clis.Definition) []Row {
@@ -152,7 +155,7 @@ func mergeRows(input []Row, defaultID string) []Row {
 }
 
 // mergePair merges two rows with one id: the higher-ranked source wins and an
-// empty label or efforts is filled from the other.
+// empty label, efforts or context window is filled from the other.
 func mergePair(current, row Row) Row {
 	winner, other := current, row
 	if sourceRank(row.Source) > sourceRank(current.Source) {
@@ -163,6 +166,9 @@ func mergePair(current, row Row) Row {
 	}
 	if len(winner.Efforts) == 0 {
 		winner.Efforts = other.Efforts
+	}
+	if winner.ContextWindow == nil {
+		winner.ContextWindow = other.ContextWindow
 	}
 	winner.Default = current.Default || row.Default
 	return winner

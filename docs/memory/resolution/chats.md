@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Locating and listing agent CLI chats: reader roots and env overrides, layered id guards, bounded header reads, Claude live detection, the Kimi index and tree merge, the Codex rollout filename convention, the pi session layout and header read, chat ls dedupe and limits, and the OpenCode sanitized-export lifecycle."
+description: "Locating, listing and measuring agent CLI chats: reader roots and env overrides, layered id guards, bounded header reads, Claude live detection, the Kimi index and tree merge, the Codex rollout filename convention, the pi session and Copilot session-state layouts, chat ls dedupe and limits, the OpenCode sanitized-export lifecycle, and chat stats (per-CLI token extraction, invalidation, tps, capacity resolution)."
 ---
 # Chats
 
@@ -8,7 +8,7 @@ description: "Locating and listing agent CLI chats: reader roots and env overrid
 
 ## Overview
 
-A chat is a conversation an agent CLI keeps. `src/internal/chats` locates one chat's path and lists recent chats without printing, copying or caching conversation content (Constitution X). The one exception is a CLI whose store has no per-chat file: its own sanitizing export writes a private file under gig's state home. A definition's `chat` block selects a built-in reader or an export argv ([agent-cli-definitions](/resolution/agent-cli-definitions.md)); the commands are in [commands](/cli/commands.md) and their JSON in [json-envelope](/cli/json-envelope.md).
+A chat is a conversation an agent CLI keeps. `src/internal/chats` locates one chat's path, lists recent chats and reports the latest turn's context use (`gig chat stats`) without printing, copying or caching conversation content (Constitution X). The one exception is a CLI whose store has no per-chat file: its own sanitizing export writes a private file under gig's state home. A definition's `chat` block selects a built-in reader or an export argv ([agent-cli-definitions](/resolution/agent-cli-definitions.md)); the commands are in [commands](/cli/commands.md) and their JSON in [json-envelope](/cli/json-envelope.md).
 
 ## Requirements
 
@@ -17,7 +17,7 @@ A chat reference SHALL be `<cli>:<id>`, split at the first colon; a missing colo
 
 1. the hard code floor `^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$` — no leading dash, nothing path- or glob-bearing, at most 128 bytes;
 2. the definition's `chat.id` RE2 grammar;
-3. for a file reader, that reader's own ported guard (Claude and Gemini lowercase UUID, Codex, agy and pi any-case UUID, Kimi a safe token).
+3. for a file reader, that reader's own ported guard (Claude and Gemini lowercase UUID, Codex, Copilot, agy and pi any-case UUID, Kimi a safe token).
 
 `chats.CheckToken` applies the floor alone, before definitions load; `CheckID` applies the floor and `chat.id`; `CheckLocatorID` adds the reader guard. Resolution calls `CheckLocatorID`, so a widened user definition can narrow but never widen what the reader admits. A definition with no `chat` has no grammar to reject.
 
@@ -28,6 +28,7 @@ A built-in reader locates one id's file and, where the CLI's store is enumerable
 |---|---|---|---|
 | `claude` | `$CLAUDE_CONFIG_DIR` else `~/.claude` | `projects/*/<id>.jsonl`, first regular file | first record carrying `cwd` |
 | `codex` | `$CODEX_HOME` else `~/.codex` | `sessions/*/*/*/rollout-*-<id>.jsonl` | `payload.cwd` of the first-line `session_meta` record |
+| `copilot` | `$COPILOT_HOME` else `~/.copilot` | `session-state/<id>/events.jsonl`, a regular file | `cwd` line of the sibling `workspace.yaml`, else `data.context.cwd` of the `session.start` event |
 | `gemini` | `~/.gemini` | `tmp/*/chats/session-*-<id[:8]>.jsonl`, confirmed by the full `sessionId` in the first record | null |
 | `kimi` | `$KIMI_CODE_HOME` else `~/.kimi-code` | an index record's `sessionDir`, then the `agents/main/wire.jsonl` tree | the index record's `workDir` |
 | `pi` | `$PI_CODING_AGENT_SESSION_DIR`, else `$PI_CODING_AGENT_DIR/sessions`, else `~/.pi/agent/sessions` | `<root>/*/<timestamp>_<id>.jsonl`, confirmed by the first line | `cwd` of the first-line `type: "session"` header |
@@ -42,6 +43,9 @@ Kimi's `session_index.jsonl` holds `{sessionId, sessionDir, workDir}` records, r
 
 #### Codex filename convention
 A Codex rollout is `rollout-<timestamp>-<uuid>.jsonl` under `sessions/YYYY/MM/DD/`. The `rollout-` prefix and `.jsonl` extension are literal lowercase; the UUID is matched case-insensitively against the reference, but the guards apply to the UUID as spelled in the filename. Scan and locate share this one convention, so a filename spelling the definition excludes is skipped before it is stat'ed or opened.
+
+#### Copilot session layout
+A Copilot session is a directory `session-state/<uuid>/` holding `events.jsonl` (the transcript) and `workspace.yaml` (flat `key: value` text). The directory name is the id; it must be a UUID (any case) passing the floor, the reader's grammar and the definition's `chat.id` before any path under it is built, and a session without a regular `events.jsonl` is not a chat. The cwd read keeps only the `cwd:` line of `workspace.yaml` (bounded to 1 MiB) and falls back to the first `session.start` event's `context.cwd`; nothing else is kept. `live` is `null`.
 
 #### pi session layout
 A pi session is `<timestamp>_<id>.jsonl` in a directory named `--<cwd with separators replaced>--` under pi's default session store. That directory name is lossy, so the cwd is never decoded from it: it comes from the file's first line, a `{"type":"session","id":…,"cwd":…}` header, which is the only line read (bounded to 1 MiB). The id in the filename must be a UUID (any case) that passes the floor, the reader's grammar and the definition's `chat.id` before a path is built; the first `_` ends the timestamp. A file is the chat only when its header is a `type: "session"` record whose `id` equals the filename's id case-insensitively. A file whose first line is another record type, or whose header id differs from the filename, is not located and yields no `ls` row. `live` is `null`: pi keeps no per-process session file.
@@ -68,8 +72,31 @@ The destination is `<state home>/gig/chats/<cli>/`, where `<state home>` is an a
 - **WHEN** `gig chat ls --limit 1 --json` runs
 - **THEN** each chat appears once and the repeats do not cause a truncation notice
 
+### Requirement: Chat statistics
+`chats.ReadStats(def, id, capacity)` SHALL locate a chat as `Locate` does, read a bounded tail of it and return the latest valid current-window measurement. A file chat is read from its last 2 MiB; a cut that falls inside a line drops that partial line, and a cut on a line boundary keeps the line. An exported chat (OpenCode) is read whole. Parsers are keyed by the definition's `chat.locate.reader`, or by export, and each decodes only numeric token fields, the model id and timestamps; a line that is not JSON is skipped. A transcript with no valid measurement, or one invalidated since its last measurement, yields `ErrNoMeasurement` (exit 1). The result is `{chat, cli, id, model, used_tokens, capacity_tokens, output_tokens, tps, observed_at}`; `used_tokens` is the latest request's window, never a session total, and the fields `model`, `capacity_tokens`, `output_tokens` and `tps` are null when unknown. `observed_at` is the record's UTC time; a transcript with no usable timestamp is dated by its file's modification time.
+
+| CLI | Source record | `used_tokens` | `output_tokens` | `tps` | Invalidated by |
+|---|---|---|---|---|---|
+| `claude` | latest non-sidechain `assistant` with `message.usage` | `input + cache_read + cache_creation + output` | `output` | null | a `summary` record or a `system`/`compact_boundary` record |
+| `codex` | latest `event_msg` `token_count`; model from the latest `turn_context` | `last_token_usage.total_tokens` | `output_tokens + reasoning_output_tokens` | null | a `turn_context` model switch, an `event_msg` of `turn_started`, `task_started`, `context_compacted` or `thread_rolled_back`, or a `compacted` record, after the last `token_count` |
+| `pi` | latest `message` with `role: assistant` and `usage` | `totalTokens`, else `input + cacheRead + cacheWrite + output` | `output` (pi's reasoning count sits inside it) | `output / (durationMs/1000)` when both are positive | a `compaction` or `model_change` record |
+| `kimi` | latest turn-scope `usage.record` | `inputOther + inputCacheRead + inputCacheCreation + output`, replaced by a later `token_counting.turn_recorded`/`measured` `tokens > 0` (which also takes its time) | `output` | `output` over the time since the latest `turn.prompt` or `tools.settled` | — |
+| `copilot` | latest `session.usage_record` | `inputTokens + outputTokens` | `outputTokens + reasoningTokens` | `output` over `duration` less `timeToFirstTokenMs` when that is positive and shorter, else over `duration` | — |
+| `agy` | latest `PLANNER_RESPONSE` | `input_tokens + cache_read_tokens + output_tokens` | `output_tokens` | null | — |
+| `gemini` | latest `type: gemini` record with `tokens` | `tokens.total`, else `input + output + thoughts + tool` | `output + thoughts` | null | — |
+| `opencode` | latest assistant message with `tokens` in the export | `input + cache.read + cache.write + output + reasoning` | `output + reasoning` | `output` over first token (else creation) to completion | — |
+
+`codex` capacity is the `token_count`'s `model_context_window` and `copilot` capacity is `maxPromptTokens`; both are used when positive. A codex `token_count` whose cumulative `total_token_usage.total_tokens` equals the accepted one is a replay: it neither refreshes `observed_at` nor revives an invalidated reading. A `usage.record` with a non-turn `usageScope`, a record with no counted tokens and a claude sidechain or `<synthetic>` model never become a measurement (a synthetic model with real usage reads as no model). pi qualifies a bare model with its provider (`provider/model`); opencode uses `providerID/id`, and an `auto` model id reads as the session's own `info.model.id`, else no model. `tps` is set only from timing the transcript records, rounded to one decimal, and only for positive output and elapsed time.
+
+Capacity resolves in order: the transcript's own, then the `capacity` function the caller passes for the measured model, else null. The `gig chat stats` command passes the models package's `ContextWindowFor` ([model-discovery](/resolution/model-discovery.md)); `internal/chats` does not import the models package.
+
+#### Scenario: Compaction after the last turn
+- **GIVEN** a Claude chat whose last record is a `compact_boundary` after its newest assistant turn
+- **WHEN** `gig chat stats claude:<id>` runs
+- **THEN** it exits 1 with no output on stdout
+
 ### Requirement: Principle X boundary
-gig SHALL locate chats and MUST NOT print, copy or cache their content. A reader may read as much of a chat file as it needs to confirm the id and the directory the chat belongs to. The one exception is the OpenCode sanitized export above, whose private file lives under gig's state home and is removed by a later export once it is past an hour. No transcript text from a file reader reaches stdout, stderr or the state home.
+gig SHALL locate chats and MUST NOT print, copy or cache their content. A reader may read as much of a chat file as it needs to confirm the id, the directory the chat belongs to, and the latest turn's token, model and timing statistics. The one exception is the OpenCode sanitized export above, whose private file lives under gig's state home and is removed by a later export once it is past an hour. No transcript text from a file reader reaches stdout, stderr or the state home, and a stats error never echoes transcript content.
 
 ## Design Decisions
 
@@ -96,3 +123,15 @@ gig SHALL locate chats and MUST NOT print, copy or cache their content. A reader
 **Why**: gig keeps no state between invocations (Constitution I), so an in-process mutex does not span processes.
 **Rejected**: Relying on rename atomicity alone, because two exporters could both pass the cap check.
 *Introduced by*: 261205-xj3j-agent-cli-chats-resume-fork
+
+### Stats parsers are per-CLI functions over a bounded tail
+**Decision**: Each CLI has one small parser function in `src/internal/chats/stats_*.go`, selected by the definition's `chat.locate.reader` (export for OpenCode), returning one measurement that `ReadStats` completes with capacity.
+**Why**: Constitution V keeps CLI facts in definitions and readers, transcript schemas differ too much for one generic walker, and a bounded tail keeps the read cheap while holding the latest turn.
+**Rejected**: A single generic JSON walker, which would not stay readable across eight schemas; reading the whole transcript, which is unbounded.
+*Introduced by*: 261212-1o3y-chat-stats-model-context-window
+
+### pi reasoning is not added to output
+**Decision**: pi's output count is `usage.output` alone.
+**Why**: Real pi transcripts show `totalTokens` equals input, cache and output tokens with `reasoning` already inside `output`, so adding it double counts.
+**Rejected**: `output + reasoning`, which overstates output by the reasoning count.
+*Introduced by*: 261212-1o3y-chat-stats-model-context-window

@@ -137,7 +137,7 @@ The chip patterns are matched against the capture with all whitespace removed. `
 | Key | Meaning |
 |-----|---------|
 | `id` | The CLI's chat-id grammar as an RE2 pattern. Required when any other `chat` key is set |
-| `locate` | `{reader: <name>}` or `{export: <argv>}` — exactly one. Readers: `agy`, `claude`, `codex`, `gemini`, `kimi`, `pi` |
+| `locate` | `{reader: <name>}` or `{export: <argv>}` — exactly one. Readers: `agy`, `claude`, `codex`, `copilot`, `gemini`, `kimi`, `pi` |
 | `live` | `{reader: <name>}`; only `claude` |
 | `resume` | argv appended to the start command to resume a chat; must contain `{id}` |
 | `fork` | argv appended to the start command to fork a chat; must contain `{id}` |
@@ -266,7 +266,7 @@ gig SHALL ship `agy`, `claude`, `codex`, `copilot`, `gemini`, `kimi`, `opencode`
 | gemini | lowercase UUID | `gemini` | — | — | — | — |
 | kimi | `session_<lowercase UUID>` | `kimi` | — | `--session <id>` | — | — |
 | opencode | `ses_<12 hex><14 alnum>` | `session export --sanitize` | — | `--session <id>` | — | `flag:--prompt` |
-| copilot | UUID, any case | — | — | `--resume=<id>` | — | `flag:--interactive` |
+| copilot | UUID, any case | `copilot` | — | `--resume=<id>` | — | `flag:--interactive` |
 | pi | UUID, any case | `pi` | — | `--session <id>` | `--fork <id>` | `argument` |
 
 The reader names in the table select a built-in reader ([chats](/resolution/chats.md)). opencode's locate is the export argv `opencode session export --sanitize -- {id}`. pi's `chat.id` is a case-insensitive UUID, so a custom `--session-id` token that is not a UUID is not a chat gig locates. The chat facts were checked against the verified versions below; gemini is unverified (not installed) and keeps hexokit's reader.
@@ -455,7 +455,7 @@ A CLI whose only definition is invalid is unknown: resolving it exits 1 with `un
 *Introduced by*: 261201-az12-gig-start-run
 
 ### Chat facts are data, with named readers for code
-**Decision**: Each CLI's chat id grammar, locate strategy, live check, resume and fork argv are definition keys. Where reading a CLI's own files needs code, the definition names a built-in reader (`claude`, `codex`, `gemini`, `kimi`, `agy`, `pi`) and data selects it.
+**Decision**: Each CLI's chat id grammar, locate strategy, live check, resume and fork argv are definition keys. Where reading a CLI's own files needs code, the definition names a built-in reader (`claude`, `codex`, `copilot`, `gemini`, `kimi`, `agy`, `pi`) and data selects it.
 **Why**: Constitution V — how a CLI keeps and reopens its chats varies per CLI and drifts with its releases, so it belongs in data a user can override. A named reader keeps the unavoidable file logic in one place.
 **Rejected**: Per-CLI reader code selected by name, and a generic glob in the definition, which cannot express an index file, a cwd header or a filename convention.
 *Introduced by*: 261205-xj3j-agent-cli-chats-resume-fork

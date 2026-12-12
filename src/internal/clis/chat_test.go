@@ -26,6 +26,27 @@ func TestChatLocateReadersIncludePi(t *testing.T) {
 	}
 }
 
+func TestChatLocateReadersIncludeCopilot(t *testing.T) {
+	_, d, warn := loadUserOne(t, "start: [a]\nchat: {id: '[a-z]+', locate: {reader: copilot}}\n")
+	if d == nil {
+		t.Fatalf("a copilot chat reader was rejected: %s", warn)
+	}
+}
+
+func TestShippedCopilotLocatesChats(t *testing.T) {
+	s, err := Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := s.Lookup("copilot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Chat == nil || d.Chat.Locate == nil || d.Chat.Locate.Reader != ChatReaderCopilot {
+		t.Errorf("copilot chat.locate = %+v, want reader %q", d.Chat, ChatReaderCopilot)
+	}
+}
+
 func TestChatValidation(t *testing.T) {
 	cases := []struct{ name, body, wantErr string }{
 		{"id required with resume", "start: [a]\nchat: {resume: ['--r', '{id}']}\n", "chat.id"},

@@ -240,8 +240,11 @@ func TestChatPath_GrammarBeforeCapability(t *testing.T) {
 		t.Errorf("who --resume gemini:short: exit %d, want 2 (invalid id, not 'cannot resume')", r.exit)
 	}
 	// A well-formed id on a CLI without a locator still names the capability.
-	if r := runEnv(t, chatOpts(t, t.TempDir()), "chat", "path", "copilot:"+claudeID); r.exit != 1 {
-		t.Errorf("chat path copilot:<uuid>: exit %d, want 1", r.exit)
+	home := t.TempDir()
+	writeCLI(t, home, "nolocate", "start: [nolocate]\nchat: {id: '[a-z0-9-]+', resume: ['--r', '{id}']}\n")
+	r := runEnv(t, chatOpts(t, home), "chat", "path", "nolocate:abc")
+	if r.exit != 1 || !strings.Contains(r.stderr, "cannot locate nolocate chats") {
+		t.Errorf("chat path nolocate:abc: exit %d, stderr %q; want exit 1 naming the capability", r.exit, r.stderr)
 	}
 }
 

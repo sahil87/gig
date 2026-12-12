@@ -1,6 +1,7 @@
 package models
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -10,7 +11,11 @@ type codexModel struct {
 	Slug        string `json:"slug"`
 	DisplayName string `json:"display_name"`
 	Visibility  string `json:"visibility"`
-	Efforts     []struct {
+	// ContextWindow is the usable window; MaxContextWindow the ceiling, used
+	// only when the first is absent or zero.
+	ContextWindow    int `json:"context_window"`
+	MaxContextWindow int `json:"max_context_window"`
+	Efforts          []struct {
 		Effort string `json:"effort"`
 	} `json:"supported_reasoning_levels"`
 }
@@ -40,12 +45,16 @@ func discoverCodex(env environment) ([]Row, string, error) {
 		for _, level := range model.Efforts {
 			efforts = append(efforts, level.Effort)
 		}
-		rows = append(rows, Row{
+		row := Row{
 			ID:      model.Slug,
 			Label:   model.DisplayName,
 			Efforts: efforts,
 			Source:  SourceTool,
-		})
+		}
+		if window := cmp.Or(model.ContextWindow, model.MaxContextWindow); window > 0 {
+			row.ContextWindow = &window
+		}
+		rows = append(rows, row)
 	}
 	if defaultErr != nil {
 		return rows, defaultID, defaultErr

@@ -18,6 +18,7 @@ type tomlTable struct {
 	array   bool
 	strings map[string]string
 	arrays  map[string][]string
+	ints    map[string]int
 }
 
 type tomlParser struct {
@@ -106,6 +107,7 @@ func (p *tomlParser) startTable(line string, lineNumber int) error {
 		array:   array,
 		strings: make(map[string]string),
 		arrays:  make(map[string][]string),
+		ints:    make(map[string]int),
 	})
 	p.current = len(p.doc.tables) - 1
 	return nil
@@ -127,8 +129,18 @@ func (p *tomlParser) consumeTopLevel(key, value string, lineNumber int) error {
 func (p *tomlParser) consumeTableValue(key, value string, lineNumber int) error {
 	table := &p.doc.tables[p.current]
 	isModel := !table.array && strings.HasPrefix(table.header, "models.")
-	if !isModel || (key != "display_name" && key != "support_efforts") {
+	if !isModel || (key != "display_name" && key != "support_efforts" && key != "max_context_size") {
 		p.skipUnsupported(value)
+		return nil
+	}
+	if key == "max_context_size" {
+		// A value that is not a positive integer is left unread, like any
+		// other value the adapters do not support.
+		if n, ok := parseTOMLPositiveInt(value); ok {
+			table.ints[key] = n
+		} else {
+			p.skipUnsupported(value)
+		}
 		return nil
 	}
 	if key == "display_name" {
@@ -255,6 +267,13 @@ func stripTOMLComment(line string) string {
 		}
 	}
 	return line
+}
+
+// parseTOMLPositiveInt reads a decimal integer value (underscore separators
+// allowed, as in TOML) and refuses zero, negatives and anything else.
+func parseTOMLPositiveInt(raw string) (int, bool) {
+	n, err := strconv.Atoi(strings.ReplaceAll(strings.TrimSpace(raw), "_", ""))
+	return n, err == nil && n > 0
 }
 
 func parseTOMLString(raw string) (string, bool, error) {
