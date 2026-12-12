@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,12 +33,13 @@ stage_metrics:
     apply: {started_at: "2026-12-12T06:37:17Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T06:55:30Z", first_started_at: "2026-12-12T06:37:17Z", active_s: 1093}
     review: {started_at: "2026-12-12T06:55:30Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T07:01:04Z", first_started_at: "2026-12-12T06:55:30Z", active_s: 334}
     hydrate: {started_at: "2026-12-12T07:01:04Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T07:03:08Z", first_started_at: "2026-12-12T07:01:04Z", active_s: 124}
-    ship: {started_at: "2026-12-12T07:03:08Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-12T07:03:08Z"}
-prs: []
+    ship: {started_at: "2026-12-12T07:03:08Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T07:04:24Z", first_started_at: "2026-12-12T07:03:08Z", active_s: 76}
+prs:
+    - https://github.com/sahil87/gig/pull/55
 true_impact:
-    added: 2974
-    deleted: 65
-    net: 2909
+    added: 3079
+    deleted: 93
+    net: 2986
     excluding:
         added: 2414
         deleted: 58
@@ -47,9 +48,9 @@ true_impact:
         added: 1280
         deleted: 7
         net: 1273
-    computed_at: "2026-12-12T07:03:08Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-12T07:04:24Z"
+    computed_at_stage: ship
 summary: Added gig chat stats <cli>:<id>, a Copilot chat locator and model context_window metadata with a family fallback; amended Constitution Principle X (1.8.0)
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-12T07:03:08Z
+last_updated: 2026-12-12T07:04:24Z
