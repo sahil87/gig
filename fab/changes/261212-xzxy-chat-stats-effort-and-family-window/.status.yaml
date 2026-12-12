@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-12T09:57:44Z", driver: fab-new, iterations: 1, completed_at: "2026-12-12T10:04:29Z", first_started_at: "2026-12-12T09:57:44Z", active_s: 82}
     apply: {started_at: "2026-12-12T10:04:29Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T10:18:25Z", first_started_at: "2026-12-12T10:04:29Z", active_s: 836}
     review: {started_at: "2026-12-12T10:18:25Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T10:24:50Z", first_started_at: "2026-12-12T10:18:25Z", active_s: 385}
-    hydrate: {started_at: "2026-12-12T10:24:50Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-12T10:24:50Z"}
+    hydrate: {started_at: "2026-12-12T10:24:50Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T10:26:35Z", first_started_at: "2026-12-12T10:24:50Z", active_s: 105}
+    ship: {started_at: "2026-12-12T10:26:35Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-12T10:26:35Z"}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 207
-    deleted: 80
-    net: 127
+    added: 592
+    deleted: 84
+    net: 508
     excluding:
-        added: 207
-        deleted: 80
+        added: 208
+        deleted: 81
         net: 127
     tests:
         added: 84
         deleted: 35
         net: 49
-    computed_at: "2026-12-12T10:18:25Z"
-    computed_at_stage: apply
+    computed_at: "2026-12-12T10:26:35Z"
+    computed_at_stage: hydrate
+summary: Extract per-turn effort in gig chat stats and match DefaultContextWindow model families across all CLIs
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-12T10:24:50Z
+last_updated: 2026-12-12T10:26:35Z
