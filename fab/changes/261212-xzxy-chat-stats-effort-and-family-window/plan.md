@@ -79,37 +79,41 @@ The command help text, `docs/site/skill.md` (synced to `src/cmd/gig/skill.md`), 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `models.DefaultContextWindow` resolves `200000` for `opus`/`sonnet`/`haiku`/`claude-*`, `1000000` for `gemini-*`, `258400` for `gpt-*`, and `262144` for `kimi-*` on the bare model ID regardless of `cli`
-- [ ] A-002 R2: `chats.Stats` carries `Effort *string `json:"effort"`` and `parseClaudeStats`, `parseCodexStats`, `parsePiStats`, `parseKimiStats`, `parseGoogleStats`, and `parseOpencodeStats` extract per-turn `Effort` as specified
-- [ ] A-003 R3: `render.ChatStats` appends `effort=<effort>` after `model=<model>` when `Effort != nil`, and `docs/site/skill.md`, `src/cmd/gig/skill.md`, and `docs/demos/chat-stats.demo` are updated
+- [x] A-001 R1: `models.DefaultContextWindow` resolves `200000` for `opus`/`sonnet`/`haiku`/`claude-*`, `1000000` for `gemini-*`, `258400` for `gpt-*`, and `262144` for `kimi-*` on the bare model ID regardless of `cli`
+- [x] A-002 R2: `chats.Stats` carries `Effort *string `json:"effort"`` and `parseClaudeStats`, `parseCodexStats`, `parsePiStats`, `parseKimiStats`, `parseGoogleStats`, and `parseOpencodeStats` extract per-turn `Effort` as specified
+- [x] A-003 R3: `render.ChatStats` appends `effort=<effort>` after `model=<model>` when `Effort != nil`, and `docs/site/skill.md`, `src/cmd/gig/skill.md`, and `docs/demos/chat-stats.demo` are updated
 
 ### Behavioral Correctness
 
-- [ ] A-004 R1: Multi-provider CLIs (`pi`, `opencode`, `copilot`) resolve family fallback capacities via `models.ContextWindowFor` when the model cache has no entry for the model
-- [ ] A-005 R2: `agy` `PLANNER_RESPONSE` model IDs ending in `-none`, `-low`, `-medium`, `-high`, `-xhigh`, or `-max` split into base `Model` and `Effort`, while still resolving `1000000` capacity
+- [x] A-004 R1: Multi-provider CLIs (`pi`, `opencode`, `copilot`) resolve family fallback capacities via `models.ContextWindowFor` when the model cache has no entry for the model
+- [x] A-005 R2: `agy` `PLANNER_RESPONSE` model IDs ending in `-none`, `-low`, `-medium`, `-high`, `-xhigh`, or `-max` split into base `Model` and `Effort`, while still resolving `1000000` capacity
 
 ### Scenario Coverage
 
-- [ ] A-006 R2: Unit tests in `src/internal/chats/stats_test.go` verify `Effort` extraction and fallback rules for `claude` (`effort` and `perTurnEffort`), `codex` (`turn_context.effort`), `pi` (`thinking_level_change` and `message.thinkingLevel`), `kimi` (`profile.bind.thinkingEffort`), `agy` (effort suffix split), and `opencode` (`#variant` and `variant` field)
-- [ ] A-007 R3: Binary tests in `src/cmd/gig/chat_stats_test.go` verify `"effort"` in `--json` output (both string and `null`) and `effort=<effort>` in human output
+- [x] A-006 R2: Unit tests in `src/internal/chats/stats_test.go` verify `Effort` extraction and fallback rules for `claude` (`effort` and `perTurnEffort`), `codex` (`turn_context.effort`), `pi` (`thinking_level_change` and `message.thinkingLevel`), `kimi` (`profile.bind.thinkingEffort`), `agy` (effort suffix split), and `opencode` (`#variant` and `variant` field)
+- [x] A-007 R3: Binary tests in `src/cmd/gig/chat_stats_test.go` verify `"effort"` in `--json` output (both string and `null`) and `effort=<effort>` in human output
 
 ### Edge Cases & Error Handling
 
-- [ ] A-008 R2: Transcripts without effort metadata (`copilot`, `gemini`, or turns omitting effort fields) yield `Effort == nil` (`"effort": null` in JSON) and omit `effort=` from human output
+- [x] A-008 R2: Transcripts without effort metadata (`copilot`, `gemini`, or turns omitting effort fields) yield `Effort == nil` (`"effort": null` in JSON) and omit `effort=` from human output
 
 ### Code Quality
 
-- [ ] A-009 Pattern consistency: New code follows naming and structural patterns of surrounding code in `src/internal/chats/`, `src/internal/models/`, and `src/internal/render/`
-- [ ] A-010 No unnecessary duplication: Existing utilities (`EscapeCell`, `ptr`, slice/string helpers) are reused where applicable
-- [ ] A-011 Readability and maintainability: Parser logic remains clear and concise over cleverness
-- [ ] A-012 No god functions: No added or modified function exceeds 50 lines without clear reason
-- [ ] A-013 No magic strings or numbers: Effort suffix lists and context window capacities use named constants or variables
+- [x] A-009 Pattern consistency: New code follows naming and structural patterns of surrounding code in `src/internal/chats/`, `src/internal/models/`, and `src/internal/render/`
+- [x] A-010 No unnecessary duplication: Existing utilities (`EscapeCell`, `ptr`, slice/string helpers) are reused where applicable
+- [x] A-011 Readability and maintainability: Parser logic remains clear and concise over cleverness
+- [x] A-012 No god functions: No added or modified function exceeds 50 lines without clear reason
+- [x] A-013 No magic strings or numbers: Effort suffix lists and context window capacities use named constants or variables
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 
