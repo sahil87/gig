@@ -34,6 +34,7 @@ type Stats struct {
 	CLI            string   `json:"cli"`
 	ID             string   `json:"id"`
 	Model          *string  `json:"model"`
+	Effort         *string  `json:"effort"`
 	UsedTokens     int      `json:"used_tokens"`
 	CapacityTokens *int     `json:"capacity_tokens"`
 	OutputTokens   *int     `json:"output_tokens"`
@@ -46,6 +47,7 @@ type Stats struct {
 // carried no usable timestamp.
 type measurement struct {
 	Model      string
+	Effort     string
 	Used       int
 	Capacity   int
 	Output     *int
