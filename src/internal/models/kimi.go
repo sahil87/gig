@@ -31,12 +31,16 @@ func discoverKimi(env environment) ([]Row, string, error) {
 		if !ok {
 			continue
 		}
-		rows = append(rows, Row{
+		row := Row{
 			ID:      id,
 			Label:   table.strings["display_name"],
 			Efforts: append([]string{}, table.arrays["support_efforts"]...),
 			Source:  SourceTool,
-		})
+		}
+		if n, ok := table.ints["max_context_size"]; ok {
+			row.ContextWindow = &n
+		}
+		rows = append(rows, row)
 	}
 	return rows, doc.top["default_model"], nil
 }

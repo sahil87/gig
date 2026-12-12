@@ -41,8 +41,11 @@ Built so far:
   more or replace a shipped one.
 - **Chats:** `gig chat path <cli>:<id>` prints where one conversation lives and
   `gig chat ls` lists recent ones newest first, with the directory each started
-  in and whether a live process still holds it. gig locates chats and never
-  prints their content (Constitution X); an OpenCode chat, which has no
+  in and whether a live process still holds it. `gig chat stats <cli>:<id>`
+  reports how full a chat's context is (tokens used, capacity, output tokens,
+  model, generation speed where the CLI records it). gig locates chats and never
+  prints their content (Constitution X); stats reads only token, model and
+  timing numbers from the end of a chat; an OpenCode chat, which has no
   per-chat file, is written by OpenCode's own sanitizing export to a private
   file under gig's state home; a later export removes such files once they
   are past an hour. `--resume <cli>:<id>` and
@@ -171,6 +174,7 @@ gig clis show codex          # one definition, flattened through extends
 gig skills dirs              # where each installed CLI loads skills from
 gig chat path claude:6f1c…   # where that conversation is stored
 gig chat ls --cwd .          # conversations started here, newest first
+gig chat stats claude:6f1c…  # how full that conversation's context is
 gig who worker --resume claude:6f1c… --json   # reopen one, with the CLI that wrote it
 gig start --fork codex:01J…  # branch one
 gig events ls                # which CLIs report lifecycle moments, and to whom

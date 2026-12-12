@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -40,12 +42,33 @@ func parsePiTable(table []byte) []Row {
 			continue
 		}
 		row := Row{ID: fields[0] + "/" + fields[1], Source: SourceTool}
+		if n, ok := parsePiContext(fields[2]); ok {
+			row.ContextWindow = &n
+		}
 		if fields[4] == "no" {
 			row.Efforts = []string{piNoThinking}
 		}
 		rows = append(rows, row)
 	}
 	return rows
+}
+
+// parsePiContext reads the table's context column: a count with an optional K
+// or M suffix (200K, 131.1K, 1.0M) or a plain integer. A dash, zero or
+// anything else is no window.
+func parsePiContext(column string) (int, bool) {
+	scale := 1.0
+	switch {
+	case strings.HasSuffix(column, "K"):
+		scale, column = 1e3, strings.TrimSuffix(column, "K")
+	case strings.HasSuffix(column, "M"):
+		scale, column = 1e6, strings.TrimSuffix(column, "M")
+	}
+	value, err := strconv.ParseFloat(column, 64)
+	if err != nil || value <= 0 {
+		return 0, false
+	}
+	return int(math.Round(value * scale)), true
 }
 
 // piDefault is <defaultProvider>/<defaultModel> from pi's settings.json, or ""

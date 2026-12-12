@@ -382,17 +382,18 @@ func checkNonEmpty(field string, values []string) error {
 
 // The built-in chat readers a definition may name.
 const (
-	ChatReaderAgy    = "agy"
-	ChatReaderClaude = "claude"
-	ChatReaderCodex  = "codex"
-	ChatReaderGemini = "gemini"
-	ChatReaderKimi   = "kimi"
-	ChatReaderPi     = "pi"
+	ChatReaderAgy     = "agy"
+	ChatReaderClaude  = "claude"
+	ChatReaderCodex   = "codex"
+	ChatReaderCopilot = "copilot"
+	ChatReaderGemini  = "gemini"
+	ChatReaderKimi    = "kimi"
+	ChatReaderPi      = "pi"
 )
 
 // ChatLocateReaders lists the readers chat.locate may name, in the order
 // error messages print them.
-var ChatLocateReaders = []string{ChatReaderAgy, ChatReaderClaude, ChatReaderCodex, ChatReaderGemini, ChatReaderKimi, ChatReaderPi}
+var ChatLocateReaders = []string{ChatReaderAgy, ChatReaderClaude, ChatReaderCodex, ChatReaderCopilot, ChatReaderGemini, ChatReaderKimi, ChatReaderPi}
 
 // ChatLiveReaders lists the readers chat.live may name.
 var ChatLiveReaders = []string{ChatReaderClaude}

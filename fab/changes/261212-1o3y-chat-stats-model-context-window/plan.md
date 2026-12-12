@@ -131,23 +131,23 @@ Principle X SHALL permit reading a chat's latest-turn token, model and timing st
 
 ### Phase 2: Core Implementation
 
-- [ ] T007 Add `ChatReaderCopilot` to `src/internal/clis/raw.go` (`ChatLocateReaders`), add `chat.locate: { reader: copilot }` and chat comment to `src/internal/clis/shipped/copilot.yaml` <!-- R7 -->
-- [ ] T008 Implement `copilotReader` in `src/internal/chats/copilot.go`, register it in `fileReaders` and `readerRoot` in `src/internal/chats/chats.go` <!-- R7 -->
-- [ ] T009 Add `ContextWindow` to `models.Row`, preserve it in `mergePair`, read integers in `src/internal/models/toml.go`, populate from `src/internal/models/codex.go`, `kimi.go`, `pi.go` (with `parsePiContext`) <!-- R8 -->
-- [ ] T010 Add `src/internal/models/context_window.go`: `DefaultContextWindow`, `ContextWindowFor(def, model)` (cache rows then family fallback) <!-- R9 R6 -->
-- [ ] T011 Add `src/internal/chats/stats.go` (`Stats`, `ErrNoMeasurement`, `ReadStats`, bounded tail reader, capacity resolution, rounding helper) <!-- R3 R6 -->
-- [ ] T012 [P] Add per-CLI parsers: `src/internal/chats/stats_codex.go`, `stats_claude.go`, `stats_pi.go`, `stats_kimi.go`, `stats_copilot.go`, `stats_gemini.go` (agy + gemini), `stats_opencode.go` <!-- R4 R5 -->
+- [x] T007 Add `ChatReaderCopilot` to `src/internal/clis/raw.go` (`ChatLocateReaders`), add `chat.locate: { reader: copilot }` and chat comment to `src/internal/clis/shipped/copilot.yaml` <!-- R7 -->
+- [x] T008 Implement `copilotReader` in `src/internal/chats/copilot.go`, register it in `fileReaders` and `readerRoot` in `src/internal/chats/chats.go` <!-- R7 -->
+- [x] T009 Add `ContextWindow` to `models.Row`, preserve it in `mergePair`, read integers in `src/internal/models/toml.go`, populate from `src/internal/models/codex.go`, `kimi.go`, `pi.go` (with `parsePiContext`) <!-- R8 -->
+- [x] T010 Add `src/internal/models/context_window.go`: `DefaultContextWindow`, `ContextWindowFor(def, model)` (cache rows then family fallback) <!-- R9 R6 -->
+- [x] T011 Add `src/internal/chats/stats.go` (`Stats`, `ErrNoMeasurement`, `ReadStats`, bounded tail reader, capacity resolution, rounding helper) <!-- R3 R6 -->
+- [x] T012 [P] Add per-CLI parsers: `src/internal/chats/stats_codex.go`, `stats_claude.go`, `stats_pi.go`, `stats_kimi.go`, `stats_copilot.go`, `stats_gemini.go` (agy + gemini), `stats_opencode.go` <!-- R4 R5 -->
 
 ### Phase 3: Integration & Edge Cases
 
-- [ ] T013 Add `chatStatsCmd` to `src/cmd/gig/chat.go` (checks in `chat path` order; exit 1 for `ErrNoMeasurement`/no locator) and the renderer `render.ChatStats` in `src/internal/render/`; add completion via `completeChatReferences` <!-- R1 R2 -->
-- [ ] T014 Run `go vet ./...` and `just test` until green; confirm no `ZZCHATSECRETZZ` on stdout/stderr in any stats test <!-- R3 -->
+- [x] T013 Add `chatStatsCmd` to `src/cmd/gig/chat.go` (checks in `chat path` order; exit 1 for `ErrNoMeasurement`/no locator) and the renderer `render.ChatStats` in `src/internal/render/`; add completion via `completeChatReferences` <!-- R1 R2 -->
+- [x] T014 Run `go vet ./...` and `just test` until green; confirm no `ZZCHATSECRETZZ` on stdout/stderr in any stats test <!-- R3 -->
 
 ### Phase 4: Polish
 
-- [ ] T015 Update `docs/site/skill.md` and run `just sync-skill` (so `src/cmd/gig/skill.md` matches); update `docs/site/clis.md` and `README.md`; check against `shll standards` when available <!-- R1 R7 R8 -->
-- [ ] T016 Add `docs/demos/chat-stats.demo` (fake transcripts under the rig's temporary HOME) for PR evidence <!-- R1 R2 -->
-- [ ] T017 Commit the implementation (`feat:` commit) <!-- R1 -->
+- [x] T015 Update `docs/site/skill.md` and run `just sync-skill` (so `src/cmd/gig/skill.md` matches); update `docs/site/clis.md` and `README.md`; check against `shll standards` when available <!-- R1 R7 R8 -->
+- [x] T016 Add `docs/demos/chat-stats.demo` (fake transcripts under the rig's temporary HOME) for PR evidence <!-- R1 R2 -->
+- [x] T017 Commit the implementation (`feat:` commit) <!-- R1 -->
 
 ## Execution Order
 
@@ -214,5 +214,7 @@ Principle X SHALL permit reading a chat's latest-turn token, model and timing st
 | 9 | Confident | Copilot `tps` follows the intake formula literally (`duration` minus `timeToFirstTokenMs`) | Intake settled the formula; very small outputs give a noisy but valid number | S:85 R:90 A:85 D:75 |
 | 10 | Confident | `context_window` is not invented by `Merge` from the family table; `ContextWindowFor(def, model)` applies cache then family at stats time | Keeps `gig models --json` limited to what a source reported, while stats still gets a denominator | S:75 R:85 A:80 D:70 |
 | 11 | Tentative | Model-name matching for capacity strips a `provider/` prefix and compares case-insensitively before the family patterns | Transcripts record `provider/model` for pi and opencode while cache rows use the same form, but agy/gemini/claude record bare ids | S:65 R:90 A:70 D:60 |
+| 12 | Confident | `gig chat stats` takes the model-capacity lookup as a function from `cmd/gig` (`chats.ReadStats(def, id, models.ContextWindowFor)`), so `internal/chats` does not import `internal/models` | The existing architecture test allows only the models command to import the models package (the resolve path must not touch the cache); the command is the wiring point | S:85 R:90 A:90 D:80 |
+| 13 | Tentative | An opencode message model id of `auto` reads as no model, falling back to `info.model.id` (else null) rather than reporting `auto`/`provider/auto` | The intake only says `<providerID>/<id>` is used when `id != "auto"` and falls back to `info.model.id` otherwise; `auto` names no real model for capacity lookups | S:60 R:90 A:65 D:60 |
 
-11 assumptions (2 certain, 8 confident, 1 tentative).
+13 assumptions (2 certain, 9 confident, 2 tentative).
