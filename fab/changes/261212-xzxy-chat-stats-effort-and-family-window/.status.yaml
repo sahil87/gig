@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-12T10:04:29Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T10:18:25Z", first_started_at: "2026-12-12T10:04:29Z", active_s: 836}
     review: {started_at: "2026-12-12T10:18:25Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T10:24:50Z", first_started_at: "2026-12-12T10:18:25Z", active_s: 385}
     hydrate: {started_at: "2026-12-12T10:24:50Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T10:26:35Z", first_started_at: "2026-12-12T10:24:50Z", active_s: 105}
-    ship: {started_at: "2026-12-12T10:26:35Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-12T10:26:35Z"}
-prs: []
+    ship: {started_at: "2026-12-12T10:26:35Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T10:27:43Z", first_started_at: "2026-12-12T10:26:35Z", active_s: 68}
+prs:
+    - https://github.com/sahil87/gig/pull/56
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 592
-    deleted: 84
-    net: 508
+    added: 625
+    deleted: 107
+    net: 518
     excluding:
         added: 208
         deleted: 81
@@ -49,9 +50,9 @@ true_impact:
         added: 84
         deleted: 35
         net: 49
-    computed_at: "2026-12-12T10:26:35Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-12T10:27:43Z"
+    computed_at_stage: ship
 summary: Extract per-turn effort in gig chat stats and match DefaultContextWindow model families across all CLIs
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-12T10:26:35Z
+last_updated: 2026-12-12T10:27:43Z
