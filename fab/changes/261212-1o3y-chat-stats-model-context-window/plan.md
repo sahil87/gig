@@ -158,46 +158,55 @@ Principle X SHALL permit reading a chat's latest-turn token, model and timing st
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `gig chat stats <cli>:<id>` exists with the `chat path` check order and exit codes 0/1/2
-- [ ] A-002 R2: `--json` returns the schema-1 envelope with all nine result fields; the human line matches the specified format
-- [ ] A-003 R3: Only numeric/model/timestamp fields are extracted, from a bounded tail; the marker never reaches stdout/stderr
-- [ ] A-004 R4: All 8 CLIs are read per the extraction and invalidation rules
-- [ ] A-005 R5: `tps` is native-only and rounded to one decimal
-- [ ] A-006 R6: Capacity resolves transcript → cache → family fallback → null
-- [ ] A-007 R7: Copilot chats locate, list and describe (cwd) through the file-reader machinery
-- [ ] A-008 R8: `context_window` appears on `models.Row`/`gig models --json` from codex, kimi and pi discovery
-- [ ] A-009 R9: `DefaultContextWindow` covers the families and `Merge` preserves the value without inventing one
-- [ ] A-010 R10: Constitution Principle X is amended and the version is 1.8.0
+- [x] A-001 R1: `gig chat stats <cli>:<id>` exists with the `chat path` check order and exit codes 0/1/2
+- [x] A-002 R2: `--json` returns the schema-1 envelope with all nine result fields; the human line matches the specified format
+- [x] A-003 R3: Only numeric/model/timestamp fields are extracted, from a bounded tail; the marker never reaches stdout/stderr
+- [x] A-004 R4: All 8 CLIs are read per the extraction and invalidation rules
+- [x] A-005 R5: `tps` is native-only and rounded to one decimal
+- [x] A-006 R6: Capacity resolves transcript → cache → family fallback → null
+- [x] A-007 R7: Copilot chats locate, list and describe (cwd) through the file-reader machinery
+- [x] A-008 R8: `context_window` appears on `models.Row`/`gig models --json` from codex, kimi and pi discovery
+- [x] A-009 R9: `DefaultContextWindow` covers the families and `Merge` preserves the value without inventing one
+- [x] A-010 R10: Constitution Principle X is amended and the version is 1.8.0
 
 ### Behavioral Correctness
 
-- [ ] A-011 R7: Tests that asserted copilot has no chat locator now describe the new behavior
-- [ ] A-012 R4: Compaction/rollback/model-change after the last measurement yields exit 1 for codex, claude and pi
+- [x] A-011 R7: Tests that asserted copilot has no chat locator now describe the new behavior
+- [x] A-012 R4: Compaction/rollback/model-change after the last measurement yields exit 1 for codex, claude and pi
 
 ### Scenario Coverage
 
-- [ ] A-013 R5: Tests cover copilot, opencode, kimi and pi `tps` and a null case
-- [ ] A-014 R6: Tests cover capacity from the transcript (codex, copilot), the model cache (kimi, pi, codex) and family fallback (claude, agy, gemini)
+- [x] A-013 R5: Tests cover copilot, opencode, kimi and pi `tps` and a null case
+- [x] A-014 R6: Tests cover capacity from the transcript (codex, copilot), the model cache (kimi, pi, codex) and family fallback (claude, agy, gemini)
 
 ### Edge Cases & Error Handling
 
-- [ ] A-015 R1: A malformed reference, unknown CLI, bad id, no locator and a chat with no measurement map to exit 2, 2, 2, 1 and 1
-- [ ] A-016 R3: A tail cut mid-line does not break parsing
+- [x] A-015 R1: A malformed reference, unknown CLI, bad id, no locator and a chat with no measurement map to exit 2, 2, 2, 1 and 1
+- [x] A-016 R3: A tail cut mid-line does not break parsing
 
 ### Code Quality
 
-- [ ] A-017 Pattern consistency: New code follows the naming and structure of neighboring `chats`/`models` code; `src/cmd/gig` stays thin
-- [ ] A-018 No unnecessary duplication: Existing locate/envelope/exit-code helpers are reused
-- [ ] A-019 No god functions: Each CLI parser is a small separate function (under 50 lines)
-- [ ] A-020 No magic numbers: tail size, rounding and family capacities are named constants
+- [x] A-017 Pattern consistency: New code follows the naming and structure of neighboring `chats`/`models` code; `src/cmd/gig` stays thin
+- [x] A-018 No unnecessary duplication: Existing locate/envelope/exit-code helpers are reused
+- [x] A-019 No god functions: Each CLI parser is a small separate function (under 50 lines)
+- [x] A-020 No magic numbers: tail size, rounding and family capacities are named constants
 
 ### Security
 
-- [ ] A-021 R3: Stats never prints, copies, caches or logs chat text; error messages never echo transcript content
+- [x] A-021 R3: Stats never prints, copies, caches or logs chat text; error messages never echo transcript content
 
 ## Notes
 
 - Check items as you review: `- [x]`
+
+## Deletion Candidates
+
+None — this change adds new functionality without making existing code redundant (the `chat path` reference checks it duplicated were already folded into `resolveChatReference`)
+
+## Deferred Findings
+
+- should-fix — `src/internal/models/context_window.go:28-37` — `DefaultContextWindow` gates family capacities on hard-coded CLI names (`cli == "claude"`, `"gemini"`/`"agy"`, …), a per-CLI code path in tension with Constitution V; a user CLI that `extends: claude` under another name, or opencode/pi naming the same families (`anthropic/claude-…`, `google/gemini-…`), gets no fallback. Matching on the model family alone (after the `provider/` strip already done) would cover them
+- should-fix — `src/cmd/gig/complete_test.go:50` — the completion expectation that now includes `copilot:` was changed in the `feat:` commit rather than the `test:` commit (Constitution IX: tests stating new behavior are committed before the code)
 
 ## Assumptions
 
