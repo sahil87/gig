@@ -85,38 +85,42 @@ No subcommand `RunE` reachable from `serve --stdio` SHALL call `os.Exit` directl
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `serve` is registered as a hidden subcommand in `src/cmd/gig/main.go`, absent from `gig --help` and `gig help-dump`, present in `reservedCommandNames`, and exits `2` when `--stdio` is omitted or extra args are given
-- [ ] A-002 R2: `gig serve --stdio` redirects `os.Stdout` to `protoErr` on entry, emits and flushes `{"protocol":1,"tool":"gig","version":...}` immediately, reads lines with a 16 MiB bounded reader (not `bufio.Scanner`), uses standard base64 fields, and exits `0` on EOF
-- [ ] A-003 R3: Per-request execution handles recursive `serve` rejection (`exit_code: 2`), `dir` chdir+restore, `env_unset` save+restore, deadlock-free 16 MiB-capped `os.Pipe()` stdio capture, `timeout_ms` context, fresh `newRootCmd(req.Args)` without clobbering `SetArgs`, `*exitCodeError`/`report(...)` exit-code parity, and panic recovery exiting the worker with status `1`
-- [ ] A-004 R4: `src/cmd/gig/update.go` returns `&exitCodeError{code: toolkit.ExitGeneralError}` instead of calling `os.Exit`, and no subcommand `RunE` under `src/cmd/gig/` or `src/internal/` calls `os.Exit`
+- [x] A-001 R1: `serve` is registered as a hidden subcommand in `src/cmd/gig/main.go`, absent from `gig --help` and `gig help-dump`, present in `reservedCommandNames`, and exits `2` when `--stdio` is omitted or extra args are given
+- [x] A-002 R2: `gig serve --stdio` redirects `os.Stdout` to `protoErr` on entry, emits and flushes `{"protocol":1,"tool":"gig","version":...}` immediately, reads lines with a 16 MiB bounded reader (not `bufio.Scanner`), uses standard base64 fields, and exits `0` on EOF
+- [x] A-003 R3: Per-request execution handles recursive `serve` rejection (`exit_code: 2`), `dir` chdir+restore, `env_unset` save+restore, deadlock-free 16 MiB-capped `os.Pipe()` stdio capture, `timeout_ms` context, fresh `newRootCmd(req.Args)` without clobbering `SetArgs`, `*exitCodeError`/`report(...)` exit-code parity, and panic recovery exiting the worker with status `1`
+- [x] A-004 R4: `src/cmd/gig/update.go` returns `&exitCodeError{code: toolkit.ExitGeneralError}` instead of calling `os.Exit`, and no subcommand `RunE` under `src/cmd/gig/` or `src/internal/` calls `os.Exit`
 
 ### Behavioral Correctness
 
-- [ ] A-005 R4: Standalone `gig update` without `brew` still exits `1` with its exact single-line stderr hint, and inside `gig serve --stdio` returns `exit_code: 1` without killing the worker
-- [ ] A-006 R1: Existing `TestHelpDump_Envelope`, `gig --help`, and telemetry no-`net/http`/`crypto/tls` binary checks pass unchanged
+- [x] A-005 R4: Standalone `gig update` without `brew` still exits `1` with its exact single-line stderr hint, and inside `gig serve --stdio` returns `exit_code: 1` without killing the worker
+- [x] A-006 R1: Existing `TestHelpDump_Envelope`, `gig --help`, and telemetry no-`net/http`/`crypto/tls` binary checks pass unchanged
 
 ### Scenario Coverage
 
-- [ ] A-007 R5: `src/cmd/gig/serve_stdio_test.go` verifies round-trips for `--version`, `preset ls --json`, `role ls --json`, `clis --json --full`, `who agent --json` (with `dir` and `env_unset: ["TMUX", "TMUX_PANE"]`) and `who session --json`, exit `1` error envelope, exit `2` usage error, recursive `serve` rejection, >128 KiB payload, non-existent `dir`, `update` without `brew`, panic containment, and clean EOF exit `0`
-- [ ] A-008 R5: `go test -race ./...` passes with zero races and `BenchmarkServeStdioRoundTrip` demonstrates <1 ms/op steady-state latency
+- [x] A-007 R5: `src/cmd/gig/serve_stdio_test.go` verifies round-trips for `--version`, `preset ls --json`, `role ls --json`, `clis --json --full`, `who agent --json` (with `dir` and `env_unset: ["TMUX", "TMUX_PANE"]`) and `who session --json`, exit `1` error envelope, exit `2` usage error, recursive `serve` rejection, >128 KiB payload, non-existent `dir`, `update` without `brew`, panic containment, and clean EOF exit `0`
+- [x] A-008 R5: `go test -race ./...` passes with zero races and `BenchmarkServeStdioRoundTrip` demonstrates <1 ms/op steady-state latency
 
 ### Edge Cases & Error Handling
 
-- [ ] A-009 R2: Malformed JSON lines and oversized (>16 MiB) request lines return an `exit_code: 2` response without corrupting framing or crashing the worker
-- [ ] A-010 R3: Stdio capture drains overflow past 16 MiB and closes write ends before waiting on drain goroutines, preventing pipe deadlock on large outputs or inputs
+- [x] A-009 R2: Malformed JSON lines and oversized (>16 MiB) request lines return an `exit_code: 2` response without corrupting framing or crashing the worker
+- [x] A-010 R3: Stdio capture drains overflow past 16 MiB and closes write ends before waiting on drain goroutines, preventing pipe deadlock on large outputs or inputs
 
 ### Code Quality
 
-- [ ] A-011 Pattern consistency: `serve_stdio.go` follows `src/cmd/gig/` conventions (`xxxCmd() *cobra.Command`, `toolkit` exit constants, `envelope.Usage`, `report(...)`)
-- [ ] A-012 No unnecessary duplication: Reuses `newRootCmd`, `exitCodeError`, `report`, `toolkit.Exit*`, and `envelope.Usage` without duplicating CLI dispatch logic
-- [ ] A-013 Readability & focused functions: Helpers in `src/cmd/gig/serve_stdio.go` are concise and focused (avoiding god functions >50 lines without clear reason) with named constants (no magic numbers like raw `16777216`)
-- [ ] A-014 TDD discipline: Failing tests in `src/cmd/gig/serve_stdio_test.go` were written before the implementation that makes them pass
+- [x] A-011 Pattern consistency: `serve_stdio.go` follows `src/cmd/gig/` conventions (`xxxCmd() *cobra.Command`, `toolkit` exit constants, `envelope.Usage`, `report(...)`)
+- [x] A-012 No unnecessary duplication: Reuses `newRootCmd`, `exitCodeError`, `report`, `toolkit.Exit*`, and `envelope.Usage` without duplicating CLI dispatch logic
+- [x] A-013 Readability & focused functions: Helpers in `src/cmd/gig/serve_stdio.go` are concise and focused (avoiding god functions >50 lines without clear reason) with named constants (no magic numbers like raw `16777216`)
+- [x] A-014 TDD discipline: Failing tests in `src/cmd/gig/serve_stdio_test.go` were written before the implementation that makes them pass
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 
