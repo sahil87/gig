@@ -97,39 +97,48 @@ When the install kind is `installBrew` and `shll` is absent from `PATH`, `update
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `src/internal/update/update.go` classifies `shll/libexec`, `shll/bin`, and `$SHLL_HOME/{libexec,bin}` as `installShll`, `/Cellar/` (and `GIG_TEST_FORCE_BREW=1`) as `installBrew`, and other paths as `installOther`
-- [ ] A-002 R2: `gig update` delegates to `shll update gig` with `Stdin: nil`, streaming stdout/stderr and propagating `shll`'s exact exit code for both `installShll` and `installBrew` when `shll` is on `PATH`
-- [ ] A-003 R3: `gig update` falls back to Homebrew for `/Cellar/` installs when `shll` is absent, degrades with exit `0` and `"not installed via shll or Homebrew"` + `https://hexokit.com/install` for dev builds, and keeps `--skip-brew-update` / `--no-brew-update` visible in `--help`
-- [ ] A-004 R4: `.github/workflows/release.yml` generates `dist/checksums.txt` via `LC_ALL=C sha256sum gig-*.tar.gz > checksums.txt` and uploads it alongside `dist/*.tar.gz` in `Create GitHub Release` while keeping `Update Homebrew tap`
-- [ ] A-005 R5: `docs/site/install.md` reflects direct `shll` installs and `gig update` delegation, and `docs/demos/update.demo` runs cleanly via `just demo update --before`
+- [x] A-001 R1: `src/internal/update/update.go` classifies `shll/libexec`, `shll/bin`, and `$SHLL_HOME/{libexec,bin}` as `installShll`, `/Cellar/` (and `GIG_TEST_FORCE_BREW=1`) as `installBrew`, and other paths as `installOther`
+- [x] A-002 R2: `gig update` delegates to `shll update gig` with `Stdin: nil`, streaming stdout/stderr and propagating `shll`'s exact exit code for both `installShll` and `installBrew` when `shll` is on `PATH`
+- [x] A-003 R3: `gig update` falls back to Homebrew for `/Cellar/` installs when `shll` is absent, degrades with exit `0` and `"not installed via shll or Homebrew"` + `https://hexokit.com/install` for dev builds, and keeps `--skip-brew-update` / `--no-brew-update` visible in `--help`
+- [x] A-004 R4: `.github/workflows/release.yml` generates `dist/checksums.txt` via `LC_ALL=C sha256sum gig-*.tar.gz > checksums.txt` and uploads it alongside `dist/*.tar.gz` in `Create GitHub Release` while keeping `Update Homebrew tap`
+- [x] A-005 R5: `docs/site/install.md` reflects direct `shll` installs and `gig update` delegation, and `docs/demos/update.demo` runs cleanly via `just demo update --before`
 
 ### Behavioral Correctness
 
-- [ ] A-006 R2: Passing `--skip-brew-update` or `--no-brew-update` during `shll` delegation is accepted as a no-op and is not forwarded to `shll update gig`, and `brew` is not invoked when `shll` is present
-- [ ] A-007 R3: Existing Homebrew fallback bounds (`5m`, `60s`, `10s`) and graceful `SIGTERM` cancellation remain intact, and `gig` binary still links neither `net/http` nor `crypto/tls`
+- [x] A-006 R2: Passing `--skip-brew-update` or `--no-brew-update` during `shll` delegation is accepted as a no-op and is not forwarded to `shll update gig`, and `brew` is not invoked when `shll` is present
+- [x] A-007 R3: Existing Homebrew fallback bounds (`5m`, `60s`, `10s`) and graceful `SIGTERM` cancellation remain intact, and `gig` binary still links neither `net/http` nor `crypto/tls`
 
 ### Scenario Coverage
 
-- [ ] A-008 R1: Unit tests in `src/internal/update/update_test.go` exercise all `installKind` path shapes (`shll/libexec`, `shll/bin`, custom `SHLL_HOME`, `/Cellar/`, dev)
-- [ ] A-009 R2: Binary tests in `src/cmd/gig/update_test.go` exercise real symlinked `<tmp>/shll/bin/gig` → `../libexec/gig/<ver>/gig` and `<tmp>/Cellar/gig/<ver>/bin/gig` executables against fake `shll` and fake `brew`
-- [ ] A-010 R4: `src/cmd/gig/release_workflow_test.go` verifies `.github/workflows/release.yml` checksum generation and release upload entries
+- [x] A-008 R1: Unit tests in `src/internal/update/update_test.go` exercise all `installKind` path shapes (`shll/libexec`, `shll/bin`, custom `SHLL_HOME`, `/Cellar/`, dev)
+- [x] A-009 R2: Binary tests in `src/cmd/gig/update_test.go` exercise real symlinked `<tmp>/shll/bin/gig` → `../libexec/gig/<ver>/gig` and `<tmp>/Cellar/gig/<ver>/bin/gig` executables against fake `shll` and fake `brew`
+- [x] A-010 R4: `src/cmd/gig/release_workflow_test.go` verifies `.github/workflows/release.yml` checksum generation and release upload entries
 
 ### Edge Cases & Error Handling
 
-- [ ] A-011 R2: Non-zero exit code from `shll update gig` propagates identically from `gig update` without an extra `gig:` error line on stderr
-- [ ] A-012 R2: `shll`-managed install with `shll` missing from `PATH` emits exactly one stderr line naming `shll` and `https://hexokit.com/install` and exits `1`
-- [ ] A-013 R3: Dev build with `shll` on `PATH` does not invoke `shll` or `brew`, writes guidance to stdout, leaves stderr empty, and exits `0`
+- [x] A-011 R2: Non-zero exit code from `shll update gig` propagates identically from `gig update` without an extra `gig:` error line on stderr
+- [x] A-012 R2: `shll`-managed install with `shll` missing from `PATH` emits exactly one stderr line naming `shll` and `https://hexokit.com/install` and exits `1`
+- [x] A-013 R3: Dev build with `shll` on `PATH` does not invoke `shll` or `brew`, writes guidance to stdout, leaves stderr empty, and exits `0`
 
 ### Code Quality
 
-- [ ] A-014 Pattern consistency: New code follows existing `src/internal/update` and `src/cmd/gig` naming, error handling (`exitCodeError`, sentinel errors), and TDD commit history (Constitution IX)
-- [ ] A-015 No unnecessary duplication: Shared delegation and path-classification helpers stay concise (<50 lines per function, no magic strings without constants)
+- [x] A-014 Pattern consistency: New code follows existing `src/internal/update` and `src/cmd/gig` naming, error handling (`exitCodeError`, sentinel errors), and TDD commit history (Constitution IX)
+- [x] A-015 No unnecessary duplication: Shared delegation and path-classification helpers stay concise (<50 lines per function, no magic strings without constants)
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+None — this change adds new functionality without making existing code redundant.
+
+## Deferred Findings
+
+- should-fix — `src/internal/update/update.go:106-110` — Guard `exitErr.ExitCode() >= 0` before wrapping in `&ExitError{Code: exitErr.ExitCode()}` inside `runShllUpdate`, so signal-terminated or context-canceled `shll` subprocesses return a wrapped error instead of silently propagating `-1`.
+- scope — `README.md:141-148` — `README.md` `## Install` still states the toolkit installer installs `gig` through Homebrew, which is out of sync with the updated `docs/site/install.md`.
 
 ## Assumptions
 
