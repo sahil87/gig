@@ -97,6 +97,7 @@ context hooks that name a preset for where you are (hook).`,
 		updateCmd(),
 		skillCmd(),
 		helpDumpCmd(),
+		serveCmd(),
 	)
 	args, registry := rewriteRoleArgs(root, rawArgs, start.Name())
 	if len(args) > 0 && isCompletionRequest(args[0]) {
