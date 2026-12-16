@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-16T05:08:26Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-16T05:12:50Z", first_started_at: "2026-12-16T04:47:15Z", active_s: 1003}
     review: {started_at: "2026-12-16T05:12:50Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-16T05:14:46Z", first_started_at: "2026-12-16T04:59:34Z", active_s: 648}
     hydrate: {started_at: "2026-12-16T05:14:46Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T05:17:50Z", first_started_at: "2026-12-16T05:14:46Z", active_s: 184}
-    ship: {started_at: "2026-12-16T05:17:50Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-16T05:17:50Z"}
-prs: []
+    ship: {started_at: "2026-12-16T05:17:50Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T05:19:44Z", first_started_at: "2026-12-16T05:17:50Z", active_s: 114}
+prs:
+    - https://github.com/sahil87/gig/pull/61
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 2207
-    deleted: 76
-    net: 2131
+    added: 2320
+    deleted: 95
+    net: 2225
     excluding:
         added: 1642
         deleted: 73
@@ -49,9 +50,9 @@ true_impact:
         added: 892
         deleted: 3
         net: 889
-    computed_at: "2026-12-16T05:17:50Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-16T05:19:44Z"
+    computed_at_stage: ship
 summary: Add top-level gig switch (with --prepare --json) and enrich gig preset ls --json with resolved session
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-16T05:17:50Z
+last_updated: 2026-12-16T05:19:44Z
