@@ -1,0 +1,58 @@
+id: 99nt
+name: 261216-99nt-shll-update-delegate-checksums
+created: 2026-12-16T17:41:33Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 5
+    acceptance_count: 15
+    acceptance_completed: 15
+confidence:
+    certain: 6
+    confident: 2
+    tentative: 0
+    unresolved: 0
+    score: 4.9
+    fuzzy: true
+    dimensions:
+        signal: 83.1
+        reversibility: 92.5
+        competence: 90.6
+        disambiguation: 86.9
+stage_metrics:
+    intake: {started_at: "2026-12-16T17:41:33Z", driver: fab-new, iterations: 1, completed_at: "2026-12-16T18:00:12Z", first_started_at: "2026-12-16T17:41:33Z", active_s: 128}
+    apply: {started_at: "2026-12-16T18:00:12Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T18:06:21Z", first_started_at: "2026-12-16T18:00:12Z", active_s: 369}
+    review: {started_at: "2026-12-16T18:06:21Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T18:12:50Z", first_started_at: "2026-12-16T18:06:21Z", active_s: 389}
+    hydrate: {started_at: "2026-12-16T18:12:50Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T18:14:06Z", first_started_at: "2026-12-16T18:12:50Z", active_s: 76}
+    ship: {started_at: "2026-12-16T18:14:06Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T18:15:12Z", first_started_at: "2026-12-16T18:14:06Z", active_s: 66}
+prs:
+    - https://github.com/sahil87/gig/pull/64
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 1151
+    deleted: 200
+    net: 951
+    excluding:
+        added: 727
+        deleted: 187
+        net: 540
+    tests:
+        added: 548
+        deleted: 61
+        net: 487
+    computed_at: "2026-12-16T18:15:12Z"
+    computed_at_stage: ship
+summary: Delegate gig update up to shll update gig with Homebrew /Cellar/ fallback and upload checksums.txt in release workflow
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-16T18:15:12Z

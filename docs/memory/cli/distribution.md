@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "gig release and installation through Homebrew, including tag-driven release assets, formula rendering, Homebrew's class-name rule and formula tests. Covers enabling shell completion with gig completion for zsh, Bash and fish."
+description: "gig release assets, direct shll distribution with checksums.txt, gig update delegation to shll with Homebrew /Cellar/ fallback, transition Homebrew formula rendering and tests, and shell completion setup."
 ---
 # Distribution
 
@@ -8,9 +8,41 @@ description: "gig release and installation through Homebrew, including tag-drive
 
 ## Overview
 
-gig ships as a Homebrew formula in the `sahil87/homebrew-tap` tap, installed as `sahil87/tap/gig` (the name `gig update` upgrades through, `src/internal/update/update.go`). `just release [patch|minor|major]` (`scripts/release.sh`) computes and pushes the next `vX.Y.Z` tag; `.github/workflows/release.yml` takes over on the tag push. It cross-compiles `gig-{darwin,linux}-{arm64,amd64}.tar.gz` (each holding one `gig` binary stamped with `-X main.version=<tag>`), creates the GitHub Release, then renders the formula and pushes it to the tap as `Formula/gig.rb`. The tap push needs the `HOMEBREW_TAP_TOKEN` secret.
+gig ships as prebuilt static Go binaries on GitHub Releases (`gig-{darwin,linux}-{arm64,amd64}.tar.gz` plus `checksums.txt`), installed directly into `${XDG_DATA_HOME:-$HOME/.local/share}/shll/` by `shll` and also published as a transition Homebrew formula (`sahil87/tap/gig` in `sahil87/homebrew-tap`). `just release [patch|minor|major]` (`scripts/release.sh`) computes and pushes the next `vX.Y.Z` tag; `.github/workflows/release.yml` cross-compiles all four platform tarballs stamped with `-X main.version=<tag>`, generates `dist/checksums.txt`, creates the GitHub Release, and renders and pushes `Formula/gig.rb` to the tap using the `HOMEBREW_TAP_TOKEN` secret.
 
 ## Requirements
+
+### Requirement: GitHub Releases include `checksums.txt`
+`.github/workflows/release.yml` SHALL generate `dist/checksums.txt` immediately after cross-compiling the four `dist/gig-{darwin,linux}-{arm64,amd64}.tar.gz` archives via `(cd dist && LC_ALL=C sha256sum gig-*.tar.gz > checksums.txt)` and SHALL upload `dist/checksums.txt` alongside `dist/*.tar.gz` in the `Create GitHub Release` (`softprops/action-gh-release`) step. `src/cmd/gig/release_workflow_test.go` verifies checksum generation order, release asset upload entries, and retention of the `Update Homebrew tap` step. (99nt)
+
+#### Scenario: Release checksum asset
+- **GIVEN** `.github/workflows/release.yml` running on a `vX.Y.Z` tag
+- **WHEN** the four platform tarballs finish building in `dist/`
+- **THEN** `dist/checksums.txt` holds sorted SHA256 lines for all four `gig-*.tar.gz` archives and attaches to the GitHub Release alongside them
+
+### Requirement: `gig update` delegates up to `shll update gig`
+`src/internal/update/update.go` SHALL classify the running executable (`os.Executable()` and `filepath.EvalSymlinks`, normalized with `filepath.ToSlash`) into three install kinds:
+- `installShll`: either path contains `/shll/libexec/` or `/shll/bin/`, or (when `SHLL_HOME` is non-empty) starts with `<clean(SHLL_HOME)>/libexec/` or `<clean(SHLL_HOME)>/bin/`.
+- `installBrew`: the resolved path contains `/Cellar/` (or `GIG_TEST_FORCE_BREW=1` in tests when not `installShll`).
+- `installOther`: all other paths (dev builds, `just local-install`, hand-placed binaries).
+
+`update.Run(ctx, skipBrewUpdate, currentVersion, out, errOut)` SHALL follow this dispatch matrix:
+- `installShll` or `installBrew` with `shll` on `PATH`: run `exec.CommandContext(ctx, shllPath, "update", "gig")` with `Stdin = nil` (non-interactive `/dev/null`), `Stdout = out`, and `Stderr = errOut`, ignoring `skipBrewUpdate` and never invoking `brew`. A non-zero exit returns `*update.ExitError{Code}`, which `src/cmd/gig/update.go` maps to `&exitCodeError{code}` so `gig` exits with `shll`'s exact status without duplicate error output.
+- `installShll` without `shll` on `PATH`: write one line to `errOut` (`gig update: shll not found on PATH; reinstall via https://hexokit.com/install`) and return `update.ErrShllNotFound`, mapped to exit `1`.
+- `installBrew` without `shll` on `PATH`: run the standalone Homebrew fallback (`brew update --quiet` unless `skipBrewUpdate`, `brew info --json=v2 sahil87/tap/gig`, and unbounded `brew upgrade sahil87/tap/gig` with `Stdin = nil`), keeping generous metadata bounds (`5m`, `60s`, `10s`) and graceful `SIGTERM` cancellation via `newBoundedBrewCmd`, and returning `update.ErrBrewNotFound` (exit `1`) when `brew` is absent.
+- `installOther`: write `gig <version> was not installed via shll or Homebrew.\nUpgrade it however you installed it, or install via https://hexokit.com/install\n` to `out` and exit `0` without invoking `shll` or `brew`.
+
+`gig update --help` SHALL retain `--skip-brew-update` and `--no-brew-update` as visible compatibility flags. `internal/update` SHALL NOT import `net/http` or `crypto/tls`. (99nt)
+
+#### Scenario: Direct shll install and legacy Homebrew migration
+- **GIVEN** a `gig` binary under `~/.local/share/shll/` or `/opt/homebrew/Cellar/` with `shll` on `PATH`
+- **WHEN** `gig update` or `gig update --skip-brew-update` runs
+- **THEN** `shll update gig` runs with stdin disconnected, stdout and stderr stream through, `brew` does not run, and `gig` returns `shll`'s exact exit code
+
+#### Scenario: Standalone Homebrew fallback without `shll`
+- **GIVEN** a `gig` binary under `/Cellar/` with `brew` on `PATH` and no `shll` on `PATH`
+- **WHEN** `gig update --skip-brew-update` runs
+- **THEN** `brew update` is skipped while `brew info` and `brew upgrade sahil87/tap/gig` run
 
 ### Requirement: The formula is rendered by one script
 `scripts/render-formula.sh <version> <sha-darwin-arm64> <sha-darwin-amd64> <sha-linux-arm64> <sha-linux-amd64>` SHALL render `.github/formula-template.rb` to stdout, substituting `VERSION_PLACEHOLDER` (the bare semver, no `v`) and `SHA_DARWIN_ARM64`, `SHA_DARWIN_AMD64`, `SHA_LINUX_ARM64`, `SHA_LINUX_AMD64`. It resolves the repo root from its own path, so it runs from any directory. A wrong argument count prints usage to stderr and exits 2; a placeholder token left after substitution prints an error naming it and exits 1. The release workflow's "Update Homebrew tap" step writes the tap's `Formula/gig.rb` from this script and nothing else.
@@ -43,6 +75,12 @@ The template SHALL define exactly one class, `class Gig < Formula`. Homebrew der
 Gig exposes no `shell-init` command, and `shll shell-install` does not set up gig's completion. See the [shell completion setup decision](/cli/commands.md#shell-completion-setup-uses-cobra-scripts).
 
 ## Design Decisions
+
+### Delegate `gig update` up to `shll update gig`
+**Decision**: `gig update` delegates binary downloads, SHA256 verification, atomic symlink swaps, and legacy Homebrew cleanup to `shll update gig` whenever `shll` is on `PATH` and the install is `shll`-managed or under `/Cellar/`, keeping Homebrew as a fallback only when `shll` is absent.
+**Why**: Shares one direct-release engine across the seven-tool roster, migrates legacy Homebrew installs cleanly to `shll/bin`, and preserves `gig`'s zero-`net/http` binary invariant.
+**Rejected**: Implementing direct GitHub Release downloads inside `gig` — duplicates `shll`'s release engine across sibling CLIs and links `net/http`/`crypto/tls` into `gig`.
+*Introduced by*: 261216-99nt-shll-update-delegate-checksums
 
 ### Render the formula through a script both CI and tests run
 **Decision**: The release workflow and `formula_test.go` both produce the formula by running `scripts/render-formula.sh`.

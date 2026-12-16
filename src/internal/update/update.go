@@ -1,9 +1,6 @@
-// Package update implements `gig update` — self-upgrade via Homebrew.
-//
-// The brew formula is referenced by its fully-qualified name (sahil87/tap/gig)
-// to avoid any ambiguity with same-named entries from other taps. This package
-// uses os/exec directly (no internal/proc wrapper) — consistent with the rest
-// of the gig codebase, which has no centralized subprocess routing.
+// Package update implements `gig update` — delegating up to `shll update gig`
+// when shll is on PATH, with a standalone Homebrew fallback for `/Cellar/`
+// installs and clean degradation for dev builds.
 package update
 
 import (
@@ -20,94 +17,108 @@ import (
 	"time"
 )
 
-// brewFormula is the fully-qualified tap formula. The fully-qualified form
-// disambiguates against any same-named formula or cask in Homebrew core.
-const brewFormula = "sahil87/tap/gig"
+const (
+	// brewFormula is the fully-qualified tap formula used by the standalone
+	// Homebrew fallback when shll is absent.
+	brewFormula    = "sahil87/tap/gig"
+	shllBinaryName = "shll"
+	shllToolName   = "gig"
+	installURL     = "https://hexokit.com/install"
+)
 
-// Bounds for the brew metadata calls. Per the toolkit update standard's
-// brew-handling clause, any bound must be generous (sized for a network
-// transfer, not a local command) and terminate gracefully — SIGTERM plus a
-// grace period, never SIGKILL. `brew upgrade` is deliberately unbounded (see
-// Run): brew can legitimately block for minutes, the call is interactive and
-// stream-inheriting, and Ctrl-C (SIGINT, which brew traps and unwinds)
-// remains the user's escape.
+// Bounds for the brew metadata calls in the Homebrew fallback. Per the toolkit
+// update standard's brew-handling clause, any bound must be generous and
+// terminate gracefully via SIGTERM plus a grace period, never SIGKILL.
+// `brew upgrade` stays unbounded so a kill never lands between unlink and link.
 const (
 	brewUpdateTimeout = 5 * time.Minute
 	brewInfoTimeout   = 60 * time.Second
-	// brewGraceDelay is how long a bounded brew subprocess gets to unwind
-	// after the graceful SIGTERM before the runtime force-kills it.
-	brewGraceDelay = 10 * time.Second
+	brewGraceDelay    = 10 * time.Second
 )
 
-// newBoundedBrewCmd builds a context-bounded brew command that terminates
-// GRACEFULLY on expiry: ctx cancellation sends SIGTERM (trappable — brew can
-// finish or roll back its transaction) instead of exec.CommandContext's
-// default SIGKILL, and WaitDelay grants a grace period before the runtime's
-// forced kill. Every bounded brew call site MUST go through this helper so no
-// code path can SIGKILL a package-manager subprocess mid-transaction (the
-// toolkit update standard's brew-handling MUST).
-func newBoundedBrewCmd(ctx context.Context, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, "brew", args...)
-	cmd.Cancel = func() error {
-		return cmd.Process.Signal(syscall.SIGTERM)
-	}
-	cmd.WaitDelay = brewGraceDelay
-	return cmd
-}
-
-// ErrBrewNotFound is returned by Run when the `brew` executable cannot be
-// located on PATH. The cobra wrapper in cmd/gig detects this sentinel and maps
-// it to a typed exit so the user sees only the single hint Run prints to
-// errOut (and not a duplicate cobra-formatted error line).
+// ErrBrewNotFound is returned by Run when the Homebrew fallback cannot locate
+// `brew` on PATH after writing its single-line hint to errOut.
 var ErrBrewNotFound = errors.New("brew not found on PATH")
 
-// Run self-updates the gig binary via Homebrew.
+// ErrShllNotFound is returned by Run when a shll-managed install cannot locate
+// `shll` on PATH after writing its single-line hint to errOut.
+var ErrShllNotFound = errors.New("shll not found on PATH")
+
+// ExitError reports a non-zero exit code from the delegated `shll update gig`
+// subprocess whose diagnostics have already streamed to stderr.
+type ExitError struct {
+	Code int
+}
+
+func (e *ExitError) Error() string {
+	return fmt.Sprintf("shll update exited with code %d", e.Code)
+}
+
+type installKind int
+
+const (
+	installOther installKind = iota
+	installShll
+	installBrew
+)
+
+// detectInstallFn is swapped by unit tests to exercise every installKind branch
+// without requiring special executable paths.
+var detectInstallFn = detectInstall
+
+// Run updates the gig binary.
 //
-// skipBrewUpdate, when true, skips ONLY the internal `brew update` tap-metadata
-// refresh. Everything else is unchanged: the `brew info` version check, the
-// up-to-date short-circuit, and the interactive `brew upgrade` all run exactly
-// as in the default path. When false (the default, flag absent) Run behaves as
-// it did before this flag existed.
+// For shll-managed or Homebrew-managed installs with `shll` on PATH, Run
+// delegates up to `shll update gig` (streaming stdout/stderr with stdin
+// disconnected, ignoring skipBrewUpdate) so shll owns direct downloads, SHA256
+// verification, atomic swaps, and legacy Homebrew cleanup.
 //
-// currentVersion is the binary's reported version (e.g. "v0.1.0"). The leading
-// "v" is stripped before comparison since `brew info` reports the bare form.
-//
-// out and errOut receive only the WRAPPER messages this package emits ("Current
-// version:", "Already up to date", error hints, etc.). Subprocess stdout/stderr
-// from `brew update`, `brew info`, and `brew upgrade` is intentionally NOT
-// routed through these writers — `brew update` and `brew info` capture stdout
-// for parsing/discard while passing stderr through to os.Stderr; `brew upgrade`
-// inherits all three streams (os.Stdin, os.Stdout, os.Stderr) so brew's
-// tty-aware progress output renders inline. Callers in production should pass
-// os.Stdout / os.Stderr to keep the wrapper messages consistent with the
-// subprocess streams.
-//
-// Returns nil on success or no-op (not a brew install, already up to date).
-// Returns ErrBrewNotFound when brew is missing on PATH (callers should map
-// this to a typed exit so cobra does not double-print). Returns a wrapped
-// error for other brew failures.
-func Run(skipBrewUpdate bool, currentVersion string, out, errOut io.Writer) error {
-	if !isBrewInstalled() {
-		fmt.Fprintf(out, "gig %s was not installed via Homebrew.\n", currentVersion)
-		fmt.Fprintln(out, "Update manually, or reinstall with: brew install "+brewFormula)
+// When `shll` is absent: shll-managed installs fail with ErrShllNotFound, and
+// `/Cellar/` Homebrew installs fall back to `brew upgrade sahil87/tap/gig`
+// (honoring skipBrewUpdate). Dev or hand-placed builds print manual-update
+// guidance and return nil without invoking shll or brew.
+func Run(ctx context.Context, skipBrewUpdate bool, currentVersion string, out, errOut io.Writer) error {
+	kind := detectInstallFn()
+	if kind == installOther {
+		fmt.Fprintf(out, "gig %s was not installed via shll or Homebrew.\n", currentVersion)
+		fmt.Fprintf(out, "Upgrade it however you installed it, or install via %s\n", installURL)
 		return nil
 	}
 
+	if shllPath, err := exec.LookPath(shllBinaryName); err == nil {
+		return runShllUpdate(ctx, shllPath, out, errOut)
+	}
+
+	if kind == installShll {
+		fmt.Fprintf(errOut, "gig update: shll not found on PATH; reinstall via %s\n", installURL)
+		return ErrShllNotFound
+	}
+
+	return runBrewFallback(skipBrewUpdate, currentVersion, out, errOut)
+}
+
+func runShllUpdate(ctx context.Context, shllPath string, out, errOut io.Writer) error {
+	cmd := exec.CommandContext(ctx, shllPath, "update", shllToolName)
+	cmd.Stdin = nil
+	cmd.Stdout = out
+	cmd.Stderr = errOut
+	if err := cmd.Run(); err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			return &ExitError{Code: exitErr.ExitCode()}
+		}
+		return fmt.Errorf("shll update failed: %w", err)
+	}
+	return nil
+}
+
+func runBrewFallback(skipBrewUpdate bool, currentVersion string, out, errOut io.Writer) error {
 	fmt.Fprintf(out, "Current version: %s\n", currentVersion)
 	fmt.Fprintln(out, "Checking for updates...")
 
 	if !skipBrewUpdate {
-		ctx, cancel := context.WithTimeout(context.Background(), brewUpdateTimeout)
-		cmd := newBoundedBrewCmd(ctx, "update", "--quiet")
-		cmd.Stderr = os.Stderr
-		_, err := cmd.Output()
-		cancel()
-		if err != nil {
-			if errors.Is(err, exec.ErrNotFound) {
-				fmt.Fprintln(errOut, "gig update: brew not found on PATH.")
-				return ErrBrewNotFound
-			}
-			return fmt.Errorf("brew update failed: %w", err)
+		if err := runBrewMetadataUpdate(errOut); err != nil {
+			return err
 		}
 	}
 
@@ -126,13 +137,34 @@ func Run(skipBrewUpdate bool, currentVersion string, out, errOut io.Writer) erro
 	}
 
 	fmt.Fprintf(out, "Updating %s → v%s...\n", currentVersion, normalizeVersion(latest))
+	if err := runBrewUpgrade(errOut); err != nil {
+		return err
+	}
 
-	// No timeout on `brew upgrade` — the standard forbids a short hard bound
-	// (an un-timed GitHub API call inside brew can block for minutes), and a
-	// kill landing between `brew unlink` and `brew link` corrupts the keg.
-	// The call inherits the user's streams; Ctrl-C (SIGINT) is the escape.
+	fmt.Fprintf(out, "Updated to v%s.\n", normalizeVersion(latest))
+	return nil
+}
+
+func runBrewMetadataUpdate(errOut io.Writer) error {
+	ctx, cancel := context.WithTimeout(context.Background(), brewUpdateTimeout)
+	defer cancel()
+	cmd := newBoundedBrewCmd(ctx, "update", "--quiet")
+	cmd.Stderr = os.Stderr
+	if _, err := cmd.Output(); err != nil {
+		if errors.Is(err, exec.ErrNotFound) {
+			fmt.Fprintln(errOut, "gig update: brew not found on PATH.")
+			return ErrBrewNotFound
+		}
+		return fmt.Errorf("brew update failed: %w", err)
+	}
+	return nil
+}
+
+func runBrewUpgrade(errOut io.Writer) error {
+	// No timeout on `brew upgrade`: a kill landing between `brew unlink` and
+	// `brew link` corrupts the keg. Stdin is disconnected for prompt-free runs.
 	upCmd := exec.Command("brew", "upgrade", brewFormula)
-	upCmd.Stdin = os.Stdin
+	upCmd.Stdin = nil
 	upCmd.Stdout = os.Stdout
 	upCmd.Stderr = os.Stderr
 	if err := upCmd.Run(); err != nil {
@@ -146,14 +178,20 @@ func Run(skipBrewUpdate bool, currentVersion string, out, errOut io.Writer) erro
 		}
 		return fmt.Errorf("brew upgrade failed: %w", err)
 	}
-
-	fmt.Fprintf(out, "Updated to v%s.\n", normalizeVersion(latest))
 	return nil
 }
 
-// brewLatestVersion queries Homebrew for the latest stable version of the
-// tap formula. Returns the bare version string (e.g. "0.1.1") with no `v`
-// prefix — that's how brew reports it in `versions.stable`.
+// newBoundedBrewCmd builds a context-bounded brew command that terminates
+// gracefully via SIGTERM (never SIGKILL) on context expiry.
+func newBoundedBrewCmd(ctx context.Context, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "brew", args...)
+	cmd.Cancel = func() error {
+		return cmd.Process.Signal(syscall.SIGTERM)
+	}
+	cmd.WaitDelay = brewGraceDelay
+	return cmd
+}
+
 func brewLatestVersion() (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), brewInfoTimeout)
 	defer cancel()
@@ -179,35 +217,47 @@ func brewLatestVersion() (string, error) {
 	return info.Formulae[0].Versions.Stable, nil
 }
 
-// isBrewInstalled checks whether the running binary lives under a Cellar
-// directory, which is the canonical signature of a Homebrew install. The
-// symlink at /opt/homebrew/bin/gig (or /usr/local/bin/gig on Intel) resolves
-// through to .../Cellar/gig/<version>/bin/gig.
-//
-// Test seam: when GIG_TEST_FORCE_BREW=1 is set in the environment, this returns
-// true unconditionally so tests can exercise the brew code paths without a real
-// Homebrew install (the `go test` binary never lives under /Cellar/).
-// The env var is never set in production, so production behavior is unchanged.
-func isBrewInstalled() bool {
-	if os.Getenv("GIG_TEST_FORCE_BREW") == "1" {
-		return true
-	}
+func detectInstall() installKind {
 	self, err := os.Executable()
 	if err != nil {
-		return false
+		if os.Getenv("GIG_TEST_FORCE_BREW") == "1" {
+			return installBrew
+		}
+		return installOther
 	}
-	real, err := filepath.EvalSymlinks(self)
-	if err != nil {
-		return false
+	real, _ := filepath.EvalSymlinks(self)
+	kind := classifyPaths(self, real, os.Getenv("SHLL_HOME"))
+	if kind == installOther && os.Getenv("GIG_TEST_FORCE_BREW") == "1" {
+		return installBrew
 	}
-	return strings.Contains(real, "/Cellar/")
+	return kind
 }
 
-// normalizeVersion strips a single leading "v" so we can compare the binary's
-// `git describe`-derived version (e.g. "v0.1.0") against brew's bare report
-// ("0.1.0"). It does NOT do semver parsing — string equality after normalize
-// is sufficient because both sides come from the same canonical source (the
-// release tag).
+func classifyPaths(self, real, shllHome string) installKind {
+	if isShllPath(self, shllHome) || isShllPath(real, shllHome) {
+		return installShll
+	}
+	if strings.Contains(filepath.ToSlash(real), "/Cellar/") {
+		return installBrew
+	}
+	return installOther
+}
+
+func isShllPath(p, shllHome string) bool {
+	if p == "" {
+		return false
+	}
+	slash := filepath.ToSlash(p)
+	if strings.Contains(slash, "/shll/libexec/") || strings.Contains(slash, "/shll/bin/") {
+		return true
+	}
+	if shllHome == "" {
+		return false
+	}
+	root := strings.TrimRight(filepath.ToSlash(filepath.Clean(shllHome)), "/")
+	return strings.HasPrefix(slash, root+"/libexec/") || strings.HasPrefix(slash, root+"/bin/")
+}
+
 func normalizeVersion(v string) string {
 	return strings.TrimPrefix(v, "v")
 }

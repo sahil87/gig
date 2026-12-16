@@ -1,0 +1,10 @@
+# `gig update` delegates up to `shll update gig` for shll-managed and Homebrew
+# installs, and degrades cleanly for dev builds.
+gig update --help
+gig update
+mkdir -p "$HOME/.local/share/shll/libexec/gig/0.9.0" "$HOME/.local/share/shll/bin"
+cp "$(command -v gig)" "$HOME/.local/share/shll/libexec/gig/0.9.0/gig"
+ln -sf ../libexec/gig/0.9.0/gig "$HOME/.local/share/shll/bin/gig"
+printf '#!/bin/sh\necho "fake shll invoked: shll $*"\n' > "$HOME/.local/share/shll/bin/shll" && chmod +x "$HOME/.local/share/shll/bin/shll"
+PATH="$HOME/.local/share/shll/bin:$PATH" "$HOME/.local/share/shll/bin/gig" update
+"$HOME/.local/share/shll/bin/gig" update
