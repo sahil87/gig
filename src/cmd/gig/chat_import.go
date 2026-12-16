@@ -45,10 +45,8 @@ Exit codes: 0 success, 1 snapshot/archive invalid, collision or unsupported mode
 			if !roles.ValidName(cliName) {
 				return envelope.Usage("invalid CLI name %q", cliName)
 			}
-			switch mode {
-			case chats.ImportModeAuto, chats.ImportModeNative, chats.ImportModeCanonical, chats.ImportModePrompt:
-			default:
-				return envelope.Usage("invalid --mode %q (want auto, native, canonical, or prompt)", mode)
+			if err := chats.CheckImportMode(mode); err != nil {
+				return err
 			}
 			defs, err := loadDefinitions()
 			if err != nil {

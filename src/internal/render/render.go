@@ -393,6 +393,46 @@ func ChatImport(res chats.ImportResult) string {
 	return fmt.Sprintf("%s  (%s)  %s\n", EscapeCell(chat), EscapeCell(res.Mode), EscapeCell(res.Path))
 }
 
+// SwitchPrepareInfo holds the resolved fields rendered by `gig switch --prepare`.
+type SwitchPrepareInfo struct {
+	Mode     string
+	ExportID string
+	Origin   chats.Origin
+	CLI      string
+	Model    string
+	Effort   string
+	Chat     *string
+	Path     string
+	Cwd      string
+	Argv     []string
+	Prompt   *string
+}
+
+// SwitchPrepare renders `gig switch --prepare` human summary without printing
+// any env values.
+func SwitchPrepare(info SwitchPrepareInfo) string {
+	rows := [][]string{
+		{"mode", EscapeCell(info.Mode)},
+		{"export_id", EscapeCell(info.ExportID)},
+		{"origin", EscapeCell(info.Origin.CLI + ":" + info.Origin.ID)},
+		{"cli", EscapeCell(info.CLI)},
+		{"model", EscapeCell(orDash(info.Model))},
+		{"effort", EscapeCell(orDash(info.Effort))},
+	}
+	if info.Chat != nil {
+		rows = append(rows, []string{"chat", EscapeCell(*info.Chat)})
+	}
+	rows = append(rows,
+		[]string{"path", EscapeCell(info.Path)},
+		[]string{"cwd", EscapeCell(info.Cwd)},
+		[]string{"argv", QuoteArgv(info.Argv)},
+	)
+	if info.Prompt != nil {
+		rows = append(rows, []string{"prompt", EscapeCell(*info.Prompt)})
+	}
+	return columns(nil, rows)
+}
+
 func SkillDirs(rows []clis.SkillDirs) string {
 	var table [][]string
 	for _, row := range rows {

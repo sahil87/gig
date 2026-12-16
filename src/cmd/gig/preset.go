@@ -84,7 +84,9 @@ gig.yaml's and the shipped ones. A definition shadowed by another of the same
 name is not listed. DEFAULT marks the machine default. An invalid file is
 skipped with a warning.
 
-In --json output, builtin is true on the preset gig uses when nothing names one.
+In --json output, builtin is true on the preset gig uses when nothing names one,
+and session holds the resolved {cli, model, effort} for the session role (null
+when unresolvable).
 
 Exit codes: 0 success, 1 no $HOME, 2 usage error.`,
 		Example: `  gig preset ls
@@ -96,7 +98,10 @@ Exit codes: 0 success, 1 no $HOME, 2 usage error.`,
 				return err
 			}
 			list := ctx.presets.Listings()
-			return emit(cmd, asJSON, list, ctx.presets.Warnings, render.PresetList(list))
+			if asJSON {
+				return emit(cmd, true, presetListEntries(ctx, list), ctx.presets.Warnings, "")
+			}
+			return emit(cmd, false, nil, ctx.presets.Warnings, render.PresetList(list))
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the list as a schema-1 JSON envelope")

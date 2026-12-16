@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Locating, listing, measuring, exporting and importing agent CLI chats: reader roots and env overrides, layered id guards, bounded header reads, Claude live detection, Kimi/Codex/pi/Copilot layouts, chat ls dedupe, OpenCode export, chat stats, portable snapshot bundles, canonical transcript schema, 7 export readers, redaction, .tar.gz archives, .lineage.jsonl, Markdown render, and native/canonical/prompt import writers."
+description: "Locating, listing, measuring, exporting and importing agent CLI chats: reader roots and env overrides, layered id guards, bounded header reads, Claude live detection, Kimi/Codex/pi/Copilot layouts, chat ls dedupe, OpenCode export, chat stats, portable snapshot bundles, read-only manifest peeking, canonical transcript schema, 7 export readers, redaction, .tar.gz archives, .lineage.jsonl, Markdown render, pre-validation, and native/canonical/prompt import writers."
 ---
 # Chats
 
@@ -8,7 +8,7 @@ description: "Locating, listing, measuring, exporting and importing agent CLI ch
 
 ## Overview
 
-A chat is a conversation an agent CLI keeps. `src/internal/chats` locates one chat's path, lists recent chats and reports the latest turn's context use (`gig chat stats`) passively without printing, copying or caching conversation content (Constitution X). For portability, explicit user-invoked commands (`gig chat export`, `gig chat export render`, `gig chat import`) normalize transcripts into immutable snapshot bundles under gig's state home, render Markdown, and atomically create new native session files (Constitution X & XI). A definition's `chat` block selects built-in locate, live, export and import readers or an export argv ([agent-cli-definitions](/resolution/agent-cli-definitions.md)); the commands are in [commands](/cli/commands.md) and their JSON in [json-envelope](/cli/json-envelope.md).
+A chat is a conversation an agent CLI keeps. `src/internal/chats` locates one chat's path, lists recent chats and reports the latest turn's context use (`gig chat stats`) passively without printing, copying or caching conversation content (Constitution X). For portability, explicit user-invoked commands (`gig chat export`, `gig chat export render`, `gig chat import`, `gig switch`) normalize transcripts into immutable snapshot bundles under gig's state home, render Markdown, atomically create new native session files, and compose transfer with target launch resolution (Constitution X & XI). A definition's `chat` block selects built-in locate, live, export and import readers or an export argv ([agent-cli-definitions](/resolution/agent-cli-definitions.md)); the commands are in [commands](/cli/commands.md) and their JSON in [json-envelope](/cli/json-envelope.md).
 
 ## Requirements
 
@@ -112,7 +112,8 @@ Each snapshot ID matches `^[0-9]{6}-[0-9a-z]{6}$` (UTC `YYMMDD` plus 6 unbiased 
 
 ### Requirement: Opt-in redaction, portable archives, and fail-open lineage
 - **Redaction (`--redact`)**: Raw content is preserved verbatim by default (`redacted: false`). When `--redact` is passed, common credential patterns (PEM private keys, AWS `AKIA`/`ASIA` keys, GitHub `ghp_`/`gho_`/`ghs_`/`ghu_`/`ghr_`/`github_pat_`, `sk-...`, `AIza...`, Bearer tokens, and `password`/`secret`/`api_key`/`token` assignments and JSON keys) are scrubbed to `[REDACTED]` across `transcript.jsonl`, `summary.md`, and `native/` while keeping JSON/JSONL valid, and `redacted: true` is recorded.
-- **Portable `.tar.gz` (`--out`) and external import**: `PackArchive` writes a deterministic `.tar.gz` rooted at `<id>/` (`0700`/`0600`) atomically via temp+rename alongside saving into `<state>/gig/exports/<id>/`. `ImportExternalBundle` accepts a `.tar.gz` or external bundle directory (rejecting symlinks via `os.Lstat` at entry, path traversal `..`, absolute paths, non-regular entries, > 128 MiB uncompressed payloads, invalid manifest/ID, and SHA-256 digest mismatch). If `<id>` exists locally with a matching digest it reuses it; if the digest differs it fails with exit 1 without overwriting.
+- **Portable `.tar.gz` (`--out`) and external import**: `PackArchive` writes a deterministic `.tar.gz` rooted at `<id>/` (`0700`/`0600`) atomically via temp+rename alongside saving into `<state>/gig/exports/<id>/`. `ImportExternalBundle` accepts a `.tar.gz` or external bundle directory (rejecting symlinks via `os.Lstat` at entry, path traversal `..`, absolute paths, non-regular entries, > 128 MiB uncompressed payloads, invalid manifest/ID, and SHA-256 digest mismatch). Archive traversal uses the shared `walkTarArchive` / `openArchiveReader` helpers in `src/internal/chats/archive.go`, and manifest verification uses the shared `parseAndValidateManifest` helper across `readAndVerifyBundleDir` and `PeekSourceManifest`. If `<id>` exists locally with a matching digest it reuses it; if the digest differs it fails with exit 1 without overwriting.
+- **Read-only manifest peek (`PeekSourceManifest`)**: Reads and validates `manifest.yaml` from a stored export ID, external bundle directory, or `.tar.gz` archive without creating directories or writing files under `<state>/gig/exports/`. Stored IDs use `existingExportsRoot()` + `verifyOwnedDir`; directories refuse symlinks on both the directory and `manifest.yaml`; archives traverse through `walkTarArchive` enforcing identical path-safety, entry-type, and uncompressed-size limits as `ImportExternalBundle`.
 - **Lineage (`.lineage.jsonl`)**: When `ImportChat` creates a native/canonical session `<cli>:<new-id>` from export `<id>`, `RecordLineage` appends `{"chat":"<cli>:<new-id>","export_id":"<id>","imported_at":"..."}` to `<state>/gig/exports/.lineage.jsonl` (`0600`) under `flock`. Subsequent `ExportChat` calls populate `manifest.yaml`'s `parent` from the newest valid matching record; missing, symlinked, or corrupt `.lineage.jsonl` data fails open (`""`).
 
 ### Requirement: Canonical export readers and Markdown renderer
@@ -130,7 +131,9 @@ Each snapshot ID matches `^[0-9]{6}-[0-9a-z]{6}$` (UTC `YYMMDD` plus 6 unbiased 
 
 `RenderMarkdown` formats any loaded bundle into Markdown (`# Chat Export <id>`, metadata list, `## Summary` when `summary.md` is present, and ordered `## User` / `## Assistant` / `## System` turns with full tool inputs and outputs in safely fenced blocks). `WriteRenderedMarkdown` writes rendered Markdown atomically (`0600`, `tmp.Sync()`) via `writePrivateAtomic`.
 
-### Requirement: Chat import writers and prompt fallback
+### Requirement: Chat import writers, pre-validation, and `gig switch` composition
+`CheckImportMode` validates `auto`, `native`, `canonical`, and `prompt` (`envelope.Usage` on invalid input) and is shared across `ImportChat`, `PrevalidateImport`, `gig chat import`, and `gig switch`. `PrevalidateImport` shares `resolveImportModeParams` with `ImportChat` to check mode compatibility against a target CLI definition, origin CLI, and native-file availability without touching disk.
+
 `ImportChat` resolves `--mode auto|native|canonical|prompt` (default `auto`) against the target CLI definition and bundle:
 
 - **`native` mode**: Requires `target == origin.cli`, `has_native: true`, and target `chat.import`. Mints a fresh RFC 4122 UUIDv4, remaps session ID and absolute `--cwd` (default `os.Getwd()`), and writes atomically without overwriting (`writeExclusiveSession` via temp + `os.Link`). Supported for `claude`, `codex`, `pi`, and `copilot`.
@@ -138,6 +141,8 @@ Each snapshot ID matches `^[0-9]{6}-[0-9a-z]{6}$` (UTC `YYMMDD` plus 6 unbiased 
 - **`prompt` mode**: Selected when `--mode prompt` is passed or when target lacks `chat.import` (`kimi`, `opencode`, `agy`, `gemini`, custom CLIs). Materializes `<state>/gig/exports/<id>/transcript.md` (`0600`), leaves target CLI stores untouched, writes no lineage record, and returns `chat: null` with a ready-to-use `prompt` referencing the Markdown file (and `summary.md` when present).
 
 Every session created by `native` or `canonical` mode is immediately locatable via `Locate` / `gig chat path <target>:<new-id>` and records lineage in `.lineage.jsonl`. Explicit `--mode native` on cross-CLI or `--no-native` bundles, and `--mode canonical` on a CLI without `chat.import`, fail with exit 1.
+
+`gig switch` composes `PeekSourceManifest` (for non-live default target CLI and Step A pre-validation), `ExportChat` (for live `<cli>:<id>` sources), `ImportChat`, and target launch handoff: appending `clis.ChatArgv(targetDef.Chat.Resume, newID)` + extra args in `native`/`canonical` modes, or delivering `prompt` via `launch.RunArgv` when `targetDef.StartPrompt != ""` (or printing a stderr notice when `start_prompt` is empty).
 
 ## Design Decisions
 
@@ -194,3 +199,9 @@ Every session created by `native` or `canonical` mode is immediately locatable v
 **Why**: Keeps `export` fast (milliseconds), deterministic, and offline (Constitution III), while supporting agent- or skill-authored handoff summaries alongside the full canonical transcript.
 **Rejected**: Implicitly invoking `gig run fast` during export (slow, nondeterministic, costs tokens, and breaks offline/fail-open expectations).
 *Introduced by*: 261215-5wye-chat-export-import
+
+### Read-only `chats.PeekSourceManifest` for default target CLI and Step A validation
+**Decision**: Add `chats.PeekSourceManifest(source)` in `src/internal/chats/archive.go` to inspect `manifest.yaml` from stored exports, bundle dirs, and `.tar.gz` archives without writing to `<state>/gig/exports/`.
+**Why**: Step A must validate target CLI/mode/binary before any export or import write, and when neither `--preset` nor `--cli` is passed for a bundle/archive, target CLI defaults to `manifest.Origin.CLI`. Calling `ImportExternalBundle` during validation would write to `<state>/gig/exports/` even when validation fails.
+**Rejected**: Calling `ImportExternalBundle` early and deleting on error — leaves race-prone side effects on validation errors and violates Step A's zero-write guarantee.
+*Introduced by*: 261216-vby2-gig-switch-preset-session

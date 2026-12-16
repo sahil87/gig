@@ -53,8 +53,8 @@ func ImportChat(opts ImportOptions) (ImportResult, error) {
 	if mode == "" {
 		mode = ImportModeAuto
 	}
-	if !validImportMode(mode) {
-		return ImportResult{}, envelope.Usage("invalid --mode %q (want auto, native, canonical, or prompt)", mode)
+	if err := CheckImportMode(mode); err != nil {
+		return ImportResult{}, err
 	}
 	cwd, err := resolveImportCwd(opts.Cwd)
 	if err != nil {
@@ -116,12 +116,13 @@ func ImportChat(opts ImportOptions) (ImportResult, error) {
 	}, nil
 }
 
-func validImportMode(mode string) bool {
+// CheckImportMode validates an import mode string, returning a usage error if invalid.
+func CheckImportMode(mode string) error {
 	switch mode {
 	case ImportModeAuto, ImportModeNative, ImportModeCanonical, ImportModePrompt:
-		return true
+		return nil
 	}
-	return false
+	return envelope.Usage("invalid --mode %q (want auto, native, canonical, or prompt)", mode)
 }
 
 func resolveImportCwd(cwd string) (string, error) {
@@ -148,12 +149,34 @@ func loadOrImportSource(source string) (Bundle, error) {
 }
 
 func resolveImportMode(requested string, def *clis.Definition, b Bundle) (string, sessionWriter, error) {
+	hasNative := b.Manifest.HasNative && b.NativeDir != ""
+	return resolveImportModeParams(requested, def, b.Manifest.Origin.CLI, hasNative, b.Manifest.ID)
+}
+
+// PrevalidateImport checks whether requested mode is compatible with targetDef
+// and the source's origin CLI / native availability without touching disk.
+func PrevalidateImport(requested string, targetDef *clis.Definition, originCLI string, hasNative bool, exportID string) (string, error) {
+	if targetDef == nil {
+		return "", fmt.Errorf("target CLI definition is required")
+	}
+	mode := requested
+	if mode == "" {
+		mode = ImportModeAuto
+	}
+	if err := CheckImportMode(mode); err != nil {
+		return "", err
+	}
+	resolved, _, err := resolveImportModeParams(mode, targetDef, originCLI, hasNative, exportID)
+	return resolved, err
+}
+
+func resolveImportModeParams(requested string, def *clis.Definition, originCLI string, hasNative bool, exportID string) (string, sessionWriter, error) {
 	var writer sessionWriter
 	hasWriter := false
 	if def.Chat != nil && def.Chat.Import != nil && def.Chat.Import.Reader != "" {
 		writer, hasWriter = importWriters[def.Chat.Import.Reader]
 	}
-	nativeEligible := hasWriter && def.Name == b.Manifest.Origin.CLI && b.Manifest.HasNative && b.NativeDir != ""
+	nativeEligible := hasWriter && def.Name == originCLI && hasNative
 
 	switch requested {
 	case ImportModePrompt:
@@ -162,11 +185,15 @@ func resolveImportMode(requested string, def *clis.Definition, b Bundle) (string
 		if !hasWriter {
 			return "", nil, fmt.Errorf("gig cannot natively import %s chats (use --mode prompt)", def.Name)
 		}
-		if def.Name != b.Manifest.Origin.CLI {
-			return "", nil, fmt.Errorf("native import requires matching CLI (export origin is %s, target is %s)", b.Manifest.Origin.CLI, def.Name)
+		if def.Name != originCLI {
+			return "", nil, fmt.Errorf("native import requires matching CLI (export origin is %s, target is %s)", originCLI, def.Name)
 		}
-		if !b.Manifest.HasNative || b.NativeDir == "" {
-			return "", nil, fmt.Errorf("export %s has no native files (exported with --no-native)", b.Manifest.ID)
+		if !hasNative {
+			label := "source"
+			if exportID != "" {
+				label = "export " + exportID
+			}
+			return "", nil, fmt.Errorf("%s has no native files (exported with --no-native)", label)
 		}
 		return ImportModeNative, writer, nil
 	case ImportModeCanonical:

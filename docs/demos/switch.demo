@@ -1,0 +1,8 @@
+# Enriched `gig preset ls --json` and `gig switch --prepare --json` across native, canonical, and prompt modes on a throwaway HOME.
+mkdir -p "$HOME/.claude/projects/-home-demo-work" "$HOME/wt"
+printf '%s\n' '{"type":"user","uuid":"u1","timestamp":"2026-12-16T10:00:00Z","cwd":"/home/demo/work","isSidechain":false,"sessionId":"6f1c2a9e-0000-4000-8000-000000000001","message":{"role":"user","content":"Check go.mod"}}' '{"type":"assistant","uuid":"a1","timestamp":"2026-12-16T10:00:02Z","cwd":"/home/demo/work","isSidechain":false,"sessionId":"6f1c2a9e-0000-4000-8000-000000000001","message":{"role":"assistant","model":"claude-opus-4-6","content":[{"type":"tool_use","id":"call_1","name":"Read","input":{"file_path":"go.mod"}}]}}' '{"type":"user","uuid":"u2","timestamp":"2026-12-16T10:00:03Z","cwd":"/home/demo/work","isSidechain":false,"sessionId":"6f1c2a9e-0000-4000-8000-000000000001","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"call_1","content":"module github.com/sahil87/gig"}]}}' > "$HOME/.claude/projects/-home-demo-work/6f1c2a9e-0000-4000-8000-000000000001.jsonl"
+gig preset ls --json
+gig switch claude:6f1c2a9e-0000-4000-8000-000000000001 --cli claude --cwd "$HOME/wt" --prepare --json
+gig switch claude:6f1c2a9e-0000-4000-8000-000000000001 --preset codex --cwd "$HOME/wt" --prepare --json
+gig switch claude:6f1c2a9e-0000-4000-8000-000000000001 --cli opencode --cwd "$HOME/wt" --prepare --json
+gig switch claude:6f1c2a9e-0000-4000-8000-000000000001 --cli kimi --cwd "$HOME/wt" --prepare --json

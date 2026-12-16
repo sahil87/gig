@@ -285,3 +285,36 @@ func completeImportModes(_ *cobra.Command, _ []string, prefix string) ([]string,
 		chats.ImportModePrompt,
 	}, prefix)
 }
+
+// completeSwitchSources offers exportable `<cli>:` prefixes (no-space) and
+// stored export IDs, while leaving default file completion enabled for
+// directories and .tar.gz archives.
+func completeSwitchSources(cmd *cobra.Command, args []string, prefix string) ([]string, cobra.ShellCompDirective) {
+	if len(args) != 0 {
+		return cobra.NoFileCompletions(cmd, args, prefix)
+	}
+	var names []string
+	hasColonPrefix := false
+	if defs, err := loadDefinitions(); err == nil {
+		for _, def := range defs.List() {
+			if def.Chat != nil && def.Chat.Export != nil && def.Chat.Export.Reader != "" {
+				candidate := def.Name + ":"
+				if strings.HasPrefix(candidate, prefix) && completionSafe(candidate) {
+					hasColonPrefix = true
+				}
+				names = append(names, candidate)
+			}
+		}
+	}
+	if rows, err := chats.ListBundles(0); err == nil {
+		for _, r := range rows {
+			names = append(names, r.ID)
+		}
+	}
+	matches, _ := completeNames(names, prefix)
+	directive := cobra.ShellCompDirectiveDefault
+	if hasColonPrefix {
+		directive = cobra.ShellCompDirectiveNoSpace
+	}
+	return matches, directive
+}

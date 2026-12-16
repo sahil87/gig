@@ -10,7 +10,7 @@ People and tools such as `fab` and `hexokit` use the same commands. Generate she
 - Use `gig who --all [--preset P] [--json]` for the roster, with shipped roles first
   and registered roles by name. Bare `gig` opens an interactive menu on a terminal.
 - `gig start [role]` starts the agent; `--resume`/`--fork <cli>:<id>` reopen or branch a chat. `gig run [role] [prompt]`
-  takes a prompt argument or stdin. Both take lookup flags and `[-- args…]`; `gig <role>` is `gig start <role>`, and `gig <alias>` starts the alias's role. Commands win.
+  takes a prompt argument or stdin. Both take lookup flags and `[-- args…]`; `gig <role>` is `gig start <role>`, and `gig <alias>` starts the alias's role. Commands win. `gig switch <source>` moves a live `<cli>:<id>`, export ID, dir or `.tar.gz` across CLIs/presets/`--cwd` (`--mode auto|native|canonical|prompt`, `--summary F|-`, `--redact`, `--prepare [--json]` without exec/telemetry).
 - `gig clis` lists CLI definitions; `--json --full` returns every fact about each CLI. `INSTALLED` checks the
   session executable; `gig clis show <name>` prints the flattened definition. `gig skills dirs [cli] [--json]` says where skills load.
 - `gig doctor [--json]` checks the local setup, runs each installed CLI's version command (never an agent session)
@@ -99,8 +99,8 @@ Exit 0 if any CLI answered (always with `--cached` for known CLIs), else 1. `who
   `cli`; the first layer that sets a field wins, shadowed values stay. `hook`,
   `config` and `repo` always appear (`set: {}` if nothing is named); `hook` has
   `name`, `detail` (its `source` text), `set.preset`; `repo.path` needs a gig.yaml.
-- `gig preset ls --json` lists `{name, source: shipped|user|repo, path?, description, extends?, default, builtin}`.
-  `builtin` marks the fallback preset. `default` marks the machine default. `use` gives `{preset}`, `rm` gives `{name, removed}`.
+- `gig preset ls --json` lists `{name, source: shipped|user|repo, path?, description, extends?, default, builtin, session}`.
+  `builtin` marks the fallback preset; `default` marks the machine default; `session` is `{cli, model, effort}` (or `null` if unresolvable). `use` gives `{preset}`, `rm` gives `{name, removed}`.
   `show`, `put` (including `--check`), `set`, `unset`, `cp` and `mv` return the raw preset, `editable` for user presets,
   resolved `applies` and `options.<role>.efforts` from `can.effort` and the model cache (`[]` when `can.effort` is empty).
 - `role ls` gives `[{name, source: shipped|registered, by, about}]` (`add` the entry, `rm` `{name, by, removed}`);

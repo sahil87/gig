@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 // PackArchive writes bundleDir into a deterministic .tar.gz archive rooted at
@@ -257,19 +259,26 @@ func stageFromDir(srcDir, stageDir string) (string, error) {
 	return "", nil
 }
 
-func stageFromArchive(archivePath, stageDir string) (string, error) {
+func openArchiveReader(archivePath string) (*tar.Reader, func(), error) {
 	f, err := openRegularFile(archivePath)
 	if err != nil {
-		return "", fmt.Errorf("cannot open archive %s: %w", archivePath, err)
+		return nil, nil, fmt.Errorf("cannot open archive %s: %w", archivePath, err)
 	}
-	defer f.Close()
 	gr, err := gzip.NewReader(f)
 	if err != nil {
-		return "", fmt.Errorf("invalid gzip archive %s: %w", archivePath, err)
+		f.Close()
+		return nil, nil, fmt.Errorf("invalid gzip archive %s: %w", archivePath, err)
 	}
-	defer gr.Close()
+	return tar.NewReader(gr), func() { gr.Close(); f.Close() }, nil
+}
 
-	tr := tar.NewReader(gr)
+func walkTarArchive(archivePath string, onEntry func(hdr *tar.Header, rel string, r io.Reader) error) (string, error) {
+	tr, closeArchive, err := openArchiveReader(archivePath)
+	if err != nil {
+		return "", err
+	}
+	defer closeArchive()
+
 	var totalRead int64
 	var rootID string
 	for {
@@ -298,28 +307,13 @@ func stageFromArchive(archivePath, stageDir string) (string, error) {
 		if !allowedBundleRelPath(rel) {
 			return "", fmt.Errorf("archive contains unexpected path %q", hdr.Name)
 		}
-		dst := filepath.Join(stageDir, filepath.FromSlash(rel))
-		if hdr.Typeflag == tar.TypeDir {
-			if err := os.MkdirAll(dst, bundleDirMode); err != nil {
-				return "", err
+		if hdr.Typeflag == tar.TypeReg {
+			if hdr.Size < 0 || totalRead+hdr.Size > MaxArchiveUncompressedBytes {
+				return "", fmt.Errorf("archive exceeds %d uncompressed bytes", MaxArchiveUncompressedBytes)
 			}
-			continue
+			totalRead += hdr.Size
 		}
-		if hdr.Size < 0 || totalRead+hdr.Size > MaxArchiveUncompressedBytes {
-			return "", fmt.Errorf("archive exceeds %d uncompressed bytes", MaxArchiveUncompressedBytes)
-		}
-		data, err := io.ReadAll(io.LimitReader(tr, MaxArchiveUncompressedBytes-totalRead+1))
-		if err != nil {
-			return "", err
-		}
-		totalRead += int64(len(data))
-		if totalRead > MaxArchiveUncompressedBytes {
-			return "", fmt.Errorf("archive exceeds %d uncompressed bytes", MaxArchiveUncompressedBytes)
-		}
-		if err := os.MkdirAll(filepath.Dir(dst), bundleDirMode); err != nil {
-			return "", err
-		}
-		if err := writePrivateFile(dst, data); err != nil {
+		if err := onEntry(hdr, rel, tr); err != nil {
 			return "", err
 		}
 	}
@@ -327,6 +321,23 @@ func stageFromArchive(archivePath, stageDir string) (string, error) {
 		return "", fmt.Errorf("archive %s is empty", archivePath)
 	}
 	return rootID, nil
+}
+
+func stageFromArchive(archivePath, stageDir string) (string, error) {
+	return walkTarArchive(archivePath, func(hdr *tar.Header, rel string, r io.Reader) error {
+		dst := filepath.Join(stageDir, filepath.FromSlash(rel))
+		if hdr.Typeflag == tar.TypeDir {
+			return os.MkdirAll(dst, bundleDirMode)
+		}
+		data, err := io.ReadAll(r)
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(dst), bundleDirMode); err != nil {
+			return err
+		}
+		return writePrivateFile(dst, data)
+	})
 }
 
 func validateTarEntryName(rawName string) (id string, rel string, err error) {
@@ -356,4 +367,98 @@ func allowedBundleRelPath(rel string) bool {
 		return true
 	}
 	return strings.HasPrefix(rel, NativeDirName+"/")
+}
+
+// PeekSourceManifest reads and validates manifest.yaml from a stored export ID,
+// an external bundle directory, or a .tar.gz archive without writing to
+// <state>/gig/exports/ or mutating any filesystem state.
+func PeekSourceManifest(source string) (Manifest, error) {
+	if ValidExportID(source) {
+		root, ok, err := existingExportsRoot()
+		if err != nil {
+			return Manifest{}, err
+		}
+		if !ok {
+			return Manifest{}, fmt.Errorf("export %s not found", source)
+		}
+		dir := filepath.Join(root, source)
+		if err := verifyOwnedDir(dir); err != nil {
+			return Manifest{}, fmt.Errorf("export %s not found: %w", source, err)
+		}
+		return peekManifestFromDir(dir, source)
+	}
+	info, err := os.Lstat(source)
+	if err != nil {
+		return Manifest{}, fmt.Errorf("cannot read %s: %w", source, err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return Manifest{}, fmt.Errorf("refusing symlinked export source %s", source)
+	}
+	if info.IsDir() {
+		if err := verifyOwnedDir(source); err != nil {
+			return Manifest{}, err
+		}
+		return peekManifestFromDir(source, "")
+	}
+	return peekManifestFromArchive(source)
+}
+
+func peekManifestFromDir(dir, expectedID string) (Manifest, error) {
+	manifestPath := filepath.Join(dir, ManifestFileName)
+	fi, err := os.Lstat(manifestPath)
+	if err != nil {
+		return Manifest{}, fmt.Errorf("export manifest %s: %w", manifestPath, err)
+	}
+	if fi.Mode()&os.ModeSymlink != 0 {
+		return Manifest{}, fmt.Errorf("refusing symlink in bundle: %s", manifestPath)
+	}
+	data, err := readRegularBounded(manifestPath, MaxSummaryBytes)
+	if err != nil {
+		return Manifest{}, fmt.Errorf("export manifest %s: %w", manifestPath, err)
+	}
+	return parseAndValidateManifest(data, expectedID)
+}
+
+func peekManifestFromArchive(archivePath string) (Manifest, error) {
+	var manifestBytes []byte
+	foundManifest := false
+	rootID, err := walkTarArchive(archivePath, func(hdr *tar.Header, rel string, r io.Reader) error {
+		if hdr.Typeflag != tar.TypeReg || rel != ManifestFileName {
+			return nil
+		}
+		data, err := io.ReadAll(io.LimitReader(r, MaxSummaryBytes+1))
+		if err != nil {
+			return err
+		}
+		if int64(len(data)) > MaxSummaryBytes {
+			return fmt.Errorf("%s exceeds %d bytes", ManifestFileName, MaxSummaryBytes)
+		}
+		manifestBytes = data
+		foundManifest = true
+		return nil
+	})
+	if err != nil {
+		return Manifest{}, err
+	}
+	if !foundManifest {
+		return Manifest{}, fmt.Errorf("archive %s missing %s", archivePath, ManifestFileName)
+	}
+	return parseAndValidateManifest(manifestBytes, rootID)
+}
+
+func parseAndValidateManifest(data []byte, expectedID string) (Manifest, error) {
+	var m Manifest
+	if err := yaml.Unmarshal(data, &m); err != nil {
+		return Manifest{}, fmt.Errorf("invalid manifest: %w", err)
+	}
+	if m.Schema != ExportSchema {
+		return Manifest{}, fmt.Errorf("unsupported manifest schema %d", m.Schema)
+	}
+	if expectedID != "" && m.ID != expectedID {
+		return Manifest{}, fmt.Errorf("manifest id mismatch (%q != %q)", m.ID, expectedID)
+	}
+	if err := CheckExportID(m.ID); err != nil {
+		return Manifest{}, fmt.Errorf("invalid manifest id %q", m.ID)
+	}
+	return m, nil
 }
