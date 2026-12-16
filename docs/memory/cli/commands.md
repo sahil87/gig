@@ -18,7 +18,7 @@ A bare `gig` opens the [role menu](/cli/menu.md) on an eligible terminal and pri
 
 `gig events` installs, removes and inspects the lifecycle-event hooks a tool registers in an agent CLI's own configuration. `gig events install` is the only command that writes another tool's config; the moments, installers and status semantics are in [lifecycle-events](/resolution/lifecycle-events.md).
 
-Preset writes manage user presets or the machine default. `preset put --check` previews a validated user preset without saving. `hook add`/`rm` write `hooks.d/`, `role add`/`rm` write `roles.d/` and `alias add`/`rm` write `aliases.yaml` ([role-aliases](/resolution/role-aliases.md)). `start`, `run` and `switch` launch the agent a lookup names. The binary also carries the toolkit plumbing commands (`update`, `skill`, `help-dump`). Configuration details are in [presets](/resolution/presets.md), [context-hooks](/resolution/context-hooks.md) and [role-registration](/resolution/role-registration.md).
+Preset writes manage user presets or the machine default. `preset put --check` previews a validated user preset without saving. `hook add`/`rm` write `hooks.d/`, `role add`/`rm` write `roles.d/` and `alias add`/`rm` write `aliases.yaml` ([role-aliases](/resolution/role-aliases.md)). `start`, `run` and `switch` launch the agent a lookup names. The binary also carries the toolkit plumbing commands (`update`, `skill`, `help-dump`, and the hidden `serve --stdio` worker). Configuration details are in [presets](/resolution/presets.md), [context-hooks](/resolution/context-hooks.md) and [role-registration](/resolution/role-registration.md).
 
 ## Requirements
 
@@ -543,6 +543,25 @@ Preset write help describes the CLI's listed levels and the cached model list (`
 
 `gig start` help names the shorthand. `gig role` and `gig role add` help explain the refusal to register shipped role names and gig command names, and `role add` lists the command-name refusal under exit 1. `help-dump` includes this help text in its command tree and excludes `help`, `completion` and hidden commands as nodes. (tsr2)
 
+### Requirement: Hidden `gig serve --stdio`
+`gig serve --stdio` SHALL run a stateless, sequential NDJSON v1 worker over stdin and stdout so callers can execute repeated `gig` commands without paying cold `fork+exec` overhead (`src/cmd/gig/serve_stdio.go`). The `serve` subcommand is `Hidden: true` (omitted from `gig --help` and `gig help-dump`, included in `reservedCommandNames`), takes no positional arguments (`usageArgs(cobra.NoArgs)`), requires `--stdio` (exiting `2` when omitted), triggers no usage telemetry, and links no network packages.
+
+On entry, `serve --stdio` saves the original `os.Stdin`, `os.Stdout`, and `os.Stderr` as protocol streams, redirects `os.Stdout` to `protoErr` so stray writes outside a request cannot corrupt framing, and immediately flushes the startup banner `{"protocol":1,"tool":"gig","version":"<version>"}` on `protoOut`. Request lines are read through `bufio.NewReaderSize(..., 64*1024)` bounded at 16 MiB per line; malformed JSON or oversized lines return `{"id":0,"exit_code":2,"stderr_b64":...}` and leave framing intact. EOF on stdin exits `0`.
+
+Each request (`{id, args, dir?, stdin_b64?, env_unset?, timeout_ms?}`) runs sequentially with zero state retained across requests:
+- Recursive `serve` (`args[0] == "serve"`) returns `exit_code: 2` with stderr `"serve cannot be invoked recursively"`.
+- `dir` changes the working directory for the request (returning `exit_code: 1` on error) and restores the original directory on return.
+- `env_unset` saves each named variable via `os.LookupEnv`, unsets it for the request, and restores it on return.
+- Stdio capture uses `os.Pipe()` pairs for stdin, stdout, and stderr with concurrent drain goroutines capped at 16 MiB (draining overflow to `io.Discard`) and restores `os.Stdin`/`os.Stdout`/`os.Stderr` on return.
+- Each request builds a fresh `newRootCmd(req.Args)` (preserving its internal `SetArgs` rewrite), binds `SetIn`/`SetOut`/`SetErr`/`SetContext` (with `context.WithTimeout` when `timeout_ms > 0`), runs `ExecuteC()`, and maps errors through `*exitCodeError` and `report(...)` identically to `main()`.
+- Subcommands reachable from `serve --stdio` return `*exitCodeError` rather than calling `os.Exit` directly (`update` returns `&exitCodeError{code: toolkit.ExitGeneralError}` on `update.ErrBrewNotFound`, keeping standalone exit behavior identical while preserving the worker).
+- A panic during request execution is recovered, flushed as `exit_code: 1` on `protoOut`, and exits the worker process with status `1`. (33w4)
+
+#### Scenario: Steady-state NDJSON v1 round-trip and clean EOF
+- **GIVEN** a running `gig serve --stdio` worker with `TMUX` and `TMUX_PANE` set in its environment
+- **WHEN** a client reads the `protocol: 1` banner, sends requests with `dir` and `env_unset: ["TMUX", "TMUX_PANE"]`, and then closes stdin
+- **THEN** each response carries matching `id`, exact CLI `exit_code`, and base64-encoded `stdout_b64`/`stderr_b64`, cwd and environment variables are restored after each request, and the worker exits `0` on EOF
+
 ## Design Decisions
 
 ### Command errors print on stderr and produce an envelope under `--json`
@@ -756,3 +775,9 @@ Preset write help describes the CLI's listed levels and the cached model list (`
 **Why**: Constitution VIII — the file and process logic lives in `internal/`, and every command behavior is tested through the binary.
 **Rejected**: Reader or export logic in the command file, which would duplicate the guards and bypass the package-level tests.
 *Introduced by*: 261205-xj3j-agent-cli-chats-resume-fork
+
+### Standalone stdlib NDJSON v1 worker (`gig serve --stdio`)
+**Decision**: Implement the hidden `gig serve --stdio` NDJSON v1 worker directly in `src/cmd/gig/serve_stdio.go` using Go stdlib only, constructing a fresh `newRootCmd(req.Args)` per request with `os.Pipe()` stdio capture and returning `*exitCodeError` from `update` on `ErrBrewNotFound`.
+**Why**: Drops steady-state caller RPC latency from 3–50 ms cold `fork+exec` to ~0.2 ms while preserving Constitution I (stateless, no daemon), Constitution II (CLI as the contract, independent binary upgrades), and zero network or external module dependencies.
+**Rejected**: Importing `gig` as a Go module in callers (couples release lifecycles) or sharing a protocol Go module across toolkit repos (introduces `GOPROXY` release gates).
+*Introduced by*: 261216-33w4-gig-serve-stdio-worker

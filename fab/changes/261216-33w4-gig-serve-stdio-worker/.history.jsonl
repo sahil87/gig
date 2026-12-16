@@ -1,0 +1,20 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-16T15:31:32Z"}
+{"args":"Execute step G1 (Add hidden gig serve --stdio NDJSON v1 worker + os.Exit audit + round-trip \u0026 benchmark tests) of the plan at /home/sahil/code/sahil87/hexokit/fab/plans/sahil/26-12-16-zero-overhead-ipc-and-custom-tmux.md.","cmd":"fab-new","event":"command","ts":"2026-12-16T15:31:32Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-16T15:33:17Z"}
+{"action":"exit","duration_s":105,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-16T15:33:17Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-16T17:23:12Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-16T17:23:22Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-16T17:25:24Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-16T17:27:06Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-16T17:27:06Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-16T17:29:48Z"}
+{"action":"exit","driver":"fab-fff","duration_s":386,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-16T17:29:48Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-16T17:29:48Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-neon","run":"29687950","rung":"pane","stage":"review","ts":"2026-12-16T17:32:03Z"}
+{"action":"end","cli":"pi","duration_s":714,"effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-neon","run":"29687950","rung":"pane","stage":"review","state":"done","ts":"2026-12-16T17:43:57Z"}
+{"action":"exit","driver":"fab-fff","duration_s":864,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-16T17:44:12Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-16T17:44:12Z"}
+{"event":"review","result":"passed","ts":"2026-12-16T17:44:12Z"}
+{"action":"exit","driver":"fab-fff","duration_s":51,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-16T17:45:03Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-16T17:45:03Z"}
+{"action":"exit","driver":"git-pr","duration_s":61,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-16T17:46:04Z"}

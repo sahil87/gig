@@ -1,0 +1,58 @@
+id: 33w4
+name: 261216-33w4-gig-serve-stdio-worker
+created: 2026-12-16T15:31:32Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 4
+    acceptance_count: 14
+    acceptance_completed: 14
+confidence:
+    certain: 4
+    confident: 1
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 82.0
+        reversibility: 91.0
+        competence: 94.0
+        disambiguation: 89.0
+stage_metrics:
+    intake: {started_at: "2026-12-16T15:31:32Z", driver: fab-new, iterations: 1, completed_at: "2026-12-16T17:23:22Z", first_started_at: "2026-12-16T15:31:32Z", active_s: 105}
+    apply: {started_at: "2026-12-16T17:23:22Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T17:29:48Z", first_started_at: "2026-12-16T17:23:22Z", active_s: 386}
+    review: {started_at: "2026-12-16T17:29:48Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T17:44:12Z", first_started_at: "2026-12-16T17:29:48Z", active_s: 864}
+    hydrate: {started_at: "2026-12-16T17:44:12Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T17:45:03Z", first_started_at: "2026-12-16T17:44:12Z", active_s: 51}
+    ship: {started_at: "2026-12-16T17:45:03Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T17:46:04Z", first_started_at: "2026-12-16T17:45:03Z", active_s: 61}
+prs:
+    - https://github.com/sahil87/gig/pull/63
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 1265
+    deleted: 8
+    net: 1257
+    excluding:
+        added: 845
+        deleted: 7
+        net: 838
+    tests:
+        added: 464
+        deleted: 0
+        net: 464
+    computed_at: "2026-12-16T17:46:04Z"
+    computed_at_stage: ship
+summary: Add hidden gig serve --stdio NDJSON v1 worker and return exitCodeError from update on ErrBrewNotFound
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-16T17:46:04Z
