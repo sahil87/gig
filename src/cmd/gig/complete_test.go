@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -41,7 +42,7 @@ func checkCompletionStderr(t *testing.T, r result) {
 	}
 }
 
-var completionRootCommands = []string{"alias", "chat", "clis", "completion", "doctor", "events", "help", "hook", "models", "preset", "role", "run", "skill", "skills", "start", "update", "who"}
+var completionRootCommands = []string{"alias", "chat", "clis", "completion", "doctor", "events", "help", "hook", "models", "preset", "role", "run", "skill", "skills", "start", "switch", "update", "who"}
 
 func TestComplete_ChatReferencesAndCLIs(t *testing.T) {
 	o := opts{env: isolatedPATH(t)}
@@ -52,6 +53,41 @@ func TestComplete_ChatReferencesAndCLIs(t *testing.T) {
 	checkCompletion(t, o, nil, ":4", "chat", "path", "claude:"+claudeID, "")
 	// --cli completes every CLI name, locator or not.
 	checkCompletion(t, o, []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode", "pi"}, ":4", "chat", "ls", "--cli", "")
+}
+
+func TestComplete_Switch(t *testing.T) {
+	home := t.TempDir()
+	state := filepath.Join(home, "state")
+	o := chatOpts(t, home, "XDG_STATE_HOME="+state)
+
+	// Exportable <cli>: prefixes (gemini has no export reader so it is excluded),
+	// plus stored export IDs, with no-space + default file completion (:2).
+	setupRichClaudeChat(t, home, claudeID, home, "ok")
+	expR := runEnv(t, o, "chat", "export", "claude:"+claudeID, "--json")
+	if expR.exit != 0 {
+		t.Fatal(expR.stderr)
+	}
+	var expEnv exportEnvelope
+	_ = json.Unmarshal([]byte(expR.stdout), &expEnv)
+
+	wantSources := []string{"agy:", "claude:", "codex:", "copilot:", "kimi:", "opencode:", "pi:", expEnv.Result.ID}
+	checkCompletion(t, o, wantSources, ":2", "switch", "")
+	checkCompletion(t, o, []string{"claude:", "codex:", "copilot:"}, ":2", "switch", "c")
+	checkCompletion(t, o, []string{expEnv.Result.ID}, ":0", "switch", "26")
+	checkCompletion(t, o, nil, ":4", "switch", "claude:"+claudeID, "")
+
+	// Flag completions.
+	checkCompletion(t, o, []string{"antigravity", "claude", "claude-codex-kimi", "codex", "opencode-muse", "pi-gemini"}, ":4", "switch", "--preset", "")
+	checkCompletion(t, o, []string{"antigravity", "claude", "claude-codex-kimi", "codex", "opencode-muse", "pi-gemini"}, ":4", "switch", "-p", "")
+	checkCompletion(t, o, shippedRoleNames, ":4", "switch", "--role", "")
+	checkCompletion(t, o, []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode", "pi"}, ":4", "switch", "--cli", "")
+	checkCompletion(t, o, []string{"auto", "canonical", "native", "prompt"}, ":4", "switch", "--mode", "")
+	checkCompletion(t, o, []string{"low", "medium", "high", "xhigh"}, ":4", "switch", "-c", "codex", "-e", "")
+	checkCompletion(t, o, []string{"gpt-5.6-luna", "gpt-5.6-sol", "gpt-6.3-astra"}, ":4", "switch", "-c", "codex", "-m", "")
+
+	// After --: agent args use default file completion (:0).
+	checkCompletion(t, o, nil, ":0", "switch", "claude:"+claudeID, "--", "")
+	checkCompletion(t, o, nil, ":0", "switch", "claude:"+claudeID, "--", "--cli", "")
 }
 
 func TestComplete_DoctorTakesNoArguments(t *testing.T) {

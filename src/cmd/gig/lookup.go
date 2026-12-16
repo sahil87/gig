@@ -150,7 +150,7 @@ func normalizeEmptyShortValues(root *cobra.Command, args []string) []string {
 
 // normalizeCompletionArgs prepares the typed words before Cobra picks a
 // completion callback from the last two tokens.
-func normalizeCompletionArgs(root, start, run *cobra.Command, args []string) []string {
+func normalizeCompletionArgs(root, start, run, sw *cobra.Command, args []string) []string {
 	if len(args) < 3 {
 		return args
 	}
@@ -177,7 +177,7 @@ func normalizeCompletionArgs(root, start, run *cobra.Command, args []string) []s
 		// commands or roles as if the command line were empty.
 		root.DisableFlagParsing = true
 		return args
-	case dashAt >= 0 && (cmd == start || cmd == run):
+	case dashAt >= 0 && (cmd == start || cmd == run || cmd == sw):
 		cmd.ValidArgsFunction = completeAgentArgs
 	case dashAt >= 0 && cmd.ValidArgsFunction != nil:
 		cmd.ValidArgsFunction = literalPositionals(cmd.ValidArgsFunction, words[dashAt+1:])
@@ -328,6 +328,25 @@ func (l *loadedLookup) resolve(role string, flags resolve.Flags) (*resolve.Outco
 	return resolve.Resolve(role, flags, l.defs, l.presets, l.cwd, l.deps)
 }
 
+// checkKnownOrAliasRole refuses shorthand aliases and near-miss role names
+// before preset/hook resolution.
+func checkKnownOrAliasRole(cmd *cobra.Command, lookup *loadedLookup, role string) error {
+	if lookup.roles.Known(role) {
+		return nil
+	}
+	// A root shorthand alias is refused with the role it expands to,
+	// before the near-miss list and before any preset or hook runs.
+	if target, ok := aliasSet(lookup.root, lookup.roles, reservedCommandNames(cmd.Root())).Lookup(role); ok {
+		printWarnings(cmd, lookup.loadingWarnings)
+		return envelope.Usage("unknown role %q; did you mean %q? (%q is a gig shorthand)", role, target, role)
+	}
+	if name, ok := suggest.Nearest(role, roleSuggestionCandidates(lookup.roles)); ok {
+		printWarnings(cmd, lookup.loadingWarnings)
+		return envelope.Usage("unknown role %q%s", role, suggest.Clause(name))
+	}
+	return nil
+}
+
 // resolve runs the lookup for role. Warnings (skipped files, unknown role,
 // ignored flags) go to stderr, also when the lookup fails, since they may say
 // why; they are returned too, for output that carries them.
@@ -342,17 +361,8 @@ func (r *lookupRequest) resolve(cmd *cobra.Command, role string) (*resolve.Outco
 	if err != nil {
 		return nil, nil, err
 	}
-	if !lookup.roles.Known(role) {
-		// A root shorthand alias is refused with the role it expands to,
-		// before the near-miss list and before any preset or hook runs.
-		if target, ok := aliasSet(lookup.root, lookup.roles, reservedCommandNames(cmd.Root())).Lookup(role); ok {
-			printWarnings(cmd, lookup.loadingWarnings)
-			return nil, nil, envelope.Usage("unknown role %q; did you mean %q? (%q is a gig shorthand)", role, target, role)
-		}
-		if name, ok := suggest.Nearest(role, roleSuggestionCandidates(lookup.roles)); ok {
-			printWarnings(cmd, lookup.loadingWarnings)
-			return nil, nil, envelope.Usage("unknown role %q%s", role, suggest.Clause(name))
-		}
+	if err := checkKnownOrAliasRole(cmd, lookup, role); err != nil {
+		return nil, nil, err
 	}
 	var chatArgs []string
 	if chatSet {

@@ -25,6 +25,7 @@ type presetEntry struct {
 	Description string                       `json:"description"`
 	Extends     string                       `json:"extends"`
 	Roles       map[string]map[string]string `json:"roles"`
+	Session     *appliedPresetRole           `json:"session,omitempty"`
 }
 
 // presetEnvelope is the success envelope of a `gig preset` command.
@@ -163,8 +164,77 @@ func TestPresetLs_BuiltinMark(t *testing.T) {
 
 func TestPresetLs_BuiltinHelp(t *testing.T) {
 	r := run(t, "preset", "ls", "-h")
-	if r.exit != 0 || !strings.Contains(r.stdout, "builtin") {
-		t.Errorf("preset ls help must document builtin: %+v", r)
+	if r.exit != 0 || !strings.Contains(r.stdout, "builtin") || !strings.Contains(r.stdout, "session") {
+		t.Errorf("preset ls help must document builtin and session: %+v", r)
+	}
+}
+
+func TestPresetLs_SessionMatchesShowAndDoesNotRunHooks(t *testing.T) {
+	m := newModelsEnv(t)
+	o := m.opts()
+	o.dir = gitRepo(t)
+	writeFile(t, filepath.Join(o.dir, "gig.yaml"),
+		"presets:\n  team:\n    extends: codex\n    roles:\n      session: { model: repo-model, effort: low }\n")
+	writePreset(t, m.home, "mine", "extends: claude\nroles:\n  session: { cli: pi, model: my-pi, effort: medium }\n")
+	hook := m.script("record-hook", "printf '%s\\n' '{\"preset\":\"codex\"}'")
+	writeFile(t, hookFilePath(m.home, "record-hook"), fmt.Sprintf("argv: [%q]\n", hook))
+
+	list, env := lsJSON(t, o)
+	if len(env.Warnings) != 0 {
+		t.Errorf("unexpected warnings: %v", env.Warnings)
+	}
+	if len(list) == 0 {
+		t.Fatal("expected non-empty preset list")
+	}
+	for _, row := range list {
+		if row.Session == nil {
+			t.Fatalf("%s: session is nil, want resolved {cli, model, effort}", row.Name)
+		}
+		showEnv, _ := presetOK(t, o, "show", row.Name)
+		doc := decodePresetDocument(t, showEnv)
+		want, ok := doc.Applies["session"]
+		if !ok {
+			t.Fatalf("%s: preset show missing applies.session", row.Name)
+		}
+		if *row.Session != want {
+			t.Errorf("%s: ls session = %+v, want show applies.session = %+v", row.Name, *row.Session, want)
+		}
+	}
+	if m.runs("record-hook") != 0 {
+		t.Error("preset ls ran a context hook")
+	}
+}
+
+func TestPresetLs_SessionFailOpenNullOnUnresolvablePreset(t *testing.T) {
+	home := t.TempDir()
+	writePreset(t, home, "broken-cli", "roles:\n  session: { cli: missing-cli }\n")
+	env, r := presetOK(t, opts{home: home}, "ls")
+	if r.stderr != "" {
+		t.Errorf("unexpected stderr: %q", r.stderr)
+	}
+	var rows []map[string]json.RawMessage
+	if err := json.Unmarshal(env.Result, &rows); err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, row := range rows {
+		var name string
+		_ = json.Unmarshal(row["name"], &name)
+		rawSession, hasKey := row["session"]
+		if !hasKey {
+			t.Fatalf("%s: JSON row missing \"session\" key", name)
+		}
+		if name == "broken-cli" {
+			found = true
+			if string(rawSession) != "null" {
+				t.Errorf("broken-cli session = %s, want null", rawSession)
+			}
+		} else if string(rawSession) == "null" {
+			t.Errorf("%s: unexpected null session", name)
+		}
+	}
+	if !found {
+		t.Error("broken-cli missing from preset ls --json")
 	}
 }
 

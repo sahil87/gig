@@ -78,10 +78,12 @@ context hooks that name a preset for where you are (hook).`,
 	launchCompletion := firstArgCompletion(completeRoles)
 	start := startCmd(launchCompletion)
 	run := runCmd(launchCompletion)
+	sw := switchCmd()
 	root.AddCommand(
 		whoCmd(),
 		start,
 		run,
+		sw,
 		clisCmd(),
 		chatCmd(),
 		doctorCmd(),
@@ -98,7 +100,7 @@ context hooks that name a preset for where you are (hook).`,
 	)
 	args, registry := rewriteRoleArgs(root, rawArgs, start.Name())
 	if len(args) > 0 && isCompletionRequest(args[0]) {
-		args = normalizeCompletionArgs(root, start, run, args)
+		args = normalizeCompletionArgs(root, start, run, sw, args)
 	} else {
 		args = normalizeEmptyShortValues(root, args)
 	}

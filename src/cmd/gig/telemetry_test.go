@@ -228,6 +228,7 @@ var questionCommands = [][]string{
 var failedLaunches = [][]string{
 	{"run", "fast", "summarise", "--preset", "no-such-preset"},
 	{"start", "fast", "--cli", "codex"}, // codex is not on PATH
+	{"switch", "claude:" + claudeID, "--cli", "codex"},
 }
 
 // Constitution III: the commands that answer a question never record a use
@@ -806,4 +807,73 @@ func TestTelemetry_Binary_MissingOrOldUploaderFailsNothing(t *testing.T) {
 			})
 		}
 	}
+}
+
+// Constitution § Usage Telemetry: `gig switch --prepare` answers a question
+// and never records a use or starts the uploader, whereas interactive
+// `gig switch` records the use once before exec'ing the target CLI.
+func TestTelemetry_SwitchPrepareNeverPingsAndExecPingsOnce(t *testing.T) {
+	// Helper rig (in-process collector).
+	t.Run("helper", func(t *testing.T) {
+		f := newFake(t)
+		f.agent("claude")
+		f.agent("codex")
+		setupRichClaudeChat(t, f.home, claudeID, f.dir, "ok")
+		c := newCollector(t, false)
+		o := telemetryHelperOptions{now: time.Now().UTC(), build: releaseBuild}
+
+		prep := startTelemetryHelper(t, f, c, o, "switch", "claude:"+claudeID, "--cli", "codex", "--prepare", "--json").wait()
+		if prep.exit != 0 {
+			t.Fatalf("switch --prepare: exit=%d stderr=%q stdout=%q", prep.exit, prep.stderr, prep.stdout)
+		}
+		f.wantNotRun()
+		c.wantUntouched(t, f.home, "gig switch --prepare --json")
+
+		p := startTelemetryHelper(t, f, c, o, "switch", "claude:"+claudeID, "--cli", "codex")
+		pid := p.pid()
+		execRes := p.wait()
+		if execRes.exit != 0 || execRes.stdout != "out" || execRes.stderr != "err" {
+			t.Fatalf("switch exec: exit=%d stdout=%q stderr=%q", execRes.exit, execRes.stdout, execRes.stderr)
+		}
+		if got := strings.TrimSpace(f.read("pid")); got != strconv.Itoa(pid) {
+			t.Errorf("agent pid = %s, want gig pid %d", got, pid)
+		}
+		c.wantPings(t, 1, "gig switch exec")
+	})
+
+	// Release binary rig (fake shll uploader).
+	t.Run("binary", func(t *testing.T) {
+		binary := releaseBinary(t)
+		f := newFake(t)
+		f.agent("claude")
+		f.agent("codex")
+		f.uploader()
+		setupRichClaudeChat(t, f.home, claudeID, f.dir, "ok")
+		noticeShownLongAgo(t, f.home)
+		proxy, attempts := tripwire(t)
+		o := f.opts(append(proxy, "PATH="+f.bin+string(os.PathListSeparator)+"/usr/bin:/bin")...)
+
+		prep := startBinaryEnv(t, o, binary, "switch", "claude:"+claudeID, "--cli", "codex", "--prepare").wait()
+		if prep.exit != 0 {
+			t.Fatalf("switch --prepare: exit=%d stderr=%q", prep.exit, prep.stderr)
+		}
+		f.wantNotRun()
+		wantNoTelemetryFiles(t, f.home, "binary switch --prepare")
+		f.wantNoUploader("binary switch --prepare")
+		if n := attempts.Load(); n != 0 {
+			t.Errorf("prepare opened %d connections", n)
+		}
+
+		execRes := startBinaryEnv(t, o, binary, "switch", "claude:"+claudeID, "--cli", "codex").wait()
+		if execRes.exit != 0 || execRes.stdout != "out" || execRes.stderr != "err" {
+			t.Fatalf("binary switch exec: %+v", execRes)
+		}
+		if !f.ran() {
+			t.Fatal("switch did not exec codex")
+		}
+		f.wantUploaderStartedOnce("binary switch exec")
+		if n := attempts.Load(); n != 0 {
+			t.Errorf("binary switch opened %d connections", n)
+		}
+	})
 }

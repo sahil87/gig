@@ -9,12 +9,32 @@ import (
 	"github.com/sahil87/gig/internal/models"
 	"github.com/sahil87/gig/internal/presets"
 	"github.com/sahil87/gig/internal/resolve"
+	"github.com/sahil87/gig/internal/roles"
 )
 
 type appliedPick struct {
 	CLI    string `json:"cli"`
 	Model  string `json:"model"`
 	Effort string `json:"effort"`
+}
+
+type presetListEntry struct {
+	presets.Listing
+	Session *appliedPick `json:"session"`
+}
+
+func presetListEntries(ctx *lookupContext, listings []presets.Listing) []presetListEntry {
+	out := make([]presetListEntry, len(listings))
+	deps := resolve.Deps{Known: ctx.roles.Known}
+	for i, item := range listings {
+		entry := presetListEntry{Listing: item}
+		if res, err := resolve.Resolve(roles.Session, resolve.Flags{Preset: item.Name}, ctx.defs, ctx.presets, ctx.cwd, deps); err == nil {
+			d := res.Decision
+			entry.Session = &appliedPick{CLI: d.CLI, Model: d.Model, Effort: d.Effort}
+		}
+		out[i] = entry
+	}
+	return out
 }
 
 type roleOptions struct {
