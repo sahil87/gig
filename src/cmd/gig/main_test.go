@@ -418,16 +418,19 @@ func TestSkill_StaysWithinTheLineBudget(t *testing.T) {
 }
 
 // The update standard: the literal flag shll probes for is in the help, and a
-// build not installed by Homebrew reports that and exits 0.
+// build not installed via shll or Homebrew reports that and exits 0.
 func TestUpdate_Contract(t *testing.T) {
-	if help := run(t, "update", "--help").stdout; !strings.Contains(help, "--skip-brew-update") {
-		t.Errorf("update --help lacks --skip-brew-update:\n%s", help)
+	help := run(t, "update", "--help").stdout
+	for _, flag := range []string{"--skip-brew-update", "--no-brew-update"} {
+		if !strings.Contains(help, flag) {
+			t.Errorf("update --help lacks %s:\n%s", flag, help)
+		}
 	}
 	r := run(t, "update", "--skip-brew-update")
 	if r.exit != 0 {
 		t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
 	}
-	if !strings.Contains(r.stdout, "not installed via Homebrew") {
+	if !strings.Contains(r.stdout, "not installed via shll or Homebrew") {
 		t.Errorf("stdout = %q", r.stdout)
 	}
 }
