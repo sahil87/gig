@@ -2,6 +2,7 @@ package chats
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -446,4 +447,159 @@ func TestImportChat_PiParentChainAndCrossCLIIntoClaudeAndCopilotYAML(t *testing.
 		u := rec.UUID
 		prevClaudeUUID = &u
 	}
+}
+
+func TestImportChat_CanonicalSchemasForRealCLIs(t *testing.T) {
+	home := t.TempDir()
+	state := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_STATE_HOME", state)
+
+	b, err := SaveBundle(SaveOptions{
+		Origin: Origin{CLI: "claude", ID: "6f1c2a9e-0000-4000-8000-000000000099", Cwd: "/src/repo"},
+		Turns: []Turn{
+			{Role: RoleUser, Ts: "2026-12-16T09:00:00Z", Parts: []Part{{Type: PartTypeText, Text: "Hello"}}},
+			{Role: RoleAssistant, Ts: "2026-12-16T09:00:02Z", Parts: []Part{{Type: PartTypeText, Text: "Hi there"}}},
+		},
+		Now: time.Date(2026, 12, 16, 9, 0, 5, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	destCwd := filepath.Join(t.TempDir(), "target-repo")
+	if err := os.MkdirAll(destCwd, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("codex_session_meta_and_event_msg", func(t *testing.T) {
+		def := loadShippedCLI(t, "codex")
+		res, err := ImportChat(ImportOptions{Source: b.Manifest.ID, TargetDef: def, Cwd: destCwd, Mode: ImportModeCanonical})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(res.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+		if len(lines) != 5 {
+			t.Fatalf("codex lines = %d, want 5 (1 session_meta + 2 event_msg + 2 response_item):\n%s", len(lines), raw)
+		}
+		var meta struct {
+			Type    string         `json:"type"`
+			Payload map[string]any `json:"payload"`
+		}
+		if err := json.Unmarshal([]byte(lines[0]), &meta); err != nil {
+			t.Fatal(err)
+		}
+		if meta.Type != "session_meta" {
+			t.Fatalf("line 0 type = %q, want session_meta", meta.Type)
+		}
+		for _, k := range []string{"id", "session_id", "timestamp", "cwd", "originator", "cli_version", "source"} {
+			if v, ok := meta.Payload[k].(string); !ok || v == "" {
+				t.Errorf("session_meta.payload[%q] = %v, want non-empty string", k, meta.Payload[k])
+			}
+		}
+		// Re-exporting must yield 2 turns (event_msg must not duplicate response_item).
+		reExp, err := ExportChat(ExportOptions{Def: def, ID: *res.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reExp.TurnCount != 2 {
+			t.Errorf("re-exported codex turn count = %d, want 2", reExp.TurnCount)
+		}
+	})
+
+	t.Run("pi_assistant_usage_envelope", func(t *testing.T) {
+		def := loadShippedCLI(t, "pi")
+		res, err := ImportChat(ImportOptions{Source: b.Manifest.ID, TargetDef: def, Cwd: destCwd, Mode: ImportModeCanonical})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(res.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		foundAssistant := false
+		for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+			var rec struct {
+				Type    string         `json:"type"`
+				Message map[string]any `json:"message"`
+			}
+			if err := json.Unmarshal([]byte(line), &rec); err != nil {
+				t.Fatal(err)
+			}
+			if rec.Type != "message" || rec.Message["role"] != RoleAssistant {
+				continue
+			}
+			foundAssistant = true
+			usage, ok := rec.Message["usage"].(map[string]any)
+			if !ok {
+				t.Fatalf("pi assistant message missing usage object: %+v", rec.Message)
+			}
+			for _, k := range []string{"input", "output", "cacheRead", "cacheWrite", "totalTokens", "cost"} {
+				if _, present := usage[k]; !present {
+					t.Errorf("pi assistant usage missing %q: %+v", k, usage)
+				}
+			}
+			if rec.Message["stopReason"] != "stop" {
+				t.Errorf("pi assistant stopReason = %v, want stop", rec.Message["stopReason"])
+			}
+		}
+		if !foundAssistant {
+			t.Fatal("expected assistant message in pi canonical file")
+		}
+		// Zero usage must not fabricate a fake chat stats reading.
+		if _, err := ReadStats(def, *res.ID, nil); !errors.Is(err, ErrNoMeasurement) {
+			t.Errorf("ReadStats on imported pi session = %v, want ErrNoMeasurement", err)
+		}
+	})
+
+	t.Run("copilot_event_uuid_envelope_and_parent_chain", func(t *testing.T) {
+		def := loadShippedCLI(t, "copilot")
+		res, err := ImportChat(ImportOptions{Source: b.Manifest.ID, TargetDef: def, Cwd: destCwd, Mode: ImportModeCanonical})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(res.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+		if len(lines) != 3 {
+			t.Fatalf("copilot lines = %d, want 3:\n%s", len(lines), raw)
+		}
+		var prevID *string
+		for idx, line := range lines {
+			var ev struct {
+				Type     string         `json:"type"`
+				ID       string         `json:"id"`
+				ParentID *string        `json:"parentId"`
+				Data     map[string]any `json:"data"`
+			}
+			if err := json.Unmarshal([]byte(line), &ev); err != nil {
+				t.Fatal(err)
+			}
+			if len(ev.ID) != 36 {
+				t.Errorf("copilot line %d id = %q, want UUIDv4", idx, ev.ID)
+			}
+			if idx == 0 {
+				if ev.ParentID != nil {
+					t.Errorf("copilot line 0 parentId = %v, want nil", *ev.ParentID)
+				}
+				if ev.Data["producer"] != "copilot-agent" || ev.Data["version"] != float64(1) {
+					t.Errorf("copilot session.start data = %+v", ev.Data)
+				}
+			} else {
+				if ev.ParentID == nil || *ev.ParentID != *prevID {
+					t.Errorf("copilot line %d parentId = %v, want %q", idx, ev.ParentID, *prevID)
+				}
+			}
+			if ev.Type == "assistant.message" && ev.Data["messageId"] != ev.ID {
+				t.Errorf("copilot assistant.message messageId = %v, want %q", ev.Data["messageId"], ev.ID)
+			}
+			id := ev.ID
+			prevID = &id
+		}
+	})
 }
