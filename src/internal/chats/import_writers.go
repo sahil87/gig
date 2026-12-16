@@ -331,25 +331,35 @@ func (codexWriter) WriteCanonical(b Bundle, newID, targetCwd string, now time.Ti
 		"timestamp": nowStr,
 		"type":      "session_meta",
 		"payload": map[string]any{
-			"id":        newID,
-			"timestamp": nowStr,
-			"cwd":       targetCwd,
+			"id":          newID,
+			"session_id":  newID,
+			"timestamp":   nowStr,
+			"cwd":         targetCwd,
+			"originator":  "codex-tui",
+			"cli_version": "0.174.0",
+			"source":      "cli",
 		},
 	}
-	turnCtx := map[string]any{
-		"timestamp": nowStr,
-		"type":      "turn_context",
-		"payload":   map[string]any{"cwd": targetCwd},
-	}
-	for _, rec := range []any{meta, turnCtx} {
-		if err := writeJSONLine(&out, rec); err != nil {
-			return "", err
-		}
+	if err := writeJSONLine(&out, meta); err != nil {
+		return "", err
 	}
 	for _, msg := range flattenCanonicalMessages(b, now) {
+		evType := "user_message"
 		contentType := "input_text"
 		if msg.Role == RoleAssistant {
+			evType = "agent_message"
 			contentType = "output_text"
+		}
+		ev := map[string]any{
+			"timestamp": msg.Ts,
+			"type":      "event_msg",
+			"payload": map[string]any{
+				"type":    evType,
+				"message": msg.Text,
+			},
+		}
+		if err := writeJSONLine(&out, ev); err != nil {
+			return "", err
 		}
 		rec := map[string]any{
 			"timestamp": msg.Ts,
@@ -440,15 +450,41 @@ func (piWriter) WriteCanonical(b Bundle, newID, targetCwd string, now time.Time)
 			return "", err
 		}
 		entryID := msgID[:8]
+		tsMs := parseTime(msg.Ts).UnixMilli()
+		if tsMs <= 0 {
+			tsMs = now.UTC().UnixMilli()
+		}
+		msgBody := map[string]any{
+			"role":      msg.Role,
+			"content":   []map[string]any{{"type": "text", "text": msg.Text}},
+			"timestamp": tsMs,
+		}
+		if msg.Role == RoleAssistant {
+			msgBody["api"] = "imported"
+			msgBody["provider"] = ""
+			msgBody["model"] = ""
+			msgBody["stopReason"] = "stop"
+			msgBody["usage"] = map[string]any{
+				"input":       0,
+				"output":      0,
+				"cacheRead":   0,
+				"cacheWrite":  0,
+				"totalTokens": 0,
+				"cost": map[string]any{
+					"input":      0,
+					"output":     0,
+					"cacheRead":  0,
+					"cacheWrite": 0,
+					"total":      0,
+				},
+			}
+		}
 		rec := map[string]any{
 			"type":      "message",
 			"id":        entryID,
 			"parentId":  prevID,
 			"timestamp": msg.Ts,
-			"message": map[string]any{
-				"role":    msg.Role,
-				"content": []map[string]any{{"type": "text", "text": msg.Text}},
-			},
+			"message":   msgBody,
 		}
 		if err := writeJSONLine(&out, rec); err != nil {
 			return "", err
@@ -506,30 +542,50 @@ func (copilotWriter) WriteNative(b Bundle, newID, targetCwd string, now time.Tim
 func (copilotWriter) WriteCanonical(b Bundle, newID, targetCwd string, now time.Time) (string, error) {
 	var out bytes.Buffer
 	nowStr := now.UTC().Format(time.RFC3339)
+	startID, err := newUUIDv4()
+	if err != nil {
+		return "", err
+	}
 	start := map[string]any{
 		"type":      "session.start",
+		"id":        startID,
+		"parentId":  nil,
 		"timestamp": nowStr,
 		"data": map[string]any{
-			"sessionId": newID,
-			"context":   map[string]any{"cwd": targetCwd},
+			"sessionId":      newID,
+			"version":        1,
+			"producer":       "copilot-agent",
+			"copilotVersion": "0.0.400",
+			"startTime":      nowStr,
+			"context":        map[string]any{"cwd": targetCwd},
 		},
 	}
 	if err := writeJSONLine(&out, start); err != nil {
 		return "", err
 	}
+	prevID := startID
 	for _, msg := range flattenCanonicalMessages(b, now) {
+		evID, err := newUUIDv4()
+		if err != nil {
+			return "", err
+		}
 		evType := "user.message"
+		data := map[string]any{"content": msg.Text}
 		if msg.Role == RoleAssistant {
 			evType = "assistant.message"
+			data["messageId"] = evID
 		}
 		rec := map[string]any{
 			"type":      evType,
+			"id":        evID,
+			"parentId":  prevID,
 			"timestamp": msg.Ts,
-			"data":      map[string]any{"content": msg.Text},
+			"data":      data,
 		}
 		if err := writeJSONLine(&out, rec); err != nil {
 			return "", err
 		}
+		prevID = evID
 	}
 	return writeCopilotBundle(newID, targetCwd, now, out.Bytes())
 }
