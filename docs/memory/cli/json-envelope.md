@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Schema-1 JSON success and error envelopes for role decisions, rosters, CLI definitions, chat path, listing, stats, export and import, skill directories, lifecycle events, doctor checks, models, presets, hooks, roles and shorthand aliases. Covers chat references, export bundles, cached model sources, built-in preset marks, preset documents and field-specific write refusals."
+description: "Schema-1 JSON success and error envelopes for role decisions, rosters, CLI definitions, chat path, listing, stats, export and import, switch --prepare, skill directories, lifecycle events, doctor checks, models, presets (including ls session resolution), hooks, roles and shorthand aliases. Covers chat references, export bundles, cached model sources, built-in preset marks, preset documents and field-specific write refusals."
 ---
 # JSON Envelope
 
@@ -13,7 +13,7 @@ Gig's `--json` responses are indented schema-1 objects on stdout, built by `src/
 ## Requirements
 
 ### Requirement: Success envelope
-A success envelope SHALL contain `schema: 1`, `result` and `warnings`. The `warnings` array contains strings and is `[]` when empty. Warnings in that array also go to stderr as `warning: <text>`. Doctor reports warning checks in `result.checks` and sets `warnings` to `[]`. A single-role `gig who` response has a top-level `sources` array. `gig who --all`, `gig clis`, `gig clis show`, `gig chat`, `gig skills dirs`, `gig events`, `gig doctor`, `gig models` and every `gig preset`, `gig hook`, `gig role` and `gig alias` subcommand omit top-level `sources`.
+A success envelope SHALL contain `schema: 1`, `result` and `warnings`. The `warnings` array contains strings and is `[]` when empty. Warnings in that array also go to stderr as `warning: <text>`. Doctor reports warning checks in `result.checks` and sets `warnings` to `[]`. A single-role `gig who` response has a top-level `sources` array. `gig who --all`, `gig clis`, `gig clis show`, `gig chat`, `gig switch --prepare`, `gig skills dirs`, `gig events`, `gig doctor`, `gig models` and every `gig preset`, `gig hook`, `gig role` and `gig alias` subcommand omit top-level `sources`.
 
 ### Requirement: `gig who` single-role result
 `result` SHALL carry `role`, `registered`, `preset`, `cli`, `model`, `effort`, `command`, `env`, `can` and `skill_prefix`, plus `start_prompt` and `chat` when set.
@@ -122,6 +122,44 @@ Both arrays are always present. An explicitly empty CLI argument is an unknown-C
 
 `gig chat import <id-or-path> --cli <target> --json` returns `{mode, cli, id, chat, path, from_export, origin, cwd, transcript_path, summary_path, prompt}`. In `native`/`canonical` modes `id` and `chat` are strings and `prompt` is `null`; in `prompt` mode `id` and `chat` are `null`, `path` is `<bundle>/transcript.md`, and `prompt` is the instruction string. See [commands](/cli/commands.md#requirement-gig-chat) and [chats](/resolution/chats.md).
 
+### Requirement: `gig switch --prepare` result
+`gig switch <source> --prepare --json` SHALL emit a schema-1 envelope (`schema: 1`, `result`, `warnings`, omitting top-level `sources`) without exec'ing the target CLI or recording usage telemetry:
+
+```json
+{
+  "schema": 1,
+  "result": {
+    "mode": "canonical",
+    "export_id": "261215-k8m2p4",
+    "origin": { "cli": "claude", "id": "6f1c2a9e-...", "cwd": "/repo", "host": "...", "model": "..." },
+    "cli": "codex",
+    "model": "gpt-6.3-astra",
+    "effort": "high",
+    "chat": "codex:9a12b3c4-...",
+    "path": "/home/user/.codex/sessions/.../rollout-...-9a12b3c4.jsonl",
+    "cwd": "/repo-wt",
+    "argv": ["codex", "--dangerously-bypass-approvals-and-sandbox", "-m", "gpt-6.3-astra", "-c", "model_reasoning_effort=high", "resume", "9a12b3c4-..."],
+    "env": {},
+    "start_prompt": "argument",
+    "prompt": null,
+    "transcript_path": "/home/user/.local/state/gig/exports/261215-k8m2p4/transcript.jsonl",
+    "summary_path": null
+  },
+  "warnings": []
+}
+```
+
+- `mode` is `"native"`, `"canonical"`, or `"prompt"`.
+- `export_id` is the `YYMMDD-xxxxxx` snapshot bundle ID; `origin` is `{cli, id, cwd?, host?, model?}`.
+- `cli`, `model` and `effort` are the resolved target strings (`""` when unset).
+- `chat` is `"<target>:<new-uuid>"` in `native`/`canonical` modes and `null` in `prompt` mode.
+- `path` is the created native session file path in `native`/`canonical` modes and `<bundle>/transcript.md` in `prompt` mode.
+- `cwd` is the absolute target working directory; `argv` is the final target executable argument list.
+- `env` is the target CLI definition's `$NAME` reference map (`{}` when none); secret values are never expanded to stdout (Constitution VII), while referenced variables are validated via `launch.Env` during pre-I/O validation and expanded only for the exec'd child.
+- `start_prompt` is always emitted as a JSON string (`""`, `"argument"`, or `"flag:<name>"`).
+- `prompt` is `null` in `native`/`canonical` modes and the handoff instruction string in `prompt` mode.
+- `transcript_path` is `<bundle>/transcript.jsonl` and `summary_path` is `<bundle>/summary.md` or `null`.
+
 ### Requirement: `gig events` results
 Every `gig events` subcommand with `--json` prints a schema-1 envelope with `result` and no `sources`; skipped definition and malformed-record warnings are in `warnings`.
 
@@ -168,7 +206,7 @@ Discovery behavior is in [model-discovery](/resolution/model-discovery.md).
 
 Successful `gig preset` responses include `result` and omit top-level `sources`.
 
-- `ls` returns an array of `{name, source, path?, description, extends?, default, builtin}`. Both booleans appear on every row. `builtin` is true only for the [built-in fallback](/resolution/presets.md#requirement-shipped-presets). `default` independently marks the machine default.
+- `ls` returns an array of `{name, source, path?, description, extends?, default, builtin, session}`. Both booleans appear on every row. `builtin` is true only for the [built-in fallback](/resolution/presets.md#requirement-shipped-presets). `default` independently marks the machine default. `session` is `{cli, model, effort}` resolved via `resolve.Resolve(roles.Session, resolve.Flags{Preset: name}, ...)` without running context hooks (matching `show`'s `applies.session`), or `null` fail-open when unresolvable.
 - `show` returns the named preset document.
 - `put`, `set`, `unset`, `cp` and `mv` return the stored preset document. `put --check` returns the document as it would be stored.
 - `use` returns `{preset: "<name>"}` with an empty string as the preset value when clearing the default.
@@ -204,7 +242,7 @@ A refused `add` (a command or role name, an unknown role) or `rm` (not an alias)
 
 ### Requirement: Error envelope
 
-With `--json` on, a command error SHALL print `{schema: 1, error: {code, message, field?}}` on stdout. Code `usage` exits 2 and `operational` exits 1. Stderr prints `gig: <message>`. In human mode a command error leaves stdout empty. The `gig start` and `gig run` envelope covers gig's own pre-launch failures. Once the agent starts, it supplies its own output and exit status. Doctor check failures use the success envelope and exit 1. Detection of `--json` for errors raised before a command runs is in [commands](/cli/commands.md).
+With `--json` on, a command error SHALL print `{schema: 1, error: {code, message, field?}}` on stdout. Code `usage` exits 2 and `operational` exits 1. Stderr prints `gig: <message>`. In human mode a command error leaves stdout empty. The `gig start`, `gig run` and `gig switch` (without `--prepare`) envelopes cover gig's own pre-launch failures. Once the agent starts, it supplies its own output and exit status. Doctor check failures use the success envelope and exit 1. Detection of `--json` for errors raised before a command runs is in [commands](/cli/commands.md).
 
 Field-specific refusals from `put`, `put --check`, `set`, `unset`, `cp` and `mv` include a string `error.field`.
 
@@ -246,3 +284,15 @@ Errors without a specific write field omit `field`. These include malformed stdi
 **Why**: Consumers see a fixed shape under schema 1 and new sources add layers without reshaping what exists.
 **Rejected**: Emitting only the layers that contributed — a UI could not show which sources were consulted, and layers would appear and vanish between calls.
 *Introduced by*: 261201-s9gn-presets-extends-preset-commands
+
+### Command-layer `presetListEntry` wrapper for `gig preset ls --json`
+**Decision**: Define `presetListEntry` in `src/cmd/gig/preset_doc.go` embedding `presets.Listing` and adding `Session *appliedPick` (`json:"session"`), resolved via `resolve.Resolve` without hooks.
+**Why**: `internal/resolve` imports `internal/presets`, so enriching inside `internal/presets` would introduce a package cycle. Mirroring `presetDocument` in `preset_doc.go` keeps packages acyclic and guarantees `gig preset ls --json`'s `session` stays identical to `gig preset show --json`'s `applies.session`.
+**Rejected**: Moving `Listing` or duplicating resolution rules inside `internal/presets` — would cause drift between `preset ls` and `preset show`.
+*Introduced by*: 261216-vby2-gig-switch-preset-session
+
+### Unexpanded `env` reference map in `SwitchResult`
+**Decision**: Emit `decision.Env` (map of `NAME -> "$OTHER"` references, `{}` when none) in `SwitchResult.env`, while validating referenced env vars with `launch.Env` during Step A and expanding them only in the exec'd child environment.
+**Why**: Constitution VII (No Secrets) prohibits printing secret values to stdout/logs, and `gig who --json` uses the exact same unexpanded `env` contract.
+**Rejected**: Emitting expanded `KEY: secret-value` pairs in JSON stdout — violates Constitution VII.
+*Introduced by*: 261216-vby2-gig-switch-preset-session
