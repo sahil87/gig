@@ -554,7 +554,7 @@ Each request (`{id, args, dir?, stdin_b64?, env_unset?, timeout_ms?}`) runs sequ
 - `env_unset` saves each named variable via `os.LookupEnv`, unsets it for the request, and restores it on return.
 - Stdio capture uses `os.Pipe()` pairs for stdin, stdout, and stderr with concurrent drain goroutines capped at 16 MiB (draining overflow to `io.Discard`) and restores `os.Stdin`/`os.Stdout`/`os.Stderr` on return.
 - Each request builds a fresh `newRootCmd(req.Args)` (preserving its internal `SetArgs` rewrite), binds `SetIn`/`SetOut`/`SetErr`/`SetContext` (with `context.WithTimeout` when `timeout_ms > 0`), runs `ExecuteC()`, and maps errors through `*exitCodeError` and `report(...)` identically to `main()`.
-- Subcommands reachable from `serve --stdio` return `*exitCodeError` rather than calling `os.Exit` directly (`update` returns `&exitCodeError{code: toolkit.ExitGeneralError}` on `update.ErrBrewNotFound`, keeping standalone exit behavior identical while preserving the worker).
+- Subcommands reachable from `serve --stdio` return `*exitCodeError` rather than calling `os.Exit` directly (`update` returns `&exitCodeError` for `*update.ExitError`, `update.ErrShllNotFound`, and `update.ErrBrewNotFound`, keeping standalone exit behavior identical while preserving the worker).
 - A panic during request execution is recovered, flushed as `exit_code: 1` on `protoOut`, and exits the worker process with status `1`. (33w4)
 
 #### Scenario: Steady-state NDJSON v1 round-trip and clean EOF
