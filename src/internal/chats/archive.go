@@ -259,19 +259,26 @@ func stageFromDir(srcDir, stageDir string) (string, error) {
 	return "", nil
 }
 
-func stageFromArchive(archivePath, stageDir string) (string, error) {
+func openArchiveReader(archivePath string) (*tar.Reader, func(), error) {
 	f, err := openRegularFile(archivePath)
 	if err != nil {
-		return "", fmt.Errorf("cannot open archive %s: %w", archivePath, err)
+		return nil, nil, fmt.Errorf("cannot open archive %s: %w", archivePath, err)
 	}
-	defer f.Close()
 	gr, err := gzip.NewReader(f)
 	if err != nil {
-		return "", fmt.Errorf("invalid gzip archive %s: %w", archivePath, err)
+		f.Close()
+		return nil, nil, fmt.Errorf("invalid gzip archive %s: %w", archivePath, err)
 	}
-	defer gr.Close()
+	return tar.NewReader(gr), func() { gr.Close(); f.Close() }, nil
+}
 
-	tr := tar.NewReader(gr)
+func walkTarArchive(archivePath string, onEntry func(hdr *tar.Header, rel string, r io.Reader) error) (string, error) {
+	tr, closeArchive, err := openArchiveReader(archivePath)
+	if err != nil {
+		return "", err
+	}
+	defer closeArchive()
+
 	var totalRead int64
 	var rootID string
 	for {
@@ -300,28 +307,13 @@ func stageFromArchive(archivePath, stageDir string) (string, error) {
 		if !allowedBundleRelPath(rel) {
 			return "", fmt.Errorf("archive contains unexpected path %q", hdr.Name)
 		}
-		dst := filepath.Join(stageDir, filepath.FromSlash(rel))
-		if hdr.Typeflag == tar.TypeDir {
-			if err := os.MkdirAll(dst, bundleDirMode); err != nil {
-				return "", err
+		if hdr.Typeflag == tar.TypeReg {
+			if hdr.Size < 0 || totalRead+hdr.Size > MaxArchiveUncompressedBytes {
+				return "", fmt.Errorf("archive exceeds %d uncompressed bytes", MaxArchiveUncompressedBytes)
 			}
-			continue
+			totalRead += hdr.Size
 		}
-		if hdr.Size < 0 || totalRead+hdr.Size > MaxArchiveUncompressedBytes {
-			return "", fmt.Errorf("archive exceeds %d uncompressed bytes", MaxArchiveUncompressedBytes)
-		}
-		data, err := io.ReadAll(io.LimitReader(tr, MaxArchiveUncompressedBytes-totalRead+1))
-		if err != nil {
-			return "", err
-		}
-		totalRead += int64(len(data))
-		if totalRead > MaxArchiveUncompressedBytes {
-			return "", fmt.Errorf("archive exceeds %d uncompressed bytes", MaxArchiveUncompressedBytes)
-		}
-		if err := os.MkdirAll(filepath.Dir(dst), bundleDirMode); err != nil {
-			return "", err
-		}
-		if err := writePrivateFile(dst, data); err != nil {
+		if err := onEntry(hdr, rel, tr); err != nil {
 			return "", err
 		}
 	}
@@ -329,6 +321,23 @@ func stageFromArchive(archivePath, stageDir string) (string, error) {
 		return "", fmt.Errorf("archive %s is empty", archivePath)
 	}
 	return rootID, nil
+}
+
+func stageFromArchive(archivePath, stageDir string) (string, error) {
+	return walkTarArchive(archivePath, func(hdr *tar.Header, rel string, r io.Reader) error {
+		dst := filepath.Join(stageDir, filepath.FromSlash(rel))
+		if hdr.Typeflag == tar.TypeDir {
+			return os.MkdirAll(dst, bundleDirMode)
+		}
+		data, err := io.ReadAll(r)
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(dst), bundleDirMode); err != nil {
+			return err
+		}
+		return writePrivateFile(dst, data)
+	})
 }
 
 func validateTarEntryName(rawName string) (id string, rel string, err error) {
@@ -411,68 +420,25 @@ func peekManifestFromDir(dir, expectedID string) (Manifest, error) {
 }
 
 func peekManifestFromArchive(archivePath string) (Manifest, error) {
-	f, err := openRegularFile(archivePath)
-	if err != nil {
-		return Manifest{}, fmt.Errorf("cannot open archive %s: %w", archivePath, err)
-	}
-	defer f.Close()
-	gr, err := gzip.NewReader(f)
-	if err != nil {
-		return Manifest{}, fmt.Errorf("invalid gzip archive %s: %w", archivePath, err)
-	}
-	defer gr.Close()
-
-	tr := tar.NewReader(gr)
-	var totalRead int64
-	var rootID string
 	var manifestBytes []byte
 	foundManifest := false
-	for {
-		hdr, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			break
+	rootID, err := walkTarArchive(archivePath, func(hdr *tar.Header, rel string, r io.Reader) error {
+		if hdr.Typeflag != tar.TypeReg || rel != ManifestFileName {
+			return nil
 		}
+		data, err := io.ReadAll(io.LimitReader(r, MaxSummaryBytes+1))
 		if err != nil {
-			return Manifest{}, fmt.Errorf("invalid tar archive %s: %w", archivePath, err)
+			return err
 		}
-		if hdr.Typeflag != tar.TypeReg && hdr.Typeflag != tar.TypeDir {
-			return Manifest{}, fmt.Errorf("archive contains unsupported entry type %q (%s)", hdr.Typeflag, hdr.Name)
+		if int64(len(data)) > MaxSummaryBytes {
+			return fmt.Errorf("%s exceeds %d bytes", ManifestFileName, MaxSummaryBytes)
 		}
-		id, rel, err := validateTarEntryName(hdr.Name)
-		if err != nil {
-			return Manifest{}, err
-		}
-		if rootID == "" {
-			rootID = id
-		} else if rootID != id {
-			return Manifest{}, fmt.Errorf("archive contains multiple root ids (%q and %q)", rootID, id)
-		}
-		if rel == "" {
-			continue
-		}
-		if !allowedBundleRelPath(rel) {
-			return Manifest{}, fmt.Errorf("archive contains unexpected path %q", hdr.Name)
-		}
-		if hdr.Typeflag == tar.TypeDir {
-			continue
-		}
-		if hdr.Size < 0 || totalRead+hdr.Size > MaxArchiveUncompressedBytes {
-			return Manifest{}, fmt.Errorf("archive exceeds %d uncompressed bytes", MaxArchiveUncompressedBytes)
-		}
-		totalRead += hdr.Size
-		if rel == ManifestFileName {
-			manifestBytes, err = io.ReadAll(io.LimitReader(tr, MaxSummaryBytes+1))
-			if err != nil {
-				return Manifest{}, err
-			}
-			if int64(len(manifestBytes)) > MaxSummaryBytes {
-				return Manifest{}, fmt.Errorf("%s exceeds %d bytes", ManifestFileName, MaxSummaryBytes)
-			}
-			foundManifest = true
-		}
-	}
-	if rootID == "" {
-		return Manifest{}, fmt.Errorf("archive %s is empty", archivePath)
+		manifestBytes = data
+		foundManifest = true
+		return nil
+	})
+	if err != nil {
+		return Manifest{}, err
 	}
 	if !foundManifest {
 		return Manifest{}, fmt.Errorf("archive %s missing %s", archivePath, ManifestFileName)

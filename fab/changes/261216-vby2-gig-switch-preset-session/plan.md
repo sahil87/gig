@@ -152,9 +152,9 @@ Without `--prepare`, `gig switch` SHALL:
 
 ### Phase 2: Core Implementation
 
-- [x] T004 Implement read-only `chats.PeekSourceManifest` in `src/internal/chats/archive.go` (reusing existing tar/dir safety validators without staging writes) and verify `go test ./internal/chats/...` passes <!-- R1 -->
+- [x] T004 Implement read-only `chats.PeekSourceManifest` in `src/internal/chats/archive.go` (reusing existing tar/dir safety validators without staging writes) and verify `go test ./internal/chats/...` passes <!-- R1 --> <!-- rework: deduplicate tar archive walking with stageFromArchive and share parseAndValidateManifest with readAndVerifyBundleDir in bundle.go -->
 - [x] T005 [P] Enrich `gig preset ls --json` with resolved `session: {cli, model, effort}` (fail-open `null`) in `src/cmd/gig/preset_doc.go` and `src/cmd/gig/preset.go`, update `preset ls` help text, and verify `TestPresetLs*` passes <!-- R7 -->
-- [x] T006 Implement `render.SwitchPrepare` in `src/internal/render/render.go` and top-level `switchCmd()` in `src/cmd/gig/switch.go` (source classification, Step A pre-I/O validation, Step B export, Step C import, Step D argv construction, Step E `--prepare` / interactive `exec` + telemetry), register on root in `src/cmd/gig/main.go`, and verify `src/cmd/gig/switch_test.go` passes <!-- R2, R3, R4, R5, R6 -->
+- [x] T006 Implement `render.SwitchPrepare` in `src/internal/render/render.go` and top-level `switchCmd()` in `src/cmd/gig/switch.go` (source classification, Step A pre-I/O validation, Step B export, Step C import, Step D argv construction, Step E `--prepare` / interactive `exec` + telemetry), register on root in `src/cmd/gig/main.go`, and verify `src/cmd/gig/switch_test.go` passes <!-- R2, R3, R4, R5, R6 --> <!-- rework: split validateSwitchPlan below 50 lines, share chats.CheckImportMode across switch.go/chat_import.go/import_chat.go, and clean up switchSourceExportID + dead test setup -->
 
 ### Phase 3: Integration, Completions & Skill Docs
 
@@ -163,7 +163,7 @@ Without `--prepare`, `gig switch` SHALL:
 
 ### Phase 4: Verification
 
-- [x] T009 Run full test suite (`just test`), `go vet ./...`, verify `just demo switch --before` passes, and ensure all tests (including skill-sync and no-net/http guards) are green <!-- R1, R2, R3, R4, R5, R6, R7, R8, R9 -->
+- [x] T009 Run full test suite (`just test`), `go vet ./...`, verify `just demo switch --before` passes, and ensure all tests (including skill-sync and no-net/http guards) are green <!-- R1, R2, R3, R4, R5, R6, R7, R8, R9 --> <!-- rework: re-verify full suite and demo after rework fixes -->
 
 ## Execution Order
 
@@ -177,46 +177,50 @@ Without `--prepare`, `gig switch` SHALL:
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `chats.PeekSourceManifest` reads `manifest.yaml` from stored export IDs, bundle dirs, and `.tar.gz` archives without writing to `<state>/gig/exports/` and refuses symlinks and unsafe paths
-- [ ] A-002 R2: `gig switch` is registered on root, reserves `"switch"` against role registration and shorthand expansion, classifies all three source types, and resolves target CLI/model/effort via `--preset`, `--role`, `--cli`, `-m`, `-e`, or origin-CLI default
-- [ ] A-003 R3: Step A validates flags, source, `--cwd`, role, target preset/CLI, mode compatibility, env refs, and binary on `PATH` before any export/import write; `--summary`/`--redact` on non-live sources exit `2`
-- [ ] A-004 R4: Transfer pipeline executes export (when live) + import (`native`/`canonical`/`prompt`) and constructs launch argv preserving resolved model/effort flags and `start_prompt` delivery
-- [ ] A-005 R5: `gig switch --prepare --json` emits the exact schema-1 `SwitchResult` contract (including unexpanded `env` refs and string `start_prompt`) without exec or telemetry, and `--prepare` text prints a concise human summary
-- [ ] A-006 R6: Interactive `gig switch` runs `os.Chdir` when `--cwd` differs, prints a stderr notice when `mode == "prompt" && start_prompt == ""`, records launch telemetry, and execs the target binary with expanded env
-- [ ] A-007 R7: `gig preset ls --json` emits `session: {cli, model, effort}` (fail-open `null`) matching `preset show --json` while plain-text `gig preset ls` output is unchanged
-- [ ] A-008 R8: Shell completions for `gig switch` work for sources, flags, and after-`--` agent args, and `docs/site/skill.md` matches `src/cmd/gig/skill.md`
-- [ ] A-009 R9: `docs/demos/switch.demo` exists and runs cleanly via `just demo switch --before`
+- [x] A-001 R1: `chats.PeekSourceManifest` reads `manifest.yaml` from stored export IDs, bundle dirs, and `.tar.gz` archives without writing to `<state>/gig/exports/` and refuses symlinks and unsafe paths
+- [x] A-002 R2: `gig switch` is registered on root, reserves `"switch"` against role registration and shorthand expansion, classifies all three source types, and resolves target CLI/model/effort via `--preset`, `--role`, `--cli`, `-m`, `-e`, or origin-CLI default
+- [x] A-003 R3: Step A validates flags, source, `--cwd`, role, target preset/CLI, mode compatibility, env refs, and binary on `PATH` before any export/import write; `--summary`/`--redact` on non-live sources exit `2`
+- [x] A-004 R4: Transfer pipeline executes export (when live) + import (`native`/`canonical`/`prompt`) and constructs launch argv preserving resolved model/effort flags and `start_prompt` delivery
+- [x] A-005 R5: `gig switch --prepare --json` emits the exact schema-1 `SwitchResult` contract (including unexpanded `env` refs and string `start_prompt`) without exec or telemetry, and `--prepare` text prints a concise human summary
+- [x] A-006 R6: Interactive `gig switch` runs `os.Chdir` when `--cwd` differs, prints a stderr notice when `mode == "prompt" && start_prompt == ""`, records launch telemetry, and execs the target binary with expanded env
+- [x] A-007 R7: `gig preset ls --json` emits `session: {cli, model, effort}` (fail-open `null`) matching `preset show --json` while plain-text `gig preset ls` output is unchanged
+- [x] A-008 R8: Shell completions for `gig switch` work for sources, flags, and after-`--` agent args, and `docs/site/skill.md` matches `src/cmd/gig/skill.md`
+- [x] A-009 R9: `docs/demos/switch.demo` exists and runs cleanly via `just demo switch --before`
 
 ### Behavioral Correctness
 
-- [ ] A-010 R4: Switching a live Claude chat to Codex (`canonical`), Claude (`native`), OpenCode (`prompt` with `flag:--prompt`), and Kimi (`prompt` with `start_prompt: ""`) produces the expected mode, session/transcript files, and argv without mutating the source chat
-- [ ] A-011 R7: All existing `gig preset ls` human and JSON tests continue to pass alongside the new `session` field assertions
+- [x] A-010 R4: Switching a live Claude chat to Codex (`canonical`), Claude (`native`), OpenCode (`prompt` with `flag:--prompt`), and Kimi (`prompt` with `start_prompt: ""`) produces the expected mode, session/transcript files, and argv without mutating the source chat
+- [x] A-011 R7: All existing `gig preset ls` human and JSON tests continue to pass alongside the new `session` field assertions
 
 ### Scenario Coverage
 
-- [ ] A-012 R2: Binary tests cover live ref, stored export ID, bundle dir, `.tar.gz` archive, `--preset`, `--role`, `--cli`, `-m`, `-e`, `--cwd`, and `-- <extra args>`
-- [ ] A-013 R6: Binary tests cover interactive `exec` with fake agent CLI verifying argv, cwd, env expansion, `kimi` stderr notice, and launch telemetry (with zero telemetry on `--prepare`)
+- [x] A-012 R2: Binary tests cover live ref, stored export ID, bundle dir, `.tar.gz` archive, `--preset`, `--role`, `--cli`, `-m`, `-e`, `--cwd`, and `-- <extra args>`
+- [x] A-013 R6: Binary tests cover interactive `exec` with fake agent CLI verifying argv, cwd, env expansion, `kimi` stderr notice, and launch telemetry (with zero telemetry on `--prepare`)
 
 ### Edge Cases & Error Handling
 
-- [ ] A-014 R3: Binary tests prove unknown preset, unknown CLI, missing binary on `PATH`, unset env ref, non-exportable source (`gemini`), invalid `--mode`, and `--summary`/`--redact` on non-live source all fail with the documented exit code and zero export/session writes
+- [x] A-014 R3: Binary tests prove unknown preset, unknown CLI, missing binary on `PATH`, unset env ref, non-exportable source (`gemini`), invalid `--mode`, and `--summary`/`--redact` on non-live source all fail with the documented exit code and zero export/session writes
 
 ### Code Quality
 
-- [ ] A-015 Pattern consistency: New code in `src/cmd/gig/` and `src/internal/` follows existing thin-command, error-envelope, and naming conventions
-- [ ] A-016 No unnecessary duplication: Existing `chats`, `launch`, `resolve`, `preset_doc`, and `lookup` helpers are reused without duplicating logic
-- [ ] A-017 Focused functions: No god functions (>50 lines without clear reason) and no magic strings without named constants (per `fab/project/code-quality.md`)
-- [ ] A-018 TDD adherence: Failing tests are written before implementation and the full `just test` suite passes
+- [x] A-015 Pattern consistency: New code in `src/cmd/gig/` and `src/internal/` follows existing thin-command, error-envelope, and naming conventions
+- [x] A-016 No unnecessary duplication: Existing `chats`, `launch`, `resolve`, `preset_doc`, and `lookup` helpers are reused without duplicating logic
+- [x] A-017 Focused functions: No god functions (>50 lines without clear reason) and no magic strings without named constants (per `fab/project/code-quality.md`)
+- [x] A-018 TDD adherence: Failing tests are written before implementation and the full `just test` suite passes
 
 ### Security
 
-- [ ] A-019 R5: `gig switch --prepare --json` never expands `$VAR` secret values into stdout, stderr, or logs (Constitution VII), and never leaks conversation text to stderr, logs, or telemetry (Constitution X)
+- [x] A-019 R5: `gig switch --prepare --json` never expands `$VAR` secret values into stdout, stderr, or logs (Constitution VII), and never leaks conversation text to stderr, logs, or telemetry (Constitution X)
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 

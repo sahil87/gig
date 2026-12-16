@@ -19,14 +19,6 @@ import (
 	"github.com/sahil87/gig/internal/roles"
 )
 
-type switchSourceKind int
-
-const (
-	switchSourceLive switchSourceKind = iota
-	switchSourceExportID
-	switchSourceBundle
-)
-
 type switchOptions struct {
 	flags      resolve.Flags
 	role       string
@@ -58,7 +50,7 @@ type switchResult struct {
 
 type switchPlan struct {
 	source       string
-	kind         switchSourceKind
+	live         bool
 	originDef    *clis.Definition
 	originID     string
 	summaryBytes []byte
@@ -131,7 +123,7 @@ func registerSwitchFlags(cmd *cobra.Command, opts *switchOptions) {
 }
 
 func runSwitch(cmd *cobra.Command, args []string, opts switchOptions) error {
-	source, extra, kind, originCLI, originID, err := parseSwitchArgs(cmd, args, opts)
+	source, extra, live, originCLI, originID, err := parseSwitchArgs(cmd, args, opts)
 	if err != nil {
 		return err
 	}
@@ -139,72 +131,67 @@ func runSwitch(cmd *cobra.Command, args []string, opts switchOptions) error {
 	if err != nil {
 		return err
 	}
-	plan, err := validateSwitchPlan(cmd, source, kind, originCLI, originID, cwd, extra, opts)
+	plan, err := validateSwitchPlan(cmd, source, live, originCLI, originID, cwd, extra, opts)
 	if err != nil {
 		return err
 	}
 	return executeSwitchPlan(cmd, plan, extra, opts)
 }
 
-func parseSwitchArgs(cmd *cobra.Command, args []string, opts switchOptions) (string, []string, switchSourceKind, string, string, error) {
+func parseSwitchArgs(cmd *cobra.Command, args []string, opts switchOptions) (string, []string, bool, string, string, error) {
 	positional := args
 	var extra []string
 	if dash := cmd.ArgsLenAtDash(); dash >= 0 {
 		positional, extra = args[:dash], args[dash:]
 	}
 	if len(positional) != 1 {
-		return "", nil, 0, "", "", envelope.Usage("accepts 1 arg(s) before --, received %d", len(positional))
+		return "", nil, false, "", "", envelope.Usage("accepts 1 arg(s) before --, received %d", len(positional))
 	}
 	source := positional[0]
 	if source == "" {
-		return "", nil, 0, "", "", envelope.Usage("source must not be empty")
+		return "", nil, false, "", "", envelope.Usage("source must not be empty")
 	}
 	flags := cmd.Flags()
 	if flags.Changed("cwd") && opts.cwd == "" {
-		return "", nil, 0, "", "", envelope.Usage("--cwd requires a directory")
+		return "", nil, false, "", "", envelope.Usage("--cwd requires a directory")
 	}
 	if flags.Changed("summary") && opts.summarySrc == "" {
-		return "", nil, 0, "", "", envelope.Usage("--summary requires a file path or -")
+		return "", nil, false, "", "", envelope.Usage("--summary requires a file path or -")
 	}
-	switch opts.mode {
-	case chats.ImportModeAuto, chats.ImportModeNative, chats.ImportModeCanonical, chats.ImportModePrompt:
-	default:
-		return "", nil, 0, "", "", envelope.Usage("invalid --mode %q (want auto, native, canonical, or prompt)", opts.mode)
+	if err := chats.CheckImportMode(opts.mode); err != nil {
+		return "", nil, false, "", "", err
 	}
 	if !roles.ValidName(opts.role) {
-		return "", nil, 0, "", "", envelope.Usage("invalid role name %q (%s)", opts.role, nameRule)
+		return "", nil, false, "", "", envelope.Usage("invalid role name %q (%s)", opts.role, nameRule)
 	}
-	kind := classifySwitchSource(source)
-	if kind != switchSourceLive && (flags.Changed("summary") || opts.redact) {
-		return "", nil, 0, "", "", envelope.Usage("--summary and --redact are only valid when switching from a live chat reference (<cli>:<id>)")
+	live := isLiveSwitchSource(source)
+	if !live && (flags.Changed("summary") || opts.redact) {
+		return "", nil, false, "", "", envelope.Usage("--summary and --redact are only valid when switching from a live chat reference (<cli>:<id>)")
 	}
-	if kind != switchSourceLive {
-		return source, extra, kind, "", "", nil
+	if !live {
+		return source, extra, false, "", "", nil
 	}
 	cliName, id, err := chats.ParseReference(source)
 	if err != nil {
-		return "", nil, 0, "", "", err
+		return "", nil, false, "", "", err
 	}
 	if err := chats.CheckToken(id); err != nil {
-		return "", nil, 0, "", "", err
+		return "", nil, false, "", "", err
 	}
 	if !roles.ValidName(cliName) {
-		return "", nil, 0, "", "", envelope.Usage("invalid CLI name %q", cliName)
+		return "", nil, false, "", "", envelope.Usage("invalid CLI name %q", cliName)
 	}
-	return source, extra, kind, cliName, id, nil
+	return source, extra, true, cliName, id, nil
 }
 
-func classifySwitchSource(source string) switchSourceKind {
+func isLiveSwitchSource(source string) bool {
 	if chats.ValidExportID(source) {
-		return switchSourceExportID
+		return false
 	}
 	if _, err := os.Lstat(source); err == nil {
-		return switchSourceBundle
+		return false
 	}
-	if strings.Contains(source, ":") {
-		return switchSourceLive
-	}
-	return switchSourceBundle
+	return strings.Contains(source, ":")
 }
 
 func resolveSwitchCwd(cmd *cobra.Command, rawCwd string) (string, error) {
@@ -229,7 +216,7 @@ func resolveSwitchCwd(cmd *cobra.Command, rawCwd string) (string, error) {
 	return wd, nil
 }
 
-func validateSwitchPlan(cmd *cobra.Command, source string, kind switchSourceKind, originCLI, originID, cwd string, extra []string, opts switchOptions) (*switchPlan, error) {
+func validateSwitchPlan(cmd *cobra.Command, source string, live bool, originCLI, originID, cwd string, extra []string, opts switchOptions) (*switchPlan, error) {
 	root, err := config.Root()
 	if err != nil {
 		return nil, err
@@ -249,29 +236,12 @@ func validateSwitchPlan(cmd *cobra.Command, source string, kind switchSourceKind
 		}
 	}
 
-	plan := &switchPlan{source: source, kind: kind, originID: originID, cwd: cwd}
-	var hasNative bool
-	var exportID string
-	if kind == switchSourceLive {
-		originDef, summaryBytes, err := validateLiveSource(cmd, lookup, originCLI, originID, opts.summarySrc)
-		if err != nil {
-			return nil, err
-		}
-		plan.originDef = originDef
-		plan.summaryBytes = summaryBytes
-		hasNative = originDef.Chat.Import != nil
-	} else {
-		manifest, err := chats.PeekSourceManifest(source)
-		if err != nil {
-			printWarnings(cmd, lookup.loadingWarnings)
-			return nil, err
-		}
-		originCLI = manifest.Origin.CLI
-		hasNative = manifest.HasNative
-		exportID = manifest.ID
+	plan := &switchPlan{source: source, live: live, originID: originID, cwd: cwd}
+	originCLI, hasNative, exportID, err := inspectSwitchSource(cmd, lookup, plan, originCLI, originID, opts.summarySrc)
+	if err != nil {
+		return nil, err
 	}
-
-	out, warnings, err := resolveSwitchTarget(cmd, lookup, opts.role, opts.flags, kind, originCLI)
+	out, warnings, err := resolveSwitchTarget(cmd, lookup, opts.role, opts.flags, live, originCLI)
 	if err != nil {
 		return nil, err
 	}
@@ -283,12 +253,29 @@ func validateSwitchPlan(cmd *cobra.Command, source string, kind switchSourceKind
 		return nil, err
 	}
 	plan.targetDef = targetDef
-
 	if err := validateTargetLaunch(plan, originCLI, hasNative, exportID, extra, opts.mode); err != nil {
 		printWarnings(cmd, warnings)
 		return nil, err
 	}
 	return plan, nil
+}
+
+func inspectSwitchSource(cmd *cobra.Command, lookup *loadedLookup, plan *switchPlan, originCLI, originID, summarySrc string) (string, bool, string, error) {
+	if plan.live {
+		originDef, summaryBytes, err := validateLiveSource(cmd, lookup, originCLI, originID, summarySrc)
+		if err != nil {
+			return "", false, "", err
+		}
+		plan.originDef = originDef
+		plan.summaryBytes = summaryBytes
+		return originCLI, originDef.Chat.Import != nil, "", nil
+	}
+	manifest, err := chats.PeekSourceManifest(plan.source)
+	if err != nil {
+		printWarnings(cmd, lookup.loadingWarnings)
+		return "", false, "", err
+	}
+	return manifest.Origin.CLI, manifest.HasNative, manifest.ID, nil
 }
 
 func validateLiveSource(cmd *cobra.Command, lookup *loadedLookup, originCLI, originID, summarySrc string) (*clis.Definition, []byte, error) {
@@ -316,9 +303,9 @@ func validateLiveSource(cmd *cobra.Command, lookup *loadedLookup, originCLI, ori
 	return originDef, nil, nil
 }
 
-func resolveSwitchTarget(cmd *cobra.Command, lookup *loadedLookup, role string, flags resolve.Flags, kind switchSourceKind, originCLI string) (*resolve.Outcome, []string, error) {
+func resolveSwitchTarget(cmd *cobra.Command, lookup *loadedLookup, role string, flags resolve.Flags, live bool, originCLI string) (*resolve.Outcome, []string, error) {
 	if flags.Preset == "" && flags.CLI == "" {
-		if kind == switchSourceLive {
+		if live {
 			flags.CLI = originCLI
 		} else if originCLI != "" {
 			if _, err := lookup.defs.Lookup(originCLI); err == nil {
@@ -358,7 +345,7 @@ func validateTargetLaunch(plan *switchPlan, originCLI string, hasNative bool, ex
 
 func executeSwitchPlan(cmd *cobra.Command, plan *switchPlan, extra []string, opts switchOptions) error {
 	importSource := plan.source
-	if plan.kind == switchSourceLive {
+	if plan.live {
 		expRes, err := chats.ExportChat(chats.ExportOptions{
 			Def:     plan.originDef,
 			ID:      plan.originID,

@@ -53,8 +53,8 @@ func ImportChat(opts ImportOptions) (ImportResult, error) {
 	if mode == "" {
 		mode = ImportModeAuto
 	}
-	if !validImportMode(mode) {
-		return ImportResult{}, envelope.Usage("invalid --mode %q (want auto, native, canonical, or prompt)", mode)
+	if err := CheckImportMode(mode); err != nil {
+		return ImportResult{}, err
 	}
 	cwd, err := resolveImportCwd(opts.Cwd)
 	if err != nil {
@@ -116,12 +116,13 @@ func ImportChat(opts ImportOptions) (ImportResult, error) {
 	}, nil
 }
 
-func validImportMode(mode string) bool {
+// CheckImportMode validates an import mode string, returning a usage error if invalid.
+func CheckImportMode(mode string) error {
 	switch mode {
 	case ImportModeAuto, ImportModeNative, ImportModeCanonical, ImportModePrompt:
-		return true
+		return nil
 	}
-	return false
+	return envelope.Usage("invalid --mode %q (want auto, native, canonical, or prompt)", mode)
 }
 
 func resolveImportCwd(cwd string) (string, error) {
@@ -162,8 +163,8 @@ func PrevalidateImport(requested string, targetDef *clis.Definition, originCLI s
 	if mode == "" {
 		mode = ImportModeAuto
 	}
-	if !validImportMode(mode) {
-		return "", envelope.Usage("invalid --mode %q (want auto, native, canonical, or prompt)", mode)
+	if err := CheckImportMode(mode); err != nil {
+		return "", err
 	}
 	resolved, _, err := resolveImportModeParams(mode, targetDef, originCLI, hasNative, exportID)
 	return resolved, err

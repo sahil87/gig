@@ -290,11 +290,7 @@ func TestSwitch_ExportIDBundleDirAndArchiveSourcesAndDefaultTarget(t *testing.T)
 
 	// 4. Archive whose origin.cli is unknown on machine D falls back to normal role resolution.
 	fD, stateD := setupSwitchFake(t, "claude", "codex")
-	writeCLI(t, fD.home, "transient", "description: tmp\nstart: [claude]\nchat:\n  id: '^[a-z0-9-]+$'\n  locate: {reader: claude}\n  export: {reader: claude}\n")
-	setupRichClaudeChat(t, fD.home, claudeID, repoA, "ok")
 	oD := switchOpts(fD, stateD)
-	// Export from a home with a custom CLI name by editing a copied bundle's manifest? No: export via claude,
-	// or create a fresh home D with NO custom CLI after exporting from fX with custom CLI name:
 	fX, stateX := setupSwitchFake(t, "claude")
 	writeCLI(t, fX.home, "exotic", "description: exotic\nstart: [claude]\nchat:\n  id: '^[0-9a-f-]+$'\n  locate: {reader: claude}\n  export: {reader: claude}\n")
 	setupRichClaudeChat(t, fX.home, claudeID, repoA, "ok")

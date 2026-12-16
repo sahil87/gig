@@ -543,18 +543,9 @@ func readAndVerifyBundleDir(dir, expectedID string) (Manifest, []Turn, string, e
 	if err != nil {
 		return Manifest{}, nil, "", fmt.Errorf("export %s manifest: %w", expectedID, err)
 	}
-	var m Manifest
-	if err := yaml.Unmarshal(mBytes, &m); err != nil {
+	m, err := parseAndValidateManifest(mBytes, expectedID)
+	if err != nil {
 		return Manifest{}, nil, "", fmt.Errorf("export %s manifest: %w", expectedID, err)
-	}
-	if m.Schema != ExportSchema {
-		return Manifest{}, nil, "", fmt.Errorf("export %s unsupported schema %d", expectedID, m.Schema)
-	}
-	if expectedID != "" && m.ID != expectedID {
-		return Manifest{}, nil, "", fmt.Errorf("export %s manifest id mismatch (%q)", expectedID, m.ID)
-	}
-	if err := CheckExportID(m.ID); err != nil {
-		return Manifest{}, nil, "", fmt.Errorf("export %q has invalid manifest id", m.ID)
 	}
 	tBytes, err := readRegularBounded(filepath.Join(dir, TranscriptFileName), MaxTranscriptBytes)
 	if err != nil {
