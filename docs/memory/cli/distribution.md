@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "gig release assets, direct shll distribution with checksums.txt, gig update delegation to shll with Homebrew /Cellar/ fallback, transition Homebrew formula rendering and tests, and shell completion setup."
+description: "gig release assets, direct shll distribution with checksums.txt, gig update delegation to shll with standalone Homebrew /Cellar/ fallback, and shell completion setup."
 ---
 # Distribution
 
@@ -8,17 +8,17 @@ description: "gig release assets, direct shll distribution with checksums.txt, g
 
 ## Overview
 
-gig ships as prebuilt static Go binaries on GitHub Releases (`gig-{darwin,linux}-{arm64,amd64}.tar.gz` plus `checksums.txt`), installed directly into `${XDG_DATA_HOME:-$HOME/.local/share}/shll/` by `shll` and also published as a transition Homebrew formula (`sahil87/tap/gig` in `sahil87/homebrew-tap`). `just release [patch|minor|major]` (`scripts/release.sh`) computes and pushes the next `vX.Y.Z` tag; `.github/workflows/release.yml` cross-compiles all four platform tarballs stamped with `-X main.version=<tag>`, generates `dist/checksums.txt`, creates the GitHub Release, and renders and pushes `Formula/gig.rb` to the tap using the `HOMEBREW_TAP_TOKEN` secret.
+gig ships as prebuilt static Go binaries on GitHub Releases (`gig-{darwin,linux}-{arm64,amd64}.tar.gz` plus `checksums.txt`), installed directly into `${XDG_DATA_HOME:-$HOME/.local/share}/shll/` by `shll`. `just release [patch|minor|major]` (`scripts/release.sh`) computes and pushes the next `vX.Y.Z` tag; `.github/workflows/release.yml` cross-compiles all four platform tarballs stamped with `-X main.version=<tag>`, generates `dist/checksums.txt`, and publishes the GitHub Release.
 
 ## Requirements
 
-### Requirement: GitHub Releases include `checksums.txt`
-`.github/workflows/release.yml` SHALL generate `dist/checksums.txt` immediately after cross-compiling the four `dist/gig-{darwin,linux}-{arm64,amd64}.tar.gz` archives via `(cd dist && LC_ALL=C sha256sum gig-*.tar.gz > checksums.txt)` and SHALL upload `dist/checksums.txt` alongside `dist/*.tar.gz` in the `Create GitHub Release` (`softprops/action-gh-release`) step. `src/cmd/gig/release_workflow_test.go` verifies checksum generation order, release asset upload entries, and retention of the `Update Homebrew tap` step. (99nt)
+### Requirement: GitHub Releases include `checksums.txt` and omit Homebrew tap pushes
+`.github/workflows/release.yml` SHALL generate `dist/checksums.txt` immediately after cross-compiling the four `dist/gig-{darwin,linux}-{arm64,amd64}.tar.gz` archives via `(cd dist && LC_ALL=C sha256sum gig-*.tar.gz > checksums.txt)` and SHALL upload `dist/checksums.txt` alongside `dist/*.tar.gz` in the `Create GitHub Release` (`softprops/action-gh-release`) step. The workflow MUST NOT contain an `Update Homebrew tap` step or reference `HOMEBREW_TAP_TOKEN` or `render-formula.sh`. `src/cmd/gig/release_workflow_test.go` verifies checksum generation order, release asset upload entries, and absence of Homebrew tap publishing. (99nt, ys8m)
 
 #### Scenario: Release checksum asset
 - **GIVEN** `.github/workflows/release.yml` running on a `vX.Y.Z` tag
 - **WHEN** the four platform tarballs finish building in `dist/`
-- **THEN** `dist/checksums.txt` holds sorted SHA256 lines for all four `gig-*.tar.gz` archives and attaches to the GitHub Release alongside them
+- **THEN** `dist/checksums.txt` holds sorted SHA256 lines for all four `gig-*.tar.gz` archives, attaches to the GitHub Release alongside them, and no Homebrew tap step executes
 
 ### Requirement: `gig update` delegates up to `shll update gig`
 `src/internal/update/update.go` SHALL classify the running executable (`os.Executable()` and `filepath.EvalSymlinks`, normalized with `filepath.ToSlash`) into three install kinds:
@@ -44,30 +44,6 @@ gig ships as prebuilt static Go binaries on GitHub Releases (`gig-{darwin,linux}
 - **WHEN** `gig update --skip-brew-update` runs
 - **THEN** `brew update` is skipped while `brew info` and `brew upgrade sahil87/tap/gig` run
 
-### Requirement: The formula is rendered by one script
-`scripts/render-formula.sh <version> <sha-darwin-arm64> <sha-darwin-amd64> <sha-linux-arm64> <sha-linux-amd64>` SHALL render `.github/formula-template.rb` to stdout, substituting `VERSION_PLACEHOLDER` (the bare semver, no `v`) and `SHA_DARWIN_ARM64`, `SHA_DARWIN_AMD64`, `SHA_LINUX_ARM64`, `SHA_LINUX_AMD64`. It resolves the repo root from its own path, so it runs from any directory. A wrong argument count prints usage to stderr and exits 2; a placeholder token left after substitution prints an error naming it and exits 1. The release workflow's "Update Homebrew tap" step writes the tap's `Formula/gig.rb` from this script and nothing else.
-
-#### Scenario: Release render
-- **GIVEN** a `v0.1.1` tag and the four tarball sha256 values
-- **WHEN** the release workflow runs `./scripts/render-formula.sh 0.1.1 <shas…> > Formula/gig.rb`
-- **THEN** the formula carries `version "0.1.1"` and each `url` is followed by its own tarball's `sha256`
-
-### Requirement: The formula class matches the file name
-The template SHALL define exactly one class, `class Gig < Formula`. Homebrew derives the expected class from the formula's file name (`gig.rb` → `Gig`, CamelCased) and refuses to load a file that defines any other. The formula's `homepage`, `url`s (`https://github.com/sahil87/gig/releases/download/v#{version}/gig-<os>-<arch>.tar.gz`), `link_overwrite "bin/gig"`, `bin.install "gig"` and `test do` block (`gig --version` must contain the version) all name gig.
-
-#### Scenario: brew install
-- **GIVEN** the tap's `Formula/gig.rb` rendered from the template
-- **WHEN** `brew install sahil87/tap/gig` loads it
-- **THEN** Homebrew finds class `Gig` and installs the `gig` binary
-
-### Requirement: The rendered formula is tested
-`src/cmd/gig/formula_test.go` SHALL render the formula through `scripts/render-formula.sh` with sample values (version `9.9.9`, four distinct 64-hex shas) from a temp working directory and assert: the single class line is `class Gig < Formula`, derived from the tap file name `Formula/gig.rb`; no whole-word `wt` (case-insensitive); no placeholder left; each sample sha appears once, on the line after its own asset's `url`; gig's `homepage`, `link_overwrite`, `bin.install` and `--version` test block; and the usage error (exit 2, `Usage:` on stderr, empty stdout). When `ruby` is on `PATH` (GitHub's ubuntu runners have it), `ruby -c` on the rendered file must report `Syntax OK`; without ruby that check is skipped with a log line. The tests run under `go test ./...`, so CI's `test` job and `just test` cover them with no extra step.
-
-#### Scenario: A copied template
-- **GIVEN** a template that still defines another project's class (e.g. `class Wt`)
-- **WHEN** `go test ./cmd/gig/ -run Formula` runs
-- **THEN** `TestFormulaClassName` and `TestFormulaHasNoWtLeftovers` fail
-
 ### Requirement: Enabling shell completion
 
 `gig completion <shell>` prints Cobra's completion script for the named shell. For zsh, add `source <(gig completion zsh)` to `~/.zshrc` after `compinit`. For Bash, add `source <(gig completion bash)` to `~/.bashrc` with the bash-completion package installed. For fish, create `~/.config/fish/completions/` and write the output of `gig completion fish` to `~/.config/fish/completions/gig.fish`. The commands are in the [installation guide](../../site/install.md#shell-completion).
@@ -82,8 +58,8 @@ Gig exposes no `shell-init` command, and `shll shell-install` does not set up gi
 **Rejected**: Implementing direct GitHub Release downloads inside `gig` — duplicates `shll`'s release engine across sibling CLIs and links `net/http`/`crypto/tls` into `gig`.
 *Introduced by*: 261216-99nt-shll-update-delegate-checksums
 
-### Render the formula through a script both CI and tests run
-**Decision**: The release workflow and `formula_test.go` both produce the formula by running `scripts/render-formula.sh`.
-**Why**: A test of a re-implemented substitution cannot see drift between the test and what the workflow publishes; the formula is only checkable once rendered, and the class-name defect in v0.1.0 was invisible until `brew install` ran.
-**Rejected**: A CI-only grep over the raw template — it checks the template rather than the rendered output and does not run under `just test`.
-*Introduced by*: 261202-kyp1-fix-homebrew-formula-class
+### Publish releases to GitHub Releases only (no Homebrew tap push)
+**Decision**: `.github/workflows/release.yml` publishes platform tarballs and `checksums.txt` to GitHub Releases without rendering or pushing a Homebrew formula to `sahil87/homebrew-tap`.
+**Why**: `shll` installs and upgrades directly from GitHub Releases and `sahil87/homebrew-tap` serves only as a frozen migration bridge, so dropping per-release tap pushes removes cross-repo push contention and `HOMEBREW_TAP_TOKEN` secret management across the toolkit.
+**Rejected**: Continuing to push `Formula/gig.rb` on every release — maintains unused formula templates, render scripts, and cross-repo write tokens with no user benefit.
+*Introduced by*: 261217-ys8m-retire-homebrew-tap-ci

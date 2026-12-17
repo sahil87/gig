@@ -54,8 +54,8 @@ docs/
   memory/           # what was built, maintained by fab hydrate (domains: cli, resolution)
   wiki/             # design studies (HTML)
 fab/plans/sahil/    # plans for the operator
-scripts/            # build.sh, demo.sh, install.sh, release.sh, render-formula.sh, sync-skill.sh
-.github/            # ci.yml, release.yml, formula-template.rb
+scripts/            # build.sh, demo.sh, install.sh, release.sh, sync-skill.sh
+.github/            # ci.yml, release.yml
 ```
 
 ## Conventions
@@ -74,7 +74,7 @@ scripts/            # build.sh, demo.sh, install.sh, release.sh, render-formula.
 
 - `just build`, `just test`, `just local-install`, `just sync-skill`
 - `just demo <name> [--before [<ref>]]` generates PR evidence.
-- `just release [patch|minor|major]` tags and pushes; CI builds the release and updates the Homebrew tap (`sahil87/tap/gig`). Releasing is the user's action.
+- `just release [patch|minor|major]` tags and pushes; CI builds the release and creates the GitHub Release. Releasing is the user's action.
 
 **PR evidence** follows the toolkit's `pr-evidence` standard (`shll standards pr-evidence`), and `just demo` implements its recipe interface. gig's demos are committed `docs/demos/<name>.demo` command lists for transcripts and `docs/demos/<name>.tape` for VHS recordings. Each pass runs with a temporary `HOME` and fake agent CLIs. With `--before`, the same demo also runs against the merge-base build in a detached worktree; the base branch comes from `fab resolve --base-branch`, falling back to `origin/main` and then `main`. Pass a ref after `--before` to select a different base. Recording prerequisites are in the constitution's § PR Evidence.
 
