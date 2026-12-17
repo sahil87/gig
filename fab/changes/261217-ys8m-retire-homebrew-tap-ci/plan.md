@@ -63,29 +63,29 @@
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `.github/workflows/release.yml` retains `Generate checksums` before `Create GitHub Release` uploading `dist/*.tar.gz` and `dist/checksums.txt`, and omits `Update Homebrew tap`, `HOMEBREW_TAP_TOKEN`, and `render-formula.sh`
-- [ ] A-002 R2: `.github/formula-template.rb`, `scripts/render-formula.sh`, and `src/cmd/gig/formula_test.go` are deleted from the repository
-- [ ] A-003 R3: `scripts/release.sh`, `justfile`, `README.md` (`## Install`), and `fab/project/context.md` no longer claim CI updates the Homebrew tap or reference deleted formula files, and `README.md` conforms to `shll standards readme-extraction`
+- [x] A-001 R1: `.github/workflows/release.yml` retains `Generate checksums` before `Create GitHub Release` uploading `dist/*.tar.gz` and `dist/checksums.txt`, and omits `Update Homebrew tap`, `HOMEBREW_TAP_TOKEN`, and `render-formula.sh`
+- [x] A-002 R2: `.github/formula-template.rb`, `scripts/render-formula.sh`, and `src/cmd/gig/formula_test.go` are deleted from the repository
+- [x] A-003 R3: `scripts/release.sh`, `justfile`, `README.md` (`## Install`), and `fab/project/context.md` no longer claim CI updates the Homebrew tap or reference deleted formula files, and `README.md` conforms to `shll standards readme-extraction`
 
 ### Behavioral Correctness
 
-- [ ] A-004 R1: `src/cmd/gig/release_workflow_test.go` asserts absence of `Update Homebrew tap`, `HOMEBREW_TAP_TOKEN`, and `render-formula.sh` instead of asserting retention of `Update Homebrew tap`
+- [x] A-004 R1: `src/cmd/gig/release_workflow_test.go` asserts absence of `Update Homebrew tap`, `HOMEBREW_TAP_TOKEN`, and `render-formula.sh` instead of asserting retention of `Update Homebrew tap`
 
 ### Removal Verification
 
-- [ ] A-005 R2: No remaining code, workflow, or script references `.github/formula-template.rb`, `scripts/render-formula.sh`, or `HOMEBREW_TAP_TOKEN` (outside historical `fab/plans/` and `fab/changes/`)
+- [x] A-005 R2: No remaining code, workflow, or script references `.github/formula-template.rb`, `scripts/render-formula.sh`, or `HOMEBREW_TAP_TOKEN` (outside historical `fab/plans/` and `fab/changes/`)
 
 ### Scenario Coverage
 
-- [ ] A-006 R1: `cd src && go test ./...` (including `TestReleaseWorkflow_UploadsChecksums`) passes cleanly, `go vet ./...` and `gofmt -l .` are clean, and `just build` succeeds
-- [ ] A-007 R1: Runtime `gig update` tests (`src/cmd/gig/update_test.go`, `src/internal/update/update_test.go`) remain untouched and passing
+- [x] A-006 R1: `cd src && go test ./...` (including `TestReleaseWorkflow_UploadsChecksums`) passes cleanly, `go vet ./...` and `gofmt -l .` are clean, and `just build` succeeds
+- [x] A-007 R1: Runtime `gig update` tests (`src/cmd/gig/update_test.go`, `src/internal/update/update_test.go`) remain untouched and passing
 
 ### Code Quality
 
-- [ ] A-008 Pattern consistency: Updated test in `src/cmd/gig/release_workflow_test.go` follows existing Go test conventions and formatting (`gofmt`)
-- [ ] A-009 No unnecessary duplication: Test reuses the existing YAML parsing and `TestReleaseWorkflow_UploadsChecksums` harness without redundant helpers
-- [ ] A-010 Readability & maintainability: Comments and error messages in `release_workflow_test.go`, `scripts/release.sh`, and `justfile` are concise and accurate
-- [ ] A-011 Test strategy (TDD): `release_workflow_test.go` was updated and observed failing before removing `Update Homebrew tap` from `.github/workflows/release.yml`
+- [x] A-008 Pattern consistency: Updated test in `src/cmd/gig/release_workflow_test.go` follows existing Go test conventions and formatting (`gofmt`)
+- [x] A-009 No unnecessary duplication: Test reuses the existing YAML parsing and `TestReleaseWorkflow_UploadsChecksums` harness without redundant helpers
+- [x] A-010 Readability & maintainability: Comments and error messages in `release_workflow_test.go`, `scripts/release.sh`, and `justfile` are concise and accurate
+- [x] A-011 Test strategy (TDD): `release_workflow_test.go` was updated and observed failing before removing `Update Homebrew tap` from `.github/workflows/release.yml`
 
 ## Notes
 
