@@ -23,8 +23,8 @@ demo *args:
     ./scripts/demo.sh {{args}}
 
 # Cut a release: compute next semver tag from `git describe`, push the tag.
-# CI (.github/workflows/release.yml) takes over from there to cross-compile,
-# create the GitHub Release, and update the Homebrew tap. Working tree must be clean.
+# CI (.github/workflows/release.yml) takes over from there to cross-compile
+# and create the GitHub Release. Working tree must be clean.
 # Bump tag from `git describe` and push — CI builds the release. (patch|minor|major, default: patch)
 release bump="patch":
     ./scripts/release.sh {{bump}}

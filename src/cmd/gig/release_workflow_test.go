@@ -68,7 +68,13 @@ func TestReleaseWorkflow_UploadsChecksums(t *testing.T) {
 			t.Errorf("Create GitHub Release files %q missing %q", releaseFiles, want)
 		}
 	}
-	if !hasBrewTap {
-		t.Errorf("release.yml must retain the transition Update Homebrew tap step")
+	if hasBrewTap {
+		t.Errorf("release.yml must not contain retired Update Homebrew tap step")
+	}
+	raw := string(data)
+	for _, forbidden := range []string{"HOMEBREW_TAP_TOKEN", "render-formula.sh"} {
+		if strings.Contains(raw, forbidden) {
+			t.Errorf("release.yml must not reference retired %q", forbidden)
+		}
 	}
 }

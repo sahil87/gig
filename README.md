@@ -142,11 +142,11 @@ levels.
 curl -fsSL https://hexokit.com/install | sh -s -- gig
 ```
 
-Installs gig (plus the `shll` toolkit manager) through Homebrew, handling tap
-trust for you. If you already have `shll`, `shll install gig` does the same, and
-`gig update` upgrades it later. See [the install guide](docs/site/install.md)
-for building from source, and [hexokit.com](https://hexokit.com) for the whole
-toolkit.
+Installs gig (and the `shll` toolkit manager) directly from GitHub Releases into
+`~/.local/share/shll/bin` — no Homebrew or `sudo` required. If you already have
+`shll`, `shll install gig` does the same, and `gig update` upgrades it later.
+See [the install guide](docs/site/install.md) for building from source, and
+[hexokit.com](https://hexokit.com) for the whole toolkit.
 
 The [shell completion guide](docs/site/install.md#shell-completion) covers zsh,
 bash and fish. The [agent CLI matrix](docs/site/clis.md) lists, per shipped CLI,
