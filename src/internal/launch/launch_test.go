@@ -107,6 +107,33 @@ func TestEnv_LastDuplicateOfSourceWins(t *testing.T) {
 	}
 }
 
+func TestEnv_AppliesToggleLiteralsAndOverrides(t *testing.T) {
+	base := []string{"PATH=/bin", "PI_CLIPBOARD_OSC52=0", "SOURCE_KEY=s3cret"}
+	refs := map[string]string{
+		"AGENT_KEY":          "$SOURCE_KEY",
+		"FLAG_FALSE":         "false",
+		"FLAG_TRUE":          "true",
+		"FLAG_ZERO":          "0",
+		"PI_CLIPBOARD_OSC52": "1",
+	}
+	got, err := Env("pi", base, refs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"PATH=/bin",
+		"SOURCE_KEY=s3cret",
+		"AGENT_KEY=s3cret",
+		"FLAG_FALSE=false",
+		"FLAG_TRUE=true",
+		"FLAG_ZERO=0",
+		"PI_CLIPBOARD_OSC52=1",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("env =\n  %q\nwant\n  %q", got, want)
+	}
+}
+
 func TestRunArgv_PromptModes(t *testing.T) {
 	run := []string{"agent", "--r"}
 	extra := []string{"--x", "y z"}

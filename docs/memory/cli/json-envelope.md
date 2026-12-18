@@ -19,7 +19,7 @@ A success envelope SHALL contain `schema: 1`, `result` and `warnings`. The `warn
 `result` SHALL carry `role`, `registered`, `preset`, `cli`, `model`, `effort`, `command`, `env`, `can` and `skill_prefix`, plus `start_prompt` and `chat` when set.
 
 - `command` is `{start, run?, prompt}`. `start` and `run` are JSON arrays of strings after placeholder substitution. `run` is omitted when the definition has no headless form.
-- `env` is the definition's `env` map of `$NAME` references, `{}` when none. Values are never expanded.
+- `env` is the definition's `env` map of `$NAME` references and boolean toggle literals (`"0"`, `"1"`, `"true"`, `"false"`), `{}` when none. `$NAME` references are never expanded.
 - `can` is `{run, effort?, resume, fork, export, import, native}`.
 - `start_prompt` is the definition's `start_prompt` (`argument` or `flag:<name>`) and is omitted when the definition sets none.
 - `chat` is the `<cli>:<id>` reference given to `--resume`/`--fork`, and is omitted when neither is given. `command.run` is unchanged by resume or fork.

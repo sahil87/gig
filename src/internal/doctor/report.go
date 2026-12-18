@@ -91,7 +91,7 @@ func (c PathChecks) Report(ps *presets.Set, hookSet *hooks.Set, roster []resolve
 		report.Checks = append(report.Checks, c.cliCheck(def.Name, used[def.Name], fallback.binary))
 	}
 	for _, def := range c.definitions {
-		if len(roster) != 0 && len(def.Env) != 0 {
+		if len(roster) != 0 && hasEnvRefs(def.Env) {
 			var roleNames []string
 			for _, decision := range used[def.Name] {
 				roleNames = append(roleNames, decision.Role)
@@ -175,11 +175,22 @@ func firstArg(argv []string) string {
 	return argv[0]
 }
 
+func hasEnvRefs(env map[string]string) bool {
+	for _, val := range env {
+		if clis.IsEnvRef(val) {
+			return true
+		}
+	}
+	return false
+}
+
 func envCheck(def *clis.Definition, used []string) Check {
 	name := checkEnvPrefix + def.Name
 	var refs, missing []string
 	for _, ref := range def.Env {
-		refs = append(refs, ref)
+		if clis.IsEnvRef(ref) {
+			refs = append(refs, ref)
+		}
 	}
 	slices.Sort(refs)
 	refs = slices.Compact(refs)

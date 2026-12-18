@@ -1,0 +1,56 @@
+id: c91v
+name: 261218-c91v-pi-osc52-clipboard-env
+created: 2026-12-18T07:01:48Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 7
+    acceptance_count: 11
+    acceptance_completed: 11
+confidence:
+    certain: 4
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 92.5
+        reversibility: 93.8
+        competence: 92.5
+        disambiguation: 92.5
+stage_metrics:
+    intake: {started_at: "2026-12-18T07:01:48Z", driver: fab-new, iterations: 1, completed_at: "2026-12-18T07:03:25Z", first_started_at: "2026-12-18T07:01:48Z", active_s: 97}
+    apply: {started_at: "2026-12-18T07:03:25Z", iterations: 1, completed_at: "2026-12-18T07:07:49Z", first_started_at: "2026-12-18T07:03:25Z", active_s: 264}
+    review: {started_at: "2026-12-18T07:07:49Z", iterations: 1, completed_at: "2026-12-18T07:08:37Z", first_started_at: "2026-12-18T07:07:49Z", active_s: 48}
+    hydrate: {started_at: "2026-12-18T07:08:37Z", iterations: 1, completed_at: "2026-12-18T07:08:42Z", first_started_at: "2026-12-18T07:08:37Z", active_s: 5}
+    ship: {started_at: "2026-12-18T07:08:42Z", iterations: 1, completed_at: "2026-12-18T07:09:33Z", first_started_at: "2026-12-18T07:08:42Z", active_s: 51}
+prs:
+    - https://github.com/shllai/gig/pull/68
+change_type_source: explicit
+true_impact:
+    added: 435
+    deleted: 18
+    net: 417
+    excluding:
+        added: 159
+        deleted: 10
+        net: 149
+    tests:
+        added: 111
+        deleted: 0
+        net: 111
+    computed_at: "2026-12-18T07:09:33Z"
+    computed_at_stage: ship
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-18T07:09:33Z

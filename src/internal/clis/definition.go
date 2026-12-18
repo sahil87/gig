@@ -184,7 +184,7 @@ type Definition struct {
 	Prompt      string
 	Roles       map[string]RoleEntry
 	Can         Can
-	Env         map[string]string // $NAME references, never values
+	Env         map[string]string // $NAME references or boolean toggles ("0", "1", "true", "false")
 	SkillPrefix string
 	Discover    *Discover // nil when the CLI has no model discovery
 	Process     *Process  // nil when the definition carries no process facts

@@ -84,6 +84,35 @@ func TestPi_ShipsNoRoleModels(t *testing.T) {
 	}
 }
 
+func TestPi_EnvSetsOsc52Clipboard(t *testing.T) {
+	wantEnv := map[string]string{"PI_CLIPBOARD_OSC52": "1"}
+	who, _ := whoJSON(t, opts{}, "session", "--cli", "pi")
+	if !reflect.DeepEqual(who.Result.Env, wantEnv) {
+		t.Errorf("who env = %v, want %v", who.Result.Env, wantEnv)
+	}
+	show := clisShowJSON(t, opts{}, "pi")
+	var showEnv map[string]string
+	if err := json.Unmarshal(show["env"], &showEnv); err != nil {
+		t.Fatalf("unmarshal clis show pi env: %v", err)
+	}
+	if !reflect.DeepEqual(showEnv, wantEnv) {
+		t.Errorf("clis show pi env = %v, want %v", showEnv, wantEnv)
+	}
+	for _, cmd := range []string{"start", "run"} {
+		t.Run(cmd, func(t *testing.T) {
+			f := newFake(t)
+			f.agent("pi")
+			o := f.opts("GIG_FAKE_ENVS=PI_CLIPBOARD_OSC52")
+			if r := runEnv(t, o, cmd, "--cli", "pi"); r.exit != 0 {
+				t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+			}
+			if got, want := f.read("env"), "PI_CLIPBOARD_OSC52=1\n"; got != want {
+				t.Errorf("agent env = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestPi_ProcessFacts(t *testing.T) {
 	got := processOf(t, clisShowJSON(t, opts{}, "pi"))
 	want := processView{Binary: "pi", Comm: []string{"pi"}, Version: []string{"pi", "--version"}}

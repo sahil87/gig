@@ -115,6 +115,19 @@ var (
 	verifiedRE    = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*$`)
 )
 
+// IsEnvRef reports whether an env value is a $NAME reference.
+func IsEnvRef(val string) bool { return envRefRE.MatchString(val) }
+
+// IsEnvToggle reports whether an env value is one of the four closed boolean
+// toggle literals ("0", "1", "true", "false"), non-secret by construction.
+func IsEnvToggle(val string) bool {
+	switch val {
+	case "0", "1", "true", "false":
+		return true
+	}
+	return false
+}
+
 func knownPlaceholder(p string) bool {
 	switch p {
 	case PlaceholderModel, PlaceholderEffort, PlaceholderDir, PlaceholderRole:
@@ -188,10 +201,12 @@ func (r raw) validate() error {
 			return fmt.Errorf("roles: %q is not a valid role name", role)
 		}
 	}
-	// A literal value may be a secret, so only the key is ever named.
+	// An arbitrary literal value may be a secret, so only $NAME references and
+	// the closed four-value boolean toggle set are accepted; on failure only the
+	// key is named and the value is never echoed.
 	for key, val := range r.Env {
-		if !envRefRE.MatchString(val) {
-			return fmt.Errorf("env %q must be a $NAME reference, not a literal value", key)
+		if !IsEnvRef(val) && !IsEnvToggle(val) {
+			return fmt.Errorf("env %q must be a $NAME reference or boolean toggle (\"0\", \"1\", \"true\", \"false\"), not a literal value", key)
 		}
 	}
 	return nil

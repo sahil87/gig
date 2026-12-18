@@ -62,8 +62,11 @@ func Prepare(d resolve.Decision, kind Kind, extra, environ []string) (*Launch, e
 	return l, nil
 }
 
-// Env returns base plus, for each NAME: "$OTHER" in refs, NAME=<value of
-// OTHER in base>, replacing any NAME already there. It adds nothing else. An
+// Env returns base plus, for each entry in refs:
+//   - NAME: "$OTHER" → NAME=<value of OTHER in base>
+//   - NAME: toggle   → NAME=<toggle> ("0", "1", "true", "false")
+//
+// Each entry replaces any NAME already in base; nothing else is added. An
 // OTHER that is unset or empty fails with an error naming both variables and
 // never a value; with several missing, the first in sorted NAME order is
 // reported. base is not changed.
@@ -75,7 +78,12 @@ func Env(cli string, base []string, refs map[string]string) ([]string, error) {
 	sort.Strings(names)
 	values := make(map[string]string, len(names))
 	for _, name := range names {
-		other := strings.TrimPrefix(refs[name], "$")
+		rawVal := refs[name]
+		if !clis.IsEnvRef(rawVal) {
+			values[name] = rawVal
+			continue
+		}
+		other := strings.TrimPrefix(rawVal, "$")
 		value := lookup(base, other)
 		if value == "" {
 			return nil, fmt.Errorf("CLI %q needs $%s (for %s), which is not set", cli, other, name)

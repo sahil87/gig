@@ -15,6 +15,10 @@ start: [pi, --model, "{model}", --thinking, "{effort}"]
 run: [pi, -p, --model, "{model}", --thinking, "{effort}"]
 prompt: stdin
 can: { run: true, effort: [off, minimal, low, medium, high, xhigh, max], native: false }
+# Emit OSC 52 on clipboard copies even when a local display/clipboard exists,
+# so copies reach remote viewers (e.g. multiplexers without SSH_* markers).
+# Local copies still write to the native clipboard first.
+env: { PI_CLIPBOARD_OSC52: "1" }
 # pi invokes a skill as /skill:name (docs/skills.md).
 skill_prefix: "/skill:"
 process: { binary: pi }

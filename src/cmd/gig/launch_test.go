@@ -605,6 +605,23 @@ func TestStartRun_EnvReference(t *testing.T) {
 	}
 }
 
+func TestStartRun_EnvToggleLiteral(t *testing.T) {
+	for _, cmd := range []string{"start", "run"} {
+		t.Run(cmd, func(t *testing.T) {
+			f := newFake(t)
+			f.cli("fake-toggle", "", "env: { FLAG_ONE: \"1\", FLAG_ZERO: \"0\", FLAG_TRUE: \"true\", FLAG_FALSE: \"false\" }\n")
+			o := f.opts("FLAG_ONE=0", "GIG_FAKE_ENVS=FLAG_ONE FLAG_ZERO FLAG_TRUE FLAG_FALSE")
+			if r := runEnv(t, o, cmd, "--cli", "fake-toggle"); r.exit != 0 {
+				t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+			}
+			want := "FLAG_ONE=1\nFLAG_ZERO=0\nFLAG_TRUE=true\nFLAG_FALSE=false\n"
+			if got := f.read("env"); got != want {
+				t.Errorf("agent env = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 // R9: an unset or empty reference fails before launch, naming both variables
 // and never a value.
 func TestStartRun_EnvReferenceMissing(t *testing.T) {
