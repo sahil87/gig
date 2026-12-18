@@ -7,7 +7,7 @@ them: install the ones your presets name yourself.
 ## With the toolkit installer (preferred)
 
 ```bash
-curl -fsSL https://hexokit.com/install | sh
+curl -fsSL https://shll.ai/install | sh
 ```
 
 Installs the [HexoKit toolkit](https://hexokit.com) directly from GitHub
@@ -35,7 +35,7 @@ toolkit tool at once.
 ## From source (requires Go and `just`)
 
 ```bash
-git clone https://github.com/sahil87/gig
+git clone https://github.com/shllai/gig
 cd gig
 just local-install   # builds bin/gig and copies it to ~/.local/bin/gig
 ```

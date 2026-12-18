@@ -2,7 +2,7 @@
 
 > Part of [HexoKit](https://hexokit.com) — see all projects there.
 
-[![CI](https://github.com/sahil87/gig/actions/workflows/ci.yml/badge.svg)](https://github.com/sahil87/gig/actions/workflows/ci.yml)
+[![CI](https://github.com/shllai/gig/actions/workflows/ci.yml/badge.svg)](https://github.com/shllai/gig/actions/workflows/ci.yml)
 
 The agent CLI facts. `gig` is the one place that answers "which agent CLI,
 model and effort plays this role, here?", knows how to start that agent, and
@@ -18,13 +18,13 @@ summarises the models each one offers (`gig models <cli>` lists them),
 the context hooks that name a preset for where you are, `gig events` installs
 the lifecycle hooks a tool registers in each CLI's own config, and `gig role`
 lets a tool register the roles it uses. The design is in
-[`fab/plans/`](https://github.com/sahil87/gig/tree/main/fab/plans).
+[`fab/plans/`](https://github.com/shllai/gig/tree/main/fab/plans).
 
 ## Why
 
 Running agents keeps raising one question about which agent to use for a role
-and how to start it. Today the answer is split. [fab-kit](https://github.com/sahil87/fab-kit)
-holds the launch table, roles and presets; [HexoKit](https://github.com/sahil87/hexokit)
+and how to start it. Today the answer is split. [fab-kit](https://github.com/shllai/fab-kit)
+holds the launch table, roles and presets; [HexoKit](https://github.com/shllai/hexokit)
 holds the per-group and per-workspace choices and has to reach into fab's
 config to use them. `gig` takes that question out of both.
 
@@ -139,7 +139,7 @@ levels.
 ## Install
 
 ```sh
-curl -fsSL https://hexokit.com/install | sh -s -- gig
+curl -fsSL https://shll.ai/install | sh -s -- gig
 ```
 
 Installs gig (and the `shll` toolkit manager) directly from GitHub Releases into
@@ -231,7 +231,7 @@ of recording, and nothing is recorded or sent until 24 hours after that notice.
 `shll telemetry disable` turns telemetry off for every HexoKit tool on the
 machine, and so does `DO_NOT_TRACK=1`. The public numbers are at
 [telemetry.hexokit.com](https://telemetry.hexokit.com), and the
-[telemetry contract](https://github.com/sahil87/shll/blob/main/src/telemetry/contract-v1.md)
+[telemetry contract](https://github.com/shllai/shll-cli/blob/main/src/telemetry/contract-v1.md)
 lists every field of the ping.
 
 ## Development

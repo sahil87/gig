@@ -47,7 +47,7 @@ The Go module path is `github.com/sahil87/gig`. Renames or relocations require a
 
 ### Toolkit Standards
 
-This tool is part of the shll toolkit and MUST conform to the toolkit's published standards. The standards are enumerated by running `shll standards` — each entry names what it governs; read one with `shll standards <name>`. Before changing the CLI surface, help output, README.md, or docs/site/, the change MUST be checked against the standards governing that surface. If shll is unavailable, the canonical sources are the sahil87/shll repository's docs/site/standards/ tree (rendered on https://shll.ai). Standards added or revised there bind this repo without further amendment to this constitution.
+This tool is part of the shll toolkit and MUST conform to the toolkit's published standards. The standards are enumerated by running `shll standards` — each entry names what it governs; read one with `shll standards <name>`. Before changing the CLI surface, help output, README.md, or docs/site/, the change MUST be checked against the standards governing that surface. If shll is unavailable, the canonical sources are the shllai/shll-cli repository's docs/site/standards/ tree (rendered on https://shll.ai). Standards added or revised there bind this repo without further amendment to this constitution.
 
 ### PR Evidence
 
@@ -71,7 +71,7 @@ The telemetry files (`~/.config/shll/telemetry.json` and `$XDG_STATE_HOME/shll/t
 
 ## Governance
 
-**Version**: 1.9.0 | **Ratified**: 2026-12-01 | **Last Amended**: 2026-12-15
+**Version**: 1.9.1 | **Ratified**: 2026-12-01 | **Last Amended**: 2026-12-18
 
 <!-- 2026-12-05 (261205-ekv0): Trimmed Additional Constraints § PR Evidence to the rules
      specific to gig. The toolkit's `pr-evidence` standard (shll PR #126) now owns the
@@ -119,3 +119,8 @@ The telemetry files (`~/.config/shll/telemetry.json` and `$XDG_STATE_HOME/shll/t
      `gig events` while permitting `gig chat import` to atomically create a new session
      file (fresh ID, never overwriting or changing CLI config) in a target CLI's session
      store. Minor version bump from 1.8.0 to 1.9.0. -->
+
+<!-- 2026-12-18 (261218-fiwn): Updated Toolkit Standards fallback repository pointer from
+     sahil87/shll to shllai/shll-cli following the GitHub org migration. Module Path
+     Stability (github.com/sahil87/gig) and telemetry import remain unchanged. Patch
+     version bump from 1.9.0 to 1.9.1. -->
