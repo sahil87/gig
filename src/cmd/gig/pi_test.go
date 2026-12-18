@@ -91,8 +91,12 @@ func TestPi_EnvSetsOsc52Clipboard(t *testing.T) {
 		t.Errorf("who env = %v, want %v", who.Result.Env, wantEnv)
 	}
 	show := clisShowJSON(t, opts{}, "pi")
-	if !reflect.DeepEqual(show.Env, wantEnv) {
-		t.Errorf("clis show pi env = %v, want %v", show.Env, wantEnv)
+	var showEnv map[string]string
+	if err := json.Unmarshal(show["env"], &showEnv); err != nil {
+		t.Fatalf("unmarshal clis show pi env: %v", err)
+	}
+	if !reflect.DeepEqual(showEnv, wantEnv) {
+		t.Errorf("clis show pi env = %v, want %v", showEnv, wantEnv)
 	}
 	for _, cmd := range []string{"start", "run"} {
 		t.Run(cmd, func(t *testing.T) {

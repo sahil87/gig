@@ -70,14 +70,14 @@ Each entry value in a CLI definition's `env` map SHALL match either a `$NAME` re
 
 ### Phase 2: Core Implementation
 
-- [ ] T003 Export `IsEnvRef` and `IsEnvToggle` in `src/internal/clis/raw.go`, update `raw.validate()` to accept `IsEnvRef(val) || IsEnvToggle(val)` without echoing rejected values, and update `Definition.Env` comment in `src/internal/clis/definition.go` <!-- R1 -->
-- [ ] T004 Update `launch.Env` in `src/internal/launch/launch.go` to pass toggle literals straight through (replacing any existing entry) while preserving `$NAME` lookup and error behavior <!-- R2 -->
-- [ ] T005 Update `src/internal/doctor/report.go` (`Check` and `envCheck`) to inspect only `clis.IsEnvRef` entries and omit `env:<cli>` when a CLI has no `$NAME` references <!-- R3 -->
-- [ ] T006 Add `env: { PI_CLIPBOARD_OSC52: "1" }` to `src/internal/clis/shipped/pi.yaml` <!-- R4 -->
+- [x] T003 Export `IsEnvRef` and `IsEnvToggle` in `src/internal/clis/raw.go`, update `raw.validate()` to accept `IsEnvRef(val) || IsEnvToggle(val)` without echoing rejected values, and update `Definition.Env` comment in `src/internal/clis/definition.go` <!-- R1 -->
+- [x] T004 Update `launch.Env` in `src/internal/launch/launch.go` to pass toggle literals straight through (replacing any existing entry) while preserving `$NAME` lookup and error behavior <!-- R2 -->
+- [x] T005 Update `src/internal/doctor/report.go` (`Check` and `envCheck`) to inspect only `clis.IsEnvRef` entries and omit `env:<cli>` when a CLI has no `$NAME` references <!-- R3 -->
+- [x] T006 Add `env: { PI_CLIPBOARD_OSC52: "1" }` to `src/internal/clis/shipped/pi.yaml` <!-- R4 -->
 
 ### Phase 3: Skill Sync & Verification
 
-- [ ] T007 Update `docs/site/skill.md`, run `just sync-skill` to update `src/cmd/gig/skill.md`, and run `just test` and `just build` <!-- R5 -->
+- [x] T007 Update `docs/site/skill.md`, run `just sync-skill` to update `src/cmd/gig/skill.md`, and run `just test` and `just build` <!-- R5 -->
 
 ## Acceptance
 

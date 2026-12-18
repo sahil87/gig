@@ -91,7 +91,7 @@ Exit 0 if any CLI answered (always with `--cached` for known CLIs), else 1. `who
 `gig who --json` prints `{"schema": 1, "result", "sources", "warnings"}`.
 `result`: `role`, `registered`, `preset`, `cli`, `model`, `effort`, `command`
 (`start` and `run` argv arrays, `run` absent without a headless form; `prompt`),
-`env` (`$NAME` references, never values), `can` (`resume`/`fork`), `skill_prefix`, and `chat`/`start_prompt` when set.
+`env` (`$NAME` references or boolean toggles `"0"`/`"1"`/`"true"`/`"false"`, never arbitrary values), `can` (`resume`/`fork`), `skill_prefix`, and `chat`/`start_prompt` when set.
 
 - `gig who --all --json` puts the `who` results in a `result` array with `sources`
   inside each entry. It omits top-level `sources` and lists each warning once.

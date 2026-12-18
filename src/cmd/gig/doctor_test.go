@@ -229,14 +229,14 @@ func TestDoctor_IgnoresEnvToggleLiterals(t *testing.T) {
 	writeCLI(t, f.home, "mixed", "description: m\nstart: [claude]\nenv: { SOME_FLAG: \"1\", API_KEY: \"$MIXED_API_KEY\" }\n")
 	o := f.opts("PATH=" + f.bin)
 	report := doctorJSON(t, o, 0)
+	requireDoctorCheck(t, report, "env:mixed", "warn", "$MIXED_API_KEY")
 	for _, check := range report.Checks {
 		if check.Name == "env:pi" || check.Name == "env:toggle-only" {
 			t.Errorf("unexpected toggle-only env check: %+v", check)
 		}
-	}
-	check := requireDoctorCheck(t, report, "env:mixed", "warn", "$MIXED_API_KEY")
-	if strings.Contains(check.Detail, "SOME_FLAG") || strings.Contains(check.Detail, "\"1\"") {
-		t.Errorf("env:mixed detail leaked toggle literal: %+v", check)
+		if check.Name == "env:mixed" && (strings.Contains(check.Detail, "SOME_FLAG") || strings.Contains(check.Detail, "1")) {
+			t.Errorf("env:mixed detail leaked toggle literal: %+v", check)
+		}
 	}
 }
 
