@@ -8,3 +8,4 @@
 {"event":"review","result":"passed","ts":"2026-12-18T07:08:37Z"}
 {"action":"exit","duration_s":5,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-18T07:08:42Z"}
 {"action":"enter","event":"stage-transition","stage":"ship","ts":"2026-12-18T07:08:42Z"}
+{"action":"exit","duration_s":51,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-18T07:09:33Z"}
