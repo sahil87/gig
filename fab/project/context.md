@@ -89,6 +89,6 @@ A change with no observable effect, an incomplete run, and attachments follow th
 
 ## Related repos
 
-- `sahil87/fab-kit`: a consumer. `fab` resolves and starts agents through gig.
-- `sahil87/hexokit`: a consumer. Its spawn path and Settings > Agents page read and write through gig, and it registers a context hook.
-- `sahil87/shll`: the toolkit manager (gig is in its roster) and the source of the standards this repo follows.
+- `shllai/fab-kit`: a consumer. `fab` resolves and starts agents through gig.
+- `shllai/hexokit`: a consumer. Its spawn path and Settings > Agents page read and write through gig, and it registers a context hook.
+- `shllai/shll-cli`: the toolkit manager (gig is in its roster) and the source of the standards this repo follows.

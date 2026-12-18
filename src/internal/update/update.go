@@ -23,7 +23,7 @@ const (
 	brewFormula    = "sahil87/tap/gig"
 	shllBinaryName = "shll"
 	shllToolName   = "gig"
-	installURL     = "https://hexokit.com/install"
+	installURL     = "https://shll.ai/install"
 )
 
 // Bounds for the brew metadata calls in the Homebrew fallback. Per the toolkit

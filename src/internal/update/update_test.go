@@ -146,7 +146,7 @@ func TestRunDevInstall(t *testing.T) {
 	out := stdout.String()
 	for _, want := range []string{
 		"gig v0.0.3 was not installed via shll or Homebrew",
-		"https://hexokit.com/install",
+		"https://shll.ai/install",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("expected stdout to contain %q, got:\n%s", want, out)
@@ -264,7 +264,7 @@ func TestRunShllManaged_MissingShll(t *testing.T) {
 	if len(lines) != 1 {
 		t.Errorf("expected single-line stderr, got %d lines:\n%s", len(lines), gotErr)
 	}
-	for _, want := range []string{"shll", "https://hexokit.com/install"} {
+	for _, want := range []string{"shll", "https://shll.ai/install"} {
 		if !strings.Contains(gotErr, want) {
 			t.Errorf("stderr %q missing %q", gotErr, want)
 		}
