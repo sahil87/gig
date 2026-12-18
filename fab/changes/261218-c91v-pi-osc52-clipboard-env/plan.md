@@ -83,29 +83,29 @@ Each entry value in a CLI definition's `env` map SHALL match either a `$NAME` re
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `clis.IsEnvRef` and `clis.IsEnvToggle` are exported and `raw.validate()` accepts `$NAME` references and `"0"`/`"1"`/`"true"`/`"false"` while rejecting arbitrary literals without echoing them
-- [ ] A-002 R2: `launch.Env` sets toggle literal values in the child environment (replacing existing entries) and preserves `$NAME` expansion and unset-var errors
-- [ ] A-003 R3: `gig doctor` checks only `$NAME` references in `env:<cli>` and emits no `env:pi` row for `pi`
-- [ ] A-004 R4: `src/internal/clis/shipped/pi.yaml` sets `env: { PI_CLIPBOARD_OSC52: "1" }` and `gig who`, `gig clis show pi`, `gig start`, and `gig run` expose/apply it
-- [ ] A-005 R5: `docs/site/skill.md` and `src/cmd/gig/skill.md` match after `just sync-skill`
+- [x] A-001 R1: `clis.IsEnvRef` and `clis.IsEnvToggle` are exported and `raw.validate()` accepts `$NAME` references and `"0"`/`"1"`/`"true"`/`"false"` while rejecting arbitrary literals without echoing them
+- [x] A-002 R2: `launch.Env` sets toggle literal values in the child environment (replacing existing entries) and preserves `$NAME` expansion and unset-var errors
+- [x] A-003 R3: `gig doctor` checks only `$NAME` references in `env:<cli>` and emits no `env:pi` row for `pi`
+- [x] A-004 R4: `src/internal/clis/shipped/pi.yaml` sets `env: { PI_CLIPBOARD_OSC52: "1" }` and `gig who`, `gig clis show pi`, `gig start`, and `gig run` expose/apply it
+- [x] A-005 R5: `docs/site/skill.md` and `src/cmd/gig/skill.md` match after `just sync-skill`
 
 ### Behavioral Correctness
 
-- [ ] A-006 R1: Secret-like literal values (e.g. `sk-secret-literal`), empty strings, `${VAR}` brace forms, and mixed-case `"True"` remain rejected with no rejected value echoed to stdout or stderr
-- [ ] A-007 R3: A CLI definition mixing a toggle literal and an unset `$NAME` reference still fails/warns in `gig doctor` naming only the `$NAME` reference
+- [x] A-006 R1: Secret-like literal values (e.g. `sk-secret-literal`), empty strings, `${VAR}` brace forms, and mixed-case `"True"` remain rejected with no rejected value echoed to stdout or stderr
+- [x] A-007 R3: A CLI definition mixing a toggle literal and an unset `$NAME` reference still fails/warns in `gig doctor` naming only the `$NAME` reference
 
 ### Scenario Coverage
 
-- [ ] A-008 R4: Failing tests were committed before implementation (Constitution IX), and `just test` passes end-to-end across all packages and binary tests
+- [x] A-008 R4: Failing tests were committed before implementation (Constitution IX), and `just test` passes end-to-end across all packages and binary tests
 
 ### Code Quality
 
-- [ ] A-009 Pattern consistency: New helpers (`IsEnvRef`, `IsEnvToggle`) and tests follow existing `src/internal/` and `src/cmd/gig/` idioms
-- [ ] A-010 No unnecessary duplication: `raw.go`, `launch.go`, and `report.go` share `clis.IsEnvRef` instead of duplicating `$`-prefix or regex checks
+- [x] A-009 Pattern consistency: New helpers (`IsEnvRef`, `IsEnvToggle`) and tests follow existing `src/internal/` and `src/cmd/gig/` idioms
+- [x] A-010 No unnecessary duplication: `raw.go`, `launch.go`, and `report.go` share `clis.IsEnvRef` instead of duplicating `$`-prefix or regex checks
 
 ### Security
 
-- [ ] A-011 R1: No secret literal can pass `env` validation and rejected values are never printed in warnings or errors (Constitution VII)
+- [x] A-011 R1: No secret literal can pass `env` validation and rejected values are never printed in warnings or errors (Constitution VII)
 
 ## Notes
 

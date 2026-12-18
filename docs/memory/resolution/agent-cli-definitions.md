@@ -25,7 +25,7 @@ A definition SHALL be a YAML file whose keys are `description`, `start`, `run`, 
 | `can` | `{run, effort, resume, fork, export, import, native}`: booleans and `effort` list of supported levels |
 | `skill_prefix` | Character the CLI uses to invoke a skill, `$` for codex and `/` for the rest |
 | `extends` | Name of one parent definition |
-| `env` | Map of environment variable name to a `$OTHER` reference |
+| `env` | Map of environment variable name to a `$OTHER` reference or boolean toggle literal (`"0"`, `"1"`, `"true"`, `"false"`) |
 | `discover` | How the CLI's models are discovered: `{reader: claude\|codex\|kimi\|pi}` or `{argv: [...]}`; `{}` means none. Optional |
 | `process` | The process the CLI runs as: `{binary, comm?, host?, version?}`. Optional |
 | `skills` | Where the CLI loads skills from: `{dirs?, project?}`. Optional |
@@ -192,13 +192,13 @@ The moment names are the closed vocabulary in [lifecycle-events](/resolution/lif
 ### Requirement: Headless form
 When `run` is absent or empty after flattening, `can.run` SHALL be `false` whatever the file says, and `command.run` is omitted from JSON output. When `run` is present, `can.run` defaults to `true` and the file may set it `false`.
 
-### Requirement: `env` references
-Each `env` value SHALL match `^\$[A-Za-z_][A-Za-z0-9_]*$`. A literal value is a validation error that names the key and never echoes the value (Constitution VII). `gig who --json` and `gig clis show` report the references verbatim. `gig doctor` checks whether each reference is set and nonempty and prints variable names only. `gig start` and `gig run` expand the values into the agent's environment at launch.
+### Requirement: `env` entries
+Each `env` value SHALL match either a `$NAME` reference (`^\$[A-Za-z_][A-Za-z0-9_]*$`, checked by `clis.IsEnvRef`) or one of the four lowercase boolean toggle literals `"0"`, `"1"`, `"true"`, `"false"` (checked by `clis.IsEnvToggle`). Any other literal value is a validation error that names only the key and never echoes the value (Constitution VII). `gig who --json` and `gig clis show` report all `env` entries verbatim. `gig doctor` checks only `$NAME` references and prints variable names only; definitions whose `env` carries only toggle literals emit no `env:<cli>` row. `gig start` and `gig run` expand `$NAME` references and apply toggle literals into the agent's environment at launch.
 
 ### Requirement: Launch applies `prompt` and `env`
 `gig start` and `gig run` SHALL apply a flattened definition as follows (command behavior is in [commands](/cli/commands.md)):
 
-- **`env`**: the agent's environment is the caller's plus, for each `NAME: "$OTHER"`, `NAME=<value of OTHER in the caller's environment>`, overriding an existing `NAME`. gig adds no other variable. An `OTHER` that is unset or empty fails the launch (exit 1) with `CLI "<cli>" needs $<OTHER> (for <NAME>), which is not set`, reporting the first in sorted `NAME` order; a value is never printed (Constitution VII).
+- **`env`**: the agent's environment is the caller's plus, for each `NAME: "$OTHER"`, `NAME=<value of OTHER in the caller's environment>`, and for each `NAME: <toggle>` (`"0"`, `"1"`, `"true"`, `"false"`), `NAME=<toggle>`, in both cases overriding an existing `NAME`. gig adds no other variable. An `OTHER` that is unset or empty fails the launch (exit 1) with `CLI "<cli>" needs $<OTHER> (for <NAME>), which is not set`, reporting the first in sorted `NAME` order; a value is never printed (Constitution VII).
 - **`prompt`** (`gig run` only). When a second positional is present, gig uses it as given, including an empty string or trailing newlines, and skips its own stdin. In `stdin` mode the agent receives the prompt bytes on stdin followed by EOF. Without a second positional, `stdin` mode connects gig's stdin directly to the agent. In `argument` and `flag:<name>` modes, the agent gets `/dev/null` on stdin in either case. With no second positional, those modes read all of gig's stdin and strip trailing newlines (`\n` and `\r\n`). `argument` appends the prompt after any extra arguments given after `--`. `flag:<name>` appends `<name>` followed by the prompt in the same position.
 - **`run` absent**: `gig run` fails (exit 1) naming the CLI before stdin is read; `gig start` is unaffected.
 - **Binary**: `argv[0]` is looked up on the caller's `PATH`; a miss names the CLI and the binary and points at `~/.config/gig/clis/<cli>.yaml`.
@@ -246,6 +246,8 @@ gig SHALL ship `agy`, `claude`, `codex`, `copilot`, `gemini`, `kimi`, `opencode`
 | copilot | none | no entry | none | none | none | `flag:-p` | none…max | `/` |
 | opencode | none | no entry | none | none | none | `argument` | none | `/` |
 | pi | none | no entry | none | none | none | `stdin` | off…max | `/skill:` |
+
+The shipped `pi` definition also sets `env: { PI_CLIPBOARD_OSC52: "1" }` so `pi` emits OSC 52 on clipboard copies even when a local display or OS clipboard exists (reaching remote viewers over multiplexers without `SSH_*` markers while still writing to the native clipboard first).
 
 - claude `start` is `claude --permission-mode bypassPermissions -n {dir} --model {model} --effort {effort}`; `run` swaps `-n {dir}` for `-p`. Native is `true`.
 - codex `start` is `codex --dangerously-bypass-approvals-and-sandbox -m {model} -c model_reasoning_effort={effort}`; `run` inserts `exec` after `codex`.
@@ -455,6 +457,12 @@ A CLI whose only definition is invalid is unknown: resolving it exits 1 with `un
 **Why**: An agent pointed at a second provider without its key boots unauthenticated or against the wrong endpoint; failing early with the variable's name is actionable, and Constitution VII forbids printing values.
 **Rejected**: Warning and skipping `NAME` — the cause hides in a warning while the agent misbehaves.
 *Introduced by*: 261201-az12-gig-start-run
+
+### Closed 4-value boolean toggle allowlist in `env`
+**Decision**: Accept `"0"`, `"1"`, `"true"`, and `"false"` alongside `$NAME` references in `env` (`clis.IsEnvToggle` / `clis.IsEnvRef`), and ship `env: { PI_CLIPBOARD_OSC52: "1" }` in `pi.yaml`.
+**Why**: Preserves Constitution VII (a 1-bit toggle cannot carry a secret), keeps `env` as one uniform `map[string]string` across JSON envelopes and downstream consumers, and keeps `gig` neutral about callers (Constitution IV — no `$TMUX` or HexoKit check).
+**Rejected**: Arbitrary literal strings in `env` (violates Constitution VII); a separate YAML key for non-secret flags (adds schema surface across `who`, `clis show`, and `switch --prepare`); gating on `$TMUX` inside `gig` (violates Constitution IV).
+*Introduced by*: 261218-c91v-pi-osc52-clipboard-env
 
 ### Chat facts are data, with named readers for code
 **Decision**: Each CLI's chat id grammar, locate strategy, live check, resume and fork argv are definition keys. Where reading a CLI's own files needs code, the definition names a built-in reader (`claude`, `codex`, `copilot`, `gemini`, `kimi`, `agy`, `pi`) and data selects it.
