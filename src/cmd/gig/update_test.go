@@ -37,7 +37,7 @@ func TestUpdate_DevBuildIgnoresShll(t *testing.T) {
 	if r.exit != 0 || r.stderr != "" {
 		t.Fatalf("exit %d, stdout %q, stderr %q", r.exit, r.stdout, r.stderr)
 	}
-	for _, want := range []string{"not installed via shll or Homebrew", "https://hexokit.com/install"} {
+	for _, want := range []string{"not installed via shll or Homebrew", "https://shll.ai/install"} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("stdout %q missing %q", r.stdout, want)
 		}
@@ -150,7 +150,7 @@ func TestUpdate_ShllManagedMissingShll(t *testing.T) {
 	if len(lines) != 1 {
 		t.Errorf("expected single-line stderr, got %d lines:\n%s", len(lines), r.stderr)
 	}
-	for _, want := range []string{"shll", "https://hexokit.com/install"} {
+	for _, want := range []string{"shll", "https://shll.ai/install"} {
 		if !strings.Contains(r.stderr, want) {
 			t.Errorf("stderr %q missing %q", r.stderr, want)
 		}
