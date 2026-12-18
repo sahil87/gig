@@ -28,11 +28,11 @@ gig ships as prebuilt static Go binaries on GitHub Releases (`gig-{darwin,linux}
 
 `update.Run(ctx, skipBrewUpdate, currentVersion, out, errOut)` SHALL follow this dispatch matrix:
 - `installShll` or `installBrew` with `shll` on `PATH`: run `exec.CommandContext(ctx, shllPath, "update", "gig")` with `Stdin = nil` (non-interactive `/dev/null`), `Stdout = out`, and `Stderr = errOut`, ignoring `skipBrewUpdate` and never invoking `brew`. A non-zero exit returns `*update.ExitError{Code}`, which `src/cmd/gig/update.go` maps to `&exitCodeError{code}` so `gig` exits with `shll`'s exact status without duplicate error output.
-- `installShll` without `shll` on `PATH`: write one line to `errOut` (`gig update: shll not found on PATH; reinstall via https://hexokit.com/install`) and return `update.ErrShllNotFound`, mapped to exit `1`.
+- `installShll` without `shll` on `PATH`: write one line to `errOut` (`gig update: shll not found on PATH; reinstall via https://shll.ai/install`) and return `update.ErrShllNotFound`, mapped to exit `1`.
 - `installBrew` without `shll` on `PATH`: run the standalone Homebrew fallback (`brew update --quiet` unless `skipBrewUpdate`, `brew info --json=v2 sahil87/tap/gig`, and unbounded `brew upgrade sahil87/tap/gig` with `Stdin = nil`), keeping generous metadata bounds (`5m`, `60s`, `10s`) and graceful `SIGTERM` cancellation via `newBoundedBrewCmd`, and returning `update.ErrBrewNotFound` (exit `1`) when `brew` is absent.
-- `installOther`: write `gig <version> was not installed via shll or Homebrew.\nUpgrade it however you installed it, or install via https://hexokit.com/install\n` to `out` and exit `0` without invoking `shll` or `brew`.
+- `installOther`: write `gig <version> was not installed via shll or Homebrew.\nUpgrade it however you installed it, or install via https://shll.ai/install\n` to `out` and exit `0` without invoking `shll` or `brew`.
 
-`gig update --help` SHALL retain `--skip-brew-update` and `--no-brew-update` as visible compatibility flags. `internal/update` SHALL NOT import `net/http` or `crypto/tls`. (99nt)
+`gig update --help` SHALL retain `--skip-brew-update` and `--no-brew-update` as visible compatibility flags. `internal/update` SHALL NOT import `net/http` or `crypto/tls`. (99nt, fiwn)
 
 #### Scenario: Direct shll install and legacy Homebrew migration
 - **GIVEN** a `gig` binary under `~/.local/share/shll/` or `/opt/homebrew/Cellar/` with `shll` on `PATH`

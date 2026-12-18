@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-18T06:16:17Z", driver: fab-new, iterations: 1, completed_at: "2026-12-18T06:22:22Z", first_started_at: "2026-12-18T06:16:17Z", active_s: 115}
     apply: {started_at: "2026-12-18T06:22:22Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T06:25:47Z", first_started_at: "2026-12-18T06:22:22Z", active_s: 205}
     review: {started_at: "2026-12-18T06:25:47Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T06:29:39Z", first_started_at: "2026-12-18T06:25:47Z", active_s: 232}
-    hydrate: {started_at: "2026-12-18T06:29:39Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-18T06:29:39Z"}
+    hydrate: {started_at: "2026-12-18T06:29:39Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T06:30:34Z", first_started_at: "2026-12-18T06:29:39Z", active_s: 55}
+    ship: {started_at: "2026-12-18T06:30:34Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-18T06:30:34Z"}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 4
-    deleted: 4
-    net: 0
+    added: 356
+    deleted: 18
+    net: 338
     excluding:
-        added: 4
-        deleted: 4
+        added: 11
+        deleted: 11
         net: 0
     tests:
         added: 4
         deleted: 4
         net: 0
-    computed_at: "2026-12-18T06:25:47Z"
-    computed_at_stage: apply
+    computed_at: "2026-12-18T06:30:34Z"
+    computed_at_stage: hydrate
+summary: Migrate gig update install URL to shll.ai/install and org references to shllai/*
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-18T06:29:39Z
+last_updated: 2026-12-18T06:30:34Z
