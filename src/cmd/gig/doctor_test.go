@@ -223,6 +223,23 @@ func TestDoctor_EnvironmentReferences(t *testing.T) {
 	requireDoctorCheck(t, doctorJSON(t, o, 0), "env:moonshot", "ok", "$MOONSHOT_API_KEY")
 }
 
+func TestDoctor_IgnoresEnvToggleLiterals(t *testing.T) {
+	f := doctorAgents(t)
+	writeCLI(t, f.home, "toggle-only", "description: t\nstart: [claude]\nenv: { SOME_FLAG: \"1\" }\n")
+	writeCLI(t, f.home, "mixed", "description: m\nstart: [claude]\nenv: { SOME_FLAG: \"1\", API_KEY: \"$MIXED_API_KEY\" }\n")
+	o := f.opts("PATH=" + f.bin)
+	report := doctorJSON(t, o, 0)
+	for _, check := range report.Checks {
+		if check.Name == "env:pi" || check.Name == "env:toggle-only" {
+			t.Errorf("unexpected toggle-only env check: %+v", check)
+		}
+	}
+	check := requireDoctorCheck(t, report, "env:mixed", "warn", "$MIXED_API_KEY")
+	if strings.Contains(check.Detail, "SOME_FLAG") || strings.Contains(check.Detail, "\"1\"") {
+		t.Errorf("env:mixed detail leaked toggle literal: %+v", check)
+	}
+}
+
 func TestDoctor_ReportsLoaderAndConfigurationWarnings(t *testing.T) {
 	f := doctorAgents(t)
 	o := f.opts("PATH=" + f.bin)

@@ -1,0 +1,3 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-18T07:01:48Z"}
+{"action":"exit","duration_s":97,"event":"stage-transition","stage":"intake","state":"done","ts":"2026-12-18T07:03:25Z"}
+{"action":"enter","event":"stage-transition","stage":"apply","ts":"2026-12-18T07:03:25Z"}

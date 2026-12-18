@@ -25,6 +25,19 @@ func TestEnvCheckListsDistinctMissingNamesInOrder(t *testing.T) {
 	}
 }
 
+func TestEnvCheckIgnoresToggleLiterals(t *testing.T) {
+	t.Setenv("GIG_DOCTOR_KEY", "")
+	def := &clis.Definition{Name: "mixed", Env: map[string]string{
+		"PI_CLIPBOARD_OSC52": "1",
+		"API_KEY":            "$GIG_DOCTOR_KEY",
+	}}
+	got := envCheck(def, []string{"session"})
+	want := Check{"env:mixed", Fail, "Unset: $GIG_DOCTOR_KEY. session resolves to it here"}
+	if got != want {
+		t.Errorf("env check = %+v, want %+v", got, want)
+	}
+}
+
 func TestModelCacheChecksOnlyItsDirectory(t *testing.T) {
 	state := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", state)
