@@ -74,27 +74,27 @@
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `src/internal/update/update.go` sets `installURL = "https://shll.ai/install"` and retains `brewFormula = "sahil87/tap/gig"`
-- [ ] A-002 R2: `README.md` and `docs/site/install.md` reference `shllai/{gig,fab-kit,hexokit,shll-cli}` and `https://shll.ai/install` with no stale `github.com/sahil87/` or `hexokit.com/install` URLs
-- [ ] A-003 R3: `fab/project/constitution.md` and `fab/project/context.md` reference `shllai/shll-cli`, `shllai/fab-kit`, and `shllai/hexokit` while keeping `github.com/sahil87/gig` and `github.com/sahil87/shll/src/telemetry` untouched
+- [x] A-001 R1: `src/internal/update/update.go` sets `installURL = "https://shll.ai/install"` and retains `brewFormula = "sahil87/tap/gig"`
+- [x] A-002 R2: `README.md` and `docs/site/install.md` reference `shllai/{gig,fab-kit,hexokit,shll-cli}` and `https://shll.ai/install` with no stale `github.com/sahil87/` or `hexokit.com/install` URLs
+- [x] A-003 R3: `fab/project/constitution.md` and `fab/project/context.md` reference `shllai/shll-cli`, `shllai/fab-kit`, and `shllai/hexokit` while keeping `github.com/sahil87/gig` and `github.com/sahil87/shll/src/telemetry` untouched
 
 ### Behavioral Correctness
 
-- [ ] A-004 R1: `gig update` prints `https://shll.ai/install` on both dev-install stdout and missing-`shll` stderr, and continues using `sahil87/tap/gig` in the standalone `/Cellar/` Homebrew fallback
+- [x] A-004 R1: `gig update` prints `https://shll.ai/install` on both dev-install stdout and missing-`shll` stderr, and continues using `sahil87/tap/gig` in the standalone `/Cellar/` Homebrew fallback
 
 ### Scenario Coverage
 
-- [ ] A-005 R1: Unit tests (`src/internal/update/update_test.go`) and binary tests (`src/cmd/gig/update_test.go`) pass under `just test`, and git history shows the failing test commit preceding the implementation commit per Constitution IX
+- [x] A-005 R1: Unit tests (`src/internal/update/update_test.go`) and binary tests (`src/cmd/gig/update_test.go`) pass under `just test`, and git history shows the failing test commit preceding the implementation commit per Constitution IX
 
 ### Edge Cases & Error Handling
 
-- [ ] A-006 R1: `src/go.mod`, `src/go.sum`, and all Go import paths remain completely untouched (`git diff` touches zero `go.mod`/import lines)
-- [ ] A-007 R2: `README.md` retains its `shll standards readme-extraction` top chrome (`# gig`, toolkit blockquote, CI badge) and `hexokit.com` site/command-reference/telemetry links
+- [x] A-006 R1: `src/go.mod`, `src/go.sum`, and all Go import paths remain completely untouched (`git diff` touches zero `go.mod`/import lines)
+- [x] A-007 R2: `README.md` retains its `shll standards readme-extraction` top chrome (`# gig`, toolkit blockquote, CI badge) and `hexokit.com` site/command-reference/telemetry links
 
 ### Code Quality
 
-- [ ] A-008 Pattern consistency: Changes follow existing naming, constant, test, and Governance amendment conventions across `src/`, `README.md`, `docs/site/`, and `fab/project/`
-- [ ] A-009 No unnecessary duplication: Existing `installURL` constant and test helpers are updated in place without introducing duplicate literals or helpers
+- [x] A-008 Pattern consistency: Changes follow existing naming, constant, test, and Governance amendment conventions across `src/`, `README.md`, `docs/site/`, and `fab/project/`
+- [x] A-009 No unnecessary duplication: Existing `installURL` constant and test helpers are updated in place without introducing duplicate literals or helpers
 
 ## Notes
 
