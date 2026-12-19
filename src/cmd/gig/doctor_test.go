@@ -151,7 +151,7 @@ func TestDoctor_AllOK(t *testing.T) {
 			t.Errorf("want an OK check, got %q", line)
 		}
 	}
-	if lines[len(lines)-1] != "22 checks: 22 ok, 0 warn, 0 fail" {
+	if lines[len(lines)-1] != "23 checks: 23 ok, 0 warn, 0 fail" {
 		t.Errorf("summary: %s", checks)
 	}
 
@@ -165,6 +165,7 @@ func TestDoctor_AllOK(t *testing.T) {
 	}
 	want := []string{"config-root", "cli:agy", "cli:claude", "cli:codex", "cli:copilot", "cli:kimi", "cli:opencode", "cli:pi",
 		"version:agy", "version:claude", "version:codex", "version:copilot", "version:kimi", "version:opencode", "version:pi",
+		"auth:claude",
 		"files:clis", "files:presets", "files:roles.d", "files:hooks.d", "config.yaml", "gig.yaml", "model-cache"}
 	if !slices.Equal(names, want) {
 		t.Errorf("checks = %v, want %v", names, want)
@@ -1028,6 +1029,82 @@ func TestDoctor_Usage(t *testing.T) {
 		code, _ := errorEnvelope(t, r)
 		if r.exit != 2 || code != "usage" || !strings.HasPrefix(r.stderr, "gig: ") {
 			t.Errorf("doctor %s: %+v, error code %q", arg, r, code)
+		}
+	}
+}
+
+func TestDoctor_AuthChecks(t *testing.T) {
+	f := doctorAgents(t, "agy") // agy uninstalled
+	// Make claude fail `claude auth status` -> unauthenticated
+	writeFile(t, filepath.Join(f.bin, "claude"), "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then printf 'claude 0.0.1\\n'; exit 0; fi\nif [ \"$1\" = \"auth\" ] && [ \"$2\" = \"status\" ]; then exit 1; fi\nexit 0\n")
+	if err := os.Chmod(filepath.Join(f.bin, "claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Make pi ready via file
+	writeFile(t, filepath.Join(f.home, ".pi", "agent", "auth.json"), "{}")
+	// Custom installed CLI with no auth.check -> omitted
+	f.cli("noauth", "stdin", "")
+	// Custom installed CLI with auth.check failing and NO login command -> "not signed in"
+	f.agent("nologin")
+	writeFile(t, filepath.Join(f.bin, "nologin"), "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then printf 'nologin 0.0.1\\n'; exit 0; fi\nexit 1\n")
+	if err := os.Chmod(filepath.Join(f.bin, "nologin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeCLI(t, f.home, "nologin", "description: nologin\nstart: [nologin]\nauth: { check: { argv: [nologin, check] } }\n")
+
+	// Preset uses claude (session), pi (worker), noauth (fast), nologin (review).
+	// codex is installed but unused; agy is uninstalled and unused.
+	writePreset(t, f.home, "authmix", `roles:
+  session: { cli: claude }
+  worker:  { cli: pi }
+  fast:    { cli: noauth }
+  review:  { cli: nologin }
+`)
+	writeConfig(t, f.home, "preset: authmix\n")
+
+	o := f.opts(
+		"PATH="+f.bin,
+		"ANTHROPIC_API_KEY=", "OPENAI_API_KEY=", "GEMINI_API_KEY=",
+		"GOOGLE_APPLICATION_CREDENTIALS=", "OPENROUTER_API_KEY=",
+		"CLAUDE_CONFIG_DIR=", "PI_CODING_AGENT_DIR=",
+	)
+
+	report := doctorJSON(t, o, 0) // non-fatal even with unauthenticated CLIs
+	requireDoctorCheck(t, report, "auth:claude", "warn", "not signed in; run claude auth login")
+	requireDoctorCheck(t, report, "auth:pi", "ok", "ready (file)")
+	requireDoctorCheck(t, report, "auth:nologin", "warn", "not signed in")
+	for _, c := range report.Checks {
+		if c.Name == "auth:nologin" && strings.Contains(c.Detail, "run") {
+			t.Errorf("auth:nologin detail = %q, want no run hint when login is unset", c.Detail)
+		}
+		if c.Name == "auth:codex" || c.Name == "auth:agy" || c.Name == "auth:noauth" {
+			t.Errorf("unexpected auth check %+v", c)
+		}
+	}
+
+	// Ordering: auth:<cli> is after version:/events: and before files:clis.
+	index := map[string]int{}
+	for i, c := range report.Checks {
+		index[c.Name] = i
+	}
+	if !(index["version:pi"] < index["auth:claude"] && index["auth:claude"] < index["auth:pi"] && index["auth:pi"] < index["files:clis"]) {
+		t.Errorf("auth row order wrong: %v", report.Checks)
+	}
+
+	// Help text mentions auth:<cli>.
+	help := run(t, "doctor", "--help").stdout
+	if !strings.Contains(help, "auth:<cli>") {
+		t.Errorf("doctor --help lacks auth:<cli>:\n%s", help)
+	}
+
+	// Removed working directory -> empty roster -> no auth:<cli> rows.
+	oRem := o
+	oRem.env = append(slices.Clone(o.env), "PATH="+f.bin+":/usr/bin:/bin")
+	rem := runFromRemovedWorkingDirectory(t, oRem, "doctor", "--json")
+	remReport := parseDoctorJSON(t, rem, true)
+	for _, c := range remReport.Checks {
+		if strings.HasPrefix(c.Name, "auth:") {
+			t.Errorf("unexpected auth check without working directory: %+v", c)
 		}
 	}
 }
