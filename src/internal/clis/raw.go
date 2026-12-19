@@ -27,21 +27,21 @@ type raw struct {
 	Instructions *Instructions        `yaml:"instructions"`
 	Commands     *Commands            `yaml:"commands"`
 	Start        []string             `yaml:"start"`
-	Run         []string             `yaml:"run"`
-	Prompt      string               `yaml:"prompt"`
-	Roles       map[string]RoleEntry `yaml:"roles"`
-	Can         rawCan               `yaml:"can"`
-	Env         map[string]string    `yaml:"env"`
-	SkillPrefix string               `yaml:"skill_prefix"`
-	Discover    *Discover            `yaml:"discover"`
-	Process     *rawProcess          `yaml:"process"`
-	Skills      *Skills              `yaml:"skills"`
-	Screen      *Screen              `yaml:"screen"`
-	Chat        *rawChat             `yaml:"chat"`
-	Events      *rawEvents           `yaml:"events"`
-	Auth        *Auth                `yaml:"auth"`
-	StartPrompt string               `yaml:"start_prompt"`
-	Verified    string               `yaml:"verified"`
+	Run          []string             `yaml:"run"`
+	Prompt       string               `yaml:"prompt"`
+	Roles        map[string]RoleEntry `yaml:"roles"`
+	Can          rawCan               `yaml:"can"`
+	Env          map[string]string    `yaml:"env"`
+	SkillPrefix  string               `yaml:"skill_prefix"`
+	Discover     *Discover            `yaml:"discover"`
+	Process      *rawProcess          `yaml:"process"`
+	Skills       *Skills              `yaml:"skills"`
+	Screen       *Screen              `yaml:"screen"`
+	Chat         *rawChat             `yaml:"chat"`
+	Events       *rawEvents           `yaml:"events"`
+	Auth         *Auth                `yaml:"auth"`
+	StartPrompt  string               `yaml:"start_prompt"`
+	Verified     string               `yaml:"verified"`
 }
 
 // rawEvents keeps every events sub-key apart so `extends` can merge per key.

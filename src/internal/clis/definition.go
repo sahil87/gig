@@ -226,21 +226,21 @@ type Definition struct {
 	Instructions *Instructions // nil when the definition declares no instruction paths
 	Commands     *Commands     // nil when the definition declares no custom command dirs
 	Start        []string
-	Run         []string // empty when the CLI has no headless form
-	Prompt      string
-	Roles       map[string]RoleEntry
-	Can         Can
-	Env         map[string]string // $NAME references or boolean toggles ("0", "1", "true", "false")
-	SkillPrefix string
-	Discover    *Discover // nil when the CLI has no model discovery
-	Process     *Process  // nil when the definition carries no process facts
-	Skills      *Skills   // nil when the definition says nothing about skills
-	Screen      *Screen   // nil when the definition has no screen patterns
-	Chat        *Chat     // nil when the definition carries no chat facts
-	Events      *Events   // nil when the definition carries no lifecycle events
-	Auth        *Auth     // nil when the definition carries no auth facts
-	StartPrompt string    // "", "argument" or "flag:<name>"
-	Verified    string    // the CLI version these facts were last checked against
+	Run          []string // empty when the CLI has no headless form
+	Prompt       string
+	Roles        map[string]RoleEntry
+	Can          Can
+	Env          map[string]string // $NAME references or boolean toggles ("0", "1", "true", "false")
+	SkillPrefix  string
+	Discover     *Discover // nil when the CLI has no model discovery
+	Process      *Process  // nil when the definition carries no process facts
+	Skills       *Skills   // nil when the definition says nothing about skills
+	Screen       *Screen   // nil when the definition has no screen patterns
+	Chat         *Chat     // nil when the definition carries no chat facts
+	Events       *Events   // nil when the definition carries no lifecycle events
+	Auth         *Auth     // nil when the definition carries no auth facts
+	StartPrompt  string    // "", "argument" or "flag:<name>"
+	Verified     string    // the CLI version these facts were last checked against
 
 	chatIDRe *regexp.Regexp // compiled chat.id, anchored; nil without a chat
 }
@@ -291,22 +291,22 @@ type Full struct {
 	Instructions *Instructions        `json:"instructions,omitempty"`
 	Commands     *Commands            `json:"commands,omitempty"`
 	Start        []string             `json:"start"`
-	Run         []string             `json:"run,omitempty"`
-	Prompt      string               `json:"prompt"`
-	Roles       map[string]RoleEntry `json:"roles"`
-	Can         Can                  `json:"can"`
-	Env         map[string]string    `json:"env"`
-	SkillPrefix string               `json:"skill_prefix"`
-	Discover    *Discover            `json:"discover,omitempty"`
-	Process     *Process             `json:"process,omitempty"`
-	Skills      *Skills              `json:"skills,omitempty"`
-	Screen      *Screen              `json:"screen,omitempty"`
-	Chat        *Chat                `json:"chat,omitempty"`
-	Events      *Events              `json:"events,omitempty"`
-	Auth        *Auth                `json:"auth,omitempty"`
-	StartPrompt string               `json:"start_prompt,omitempty"`
-	Verified    string               `json:"verified,omitempty"`
-	Installed   bool                 `json:"installed"`
+	Run          []string             `json:"run,omitempty"`
+	Prompt       string               `json:"prompt"`
+	Roles        map[string]RoleEntry `json:"roles"`
+	Can          Can                  `json:"can"`
+	Env          map[string]string    `json:"env"`
+	SkillPrefix  string               `json:"skill_prefix"`
+	Discover     *Discover            `json:"discover,omitempty"`
+	Process      *Process             `json:"process,omitempty"`
+	Skills       *Skills              `json:"skills,omitempty"`
+	Screen       *Screen              `json:"screen,omitempty"`
+	Chat         *Chat                `json:"chat,omitempty"`
+	Events       *Events              `json:"events,omitempty"`
+	Auth         *Auth                `json:"auth,omitempty"`
+	StartPrompt  string               `json:"start_prompt,omitempty"`
+	Verified     string               `json:"verified,omitempty"`
+	Installed    bool                 `json:"installed"`
 }
 
 // Full returns the show view of d.
@@ -332,21 +332,21 @@ type YAMLView struct {
 	Instructions *Instructions        `yaml:"instructions,omitempty"`
 	Commands     *Commands            `yaml:"commands,omitempty"`
 	Start        []string             `yaml:"start"`
-	Run         []string             `yaml:"run,omitempty"`
-	Prompt      string               `yaml:"prompt"`
-	Roles       map[string]RoleEntry `yaml:"roles,omitempty"`
-	Can         Can                  `yaml:"can"`
-	Env         map[string]string    `yaml:"env,omitempty"`
-	SkillPrefix string               `yaml:"skill_prefix"`
-	Discover    *Discover            `yaml:"discover,omitempty"`
-	Process     *Process             `yaml:"process,omitempty"`
-	Skills      *Skills              `yaml:"skills,omitempty"`
-	Screen      *Screen              `yaml:"screen,omitempty"`
-	Chat        *Chat                `yaml:"chat,omitempty"`
-	Events      *Events              `yaml:"events,omitempty"`
-	Auth        *Auth                `yaml:"auth,omitempty"`
-	StartPrompt string               `yaml:"start_prompt,omitempty"`
-	Verified    string               `yaml:"verified,omitempty"`
+	Run          []string             `yaml:"run,omitempty"`
+	Prompt       string               `yaml:"prompt"`
+	Roles        map[string]RoleEntry `yaml:"roles,omitempty"`
+	Can          Can                  `yaml:"can"`
+	Env          map[string]string    `yaml:"env,omitempty"`
+	SkillPrefix  string               `yaml:"skill_prefix"`
+	Discover     *Discover            `yaml:"discover,omitempty"`
+	Process      *Process             `yaml:"process,omitempty"`
+	Skills       *Skills              `yaml:"skills,omitempty"`
+	Screen       *Screen              `yaml:"screen,omitempty"`
+	Chat         *Chat                `yaml:"chat,omitempty"`
+	Events       *Events              `yaml:"events,omitempty"`
+	Auth         *Auth                `yaml:"auth,omitempty"`
+	StartPrompt  string               `yaml:"start_prompt,omitempty"`
+	Verified     string               `yaml:"verified,omitempty"`
 }
 
 // YAMLView returns the printable form of d.
