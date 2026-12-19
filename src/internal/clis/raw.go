@@ -20,9 +20,13 @@ import (
 // are optional here because a child may inherit them; validate checks what a
 // single file can be checked for on its own.
 type raw struct {
-	Description string               `yaml:"description"`
-	Extends     string               `yaml:"extends"`
-	Start       []string             `yaml:"start"`
+	Description  string               `yaml:"description"`
+	Extends      string               `yaml:"extends"`
+	Meta         *Meta                `yaml:"meta"`
+	Home         *Home                `yaml:"home"`
+	Instructions *Instructions        `yaml:"instructions"`
+	Commands     *Commands            `yaml:"commands"`
+	Start        []string             `yaml:"start"`
 	Run         []string             `yaml:"run"`
 	Prompt      string               `yaml:"prompt"`
 	Roles       map[string]RoleEntry `yaml:"roles"`
@@ -109,10 +113,13 @@ const (
 )
 
 var (
-	placeholderRE = regexp.MustCompile(`\{[^{}]*\}`)
-	envRefRE      = regexp.MustCompile(`^\$[A-Za-z_][A-Za-z0-9_]*$`)
-	flagPromptRE  = regexp.MustCompile("^" + regexp.QuoteMeta(PromptFlagPref) + `\S+$`)
-	verifiedRE    = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*$`)
+	placeholderRE  = regexp.MustCompile(`\{[^{}]*\}`)
+	envRefRE       = regexp.MustCompile(`^\$[A-Za-z_][A-Za-z0-9_]*$`)
+	envNameRE      = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	flagPromptRE   = regexp.MustCompile("^" + regexp.QuoteMeta(PromptFlagPref) + `\S+$`)
+	verifiedRE     = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*$`)
+	metaIconRE     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+	metaHomepageRE = regexp.MustCompile(`^https?://\S+$`)
 )
 
 // IsEnvRef reports whether an env value is a $NAME reference.
@@ -174,6 +181,18 @@ func (r raw) validate() error {
 		return err
 	}
 	if err := checkProcess(r.Process); err != nil {
+		return err
+	}
+	if err := checkMeta(r.Meta); err != nil {
+		return err
+	}
+	if err := checkHome(r.Home); err != nil {
+		return err
+	}
+	if err := checkInstructions(r.Instructions); err != nil {
+		return err
+	}
+	if err := checkCommands(r.Commands); err != nil {
 		return err
 	}
 	if err := checkSkills(r.Skills); err != nil {
@@ -303,12 +322,91 @@ func validSkillProject(entry string) bool {
 	if entry == "" || strings.HasPrefix(entry, "/") || strings.HasPrefix(entry, "~") || strings.Contains(entry, "$") {
 		return false
 	}
-	for _, segment := range strings.Split(entry, "/") {
+	return !hasDotDotSegment(entry)
+}
+
+func hasDotDotSegment(p string) bool {
+	for _, segment := range strings.Split(p, "/") {
 		if segment == ".." {
-			return false
+			return true
 		}
 	}
-	return true
+	return false
+}
+
+// validUserPath matches validSkillDir and additionally forbids any .. segment.
+func validUserPath(entry string) bool {
+	return validSkillDir(entry) && !hasDotDotSegment(entry)
+}
+
+func validHomeDefault(p string) bool {
+	if p == "~" {
+		return true
+	}
+	if !strings.HasPrefix(p, "~/") && !strings.HasPrefix(p, "/") {
+		return false
+	}
+	return !strings.Contains(p, "$") && !hasDotDotSegment(p)
+}
+
+func checkMeta(m *Meta) error {
+	if m == nil {
+		return nil
+	}
+	if m.Icon != "" && !metaIconRE.MatchString(m.Icon) {
+		return fmt.Errorf("meta.icon %q must match ^[a-z0-9][a-z0-9-]{0,31}$", m.Icon)
+	}
+	if m.Homepage != "" && !metaHomepageRE.MatchString(m.Homepage) {
+		return fmt.Errorf("meta.homepage %q must be an http(s) URL with no whitespace", m.Homepage)
+	}
+	return nil
+}
+
+func checkHome(h *Home) error {
+	if h == nil {
+		return nil
+	}
+	if h.Env != "" && !envNameRE.MatchString(h.Env) {
+		return fmt.Errorf("home.env %q must be a bare environment variable name", h.Env)
+	}
+	if !validHomeDefault(h.Default) {
+		return fmt.Errorf("home.default %q must be ~, a ~/ or / path with no $ and no .. segment", h.Default)
+	}
+	return nil
+}
+
+func checkInstructions(inst *Instructions) error {
+	if inst == nil {
+		return nil
+	}
+	for _, entry := range inst.User {
+		if !validUserPath(entry) {
+			return fmt.Errorf("instructions.user %q must be ~, a ~/ or / path, or ${NAME:-default} with no .. segment", entry)
+		}
+	}
+	for _, entry := range inst.Project {
+		if !validSkillProject(entry) {
+			return fmt.Errorf("instructions.project %q must be relative: no leading / or ~, no .. segment and no $", entry)
+		}
+	}
+	return nil
+}
+
+func checkCommands(c *Commands) error {
+	if c == nil {
+		return nil
+	}
+	for _, entry := range c.Dirs {
+		if !validUserPath(entry) {
+			return fmt.Errorf("commands.dirs %q must be ~, a ~/ or / path, or ${NAME:-default} with no .. segment", entry)
+		}
+	}
+	for _, entry := range c.Project {
+		if !validSkillProject(entry) {
+			return fmt.Errorf("commands.project %q must be relative: no leading / or ~, no .. segment and no $", entry)
+		}
+	}
+	return nil
 }
 
 // The valid screen.layouts[].frame values.

@@ -93,6 +93,33 @@ type Skills struct {
 	Project []string `yaml:"project,omitempty" json:"project,omitempty"`
 }
 
+// Meta holds display metadata for UIs and setup tools.
+type Meta struct {
+	DisplayName string `yaml:"display_name,omitempty" json:"display_name,omitempty"`
+	Homepage    string `yaml:"homepage,omitempty" json:"homepage,omitempty"`
+	Icon        string `yaml:"icon,omitempty" json:"icon,omitempty"`
+}
+
+// Home describes a CLI's canonical configuration directory: an optional env
+// var override (bare variable name) and a required default (~, ~/… or /…).
+type Home struct {
+	Env     string `yaml:"env,omitempty" json:"env,omitempty"`
+	Default string `yaml:"default" json:"default"`
+}
+
+// Instructions describes where a CLI loads user and project instruction files
+// (such as CLAUDE.md, AGENTS.md, or GEMINI.md).
+type Instructions struct {
+	User    []string `yaml:"user,omitempty" json:"user,omitempty"`
+	Project []string `yaml:"project,omitempty" json:"project,omitempty"`
+}
+
+// Commands describes where a CLI loads custom slash-command or workflow files.
+type Commands struct {
+	Dirs    []string `yaml:"dirs,omitempty" json:"dirs,omitempty"`
+	Project []string `yaml:"project,omitempty" json:"project,omitempty"`
+}
+
 // The moment vocabulary: the points in an agent's turn a CLI can run a command
 // at. This is the closed list; an unknown moment key is a validation error.
 const (
@@ -174,12 +201,16 @@ type Screen struct {
 
 // Definition is one agent CLI definition after `extends` has been flattened.
 type Definition struct {
-	Name        string
-	Source      string
-	Path        string // user definitions only
-	Description string
-	Extends     string
-	Start       []string
+	Name         string
+	Source       string
+	Path         string // user definitions only
+	Description  string
+	Extends      string
+	Meta         *Meta         // nil when the definition carries no display metadata
+	Home         *Home         // nil when the definition declares no canonical config home
+	Instructions *Instructions // nil when the definition declares no instruction paths
+	Commands     *Commands     // nil when the definition declares no custom command dirs
+	Start        []string
 	Run         []string // empty when the CLI has no headless form
 	Prompt      string
 	Roles       map[string]RoleEntry
@@ -234,12 +265,16 @@ func (d *Definition) Summary() Summary {
 // Full is the `gig clis show` view: the flattened definition with its
 // placeholders left unsubstituted.
 type Full struct {
-	Name        string               `json:"name"`
-	Source      string               `json:"source"`
-	Path        string               `json:"path,omitempty"`
-	Description string               `json:"description"`
-	Extends     string               `json:"extends,omitempty"`
-	Start       []string             `json:"start"`
+	Name         string               `json:"name"`
+	Source       string               `json:"source"`
+	Path         string               `json:"path,omitempty"`
+	Description  string               `json:"description"`
+	Extends      string               `json:"extends,omitempty"`
+	Meta         *Meta                `json:"meta,omitempty"`
+	Home         *Home                `json:"home,omitempty"`
+	Instructions *Instructions        `json:"instructions,omitempty"`
+	Commands     *Commands            `json:"commands,omitempty"`
+	Start        []string             `json:"start"`
 	Run         []string             `json:"run,omitempty"`
 	Prompt      string               `json:"prompt"`
 	Roles       map[string]RoleEntry `json:"roles"`
@@ -261,7 +296,9 @@ type Full struct {
 func (d *Definition) Full() Full {
 	return Full{
 		Name: d.Name, Source: d.Source, Path: d.Path, Description: d.Description,
-		Extends: d.Extends, Start: d.Start, Run: d.Run, Prompt: d.Prompt,
+		Extends: d.Extends, Meta: d.Meta, Home: d.Home,
+		Instructions: d.Instructions, Commands: d.Commands,
+		Start: d.Start, Run: d.Run, Prompt: d.Prompt,
 		Roles: d.Roles, Can: d.Can, Env: d.Env, SkillPrefix: d.SkillPrefix,
 		Discover: d.Discover, Process: d.Process, Skills: d.Skills, Screen: d.Screen,
 		Chat: d.Chat, Events: d.Events, StartPrompt: d.StartPrompt, Verified: d.Verified,
@@ -271,9 +308,13 @@ func (d *Definition) Full() Full {
 // YAMLView is the flattened definition as the human `clis show` prints it
 // (the name and source go in a comment line above it).
 type YAMLView struct {
-	Description string               `yaml:"description"`
-	Extends     string               `yaml:"extends,omitempty"`
-	Start       []string             `yaml:"start"`
+	Description  string               `yaml:"description"`
+	Extends      string               `yaml:"extends,omitempty"`
+	Meta         *Meta                `yaml:"meta,omitempty"`
+	Home         *Home                `yaml:"home,omitempty"`
+	Instructions *Instructions        `yaml:"instructions,omitempty"`
+	Commands     *Commands            `yaml:"commands,omitempty"`
+	Start        []string             `yaml:"start"`
 	Run         []string             `yaml:"run,omitempty"`
 	Prompt      string               `yaml:"prompt"`
 	Roles       map[string]RoleEntry `yaml:"roles,omitempty"`
@@ -293,7 +334,9 @@ type YAMLView struct {
 // YAMLView returns the printable form of d.
 func (d *Definition) YAMLView() YAMLView {
 	return YAMLView{
-		Description: d.Description, Extends: d.Extends, Start: d.Start, Run: d.Run,
+		Description: d.Description, Extends: d.Extends,
+		Meta: d.Meta, Home: d.Home, Instructions: d.Instructions, Commands: d.Commands,
+		Start: d.Start, Run: d.Run,
 		Prompt: d.Prompt, Roles: d.Roles, Can: d.Can, Env: d.Env,
 		SkillPrefix: d.SkillPrefix, Discover: d.Discover, Process: d.Process,
 		Skills: d.Skills, Screen: d.Screen, Chat: d.Chat, Events: d.Events,
