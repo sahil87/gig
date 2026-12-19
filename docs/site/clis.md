@@ -47,3 +47,27 @@ that holds marked entries. An events path may not contain a `..` component.
 | `kimi` | `toml-block` | `${KIMI_CODE_HOME:-~/.kimi-code}/config.toml` | session_start, turn_start (`TurnStarted`), tool_start, tool_end, waiting, idle (`Interrupt`, `Stop`, `StopFailure`), session_end | `session_id` | start a new session |
 | `opencode` | `opencode-plugin` | `${XDG_CONFIG_HOME:-~/.config}/opencode/plugins/gig-<tool>.js` | session_start (`session.created`), turn_start (`session.status` busy), waiting (`permission.asked`), idle (`session.idle`) | `session_id` | restart |
 | `pi` | `pi-extension` | `${PI_CODING_AGENT_DIR:-~/.pi/agent}/extensions/gig-<tool>.js` | session_start, turn_start (`agent_start`), tool_start (`tool_execution_start`), tool_end (`tool_execution_end`), waiting (`ui_prompt_start`), idle (`agent_settled`), session_end (`session_shutdown`) | `session_id` | `/reload` or restart |
+
+## Static CLI facts and authentication readiness
+
+Each shipped definition also carries display metadata (`meta`), its canonical
+configuration home (`home`), user/project instruction files (`instructions`),
+custom slash-command or workflow directories (`commands`, omitted on `copilot`),
+and non-secret authentication readiness facts (`auth`).
+
+`gig auth status [cli] [--json]` checks `auth.check` in fast-first order —
+non-empty env var (`env`), regular non-empty file via `os.Stat` (`file`), then
+exit-code-only command probe (`argv`, 3 s timeout, output discarded) — without
+ever reading credential files or echoing secrets (Constitution VII). `gig doctor`
+also emits a non-fatal `auth:<cli>` row for each installed CLI used by the
+active roster.
+
+| CLI | Display name (`meta.icon`) | Home (`env` / `default`) | Instructions (user / project) | Commands (user / project) | Auth check (`env` / `files` / `argv`) & `login` |
+|---|---|---|---|---|---|
+| `agy` | Antigravity CLI (`agy`) | `—` / `~/.gemini/config` | `~/.gemini/GEMINI.md` / `GEMINI.md`, `AGENTS.md`, `CLAUDE.md` | `~/.gemini/config/workflows`, `~/.gemini/config/global_workflows` / `.agents/workflows` | env (`GOOGLE_APPLICATION_CREDENTIALS`, `GEMINI_API_KEY`), argv (`agy login --status`) · `agy login` |
+| `claude` | Claude Code (`claude`) | `CLAUDE_CONFIG_DIR` / `~/.claude` | `${CLAUDE_CONFIG_DIR:-~/.claude}/CLAUDE.md` / `CLAUDE.md`, `CLAUDE.local.md` | `${CLAUDE_CONFIG_DIR:-~/.claude}/commands` / `.claude/commands` | env (`ANTHROPIC_API_KEY`), file (`${CLAUDE_CONFIG_DIR:-~/.claude}/.credentials.json`), argv (`claude auth status`) · `claude auth login` |
+| `codex` | OpenAI Codex CLI (`codex`) | `CODEX_HOME` / `~/.codex` | `${CODEX_HOME:-~/.codex}/AGENTS.md`, `AGENTS.override.md` / `AGENTS.md`, `AGENTS.override.md` | `${CODEX_HOME:-~/.codex}/prompts` / `—` | env (`OPENAI_API_KEY`), file (`${CODEX_HOME:-~/.codex}/auth.json`), argv (`codex login status`) · `codex login` |
+| `copilot` | GitHub Copilot CLI (`copilot`) | `COPILOT_HOME` / `~/.copilot` | `${COPILOT_HOME:-~/.copilot}/copilot-instructions.md` / `.github/copilot-instructions.md`, `AGENTS.md`, `CLAUDE.md`, `.claude/CLAUDE.md`, `GEMINI.md` | `—` | env (`COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`), file (`${COPILOT_HOME:-~/.copilot}/config.json`) · `copilot login` |
+| `kimi` | Kimi Code CLI (`kimi`) | `KIMI_CODE_HOME` / `~/.kimi-code` | `${KIMI_CODE_HOME:-~/.kimi-code}/AGENTS.md` / `AGENTS.md`, `CLAUDE.md` | `—` / `.claude/commands` | env (`KIMI_API_KEY`, `MOONSHOT_API_KEY`), file (`credentials.json`, `config.toml`) · `kimi login` |
+| `opencode` | OpenCode (`opencode`) | `OPENCODE_CONFIG_DIR` / `~/.config/opencode` | `${XDG_CONFIG_HOME:-~/.config}/opencode/AGENTS.md` / `AGENTS.md`, `CLAUDE.md` | `${XDG_CONFIG_HOME:-~/.config}/opencode/commands` / `.opencode/commands` | env (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`), file (`auth.json`, `openrouter.key`), argv (`opencode auth list`) · `opencode auth login` |
+| `pi` | pi (`pi`) | `PI_CODING_AGENT_DIR` / `~/.pi/agent` | `${PI_CODING_AGENT_DIR:-~/.pi/agent}/AGENTS.md`, `CLAUDE.md` / `AGENTS.override.md`, `AGENTS.md`, `CLAUDE.md` | `${PI_CODING_AGENT_DIR:-~/.pi/agent}/prompts` / `.pi/prompts` | env (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_APPLICATION_CREDENTIALS`, `OPENROUTER_API_KEY`), file (`${PI_CODING_AGENT_DIR:-~/.pi/agent}/auth.json`) · `pi auth login` |
