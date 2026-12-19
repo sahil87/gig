@@ -394,7 +394,8 @@ NDJSON event stream without caring whether `gig` talked ACP or ran a CLI command
 
 ## Rules for the operator executing this plan
 
-1. **Plan path.** `fab/plans/sahil/26-12-19-gig-cli-facts-v2.md` (relative to the `gig` repo root).
+1. **Plan path.** `/home/ubuntu/code/shllai/gig/fab/plans/sahil/26-12-19-gig-cli-facts-v2.md`
+   (`fab/plans/sahil/26-12-19-gig-cli-facts-v2.md` in the `gig` repo).
 2. **Serial execution, unattended.** Run **G1 → G2 → G3 → G4 → G5 → G6** one fab change per step,
    each in a fresh worktree on `main` after the previous step merges. No human pause gates between
    G1 and G6; the Constitution XI amendment in G4 is pre-approved by this plan.
