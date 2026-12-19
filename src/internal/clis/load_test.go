@@ -25,8 +25,11 @@ func TestLoad_ShippedSetIsValid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(s.Names(), ","); got != "agy,claude,codex,copilot,gemini,kimi,opencode,pi" {
+	if got := strings.Join(s.Names(), ","); got != "agy,claude,codex,copilot,kimi,opencode,pi" {
 		t.Errorf("names = %s", got)
+	}
+	if _, err := s.Lookup("gemini"); err == nil {
+		t.Error("gemini should not be in shipped set")
 	}
 	if len(s.Warnings) != 0 {
 		t.Errorf("warnings = %v", s.Warnings)
@@ -175,7 +178,7 @@ func TestLookup_Messages(t *testing.T) {
 	p := writeUser(t, root, "broken", "start: []\n")
 	s, _ := Load(root)
 	_, err := s.Lookup("nope")
-	if err == nil || err.Error() != `unknown CLI "nope" (known: agy, claude, codex, copilot, gemini, kimi, opencode, pi)` {
+	if err == nil || err.Error() != `unknown CLI "nope" (known: agy, claude, codex, copilot, kimi, opencode, pi)` {
 		t.Errorf("err = %v", err)
 	}
 	_, err = s.Lookup("broken")
@@ -244,12 +247,13 @@ func TestLoad_ShippedDiscover(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]*Discover{
-		"claude": {Reader: "claude"},
-		"codex":  {Reader: "codex"},
-		"kimi":   {Reader: "kimi"},
-		"pi":     {Reader: "pi"},
-		"agy":    {Reader: "agy"},
-		"gemini": nil,
+		"claude":   {Reader: "claude"},
+		"codex":    {Reader: "codex"},
+		"kimi":     {Reader: "kimi"},
+		"pi":       {Reader: "pi"},
+		"agy":      {Reader: "agy"},
+		"copilot":  nil,
+		"opencode": nil,
 	}
 	for name, w := range want {
 		d, err := s.Lookup(name)
@@ -550,5 +554,26 @@ func TestLoad_ShippedPi(t *testing.T) {
 	}
 	if d.Description != "pi coding agent; uses its default model unless a preset names one" {
 		t.Errorf("description = %q", d.Description)
+	}
+}
+
+func TestLoad_UserGeminiStillWorks(t *testing.T) {
+	root := t.TempDir()
+	writeUser(t, root, "gemini", `description: "User Gemini"
+start: [gemini, --yolo, -m, "{model}"]
+chat:
+  id: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+  locate: { reader: gemini }
+`)
+	s, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := s.Lookup("gemini")
+	if err != nil {
+		t.Fatalf("user gemini failed to load: %v", err)
+	}
+	if d.Source != SourceUser || d.Chat == nil || d.Chat.Locate == nil || d.Chat.Locate.Reader != ChatReaderGemini {
+		t.Errorf("gemini = %+v, want user source and gemini locate reader", d)
 	}
 }
