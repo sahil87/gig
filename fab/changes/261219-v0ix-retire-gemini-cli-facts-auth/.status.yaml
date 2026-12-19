@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,14 +32,15 @@ stage_metrics:
     intake: {started_at: "2026-12-19T10:45:24Z", driver: fab-new, iterations: 1, completed_at: "2026-12-19T11:11:52Z", first_started_at: "2026-12-19T10:45:24Z", active_s: 123}
     apply: {started_at: "2026-12-19T12:01:30Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-19T12:05:19Z", first_started_at: "2026-12-19T11:11:52Z", active_s: 2646}
     review: {started_at: "2026-12-19T12:05:19Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-19T12:08:38Z", first_started_at: "2026-12-19T11:52:09Z", active_s: 760}
-    hydrate: {started_at: "2026-12-19T12:08:38Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-19T12:08:38Z"}
+    hydrate: {started_at: "2026-12-19T12:08:38Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-19T12:14:20Z", first_started_at: "2026-12-19T12:08:38Z", active_s: 342}
+    ship: {started_at: "2026-12-19T12:14:20Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-19T12:14:20Z"}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 2644
-    deleted: 242
-    net: 2402
+    added: 2783
+    deleted: 285
+    net: 2498
     excluding:
         added: 1999
         deleted: 205
@@ -48,8 +49,9 @@ true_impact:
         added: 1260
         deleted: 96
         net: 1164
-    computed_at: "2026-12-19T12:05:19Z"
-    computed_at_stage: apply
+    computed_at: "2026-12-19T12:14:20Z"
+    computed_at_stage: hydrate
+summary: Retire shipped gemini CLI, add meta/home/instructions/commands/auth facts, gig auth status, and doctor auth:<cli> rows
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-19T12:08:38Z
+last_updated: 2026-12-19T12:14:20Z
