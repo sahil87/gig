@@ -1,0 +1,89 @@
+# What It Means for a CLI to Be Supported by gig
+
+> **Pre-implementation specification** defining every axis of agent CLI support in `gig` and the
+> capability matrix across shipped CLIs.
+>
+> **Maintenance rule**: Whenever a change adds a capability axis, alters what a shipped CLI
+> supports, or adds/retires a shipped CLI, that change **MUST** update the relevant columns of the
+> matrix below (and keep `docs/site/clis.md` in sync for shipped facts).
+
+---
+
+## Scope
+
+`gig` ships definitions for **7 actively verified agent CLIs** (`claude`, `codex`, `pi`, `agy`,
+`copilot`, `opencode`, `kimi`). Any other CLI (including retired `gemini`, `cursor`, `amp`,
+`droid`, etc.) remains user-extensible via `~/.config/gig/clis/<name>.yaml` (Constitution V).
+
+Every fact `gig` holds about a CLI lives in its YAML definition (with named built-in readers or
+installers only where file layouts or config formats require code). Downstream tools (`fab`,
+`hexokit`, `shll`) consume these facts exclusively through `gig`'s CLI and versioned `--json`
+output (Constitution II).
+
+---
+
+## Support Axes
+
+| # | Axis | Definition keys / commands | Status |
+|---|---|---|---|
+| 1 | **Launch & Execution** | `start`, `run`, `prompt`, `start_prompt`, `env`, `can.run`, `can.native` (`gig who/start/run`) | Shipped |
+| 2 | **Roles, Models & Effort** | `roles`, `can.effort`, `discover` (`gig models`), shipped presets | Shipped |
+| 3 | **Chat Inspection & Continuation** | `chat.id`, `chat.locate`, `chat.live`, `chat.resume`, `chat.fork`, latest-turn `gig chat stats` | Shipped |
+| 4 | **Chat Portability & Switching** | `chat.export`, `chat.import`, `gig chat export/import`, `gig switch` | Shipped |
+| 5 | **Lifecycle Events** | `events` (`installer`, `path`, `moments`, `payload`, `reply`, `note`) (`gig events`) | Shipped *(expanding in G2)* |
+| 6 | **Process & Version Identity** | `process` (`binary`, `comm`, `host`, `version`), `verified` (`gig clis`, `gig doctor`) | Shipped |
+| 7 | **Skills Integration** | `skills` (`dirs`, `project`), `skill_prefix` (`gig skills dirs`) | Shipped |
+| 8 | **Screen / TUI Probing** | `screen` (`composer`, `layouts`, `dialogs`, `walls`, `paste_chips`, `image_chips`, `popups`) | Shipped |
+| 9 | **UI & Provenance Metadata** | `meta` (`display_name`, `homepage`, `icon`) | Planned *(G1)* |
+| 10 | **Config Home & Auth Readiness** | `home` (`env`, `default`), `auth` (`check`, `login`) (`gig auth status`, `gig doctor`) | Planned *(G1)* |
+| 11 | **Instructions & Custom Commands** | `instructions` (`user`, `project`), `commands` (`dirs`, `project`) | Planned *(G1)* |
+| 12 | **Approval / Permission Modes** | `approval` (`bypass`, `ask`, `plan`), `--approval` flag on `who`/`start`/`run` | Planned *(G2)* |
+| 13 | **Install & Upgrade** | `install` (`methods`, `acp_adapter`) (`gig clis install\|upgrade`) | Planned *(G3)* |
+| 14 | **MCP Configuration** | `mcp` (`path`, `project`, `format`, `key`) (`gig mcp ls\|status\|install\|rm`) | Planned *(G4)* |
+| 15 | **ACP & Structured Streaming** | `acp` (`argv`, `adapter`), `can.acp`, `discover: { reader: acp }`, `gig run --stream` | Planned *(G5)* |
+| 16 | **Cumulative Stats & Local Quota** | Cumulative session tokens/turns/duration/cost on `gig chat stats`; local non-secret `quota` | Planned *(G6)* |
+
+---
+
+## Capability Matrix
+
+Legend: `✓` supported and verified · `—` not supported / not applicable · `planned` targeted in `fab/plans/sahil/26-12-19-gig-cli-facts-v2.md`.
+
+### Core Launch, Models & Chats (Axes 1–4)
+
+| CLI | Preset(s) | Start / Run | Start Prompt | Effort | Discover | Locate / Stats | Live | Resume | Fork | Export | Import |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `claude` | `claude`, `claude-codex-kimi` | ✓ / ✓ | ✓ | ✓ | ✓ | ✓ / ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `codex` | `codex`, `claude-codex-kimi` | ✓ / ✓ | ✓ | ✓ | ✓ | ✓ / ✓ | — | ✓ | ✓ | ✓ | ✓ |
+| `pi` | `pi-gemini` | ✓ / ✓ | ✓ | ✓ | ✓ | ✓ / ✓ | — | ✓ | ✓ | ✓ | ✓ |
+| `agy` | `antigravity` | ✓ / ✓ | ✓ | ✓ | ✓ | ✓ / ✓ | — | ✓ | — | ✓ | — |
+| `copilot` | — | ✓ / ✓ | ✓ | ✓ | *planned (G5)* | ✓ / ✓ | — | ✓ | — | ✓ | ✓ |
+| `opencode` | `opencode-muse` | ✓ / ✓ | ✓ | — | *planned (G5)* | ✓ / ✓ | — | ✓ | — | ✓ | — |
+| `kimi` | `claude-codex-kimi` | ✓ / ✓ | — | — | ✓ | ✓ / ✓ | — | ✓ | — | ✓ | — |
+
+### Facts, Events & Environment (Axes 5–8)
+
+| CLI | Events (core 7) | Process | Skills | Screen | Verified |
+|---|---|---|---|---|---|
+| `claude` | ✓ | ✓ | ✓ | ✓ | 2.1.332 |
+| `codex` | ✓ | ✓ | ✓ | ✓ | 0.174.0 |
+| `pi` | ✓ | ✓ | ✓ | ✓ | 1.9.0 |
+| `agy` | ✓ *(5 of 7)* | ✓ | ✓ | ✓ | 1.5.28 |
+| `copilot` | ✓ | ✓ | ✓ | ✓ | 1.0.121 |
+| `opencode` | ✓ *(4 of 7)* | ✓ | ✓ | ✓ | 2.4.4 |
+| `kimi` | ✓ | ✓ | ✓ | ✓ | 2.9.0 |
+
+### Planned Expansion (Axes 9–16)
+
+> Each step in `26-12-19-gig-cli-facts-v2.md` replaces `planned` with `✓` or `—` (and notes any
+> per-CLI caveats) when its change lands.
+
+| CLI | Meta / Home / Auth (G1) | Instructions / Cmds (G1) | Approval Modes (G2) | Extended Events (G2) | Install / Upgrade (G3) | MCP (G4) | ACP / `--stream` (G5) | Cumulative Stats (G6) |
+|---|---|---|---|---|---|---|---|---|
+| `claude` | planned | planned | planned | planned | planned | planned | planned *(adapter)* | planned |
+| `codex` | planned | planned | planned | planned *(auto `config.toml`)* | planned | planned | planned *(adapter)* | planned |
+| `pi` | planned | planned | planned | planned | planned | planned | planned *(adapter)* | planned |
+| `agy` | planned | planned | planned | planned | planned | planned | planned *(native)* | planned |
+| `copilot` | planned | planned | planned | planned | planned | planned | planned *(native)* | planned |
+| `opencode` | planned | planned | planned | planned | planned | planned | planned *(native)* | planned |
+| `kimi` | planned | planned | planned | planned | planned | planned | planned *(native)* | planned |
