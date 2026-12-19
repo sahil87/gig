@@ -363,9 +363,10 @@ func TestDoctor_DoesNotDiscoverOrChangeState(t *testing.T) {
 	if m.runs("probe") != 0 {
 		t.Error("doctor ran a discovery command")
 	}
-	// The test runs doctor twice; each run probes the four installed CLIs once.
-	if got := m.runs("codex") + m.runs("claude") + m.runs("agy") + m.runs("kimi"); got != 8 {
-		t.Errorf("doctor ran the installed CLIs %d times, want one version probe each per run", got)
+	// The test runs doctor twice; each run probes the four installed CLIs once
+	// for version plus active-roster claude once for auth.
+	if got := m.runs("codex") + m.runs("claude") + m.runs("agy") + m.runs("kimi"); got != 10 {
+		t.Errorf("doctor ran the installed CLIs %d times, want 8 version probes + 2 claude auth probes", got)
 	}
 	if !reflect.DeepEqual(snapshotFiles(t, m.home), before) || exists(state) {
 		t.Error("doctor changed HOME or created the state directory")
