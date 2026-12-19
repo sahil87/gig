@@ -29,6 +29,8 @@ func TestValidate_Auth(t *testing.T) {
 		{"empty auth", "start: [a]\nauth: {}\n", ""},
 		{"bad file relative", "start: [a]\nauth: { check: { files: ['auth.json'] } }\n", "auth.check.files"},
 		{"bad file dotdot", "start: [a]\nauth: { check: { files: ['~/.x/../auth.json'] } }\n", "auth.check.files"},
+		{"bad file env default trailing dotdot", "start: [a]\nauth: { check: { files: ['${X:-~/..}/auth.json'] } }\n", "auth.check.files"},
+		{"bad file env default abs trailing dotdot", "start: [a]\nauth: { check: { files: ['${X:-/a/..}'] } }\n", "auth.check.files"},
 		{"bad file bare env", "start: [a]\nauth: { check: { files: ['$HOME/auth.json'] } }\n", "auth.check.files"},
 		{"bad env dollar", "start: [a]\nauth: { check: { env: ['$SECRET_VAR'] } }\n", "auth.check.env"},
 		{"bad env digit", "start: [a]\nauth: { check: { env: ['1KEY'] } }\n", "auth.check.env"},
