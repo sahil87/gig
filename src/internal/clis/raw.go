@@ -39,6 +39,7 @@ type raw struct {
 	Screen      *Screen              `yaml:"screen"`
 	Chat        *rawChat             `yaml:"chat"`
 	Events      *rawEvents           `yaml:"events"`
+	Auth        *Auth                `yaml:"auth"`
 	StartPrompt string               `yaml:"start_prompt"`
 	Verified    string               `yaml:"verified"`
 }
@@ -207,6 +208,9 @@ func (r raw) validate() error {
 		return err
 	}
 	if err := checkRawEvents(r.Events); err != nil {
+		return err
+	}
+	if err := checkAuth(r.Auth); err != nil {
 		return err
 	}
 	if err := checkStartPrompt(r.StartPrompt); err != nil {
@@ -404,6 +408,35 @@ func checkCommands(c *Commands) error {
 	for _, entry := range c.Project {
 		if !validSkillProject(entry) {
 			return fmt.Errorf("commands.project %q must be relative: no leading / or ~, no .. segment and no $", entry)
+		}
+	}
+	return nil
+}
+
+func checkAuth(a *Auth) error {
+	if a == nil {
+		return nil
+	}
+	if a.Check != nil {
+		for _, f := range a.Check.Files {
+			if !validUserPath(f) {
+				return fmt.Errorf("auth.check.files %q must be ~, a ~/ or / path, or ${NAME:-default} with no .. segment", f)
+			}
+		}
+		for _, name := range a.Check.Env {
+			if !envNameRE.MatchString(name) {
+				return fmt.Errorf("auth.check.env entry must be a bare environment variable name")
+			}
+		}
+		if a.Check.Argv != nil {
+			if err := checkArgvCommand("auth.check.argv", a.Check.Argv); err != nil {
+				return err
+			}
+		}
+	}
+	if a.Login != nil {
+		if err := checkArgvCommand("auth.login", a.Login); err != nil {
+			return err
 		}
 	}
 	return nil

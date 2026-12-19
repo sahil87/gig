@@ -58,3 +58,8 @@ events:
     session_end:   [{ event: sessionEnd }]
   payload: { chat_field: sessionId }
   note: "Copilot CLI loads hooks at start: restart running sessions to pick them up."
+auth:
+  check:
+    files: ["${COPILOT_HOME:-~/.copilot}/config.json"]
+    env: ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"]
+  login: ["copilot", "login"]

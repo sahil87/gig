@@ -56,3 +56,9 @@ events:
     idle:          [{ event: session.idle }]
   payload: { chat_field: session_id }
   note: "OpenCode loads plugins at startup: restart running sessions to pick it up."
+auth:
+  check:
+    files: ["${XDG_DATA_HOME:-~/.local/share}/opencode/auth.json", "${XDG_CONFIG_HOME:-~/.config}/opencode/openrouter.key"]
+    env: ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY"]
+    argv: ["opencode", "auth", "list"]
+  login: ["opencode", "auth", "login"]

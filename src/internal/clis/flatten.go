@@ -169,6 +169,9 @@ func overlay(d *Definition, can *rawCan, r raw) {
 	if r.Commands != nil { // absent inherits; present replaces whole
 		d.Commands = r.Commands
 	}
+	if r.Auth != nil { // absent inherits; present replaces whole
+		d.Auth = r.Auth
+	}
 	// Lists share one rule: absent (nil) inherits, present, even empty, replaces.
 	if r.Start != nil {
 		d.Start = r.Start

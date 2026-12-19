@@ -120,6 +120,21 @@ type Commands struct {
 	Project []string `yaml:"project,omitempty" json:"project,omitempty"`
 }
 
+// AuthCheck says how to verify whether a CLI has credentials configured
+// without reading secrets: non-empty env vars, regular non-empty files (os.Stat
+// only), or an exit-code-only command probe.
+type AuthCheck struct {
+	Files []string `yaml:"files,omitempty" json:"files,omitempty"`
+	Env   []string `yaml:"env,omitempty" json:"env,omitempty"`
+	Argv  []string `yaml:"argv,omitempty" json:"argv,omitempty"`
+}
+
+// Auth describes non-secret authentication readiness checks and login command.
+type Auth struct {
+	Check *AuthCheck `yaml:"check,omitempty" json:"check,omitempty"`
+	Login []string   `yaml:"login,omitempty" json:"login,omitempty"`
+}
+
 // The moment vocabulary: the points in an agent's turn a CLI can run a command
 // at. This is the closed list; an unknown moment key is a validation error.
 const (
@@ -223,6 +238,7 @@ type Definition struct {
 	Screen      *Screen   // nil when the definition has no screen patterns
 	Chat        *Chat     // nil when the definition carries no chat facts
 	Events      *Events   // nil when the definition carries no lifecycle events
+	Auth        *Auth     // nil when the definition carries no auth facts
 	StartPrompt string    // "", "argument" or "flag:<name>"
 	Verified    string    // the CLI version these facts were last checked against
 
@@ -287,6 +303,7 @@ type Full struct {
 	Screen      *Screen              `json:"screen,omitempty"`
 	Chat        *Chat                `json:"chat,omitempty"`
 	Events      *Events              `json:"events,omitempty"`
+	Auth        *Auth                `json:"auth,omitempty"`
 	StartPrompt string               `json:"start_prompt,omitempty"`
 	Verified    string               `json:"verified,omitempty"`
 	Installed   bool                 `json:"installed"`
@@ -301,7 +318,7 @@ func (d *Definition) Full() Full {
 		Start: d.Start, Run: d.Run, Prompt: d.Prompt,
 		Roles: d.Roles, Can: d.Can, Env: d.Env, SkillPrefix: d.SkillPrefix,
 		Discover: d.Discover, Process: d.Process, Skills: d.Skills, Screen: d.Screen,
-		Chat: d.Chat, Events: d.Events, StartPrompt: d.StartPrompt, Verified: d.Verified,
+		Chat: d.Chat, Events: d.Events, Auth: d.Auth, StartPrompt: d.StartPrompt, Verified: d.Verified,
 	}
 }
 
@@ -327,6 +344,7 @@ type YAMLView struct {
 	Screen      *Screen              `yaml:"screen,omitempty"`
 	Chat        *Chat                `yaml:"chat,omitempty"`
 	Events      *Events              `yaml:"events,omitempty"`
+	Auth        *Auth                `yaml:"auth,omitempty"`
 	StartPrompt string               `yaml:"start_prompt,omitempty"`
 	Verified    string               `yaml:"verified,omitempty"`
 }
@@ -339,7 +357,7 @@ func (d *Definition) YAMLView() YAMLView {
 		Start: d.Start, Run: d.Run,
 		Prompt: d.Prompt, Roles: d.Roles, Can: d.Can, Env: d.Env,
 		SkillPrefix: d.SkillPrefix, Discover: d.Discover, Process: d.Process,
-		Skills: d.Skills, Screen: d.Screen, Chat: d.Chat, Events: d.Events,
+		Skills: d.Skills, Screen: d.Screen, Chat: d.Chat, Events: d.Events, Auth: d.Auth,
 		StartPrompt: d.StartPrompt, Verified: d.Verified,
 	}
 }

@@ -90,3 +90,8 @@ events:
     idle:          [{ event: Stop }]
   payload: { chat_field: conversationId, idle_field: fullyIdle }
   note: "agy reads hooks at session start. It has no permission or session-end event, so agy never reports waiting or session_end."
+auth:
+  check:
+    env: ["GOOGLE_APPLICATION_CREDENTIALS", "GEMINI_API_KEY"]
+    argv: ["agy", "login", "--status"]
+  login: ["agy", "login"]

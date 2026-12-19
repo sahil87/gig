@@ -70,3 +70,9 @@ events:
     session_end:   [{ event: SessionEnd }]
   payload: { chat_field: session_id, mid_turn_sources: [compact] }
   note: "Claude Code reads hooks at session start: restart running sessions to pick them up."
+auth:
+  check:
+    files: ["${CLAUDE_CONFIG_DIR:-~/.claude}/.credentials.json"]
+    env: ["ANTHROPIC_API_KEY"]
+    argv: ["claude", "auth", "status"]
+  login: ["claude", "auth", "login"]

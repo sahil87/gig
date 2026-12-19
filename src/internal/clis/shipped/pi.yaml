@@ -76,3 +76,8 @@ events:
     session_end:   [{ event: session_shutdown }]
   payload: { chat_field: session_id }
   note: "pi loads extensions at startup: run /reload or restart running sessions to pick it up."
+auth:
+  check:
+    files: ["${PI_CODING_AGENT_DIR:-~/.pi/agent}/auth.json"]
+    env: ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS", "OPENROUTER_API_KEY"]
+  login: ["pi", "auth", "login"]

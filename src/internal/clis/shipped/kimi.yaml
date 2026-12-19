@@ -55,3 +55,8 @@ events:
     session_end:   [{ event: SessionEnd }]
   payload: { chat_field: session_id }
   note: "Kimi reads hooks at session start: start a new session to pick them up."
+auth:
+  check:
+    files: ["${KIMI_CODE_HOME:-~/.kimi-code}/credentials.json", "${KIMI_CODE_HOME:-~/.kimi-code}/config.toml"]
+    env: ["KIMI_API_KEY", "MOONSHOT_API_KEY"]
+  login: ["kimi", "login"]
