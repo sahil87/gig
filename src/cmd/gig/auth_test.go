@@ -127,7 +127,8 @@ func TestAuthStatus_HumanTableAndNoSecretEnvLeak(t *testing.T) {
 	if !reflect.DeepEqual(strings.Fields(lines[0]), []string{"CLI", "INSTALLED", "STATUS", "METHOD", "LOGIN"}) {
 		t.Fatalf("header = %q", lines[0])
 	}
-	if !strings.Contains(r.stdout, "claude   yes") || !strings.Contains(r.stdout, "ready") || !strings.Contains(r.stdout, "claude auth login") {
+	flat := strings.Join(strings.Fields(r.stdout), " ")
+	if !strings.Contains(flat, "claude yes ready env claude auth login") {
 		t.Errorf("human table missing expected claude row:\n%s", r.stdout)
 	}
 	if !strings.Contains(r.stdout, "not_installed   -") {
@@ -159,7 +160,7 @@ func TestAuthStatus_ErrorsAndCompletion(t *testing.T) {
 func TestResolvePathNeverRunsAuthCheck(t *testing.T) {
 	f := newFake(t)
 	marker := filepath.Join(t.TempDir(), "auth-ran")
-	writeFile(t, filepath.Join(f.bin, "claude"), "#!/bin/sh\nif [ \"$1\" = \"auth\" ] && [ \"$2\" = \"status\" ]; then touch "+marker+"; exit 0; fi\nprintf 'claude %s\\n' \"$*\"\n")
+	writeFile(t, filepath.Join(f.bin, "claude"), "#!/bin/sh\nif [ \"$1\" = \"auth\" ] && [ \"$2\" = \"status\" ]; then : > "+marker+"; exit 0; fi\nprintf 'claude %s\\n' \"$*\"\n")
 	if err := os.Chmod(filepath.Join(f.bin, "claude"), 0o755); err != nil {
 		t.Fatal(err)
 	}
