@@ -1,10 +1,10 @@
 # Specifications Index
 
-> Specs are pre-implementation design intent, written by people. Nothing here yet:
-> the first design lives in `fab/plans/` until it settles.
+> Specs are pre-implementation design intent, written by people.
 
 | Spec | Description |
 |------|-------------|
+| [CLI Support Matrix](cli-support.md) | What it means for an agent CLI to be supported by `gig` — the 16 capability axes, active roster, and living support matrix updated with every change. |
 
 ## Wiki
 
