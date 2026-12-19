@@ -70,81 +70,50 @@ func CheckAll(ctx context.Context, defs []*clis.Definition, installed func(*clis
 // order: installed check -> env -> file (os.Stat regular size > 0) -> argv
 // (exit code only, 3s timeout, io.Discard).
 func CheckOne(ctx context.Context, def *clis.Definition, installed func(*clis.Definition) bool) Result {
-	var login []string
+	res := Result{CLI: def.Name, Installed: true}
 	if def.Auth != nil && len(def.Auth.Login) > 0 {
-		login = slices.Clone(def.Auth.Login)
+		res.Login = slices.Clone(def.Auth.Login)
 	}
 	if installed == nil || !installed(def) {
-		return Result{
-			CLI:       def.Name,
-			Installed: false,
-			Status:    StatusNotInstalled,
-			Login:     login,
-		}
+		res.Installed = false
+		res.Status = StatusNotInstalled
+		return res
 	}
-	if def.Auth == nil || def.Auth.Check == nil {
-		return Result{
-			CLI:       def.Name,
-			Installed: true,
-			Status:    StatusUnknown,
-			Login:     login,
-		}
+	if def.Auth == nil || def.Auth.Check == nil || (len(def.Auth.Check.Files) == 0 && len(def.Auth.Check.Env) == 0 && len(def.Auth.Check.Argv) == 0) {
+		res.Status = StatusUnknown
+		return res
 	}
 	chk := def.Auth.Check
-	if len(chk.Files) == 0 && len(chk.Env) == 0 && len(chk.Argv) == 0 {
-		return Result{
-			CLI:       def.Name,
-			Installed: true,
-			Status:    StatusUnknown,
-			Login:     login,
-		}
-	}
-
 	for _, name := range chk.Env {
 		if os.Getenv(name) != "" {
-			return Result{
-				CLI:       def.Name,
-				Installed: true,
-				Status:    StatusReady,
-				Method:    MethodEnv,
-				Login:     login,
-			}
+			res.Status, res.Method = StatusReady, MethodEnv
+			return res
 		}
 	}
+	if hasReadyFile(chk.Files) {
+		res.Status, res.Method = StatusReady, MethodFile
+		return res
+	}
+	if len(chk.Argv) > 0 && runAuthArgv(ctx, chk.Argv) {
+		res.Status, res.Method = StatusReady, MethodArgv
+		return res
+	}
+	res.Status = StatusUnauthenticated
+	return res
+}
 
-	for _, entry := range chk.Files {
+func hasReadyFile(files []string) bool {
+	for _, entry := range files {
 		expanded, err := clis.ExpandSkillDir(entry)
 		if err != nil {
 			continue
 		}
 		info, err := os.Stat(expanded)
 		if err == nil && info.Mode().IsRegular() && info.Size() > 0 {
-			return Result{
-				CLI:       def.Name,
-				Installed: true,
-				Status:    StatusReady,
-				Method:    MethodFile,
-				Login:     login,
-			}
+			return true
 		}
 	}
-
-	if len(chk.Argv) > 0 && runAuthArgv(ctx, chk.Argv) {
-		return Result{
-			CLI:       def.Name,
-			Installed: true,
-			Status:    StatusReady,
-			Method:    MethodArgv,
-			Login:     login,
-		}
-	}
-
-	return Result{
-		CLI:       def.Name,
-		Installed: true,
-		Status:    StatusUnauthenticated,
-		Login:     login,
-	}
+	return false
 }
 
 func runAuthArgv(ctx context.Context, argv []string) bool {

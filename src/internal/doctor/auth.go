@@ -37,7 +37,7 @@ func authChecks(definitions []*clis.Definition, used map[string][]resolve.Decisi
 	if len(targets) == 0 {
 		return nil
 	}
-	results := auth.CheckAll(context.Background(), targets, launch.Installed)
+	results := auth.CheckAll(context.Background(), targets, func(*clis.Definition) bool { return true })
 	var checks []Check
 	for _, res := range results {
 		switch res.Status {

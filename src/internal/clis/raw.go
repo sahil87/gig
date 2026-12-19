@@ -338,9 +338,16 @@ func hasDotDotSegment(p string) bool {
 	return false
 }
 
-// validUserPath matches validSkillDir and additionally forbids any .. segment.
+// validUserPath matches validSkillDir and additionally forbids any .. segment
+// in both the ${NAME:-default} default value and any trailing path suffix.
 func validUserPath(entry string) bool {
-	return validSkillDir(entry) && !hasDotDotSegment(entry)
+	if !validSkillDir(entry) {
+		return false
+	}
+	if m := envDirRE.FindStringSubmatch(entry); m != nil {
+		return !hasDotDotSegment(m[2]) && !hasDotDotSegment(entry[len(m[0]):])
+	}
+	return !hasDotDotSegment(entry)
 }
 
 func validHomeDefault(p string) bool {
