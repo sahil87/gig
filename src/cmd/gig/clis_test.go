@@ -1260,7 +1260,7 @@ func TestClisShow_AgyFacts(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := env.Result
-	if got.Verified != "1.5.28" {
+	if got.Verified != "1.6.1" {
 		t.Errorf("verified = %q", got.Verified)
 	}
 	if !got.Can.Run || got.Can.Native || !reflect.DeepEqual(got.Can.Effort, []string{"low", "medium", "high", "xhigh"}) {
@@ -1268,5 +1268,63 @@ func TestClisShow_AgyFacts(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.Screen.Composer, []string{">"}) || len(got.Screen.PasteChips) != 1 {
 		t.Errorf("screen = %+v, want composer [>] and the one paste chip", got.Screen)
+	}
+}
+
+func TestClisShow_StaticFactsAndFullSurfacing(t *testing.T) {
+	show := clisShowJSON(t, opts{}, "claude")
+	for _, key := range []string{"meta", "home", "instructions", "commands"} {
+		if jsonEmpty(show[key]) {
+			t.Errorf("clis show claude --json lacks %q", key)
+		}
+	}
+	copilotShow := clisShowJSON(t, opts{}, "copilot")
+	if _, ok := copilotShow["commands"]; ok {
+		t.Errorf("copilot should omit commands, got %s", copilotShow["commands"])
+	}
+
+	human := runEnv(t, opts{}, "clis", "show", "claude")
+	if human.exit != 0 {
+		t.Fatalf("exit %d, stderr %q", human.exit, human.stderr)
+	}
+	for _, want := range []string{"meta:", "display_name: Claude Code", "home:", "CLAUDE_CONFIG_DIR", "instructions:", "commands:"} {
+		if !strings.Contains(human.stdout, want) {
+			t.Errorf("clis show claude human output missing %q:\n%s", want, human.stdout)
+		}
+	}
+
+	compact := runEnv(t, opts{}, "clis", "--json")
+	if compact.exit != 0 {
+		t.Fatalf("clis --json: exit %d, stderr %q", compact.exit, compact.stderr)
+	}
+	for _, forbidden := range []string{`"meta"`, `"home"`, `"instructions"`, `"commands"`} {
+		if strings.Contains(compact.stdout, forbidden) {
+			t.Errorf("compact gig clis --json must omit %s:\n%s", forbidden, compact.stdout)
+		}
+	}
+
+	full := fullJSON(t, opts{})
+	if len(full.Result) != 7 {
+		t.Fatalf("full rows = %d, want 7", len(full.Result))
+	}
+	for _, row := range full.Result {
+		name := rowName(t, row)
+		for _, key := range []string{"meta", "home", "instructions"} {
+			if jsonEmpty(row[key]) {
+				t.Errorf("%s: --full row lacks %q", name, key)
+			}
+		}
+	}
+}
+
+func TestClis_InvalidStaticFactsFailOpen(t *testing.T) {
+	home := t.TempDir()
+	path := writeCLI(t, home, "badfacts", "start: [badfacts]\nhome: { default: 'relative/dir' }\n")
+	env, r := clisJSON(t, opts{home: home})
+	if find(env.Result, "badfacts") != nil {
+		t.Error("invalid badfacts definition must be skipped")
+	}
+	if !strings.Contains(r.stderr, path) || !strings.Contains(r.stderr, "home.default") {
+		t.Errorf("stderr = %q, want warning naming %s and home.default", r.stderr, path)
 	}
 }

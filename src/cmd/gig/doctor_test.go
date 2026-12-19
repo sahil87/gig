@@ -815,7 +815,7 @@ func TestDoctor_VersionCheckStatuses(t *testing.T) {
 			o := f.opts()
 			report := doctorJSON(t, o, 0)
 			requireDoctorCheck(t, report, "version:probe", c.status, c.detail)
-			requireDoctorCheck(t, report, "version:claude", "ok", "(verified 2.1.332)")
+			requireDoctorCheck(t, report, "version:claude", "ok", "(verified 2.1.352)")
 		})
 	}
 }

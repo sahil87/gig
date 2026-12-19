@@ -473,7 +473,7 @@ func TestFlatten_VerifiedChildWins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d, _ := s.Lookup("inherits"); d.Verified != "2.1.332" {
+	if d, _ := s.Lookup("inherits"); d.Verified != "2.1.352" {
 		t.Errorf("inherits verified = %q, want the parent's", d.Verified)
 	}
 	if d, _ := s.Lookup("replaced"); d.Verified != "9.9.9" {
@@ -541,7 +541,7 @@ func TestLoad_ShippedPi(t *testing.T) {
 	if got := strings.Join(d.Can.Effort, ","); got != "off,minimal,low,medium,high,xhigh,max" {
 		t.Errorf("effort = %s", got)
 	}
-	if d.SkillPrefix != "/skill:" || d.Verified != "1.9.0" {
+	if d.SkillPrefix != "/skill:" || d.Verified != "1.10.0" {
 		t.Errorf("skill_prefix %q verified %q", d.SkillPrefix, d.Verified)
 	}
 	if d.Process == nil || d.Process.Binary != "pi" || d.Process.Host != "" {
