@@ -528,14 +528,14 @@ func TestClis_ListFromRemovedWorkingDirectory(t *testing.T) {
 			}
 		}
 	}
-	checkJSON(8)
+	checkJSON(7)
 	writeCLI(t, f.home, "needs-dir", "start: ['agent-{dir}']\n")
 	writeCLI(t, f.home, "drops-dir", "start: ['agent-{dir}-{model}', actual]\n")
 	writeCLI(t, f.home, "session-only", "start: ['agent-{role}']\n")
 	writeCLI(t, f.home, "bare-flag", "start: ['-optional', '{model}', actual]\n")
 	f.agent("agent-session")
 	f.agent("actual")
-	checkJSON(12)
+	checkJSON(11)
 }
 
 func TestClis_UserFileOverridesShippedAndAdds(t *testing.T) {
