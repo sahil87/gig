@@ -195,48 +195,48 @@ The change SHALL update all required documentation and PR evidence artifacts:
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `src/internal/clis/shipped/gemini.yaml` is deleted, exactly 7 shipped CLIs load (`agy`, `claude`, `codex`, `copilot`, `kimi`, `opencode`, `pi`), and `parseGoogleStats` / `ChatReaderGemini` / `geminiReader` remain intact
-- [ ] A-002 R2: `meta`, `home`, `instructions`, and `commands` decode strictly, validate all field rules, replace whole through `extends`, and appear in `gig clis show` (YAML & JSON) and `gig clis --json --full` while remaining absent from compact `gig clis --json`
-- [ ] A-003 R3: All 7 shipped YAML definitions carry verified `meta`, `home`, `instructions`, `commands` (except `copilot`), `auth`, and refreshed `verified:` versions
-- [ ] A-004 R4: `auth` (`check: {files, env, argv}`, `login`) decodes strictly, validates all field rules, replaces whole through `extends`, and appears in `gig clis show` / `gig clis --json --full` while remaining absent from compact `gig clis --json`
-- [ ] A-005 R5: `src/internal/auth` evaluates `not_installed`, `unknown`, `env`, `file` (`os.Stat` regular file size > 0), `argv` (exit-code-only, 3 s timeout, process-group isolated, `io.Discard`), and `unauthenticated`, executing multi-CLI probes concurrently
-- [ ] A-006 R6: `gig auth status [cli] [--json]` renders human table and schema-1 JSON envelope with `{cli, installed, status, method?, login?}`, completes CLI names, and returns exit codes 0/1/2 per spec
-- [ ] A-007 R7: `gig doctor` emits non-fatal `auth:<cli>` rows (`OK` or `Warn` with login hint) for installed active-roster CLIs that configure `auth.check`, positioned after `events:<cli>` and before `files:`
-- [ ] A-008 R8: `docs/specs/cli-support.md`, `docs/site/clis.md`, `docs/site/skill.md` + `src/cmd/gig/skill.md`, `README.md`, `fab/project/context.md`, and `docs/demos/auth-and-facts.demo` are updated and synced
+- [x] A-001 R1: `src/internal/clis/shipped/gemini.yaml` is deleted, exactly 7 shipped CLIs load (`agy`, `claude`, `codex`, `copilot`, `kimi`, `opencode`, `pi`), and `parseGoogleStats` / `ChatReaderGemini` / `geminiReader` remain intact
+- [x] A-002 R2: `meta`, `home`, `instructions`, and `commands` decode strictly, validate all field rules, replace whole through `extends`, and appear in `gig clis show` (YAML & JSON) and `gig clis --json --full` while remaining absent from compact `gig clis --json`
+- [x] A-003 R3: All 7 shipped YAML definitions carry verified `meta`, `home`, `instructions`, `commands` (except `copilot`), `auth`, and refreshed `verified:` versions
+- [x] A-004 R4: `auth` (`check: {files, env, argv}`, `login`) decodes strictly, validates all field rules, replaces whole through `extends`, and appears in `gig clis show` / `gig clis --json --full` while remaining absent from compact `gig clis --json`
+- [x] A-005 R5: `src/internal/auth` evaluates `not_installed`, `unknown`, `env`, `file` (`os.Stat` regular file size > 0), `argv` (exit-code-only, 3 s timeout, process-group isolated, `io.Discard`), and `unauthenticated`, executing multi-CLI probes concurrently
+- [x] A-006 R6: `gig auth status [cli] [--json]` renders human table and schema-1 JSON envelope with `{cli, installed, status, method?, login?}`, completes CLI names, and returns exit codes 0/1/2 per spec
+- [x] A-007 R7: `gig doctor` emits non-fatal `auth:<cli>` rows (`OK` or `Warn` with login hint) for installed active-roster CLIs that configure `auth.check`, positioned after `events:<cli>` and before `files:`
+- [x] A-008 R8: `docs/specs/cli-support.md`, `docs/site/clis.md`, `docs/site/skill.md` + `src/cmd/gig/skill.md`, `README.md`, `fab/project/context.md`, and `docs/demos/auth-and-facts.demo` are updated and synced
 
 ### Behavioral Correctness
 
-- [ ] A-009 R1: A user-supplied `~/.config/gig/clis/gemini.yaml` loads with `source: "user"`, resolves via `gig who --cli gemini`, and supports `chat.locate: {reader: gemini}`
-- [ ] A-010 R2: `clis.ExpandHome` resolves `$ENV` when set and absolute, falling back to `~`-expanded `default` when unset, empty, or relative
-- [ ] A-011 R6: `gig who`, `gig start`, and `gig run` never invoke `auth.check` (Constitution III)
-- [ ] A-012 R7: `gig doctor` exits 0 when an active-roster CLI is `unauthenticated` and emits no `auth:<cli>` row for unused, uninstalled, or unconfigured CLIs
+- [x] A-009 R1: A user-supplied `~/.config/gig/clis/gemini.yaml` loads with `source: "user"`, resolves via `gig who --cli gemini`, and supports `chat.locate: {reader: gemini}`
+- [x] A-010 R2: `clis.ExpandHome` resolves `$ENV` when set and absolute, falling back to `~`-expanded `default` when unset, empty, or relative
+- [x] A-011 R6: `gig who`, `gig start`, and `gig run` never invoke `auth.check` (Constitution III)
+- [x] A-012 R7: `gig doctor` exits 0 when an active-roster CLI is `unauthenticated` and emits no `auth:<cli>` row for unused, uninstalled, or unconfigured CLIs
 
 ### Removal Verification
 
-- [ ] A-013 R1: `src/internal/clis/shipped/gemini.yaml` does not exist and no test or doc asserts 8 shipped CLIs
+- [x] A-013 R1: `src/internal/clis/shipped/gemini.yaml` does not exist and no test or doc asserts 8 shipped CLIs
 
 ### Scenario Coverage
 
-- [ ] A-014 R5: Tests exercise `ready` via `env`, `file`, and `argv`, `unauthenticated` via missing file / 0-byte file / non-zero argv / timed-out argv, `not_installed`, and `unknown`
-- [ ] A-015 R6: Binary tests exercise `gig auth status`, `gig auth status <cli>`, `gig auth status --json`, unknown CLI exit 1, and extra arg exit 2
-- [ ] A-016 R7: Binary tests exercise `gig doctor` and `gig doctor --json` with ready, unauthenticated (with and without `login`), unused, and uninstalled CLIs
+- [x] A-014 R5: Tests exercise `ready` via `env`, `file`, and `argv`, `unauthenticated` via missing file / 0-byte file / non-zero argv / timed-out argv, `not_installed`, and `unknown`
+- [x] A-015 R6: Binary tests exercise `gig auth status`, `gig auth status <cli>`, `gig auth status --json`, unknown CLI exit 1, and extra arg exit 2
+- [x] A-016 R7: Binary tests exercise `gig doctor` and `gig doctor --json` with ready, unauthenticated (with and without `login`), unused, and uninstalled CLIs
 
 ### Edge Cases & Error Handling
 
-- [ ] A-017 R2: Invalid `meta.icon`, `meta.homepage`, `home.env`, `home.default`, `instructions.*`, or `commands.*` in a user YAML fails open with a warning naming the file and field
-- [ ] A-018 R4: Invalid `auth.check.files`, `auth.check.env`, `auth.check.argv`, or `auth.login` (including `{…}` placeholders or `$` in env var names) fails open with a warning naming the field
-- [ ] A-019 R5: A slow `auth.check.argv` exceeding the 3 s budget is terminated cleanly via process-group isolation and reported as `unauthenticated`
+- [x] A-017 R2: Invalid `meta.icon`, `meta.homepage`, `home.env`, `home.default`, `instructions.*`, or `commands.*` in a user YAML fails open with a warning naming the file and field
+- [x] A-018 R4: Invalid `auth.check.files`, `auth.check.env`, `auth.check.argv`, or `auth.login` (including `{…}` placeholders or `$` in env var names) fails open with a warning naming the field
+- [x] A-019 R5: A slow `auth.check.argv` exceeding the 3 s budget is terminated cleanly via process-group isolation and reported as `unauthenticated`
 
 ### Security
 
-- [ ] A-020 R5: Credential file contents, env var values, and `auth.check.argv` stdout/stderr NEVER appear in stdout, stderr, JSON envelopes, or diagnostics (Constitution VII)
-- [ ] A-021 R8: Existing binary-link test confirms `gig` links neither `net/http` nor `crypto/tls`
+- [x] A-020 R5: Credential file contents, env var values, and `auth.check.argv` stdout/stderr NEVER appear in stdout, stderr, JSON envelopes, or diagnostics (Constitution VII)
+- [x] A-021 R8: Existing binary-link test confirms `gig` links neither `net/http` nor `crypto/tls`
 
 ### Code Quality
 
-- [ ] A-022 Pattern consistency: New packages, commands, validation helpers, and rendering follow existing `gig` conventions (`src/cmd/gig/` thin Cobra constructors, logic in `src/internal/`, `envelope` error/success formatting)
-- [ ] A-023 Reuse over duplication: Path grammar validation and expansion reuse existing helpers in `src/internal/clis/` without duplicating path-expansion logic
-- [ ] A-024 TDD history: Git history shows failing `test:` commits preceding implementation commits for each part (Constitution IX), and `just test` passes cleanly
+- [x] A-022 Pattern consistency: New packages, commands, validation helpers, and rendering follow existing `gig` conventions (`src/cmd/gig/` thin Cobra constructors, logic in `src/internal/`, `envelope` error/success formatting)
+- [x] A-023 Reuse over duplication: Path grammar validation and expansion reuse existing helpers in `src/internal/clis/` without duplicating path-expansion logic
+- [x] A-024 TDD history: Git history shows failing `test:` commits preceding implementation commits for each part (Constitution IX), and `just test` passes cleanly
 
 ## Assumptions
 
@@ -248,3 +248,7 @@ The change SHALL update all required documentation and PR evidence artifacts:
 | 4 | Certain | `gig auth status` prints a human table with columns `CLI`, `INSTALLED`, `STATUS`, `METHOD`, `LOGIN` and exits 0 even when CLIs are `unauthenticated` or `not_installed` | Consistent with `gig clis` and `gig skills dirs` read-only status reporting | S:85 R:90 A:90 D:85 |
 
 4 assumptions (4 certain, 0 confident, 0 tentative, 0 unresolved).
+
+## Deletion Candidates
+
+- None — this change adds new functionality (and executes the planned removal of `src/internal/clis/shipped/gemini.yaml` tracked under `### Removal Verification`) without making additional existing code redundant (`parseGoogleStats`, `ChatReaderGemini`, and `geminiReader` remain required for `agy` and user-supplied `gemini.yaml`).
