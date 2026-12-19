@@ -93,6 +93,48 @@ type Skills struct {
 	Project []string `yaml:"project,omitempty" json:"project,omitempty"`
 }
 
+// Meta holds display metadata for UIs and setup tools.
+type Meta struct {
+	DisplayName string `yaml:"display_name,omitempty" json:"display_name,omitempty"`
+	Homepage    string `yaml:"homepage,omitempty" json:"homepage,omitempty"`
+	Icon        string `yaml:"icon,omitempty" json:"icon,omitempty"`
+}
+
+// Home describes a CLI's canonical configuration directory: an optional env
+// var override (bare variable name) and a required default (~, ~/… or /…).
+type Home struct {
+	Env     string `yaml:"env,omitempty" json:"env,omitempty"`
+	Default string `yaml:"default" json:"default"`
+}
+
+// Instructions describes where a CLI loads user and project instruction files
+// (such as CLAUDE.md, AGENTS.md, or GEMINI.md).
+type Instructions struct {
+	User    []string `yaml:"user,omitempty" json:"user,omitempty"`
+	Project []string `yaml:"project,omitempty" json:"project,omitempty"`
+}
+
+// Commands describes where a CLI loads custom slash-command or workflow files.
+type Commands struct {
+	Dirs    []string `yaml:"dirs,omitempty" json:"dirs,omitempty"`
+	Project []string `yaml:"project,omitempty" json:"project,omitempty"`
+}
+
+// AuthCheck says how to verify whether a CLI has credentials configured
+// without reading secrets: non-empty env vars, regular non-empty files (os.Stat
+// only), or an exit-code-only command probe.
+type AuthCheck struct {
+	Files []string `yaml:"files,omitempty" json:"files,omitempty"`
+	Env   []string `yaml:"env,omitempty" json:"env,omitempty"`
+	Argv  []string `yaml:"argv,omitempty" json:"argv,omitempty"`
+}
+
+// Auth describes non-secret authentication readiness checks and login command.
+type Auth struct {
+	Check *AuthCheck `yaml:"check,omitempty" json:"check,omitempty"`
+	Login []string   `yaml:"login,omitempty" json:"login,omitempty"`
+}
+
 // The moment vocabulary: the points in an agent's turn a CLI can run a command
 // at. This is the closed list; an unknown moment key is a validation error.
 const (
@@ -174,26 +216,31 @@ type Screen struct {
 
 // Definition is one agent CLI definition after `extends` has been flattened.
 type Definition struct {
-	Name        string
-	Source      string
-	Path        string // user definitions only
-	Description string
-	Extends     string
-	Start       []string
-	Run         []string // empty when the CLI has no headless form
-	Prompt      string
-	Roles       map[string]RoleEntry
-	Can         Can
-	Env         map[string]string // $NAME references or boolean toggles ("0", "1", "true", "false")
-	SkillPrefix string
-	Discover    *Discover // nil when the CLI has no model discovery
-	Process     *Process  // nil when the definition carries no process facts
-	Skills      *Skills   // nil when the definition says nothing about skills
-	Screen      *Screen   // nil when the definition has no screen patterns
-	Chat        *Chat     // nil when the definition carries no chat facts
-	Events      *Events   // nil when the definition carries no lifecycle events
-	StartPrompt string    // "", "argument" or "flag:<name>"
-	Verified    string    // the CLI version these facts were last checked against
+	Name         string
+	Source       string
+	Path         string // user definitions only
+	Description  string
+	Extends      string
+	Meta         *Meta         // nil when the definition carries no display metadata
+	Home         *Home         // nil when the definition declares no canonical config home
+	Instructions *Instructions // nil when the definition declares no instruction paths
+	Commands     *Commands     // nil when the definition declares no custom command dirs
+	Start        []string
+	Run          []string // empty when the CLI has no headless form
+	Prompt       string
+	Roles        map[string]RoleEntry
+	Can          Can
+	Env          map[string]string // $NAME references or boolean toggles ("0", "1", "true", "false")
+	SkillPrefix  string
+	Discover     *Discover // nil when the CLI has no model discovery
+	Process      *Process  // nil when the definition carries no process facts
+	Skills       *Skills   // nil when the definition says nothing about skills
+	Screen       *Screen   // nil when the definition has no screen patterns
+	Chat         *Chat     // nil when the definition carries no chat facts
+	Events       *Events   // nil when the definition carries no lifecycle events
+	Auth         *Auth     // nil when the definition carries no auth facts
+	StartPrompt  string    // "", "argument" or "flag:<name>"
+	Verified     string    // the CLI version these facts were last checked against
 
 	chatIDRe *regexp.Regexp // compiled chat.id, anchored; nil without a chat
 }
@@ -234,69 +281,83 @@ func (d *Definition) Summary() Summary {
 // Full is the `gig clis show` view: the flattened definition with its
 // placeholders left unsubstituted.
 type Full struct {
-	Name        string               `json:"name"`
-	Source      string               `json:"source"`
-	Path        string               `json:"path,omitempty"`
-	Description string               `json:"description"`
-	Extends     string               `json:"extends,omitempty"`
-	Start       []string             `json:"start"`
-	Run         []string             `json:"run,omitempty"`
-	Prompt      string               `json:"prompt"`
-	Roles       map[string]RoleEntry `json:"roles"`
-	Can         Can                  `json:"can"`
-	Env         map[string]string    `json:"env"`
-	SkillPrefix string               `json:"skill_prefix"`
-	Discover    *Discover            `json:"discover,omitempty"`
-	Process     *Process             `json:"process,omitempty"`
-	Skills      *Skills              `json:"skills,omitempty"`
-	Screen      *Screen              `json:"screen,omitempty"`
-	Chat        *Chat                `json:"chat,omitempty"`
-	Events      *Events              `json:"events,omitempty"`
-	StartPrompt string               `json:"start_prompt,omitempty"`
-	Verified    string               `json:"verified,omitempty"`
-	Installed   bool                 `json:"installed"`
+	Name         string               `json:"name"`
+	Source       string               `json:"source"`
+	Path         string               `json:"path,omitempty"`
+	Description  string               `json:"description"`
+	Extends      string               `json:"extends,omitempty"`
+	Meta         *Meta                `json:"meta,omitempty"`
+	Home         *Home                `json:"home,omitempty"`
+	Instructions *Instructions        `json:"instructions,omitempty"`
+	Commands     *Commands            `json:"commands,omitempty"`
+	Start        []string             `json:"start"`
+	Run          []string             `json:"run,omitempty"`
+	Prompt       string               `json:"prompt"`
+	Roles        map[string]RoleEntry `json:"roles"`
+	Can          Can                  `json:"can"`
+	Env          map[string]string    `json:"env"`
+	SkillPrefix  string               `json:"skill_prefix"`
+	Discover     *Discover            `json:"discover,omitempty"`
+	Process      *Process             `json:"process,omitempty"`
+	Skills       *Skills              `json:"skills,omitempty"`
+	Screen       *Screen              `json:"screen,omitempty"`
+	Chat         *Chat                `json:"chat,omitempty"`
+	Events       *Events              `json:"events,omitempty"`
+	Auth         *Auth                `json:"auth,omitempty"`
+	StartPrompt  string               `json:"start_prompt,omitempty"`
+	Verified     string               `json:"verified,omitempty"`
+	Installed    bool                 `json:"installed"`
 }
 
 // Full returns the show view of d.
 func (d *Definition) Full() Full {
 	return Full{
 		Name: d.Name, Source: d.Source, Path: d.Path, Description: d.Description,
-		Extends: d.Extends, Start: d.Start, Run: d.Run, Prompt: d.Prompt,
+		Extends: d.Extends, Meta: d.Meta, Home: d.Home,
+		Instructions: d.Instructions, Commands: d.Commands,
+		Start: d.Start, Run: d.Run, Prompt: d.Prompt,
 		Roles: d.Roles, Can: d.Can, Env: d.Env, SkillPrefix: d.SkillPrefix,
 		Discover: d.Discover, Process: d.Process, Skills: d.Skills, Screen: d.Screen,
-		Chat: d.Chat, Events: d.Events, StartPrompt: d.StartPrompt, Verified: d.Verified,
+		Chat: d.Chat, Events: d.Events, Auth: d.Auth, StartPrompt: d.StartPrompt, Verified: d.Verified,
 	}
 }
 
 // YAMLView is the flattened definition as the human `clis show` prints it
 // (the name and source go in a comment line above it).
 type YAMLView struct {
-	Description string               `yaml:"description"`
-	Extends     string               `yaml:"extends,omitempty"`
-	Start       []string             `yaml:"start"`
-	Run         []string             `yaml:"run,omitempty"`
-	Prompt      string               `yaml:"prompt"`
-	Roles       map[string]RoleEntry `yaml:"roles,omitempty"`
-	Can         Can                  `yaml:"can"`
-	Env         map[string]string    `yaml:"env,omitempty"`
-	SkillPrefix string               `yaml:"skill_prefix"`
-	Discover    *Discover            `yaml:"discover,omitempty"`
-	Process     *Process             `yaml:"process,omitempty"`
-	Skills      *Skills              `yaml:"skills,omitempty"`
-	Screen      *Screen              `yaml:"screen,omitempty"`
-	Chat        *Chat                `yaml:"chat,omitempty"`
-	Events      *Events              `yaml:"events,omitempty"`
-	StartPrompt string               `yaml:"start_prompt,omitempty"`
-	Verified    string               `yaml:"verified,omitempty"`
+	Description  string               `yaml:"description"`
+	Extends      string               `yaml:"extends,omitempty"`
+	Meta         *Meta                `yaml:"meta,omitempty"`
+	Home         *Home                `yaml:"home,omitempty"`
+	Instructions *Instructions        `yaml:"instructions,omitempty"`
+	Commands     *Commands            `yaml:"commands,omitempty"`
+	Start        []string             `yaml:"start"`
+	Run          []string             `yaml:"run,omitempty"`
+	Prompt       string               `yaml:"prompt"`
+	Roles        map[string]RoleEntry `yaml:"roles,omitempty"`
+	Can          Can                  `yaml:"can"`
+	Env          map[string]string    `yaml:"env,omitempty"`
+	SkillPrefix  string               `yaml:"skill_prefix"`
+	Discover     *Discover            `yaml:"discover,omitempty"`
+	Process      *Process             `yaml:"process,omitempty"`
+	Skills       *Skills              `yaml:"skills,omitempty"`
+	Screen       *Screen              `yaml:"screen,omitempty"`
+	Chat         *Chat                `yaml:"chat,omitempty"`
+	Events       *Events              `yaml:"events,omitempty"`
+	Auth         *Auth                `yaml:"auth,omitempty"`
+	StartPrompt  string               `yaml:"start_prompt,omitempty"`
+	Verified     string               `yaml:"verified,omitempty"`
 }
 
 // YAMLView returns the printable form of d.
 func (d *Definition) YAMLView() YAMLView {
 	return YAMLView{
-		Description: d.Description, Extends: d.Extends, Start: d.Start, Run: d.Run,
+		Description: d.Description, Extends: d.Extends,
+		Meta: d.Meta, Home: d.Home, Instructions: d.Instructions, Commands: d.Commands,
+		Start: d.Start, Run: d.Run,
 		Prompt: d.Prompt, Roles: d.Roles, Can: d.Can, Env: d.Env,
 		SkillPrefix: d.SkillPrefix, Discover: d.Discover, Process: d.Process,
-		Skills: d.Skills, Screen: d.Screen, Chat: d.Chat, Events: d.Events,
+		Skills: d.Skills, Screen: d.Screen, Chat: d.Chat, Events: d.Events, Auth: d.Auth,
 		StartPrompt: d.StartPrompt, Verified: d.Verified,
 	}
 }
